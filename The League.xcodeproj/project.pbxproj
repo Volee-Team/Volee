@@ -6,6 +6,12 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		7CA2A5772F46C81300171B45 /* Auth in Frameworks */ = {isa = PBXBuildFile; productRef = 7CA2A5762F46C81300171B45 /* Auth */; };
+		7CA2A5792F46C81300171B45 /* PostgREST in Frameworks */ = {isa = PBXBuildFile; productRef = 7CA2A5782F46C81300171B45 /* PostgREST */; };
+		7CA2A57E2F46C92900171B45 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 7CA2A57D2F46C92900171B45 /* Supabase */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		7CA2A5652F46A47600171B45 /* The League.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "The League.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -23,6 +29,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7CA2A5792F46C81300171B45 /* PostgREST in Frameworks */,
+				7CA2A5772F46C81300171B45 /* Auth in Frameworks */,
+				7CA2A57E2F46C92900171B45 /* Supabase in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -65,6 +74,9 @@
 			);
 			name = "The League";
 			packageProductDependencies = (
+				7CA2A5762F46C81300171B45 /* Auth */,
+				7CA2A5782F46C81300171B45 /* PostgREST */,
+				7CA2A57D2F46C92900171B45 /* Supabase */,
 			);
 			productName = "The League";
 			productReference = 7CA2A5652F46A47600171B45 /* The League.app */;
@@ -94,6 +106,9 @@
 			);
 			mainGroup = 7CA2A55C2F46A47600171B45;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				7CA2A5752F46C81300171B45 /* XCRemoteSwiftPackageReference "supabase-swift" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 7CA2A5662F46A47600171B45 /* Products */;
 			projectDirPath = "";
@@ -251,6 +266,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Q7NA43M86G;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -282,6 +298,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = Q7NA43M86G;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -328,6 +345,35 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		7CA2A5752F46C81300171B45 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase/supabase-swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.5.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7CA2A5762F46C81300171B45 /* Auth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7CA2A5752F46C81300171B45 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Auth;
+		};
+		7CA2A5782F46C81300171B45 /* PostgREST */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7CA2A5752F46C81300171B45 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = PostgREST;
+		};
+		7CA2A57D2F46C92900171B45 /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7CA2A5752F46C81300171B45 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 7CA2A55D2F46A47600171B45 /* Project object */;
 }

@@ -11,7 +11,7 @@ import Auth
 struct ContentView: View {
     @StateObject private var auth = AuthViewModel()
 
-    @State private var hasProfile: Bool? = nil   // nil = unknown/loading
+    @State private var hasProfile: Bool? = nil
     @State private var checking = false
     @State private var checkError: String? = nil
 
@@ -65,4 +65,8 @@ struct ContentView: View {
             print("fetchMyProfile error:", error.localizedDescription)
         }
     }
+}
+
+#Preview {
+    ContentView()
 }

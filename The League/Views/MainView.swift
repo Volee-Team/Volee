@@ -11,12 +11,20 @@ struct MainView: View {
     @ObservedObject var auth: AuthViewModel
 
     var body: some View {
-        VStack(spacing: 12) {
-            Text("Logged in ✅")
-            Button("Sign out") {
-                Task { await auth.signOut() }
-            }
+        TabView {
+            HomeView()
+                .tabItem { Label("Home", systemImage: "house.fill") }
+
+            // placeholders for now
+            Text("Ladder")
+                .tabItem { Label("Ladder", systemImage: "list.number") }
+
+            Text("Challenges")
+                .tabItem { Label("Challenges", systemImage: "bolt.fill") }
+
+            MeView(auth: auth)
+                .tabItem { Label("Me", systemImage: "person.fill") }
         }
-        .padding()
+        .tint(Theme.purple) // makes the selected tab purple (clean)
     }
 }

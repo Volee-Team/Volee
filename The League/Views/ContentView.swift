@@ -25,7 +25,7 @@ struct ContentView: View {
                 if hasProfile == nil || checking {
                     ProgressView("Checking profile…")
                 } else if hasProfile == false {
-                    ProfileSetupView(auth: auth) {
+                    OnboardingView(auth: auth) {
                         hasProfile = true
                     }
                 } else {

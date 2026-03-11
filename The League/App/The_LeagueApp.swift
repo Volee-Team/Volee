@@ -9,9 +9,12 @@ import SwiftUI
 
 @main
 struct The_LeagueApp: App {
+    @State private var locationManager = LocationManager()
+
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environment(locationManager)
         }
     }
 }

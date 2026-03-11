@@ -12,19 +12,18 @@ struct MainView: View {
 
     var body: some View {
         TabView {
-            HomeView()
+            HomeView(auth: auth)
                 .tabItem { Label("Home", systemImage: "house.fill") }
 
-            // placeholders for now
-            Text("Ladder")
+            LadderView()
                 .tabItem { Label("Ladder", systemImage: "list.number") }
 
-            Text("Challenges")
+            ChallengesView()
                 .tabItem { Label("Challenges", systemImage: "bolt.fill") }
 
             MeView(auth: auth)
                 .tabItem { Label("Me", systemImage: "person.fill") }
         }
-        .tint(Theme.purple) // makes the selected tab purple (clean)
+        .tint(Theme.purple)
     }
 }

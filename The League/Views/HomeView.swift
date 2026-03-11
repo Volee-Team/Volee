@@ -2,8 +2,6 @@
 //  HomeView.swift
 //  The League
 //
-//  Created by John Dsouza on 2/25/26.
-//
 
 import SwiftUI
 

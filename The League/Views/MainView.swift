@@ -12,19 +12,22 @@ struct MainView: View {
 
     var body: some View {
         TabView {
+            // Your custom mock HomeView (Keep it as is!)
             HomeView()
                 .tabItem { Label("Home", systemImage: "house.fill") }
 
-            // placeholders for now
+            // Placeholder for the Ladder
             Text("Ladder")
                 .tabItem { Label("Ladder", systemImage: "list.number") }
 
-            Text("Challenges")
+            // Real Challenges View connected to Supabase
+            ChallengesView(auth: auth)
                 .tabItem { Label("Challenges", systemImage: "bolt.fill") }
 
+            // Real Profile View
             MeView(auth: auth)
                 .tabItem { Label("Me", systemImage: "person.fill") }
         }
-        .tint(Theme.purple) // makes the selected tab purple (clean)
+        .tint(Theme.purple)
     }
 }

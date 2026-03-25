@@ -12,7 +12,7 @@ struct ProfileSetupView: View {
     var onSaved: () -> Void
 
     @State private var displayName = ""
-    @State private var sport = "pickleball"
+    @State private var sport = "tennis"
     @State private var bio = ""
     @State private var saving = false
     @State private var error: String?
@@ -23,9 +23,11 @@ struct ProfileSetupView: View {
         Form {
             Section("Profile") {
                 TextField("Display name", text: $displayName)
-                Picker("Sport", selection: $sport) {
-                    Text("Pickleball").tag("pickleball")
-                    Text("Tennis").tag("tennis")
+                HStack {
+                    Text("Sport")
+                    Spacer()
+                    Text("Tennis")
+                        .foregroundStyle(Theme.sub)
                 }
                 TextField("Bio (optional)", text: $bio, axis: .vertical)
             }

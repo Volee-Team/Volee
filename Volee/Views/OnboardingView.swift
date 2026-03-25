@@ -92,24 +92,8 @@ struct OnboardingView: View {
     }
 
     private func saveAndFinish() async {
-        guard let uid = auth.userId else { return }
-        saving = true
-        defer { saving = false }
-
-        // Here we will eventually convert their UTR/USTA into your custom Elo rating.
-        // For now, we save their profile so they can enter the app.
-        do {
-            try await repo.upsertMyProfile(
-                userId: uid,
-                displayName: auth.email ?? "New Player", // Fallback if no email
-                sport: "tennis",
-                bio: nil
-            )
-            saveError = nil
-            onComplete()
-        } catch {
-            saveError = error.localizedDescription
-        }
+        // Onboarding quiz data collected — profile setup screen handles the actual save.
+        onComplete()
     }
 }
 

@@ -28,6 +28,11 @@ final class LocationManager: NSObject {
         manager.requestWhenInUseAuthorization()
     }
 
+    /// One-shot location fix — fires delegate once then stops.
+    func requestSingleLocation() {
+        manager.requestLocation()
+    }
+
     func startUpdating() {
         manager.startUpdatingLocation()
     }
@@ -43,7 +48,7 @@ extension LocationManager: CLLocationManagerDelegate {
             authorizationStatus = manager.authorizationStatus
             if manager.authorizationStatus == .authorizedWhenInUse ||
                manager.authorizationStatus == .authorizedAlways {
-                manager.startUpdatingLocation()
+                manager.requestLocation()
             }
         }
     }

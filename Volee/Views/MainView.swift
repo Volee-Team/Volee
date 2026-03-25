@@ -15,10 +15,10 @@ struct MainView: View {
             HomeView(auth: auth)
                 .tabItem { Label("Home", systemImage: "house.fill") }
 
-            LadderView()
+            LadderView(auth: auth)
                 .tabItem { Label("Ladder", systemImage: "list.number") }
 
-            ChallengesView()
+            ChallengesView(auth: auth)
                 .tabItem { Label("Challenges", systemImage: "bolt.fill") }
 
             MeView(auth: auth)

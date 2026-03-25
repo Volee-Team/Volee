@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct Profile: Codable {
+struct Profile: Codable, Identifiable {
     let id: UUID
     let display_name: String
     let sport: String

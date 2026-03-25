@@ -12,6 +12,7 @@ struct ContentView: View {
     @StateObject private var auth = AuthViewModel()
 
     @State private var hasProfile: Bool? = nil
+    @State private var needsProfileSetup = false
     @State private var checking = false
     @State private var checkError: String? = nil
 
@@ -24,9 +25,14 @@ struct ContentView: View {
             } else {
                 if hasProfile == nil || checking {
                     ProgressView("Checking profile…")
+                } else if needsProfileSetup {
+                    ProfileSetupView(auth: auth) {
+                        needsProfileSetup = false
+                        hasProfile = true
+                    }
                 } else if hasProfile == false {
                     OnboardingView(auth: auth) {
-                        hasProfile = true
+                        needsProfileSetup = true
                     }
                 } else {
                     MainView(auth: auth)
@@ -40,6 +46,7 @@ struct ContentView: View {
         .onChange(of: auth.session?.user.id) {
             // user changed (login/logout/switch accounts) → reset + re-check
             hasProfile = nil
+            needsProfileSetup = false
             checkError = nil
             Task { await refreshHasProfile() }
         }

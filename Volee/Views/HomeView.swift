@@ -18,6 +18,8 @@ struct HomeView: View {
     @State private var isLoadingProfile = false
     @State private var isLoadingNearby = false
     @State private var loadError: String?
+    @State private var challengeTarget: NearbyPlayer?
+    @State private var hasLoadedNearby = false
 
     private let profileRepo = ProfileRepository()
     private let nearbyRepo = NearbyRepository()
@@ -103,7 +105,7 @@ struct HomeView: View {
                         if let nearest = nearestPlayer {
                             SectionHeader(title: "Nearest Player")
                             NearestPlayerBanner(player: nearest, myRating: myProfile?.rating ?? 1000) {
-                                // TODO: challenge
+                                challengeTarget = nearest
                             }
                         } else if loadError == nil {
                             EmptyStateView(
@@ -117,7 +119,7 @@ struct HomeView: View {
                             player: nearbyPlayers[0],
                             myRating: myProfile?.rating ?? 1000
                         ) {
-                            // TODO: challenge
+                            challengeTarget = nearbyPlayers[0]
                         }
 
                         if nearbyPlayers.count > 1 {
@@ -128,7 +130,7 @@ struct HomeView: View {
                                         player: p,
                                         myRating: myProfile?.rating ?? 1000
                                     ) {
-                                        // TODO: challenge
+                                        challengeTarget = p
                                     }
                                 }
                             }
@@ -152,16 +154,35 @@ struct HomeView: View {
         }
         .task {
             await loadProfile()
+            // Wait briefly for location to arrive, then load nearby
+            for _ in 0..<20 {
+                if locationManager.location != nil { break }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            if locationManager.location != nil && !hasLoadedNearby {
+                hasLoadedNearby = true
+                await loadNearby()
+            }
         }
         .onAppear {
+            hasLoadedNearby = false
             locationManager.requestPermission()
             if locationManager.authorizationStatus == .authorizedWhenInUse ||
                locationManager.authorizationStatus == .authorizedAlways {
-                locationManager.startUpdating()
+                locationManager.requestSingleLocation()
             }
         }
         .onChange(of: locationManager.location?.coordinate.latitude) { _, _ in
+            guard !hasLoadedNearby else { return }
+            hasLoadedNearby = true
             Task { await loadNearby() }
+        }
+        .sheet(item: $challengeTarget) { player in
+            if let uid = auth.userId {
+                SendChallengeView(player: player, myUserId: uid) {
+                    // challenge sent successfully
+                }
+            }
         }
     }
 

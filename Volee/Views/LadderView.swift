@@ -155,7 +155,7 @@ private struct MyRankCard: View {
                 Text(profile.display_name)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("Rating \(profile.rating) · Top \(percentile)%")
+                Text(ordinal(rank))
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.sub)
             }
@@ -176,9 +176,16 @@ private struct MyRankCard: View {
         )
     }
 
-    private var percentile: Int {
-        guard total > 0 else { return 0 }
-        return max(1, Int(Double(rank) / Double(total) * 100))
+    private func ordinal(_ n: Int) -> String {
+        let suffix: String
+        let ones = n % 10
+        let tens = (n / 10) % 10
+        if tens == 1 { suffix = "th" }
+        else if ones == 1 { suffix = "st" }
+        else if ones == 2 { suffix = "nd" }
+        else if ones == 3 { suffix = "rd" }
+        else { suffix = "th" }
+        return "\(n)\(suffix) place"
     }
 
     private var rankLabel: String {
@@ -219,7 +226,7 @@ private struct LadderRow: View {
                 Text(player.display_name)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("\(player.sport.capitalized) · \(player.rating)")
+                Text(player.sport.capitalized)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Theme.sub)
             }

@@ -15,8 +15,11 @@ struct HomeView: View {
     @State private var myProfile: Profile?
     @State private var nearbyPlayers: [NearbyPlayer] = []
     @State private var nearestPlayer: NearbyPlayer?
-    @State private var isLoadingProfile = false
-    @State private var isLoadingNearby = false
+    @State private var ladderPosition: Int?
+    @State private var totalPlayers: Int = 0
+    @State private var myMatches: [Match] = []
+    @State private var pendingChallengeCount: Int = 0
+    @State private var isLoading = true
     @State private var loadError: String?
     @State private var challengeTarget: NearbyPlayer?
     @State private var hasLoadedNearby = false
@@ -24,6 +27,8 @@ struct HomeView: View {
     private let profileRepo = ProfileRepository()
     private let nearbyRepo = NearbyRepository()
     private let locationRepo = LocationRepository()
+    private let matchRepo = MatchRepository()
+    private let challengeRepo = ChallengeRepository()
 
     var body: some View {
         NavigationStack {
@@ -31,65 +36,56 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 18) {
 
                     // MARK: Header
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("Volee")
-                            .font(.system(size: 28, weight: .semibold))
+                            .font(.system(size: 30, weight: .bold))
+                            .foregroundStyle(Theme.text)
                         if let profile = myProfile {
-                            Text(profile.sport.capitalized)
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(Theme.sub)
-                        }
-                    }
-                    .padding(.top, 6)
-
-                    // MARK: Profile / Rating block
-                    if isLoadingProfile {
-                        ProgressView()
-                            .padding(.vertical, 8)
-                    } else if let profile = myProfile {
-                        VStack(alignment: .leading, spacing: 6) {
                             Text(profile.display_name)
-                                .font(.system(size: 28, weight: .semibold, design: .serif))
-                                .foregroundStyle(Theme.text)
-
-                            Text("Rating")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 20, weight: .medium, design: .serif))
                                 .foregroundStyle(Theme.sub)
-                                .textCase(.uppercase)
-                                .tracking(1.2)
-
-                            Text("\(profile.rating)")
-                                .font(.system(size: 36, weight: .semibold, design: .serif))
-                                .foregroundStyle(Theme.text)
                         }
                     }
+                    .padding(.top, 4)
 
-                    // MARK: Location status card
-                    LocationStatusCard(locationManager: locationManager)
-
-                    // Gold divider
-                    Rectangle()
-                        .fill(Theme.gold.opacity(0.55))
-                        .frame(height: 1)
-                        .padding(.vertical, 4)
-
-                    // MARK: Errors (always visible)
+                    // MARK: Error
                     if let err = loadError {
                         Text(err)
                             .font(.system(size: 12))
                             .foregroundStyle(.red)
-                            .padding(.vertical, 4)
                     }
 
-                    // MARK: Nearby players
-                    if isLoadingNearby {
+                    // MARK: Rank + Record Card
+                    if let profile = myProfile {
+                        RankRecordCard(
+                            ladderPosition: ladderPosition,
+                            totalPlayers: totalPlayers,
+                            wins: wins,
+                            losses: losses,
+                            streak: currentStreak
+                        )
+                    }
+
+                    // MARK: Pending Challenges Banner
+                    if pendingChallengeCount > 0 {
+                        PendingChallengesBanner(count: pendingChallengeCount)
+                    }
+
+                    // Gold divider
+                    Rectangle()
+                        .fill(Theme.gold.opacity(0.45))
+                        .frame(height: 1)
+                        .padding(.vertical, 2)
+
+                    // MARK: Players in Your Area
+                    if isLoading {
                         HStack {
                             Spacer()
-                            ProgressView("Finding nearby players…")
+                            ProgressView("Finding players nearby...")
                                 .foregroundStyle(Theme.sub)
                             Spacer()
                         }
-                        .padding(.vertical, 20)
+                        .padding(.vertical, 24)
                     } else if locationManager.authorizationStatus == .denied ||
                               locationManager.authorizationStatus == .restricted {
                         EmptyStateView(
@@ -97,44 +93,51 @@ struct HomeView: View {
                             message: "Enable location access to find nearby players"
                         )
                     } else if locationManager.authorizationStatus == .notDetermined {
-                        EmptyStateView(
-                            icon: "location",
-                            message: "Grant location access to see players near you"
-                        )
-                    } else if nearbyPlayers.isEmpty && locationManager.location != nil {
-                        if let nearest = nearestPlayer {
-                            SectionHeader(title: "Nearest Player")
-                            NearestPlayerBanner(player: nearest, myRating: myProfile?.rating ?? 1000) {
-                                challengeTarget = nearest
-                            }
-                        } else if loadError == nil {
+                        VStack(spacing: 12) {
                             EmptyStateView(
-                                icon: "person.2.slash",
-                                message: "No other players found yet"
+                                icon: "location",
+                                message: "Grant location access to find players near you"
                             )
+                            Button {
+                                locationManager.requestPermission()
+                            } label: {
+                                Text("Enable Location")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 20)
+                                    .padding(.vertical, 10)
+                                    .background(Theme.purple)
+                                    .clipShape(Capsule())
+                            }
                         }
                     } else if !nearbyPlayers.isEmpty {
-                        SectionHeader(title: "Featured Match")
-                        FeaturedMatchCard(
-                            player: nearbyPlayers[0],
-                            myRating: myProfile?.rating ?? 1000
-                        ) {
-                            challengeTarget = nearbyPlayers[0]
-                        }
+                        SectionHeader(title: "Players in Your Area")
 
-                        if nearbyPlayers.count > 1 {
-                            SectionHeader(title: "More Matches")
-                            VStack(spacing: 10) {
-                                ForEach(nearbyPlayers.dropFirst()) { p in
-                                    CompactPlayerRow(
-                                        player: p,
-                                        myRating: myProfile?.rating ?? 1000
-                                    ) {
-                                        challengeTarget = p
-                                    }
-                                }
+                        VStack(spacing: 10) {
+                            ForEach(nearbyPlayers) { player in
+                                PlayerCard(
+                                    player: player,
+                                    ladderPosition: playerLadderPosition(for: player),
+                                    onChallenge: { challengeTarget = player }
+                                )
                             }
                         }
+                    } else if let nearest = nearestPlayer {
+                        SectionHeader(title: "Nearest Player")
+
+                        NearestPlayerCard(player: nearest) {
+                            challengeTarget = nearest
+                        }
+
+                        Text("No players found in your area yet")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.sub.opacity(0.6))
+                            .frame(maxWidth: .infinity)
+                    } else if locationManager.location != nil {
+                        EmptyStateView(
+                            icon: "person.2.slash",
+                            message: "No players found yet. Be the first in your area!"
+                        )
                     }
 
                     Spacer(minLength: 18)
@@ -143,17 +146,10 @@ struct HomeView: View {
                 .padding(.bottom, 24)
             }
             .background(Theme.bg)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { } label: {
-                        Image(systemName: "gearshape")
-                            .foregroundStyle(Theme.purple)
-                    }
-                }
-            }
         }
         .task {
             await loadProfile()
+            await loadChallenges()
             // Wait briefly for location to arrive, then load nearby
             for _ in 0..<20 {
                 if locationManager.location != nil { break }
@@ -163,6 +159,7 @@ struct HomeView: View {
                 hasLoadedNearby = true
                 await loadNearby()
             }
+            isLoading = false
         }
         .onAppear {
             hasLoadedNearby = false
@@ -175,37 +172,89 @@ struct HomeView: View {
         .onChange(of: locationManager.location?.coordinate.latitude) { _, _ in
             guard !hasLoadedNearby else { return }
             hasLoadedNearby = true
-            Task { await loadNearby() }
+            Task {
+                await loadNearby()
+                isLoading = false
+            }
         }
         .sheet(item: $challengeTarget) { player in
             if let uid = auth.userId {
                 SendChallengeView(player: player, myUserId: uid) {
-                    // challenge sent successfully
+                    // challenge sent
                 }
             }
         }
     }
 
-    // MARK: - Data loading
+    // MARK: - Computed Properties
+
+    private var wins: Int {
+        guard let uid = auth.userId else { return 0 }
+        return myMatches.filter { $0.winner == uid }.count
+    }
+
+    private var losses: Int {
+        guard let uid = auth.userId else { return 0 }
+        return myMatches.filter { $0.winner != uid }.count
+    }
+
+    private var currentStreak: (count: Int, isWin: Bool) {
+        guard let uid = auth.userId, !myMatches.isEmpty else { return (0, true) }
+        let sorted = myMatches.sorted { ($0.played_at ?? .distantPast) > ($1.played_at ?? .distantPast) }
+        guard let first = sorted.first else { return (0, true) }
+        let isWin = first.winner == uid
+        var count = 0
+        for match in sorted {
+            if (match.winner == uid) == isWin {
+                count += 1
+            } else {
+                break
+            }
+        }
+        return (count, isWin)
+    }
+
+    private func playerLadderPosition(for player: NearbyPlayer) -> Int? {
+        // Approximate: we don't have the full ladder loaded here,
+        // but we can use rating to estimate if we have ranked profiles
+        return nil // Will be populated from ranked data
+    }
+
+    // MARK: - Data Loading
 
     private func loadProfile() async {
         guard let uid = auth.userId else { return }
-        isLoadingProfile = true
-        defer { isLoadingProfile = false }
-        myProfile = try? await profileRepo.fetchMyProfile(userId: uid)
+        do {
+            myProfile = try await profileRepo.fetchMyProfile(userId: uid)
+            myMatches = try await matchRepo.fetchMyMatches(userId: uid)
+
+            // Get ladder position
+            let ranked = try await profileRepo.fetchRankedProfiles(sport: myProfile?.sport)
+            totalPlayers = ranked.count
+            ladderPosition = ranked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func loadChallenges() async {
+        guard let uid = auth.userId else { return }
+        do {
+            let challenges = try await challengeRepo.fetchMyChallenges(userId: uid)
+            pendingChallengeCount = challenges.filter { $0.status == "pending" && $0.to_user == uid }.count
+        } catch {
+            // Non-critical, just don't show banner
+        }
     }
 
     private func loadNearby() async {
         guard let loc = locationManager.location else { return }
         let lat = loc.coordinate.latitude
         let lng = loc.coordinate.longitude
-        isLoadingNearby = true
-        defer { isLoadingNearby = false }
         do {
             try await locationRepo.upsertLocation(lat: lat, lng: lng)
             let players = try await nearbyRepo.fetchNearby(lat: lat, lng: lng)
             nearbyPlayers = players
-            // If no one is within 25 miles, show the single nearest player
             if players.isEmpty {
                 nearestPlayer = try await nearbyRepo.fetchNearest(lat: lat, lng: lng)
             } else {
@@ -218,7 +267,249 @@ struct HomeView: View {
     }
 }
 
-// MARK: - Empty State
+// MARK: - Rank + Record Card
+
+private struct RankRecordCard: View {
+    let ladderPosition: Int?
+    let totalPlayers: Int
+    let wins: Int
+    let losses: Int
+    let streak: (count: Int, isWin: Bool)
+
+    var body: some View {
+        HStack(spacing: 0) {
+            // Rank
+            VStack(spacing: 4) {
+                if let pos = ladderPosition {
+                    Text(ordinal(pos))
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(Theme.gold)
+                } else {
+                    Text("--")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(Theme.sub)
+                }
+                Text("RANK")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                if totalPlayers > 0 {
+                    Text("of \(totalPlayers)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub.opacity(0.6))
+                }
+            }
+            .frame(maxWidth: .infinity)
+
+            GoldDivider()
+
+            // Record
+            VStack(spacing: 4) {
+                Text("\(wins)-\(losses)")
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                Text("RECORD")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                if wins + losses > 0 {
+                    Text("\(Int(Double(wins) / Double(wins + losses) * 100))% win")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub.opacity(0.6))
+                }
+            }
+            .frame(maxWidth: .infinity)
+
+            GoldDivider()
+
+            // Streak
+            VStack(spacing: 4) {
+                if streak.count > 0 {
+                    Text("\(streak.isWin ? "W" : "L")\(streak.count)")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(streak.isWin ? .green : .red)
+                } else {
+                    Text("--")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(Theme.sub)
+                }
+                Text("STREAK")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                Text(streak.count > 0 ? (streak.isWin ? "on fire" : "bounce back") : "play a match")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.sub.opacity(0.6))
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.vertical, 18)
+        .padding(.horizontal, 8)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+        )
+    }
+
+    private func ordinal(_ n: Int) -> String {
+        let ones = n % 10
+        let tens = (n / 10) % 10
+        let suffix: String
+        if tens == 1 { suffix = "th" }
+        else if ones == 1 { suffix = "st" }
+        else if ones == 2 { suffix = "nd" }
+        else if ones == 3 { suffix = "rd" }
+        else { suffix = "th" }
+        return "\(n)\(suffix)"
+    }
+}
+
+// MARK: - Pending Challenges Banner
+
+private struct PendingChallengesBanner: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "bolt.fill")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.purple)
+
+            Text("You have \(count) pending challenge\(count == 1 ? "" : "s")")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.text)
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+        }
+        .padding(14)
+        .background(Theme.purple.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.purple.opacity(0.2), lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - Player Card
+
+private struct PlayerCard: View {
+    let player: NearbyPlayer
+    let ladderPosition: Int?
+    let onChallenge: () -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            // Avatar placeholder
+            Image(systemName: "person.crop.circle.fill")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 44, height: 44)
+                .foregroundStyle(Theme.purple.opacity(0.5))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(player.display_name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+
+                HStack(spacing: 8) {
+                    // "In your area" tag
+                    HStack(spacing: 4) {
+                        Image(systemName: "mappin.circle.fill")
+                            .font(.system(size: 10))
+                        Text("In your area")
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.sub)
+                }
+            }
+
+            Spacer()
+
+            Button(action: onChallenge) {
+                Text("Challenge")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .foregroundStyle(.white)
+                    .background(Theme.purple)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(14)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - Nearest Player Card (outside area fallback)
+
+private struct NearestPlayerCard: View {
+    let player: NearbyPlayer
+    let onChallenge: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "location.circle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                Text("Nearest player to you")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.sub)
+            }
+
+            HStack(spacing: 14) {
+                Image(systemName: "person.crop.circle.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 44, height: 44)
+                    .foregroundStyle(Theme.purple.opacity(0.5))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(player.display_name)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+
+                    Text(String(format: "%.0f mi away", player.distance_miles))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                }
+
+                Spacer()
+            }
+
+            Button(action: onChallenge) {
+                Text("Challenge")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .foregroundStyle(.white)
+                    .background(Theme.purple)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
+        .padding(16)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Theme.sub.opacity(0.15), lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - Shared Components
 
 struct EmptyStateView: View {
     let icon: String
@@ -239,88 +530,6 @@ struct EmptyStateView: View {
     }
 }
 
-// MARK: - Location Status Card
-
-struct LocationStatusCard: View {
-    var locationManager: LocationManager
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 8, height: 8)
-
-                Text(statusTitle)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-
-                Spacer()
-
-                if locationManager.authorizationStatus == .notDetermined {
-                    Button("Enable") {
-                        locationManager.requestPermission()
-                    }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.purple)
-                }
-            }
-
-            if let loc = locationManager.location {
-                Text(String(
-                    format: "%.4f°, %.4f°",
-                    loc.coordinate.latitude,
-                    loc.coordinate.longitude
-                ))
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(Theme.sub)
-            } else if locationManager.authorizationStatus == .authorizedWhenInUse ||
-                      locationManager.authorizationStatus == .authorizedAlways {
-                Text("Acquiring location…")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
-            } else if locationManager.authorizationStatus == .denied {
-                Text("Go to Settings → Privacy → Location Services to re-enable.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
-            }
-        }
-        .padding(12)
-        .background(dotColor.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(dotColor.opacity(0.2), lineWidth: 1)
-        )
-    }
-
-    private var dotColor: Color {
-        switch locationManager.authorizationStatus {
-        case .authorizedWhenInUse, .authorizedAlways:
-            return locationManager.location != nil ? .green : Theme.gold
-        case .denied, .restricted:
-            return .red
-        default:
-            return Theme.gold
-        }
-    }
-
-    private var statusTitle: String {
-        switch locationManager.authorizationStatus {
-        case .authorizedWhenInUse, .authorizedAlways:
-            return locationManager.location != nil ? "Location Active" : "Getting location…"
-        case .denied:
-            return "Location Disabled"
-        case .restricted:
-            return "Location Restricted"
-        default:
-            return "Location Permission Needed"
-        }
-    }
-}
-
-// MARK: - Sub-components
-
 struct SectionHeader: View {
     let title: String
     var body: some View {
@@ -333,167 +542,11 @@ struct SectionHeader: View {
     }
 }
 
-struct RatingDeltaChip: View {
-    let delta: Int
+private struct GoldDivider: View {
     var body: some View {
-        let up = delta >= 0
-        HStack(spacing: 6) {
-            Image(systemName: up ? "arrow.up" : "arrow.down")
-            Text("\(up ? "+" : "")\(delta)")
-        }
-        .font(.system(size: 13, weight: .semibold))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Theme.gold.opacity(0.14))
-        .foregroundStyle(up ? Theme.purple : .red)
-        .clipShape(Capsule())
-    }
-}
-
-struct FeaturedMatchCard: View {
-    let player: NearbyPlayer
-    let myRating: Int
-    let onChallenge: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(player.display_name)
-                        .font(.system(size: 20, weight: .semibold))
-                    Text("Rating \(player.rating)")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Theme.sub)
-                    Text(String(format: "%.1f mi away", player.distance_miles))
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.sub)
-                }
-                Spacer()
-                WinChancePill(chance: player.winProbability(myRating: myRating))
-            }
-
-            Button(action: onChallenge) {
-                Text("Challenge")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(Color.white)
-                    .background(Theme.purple)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Theme.card)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
-                )
-        )
-        .shadow(color: .black.opacity(0.06), radius: 10, x: 0, y: 6)
-    }
-}
-
-struct CompactPlayerRow: View {
-    let player: NearbyPlayer
-    let myRating: Int
-    let onChallenge: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(player.display_name)
-                    .font(.system(size: 16, weight: .semibold))
-                Text(String(format: "Rating %d • %.1f mi", player.rating, player.distance_miles))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.sub)
-            }
-            Spacer()
-            Button(action: onChallenge) {
-                Text("Challenge")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .foregroundStyle(Theme.purple)
-                    .background(Theme.purple.opacity(0.10))
-                    .clipShape(Capsule())
-            }
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Theme.card)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
-        )
-    }
-}
-
-struct WinChancePill: View {
-    let chance: Double
-    var body: some View {
-        Text("\(Int(chance * 100))%")
-            .font(.system(size: 13, weight: .semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Theme.gold.opacity(0.14))
-            .foregroundStyle(Theme.text)
-            .clipShape(Capsule())
-    }
-}
-
-// MARK: - Nearest Player Banner (outside 25-mile fallback)
-
-struct NearestPlayerBanner: View {
-    let player: NearbyPlayer
-    let myRating: Int
-    let onChallenge: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: "location.circle")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
-                Text(String(format: "%.0f mi away — outside your local area", player.distance_miles))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.sub)
-            }
-
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(player.display_name)
-                        .font(.system(size: 20, weight: .semibold))
-                    Text("Rating \(player.rating)")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Theme.sub)
-                }
-                Spacer()
-                WinChancePill(chance: player.winProbability(myRating: myRating))
-            }
-
-            Button(action: onChallenge) {
-                Text("Challenge")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(Color.white)
-                    .background(Theme.purple)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Theme.card)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Theme.sub.opacity(0.15), lineWidth: 1)
-                )
-        )
+        Rectangle()
+            .fill(Theme.gold.opacity(0.45))
+            .frame(width: 1, height: 44)
     }
 }
 

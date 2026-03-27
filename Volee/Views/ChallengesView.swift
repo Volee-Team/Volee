@@ -11,114 +11,201 @@ struct ChallengesView: View {
     @ObservedObject var auth: AuthViewModel
 
     @State private var challenges: [Challenge] = []
+    @State private var matches: [UUID: Match] = [:]  // challenge_id → Match
     @State private var profiles: [UUID: String] = [:]
     @State private var isLoading = false
     @State private var loadError: String?
+    @State private var selectedTab = 0
 
     private let repo = ChallengeRepository()
     private let profileRepo = ProfileRepository()
+    private let matchRepo = MatchRepository()
 
     private var userId: UUID? { auth.userId }
 
-    private var received: [Challenge] {
-        challenges.filter { $0.to_user == userId }
+    // Current: pending + accepted (not completed, not declined)
+    private var currentChallenges: [Challenge] {
+        challenges.filter { $0.isPending || $0.isAccepted }
     }
 
-    private var sent: [Challenge] {
-        challenges.filter { $0.from_user == userId }
+    // Past: completed + declined
+    private var pastChallenges: [Challenge] {
+        challenges.filter { $0.isCompleted || $0.isDeclined }
     }
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                // Segmented picker
+                Picker("", selection: $selectedTab) {
+                    Text("Current").tag(0)
+                    Text("Past").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
 
-                if isLoading && challenges.isEmpty {
-                    ProgressView("Loading challenges…")
-                        .foregroundStyle(Theme.sub)
-                } else if challenges.isEmpty && loadError == nil {
-                    VStack(spacing: 12) {
-                        Image(systemName: "bolt.slash")
-                            .font(.system(size: 32))
+                ZStack {
+                    Theme.bg.ignoresSafeArea()
+
+                    if isLoading && challenges.isEmpty {
+                        ProgressView("Loading challenges…")
                             .foregroundStyle(Theme.sub)
-                        Text("No challenges yet")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Theme.sub)
-                    }
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-
-                            if let err = loadError {
-                                Text(err)
-                                    .font(.footnote)
-                                    .foregroundStyle(.red)
-                                    .padding(.horizontal)
-                            }
-
-                            if !received.isEmpty {
-                                challengeSection("Received")
-                                ForEach(received) { c in
-                                    NavigationLink {
-                                        ChallengeDetailView(
-                                            challenge: c,
-                                            opponentName: opponentName(for: c),
-                                            isReceived: true,
-                                            onAccept: { Task { await accept(c) } },
-                                            onDecline: { Task { await decline(c) } }
-                                        )
-                                    } label: {
-                                        ChallengeRow(
-                                            challenge: c,
-                                            opponentName: opponentName(for: c),
-                                            isReceived: true,
-                                            onAccept: { Task { await accept(c) } },
-                                            onDecline: { Task { await decline(c) } }
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
+                    } else if selectedTab == 0 && currentChallenges.isEmpty && loadError == nil {
+                        emptyState(icon: "bolt.slash", message: "No active challenges")
+                    } else if selectedTab == 1 && pastChallenges.isEmpty && loadError == nil {
+                        emptyState(icon: "clock", message: "No past challenges yet")
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 12) {
+                                if let err = loadError {
+                                    Text(err)
+                                        .font(.footnote)
+                                        .foregroundStyle(.red)
+                                        .padding(.horizontal)
                                 }
-                            }
 
-                            if !sent.isEmpty {
-                                challengeSection("Sent")
-                                ForEach(sent) { c in
-                                    NavigationLink {
-                                        ChallengeDetailView(
-                                            challenge: c,
-                                            opponentName: opponentName(for: c),
-                                            isReceived: false,
-                                            onAccept: {},
-                                            onDecline: {},
-                                            onCancel: { Task { await cancel(c) } }
-                                        )
-                                    } label: {
-                                        ChallengeRow(
-                                            challenge: c,
-                                            opponentName: opponentName(for: c),
-                                            isReceived: false,
-                                            onAccept: {},
-                                            onDecline: {}
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
+                                if selectedTab == 0 {
+                                    currentTabContent
+                                } else {
+                                    pastTabContent
                                 }
-                            }
 
-                            Spacer(minLength: 24)
+                                Spacer(minLength: 24)
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.top, 8)
                         }
-                        .padding(.horizontal, 18)
-                        .padding(.top, 8)
+                        .refreshable { await loadChallenges() }
                     }
-                    .refreshable { await loadChallenges() }
                 }
             }
+            .background(Theme.bg)
             .navigationTitle("Challenges")
         }
         .task { await loadChallenges() }
     }
 
+    // MARK: - Current Tab
+
+    @ViewBuilder
+    private var currentTabContent: some View {
+        let received = currentChallenges.filter { $0.to_user == userId }
+        let sent = currentChallenges.filter { $0.from_user == userId }
+
+        if !received.isEmpty {
+            challengeSection("Received")
+            ForEach(received) { c in
+                NavigationLink {
+                    ChallengeDetailView(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        isReceived: true,
+                        myUserId: userId,
+                        onAccept: { Task { await accept(c) } },
+                        onDecline: { Task { await decline(c) } },
+                        onReported: { Task { await loadChallenges() } }
+                    )
+                } label: {
+                    ChallengeRow(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        isReceived: true,
+                        onAccept: { Task { await accept(c) } },
+                        onDecline: { Task { await decline(c) } }
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+
+        if !sent.isEmpty {
+            challengeSection("Sent")
+            ForEach(sent) { c in
+                NavigationLink {
+                    ChallengeDetailView(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        isReceived: false,
+                        myUserId: userId,
+                        onAccept: {},
+                        onDecline: {},
+                        onCancel: { Task { await cancel(c) } },
+                        onReported: { Task { await loadChallenges() } }
+                    )
+                } label: {
+                    ChallengeRow(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        isReceived: false,
+                        onAccept: {},
+                        onDecline: {}
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - Past Tab
+
+    @ViewBuilder
+    private var pastTabContent: some View {
+        let completedList = pastChallenges.filter { $0.isCompleted }
+        let declinedList = pastChallenges.filter { $0.isDeclined }
+
+        if !completedList.isEmpty {
+            challengeSection("Completed")
+            ForEach(completedList) { c in
+                NavigationLink {
+                    ChallengeDetailView(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        isReceived: c.to_user == userId,
+                        myUserId: userId,
+                        onAccept: {},
+                        onDecline: {}
+                    )
+                } label: {
+                    CompletedChallengeRow(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        match: matches[c.id],
+                        myUserId: userId
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+
+        if !declinedList.isEmpty {
+            challengeSection("Declined")
+            ForEach(declinedList) { c in
+                ChallengeRow(
+                    challenge: c,
+                    opponentName: opponentName(for: c),
+                    isReceived: c.to_user == userId,
+                    onAccept: {},
+                    onDecline: {}
+                )
+            }
+        }
+    }
+
     // MARK: - Helpers
+
+    private func emptyState(icon: String, message: String) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 32))
+                .foregroundStyle(Theme.sub)
+            Text(message)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.sub)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
 
     private func challengeSection(_ title: String) -> some View {
         Text(title)
@@ -143,12 +230,23 @@ struct ChallengesView: View {
 
         do {
             challenges = try await repo.fetchMyChallenges(userId: uid)
+
+            // Fetch opponent names
             let opponentIds = Set(challenges.map { $0.from_user == uid ? $0.to_user : $0.from_user })
             for id in opponentIds where profiles[id] == nil {
                 if let profile = try? await profileRepo.fetchMyProfile(userId: id) {
                     profiles[id] = profile.display_name
                 }
             }
+
+            // Fetch match results for completed challenges
+            let completedChallenges = challenges.filter { $0.isCompleted }
+            for c in completedChallenges where matches[c.id] == nil {
+                if let match = try? await matchRepo.fetchMatchByChallengeId(c.id) {
+                    matches[c.id] = match
+                }
+            }
+
             loadError = nil
         } catch {
             loadError = error.localizedDescription
@@ -180,6 +278,124 @@ struct ChallengesView: View {
         } catch {
             loadError = error.localizedDescription
         }
+    }
+}
+
+// MARK: - Completed Challenge Row (with ranking changes)
+
+private struct CompletedChallengeRow: View {
+    let challenge: Challenge
+    let opponentName: String
+    let match: Match?
+    let myUserId: UUID?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(opponentName)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+
+                    if let match, let score = match.score {
+                        HStack(spacing: 6) {
+                            if match.winner == myUserId {
+                                Text("Won")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.green)
+                            } else {
+                                Text("Lost")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.red)
+                            }
+                            Text(score)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Theme.sub)
+                        }
+                    } else {
+                        Text(challenge.sport.capitalized)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.sub)
+                    }
+                }
+
+                Spacer()
+
+                // Ranking change
+                if let rankChange = myRankChange {
+                    RankChangeBadge(before: rankChange.before, after: rankChange.after)
+                } else {
+                    StatusBadge(status: challenge.status)
+                }
+            }
+
+            if let date = match?.played_at ?? challenge.scheduled_for {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 11))
+                    Text(date, style: .date)
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.sub)
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Theme.card)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+        )
+    }
+
+    private var myRankChange: (before: Int, after: Int)? {
+        guard let match, let uid = myUserId else { return nil }
+        if uid == match.p1, let before = match.p1_rank_before, let after = match.p1_rank_after {
+            return (before, after)
+        } else if uid == match.p2, let before = match.p2_rank_before, let after = match.p2_rank_after {
+            return (before, after)
+        }
+        return nil
+    }
+}
+
+// MARK: - Rank Change Badge
+
+private struct RankChangeBadge: View {
+    let before: Int
+    let after: Int
+
+    private var improved: Bool { after < before }
+    private var changed: Bool { after != before }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if changed {
+                Image(systemName: improved ? "arrow.up" : "arrow.down")
+                    .font(.system(size: 10, weight: .bold))
+            }
+            Text(ordinal(before) + " → " + ordinal(after))
+                .font(.system(size: 11, weight: .semibold))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .foregroundStyle(improved ? .green : changed ? .red : Theme.sub)
+        .background((improved ? Color.green : changed ? Color.red : Theme.sub).opacity(0.12))
+        .clipShape(Capsule())
+    }
+
+    private func ordinal(_ n: Int) -> String {
+        let ones = n % 10
+        let tens = (n / 10) % 10
+        let suffix: String
+        if tens == 1 { suffix = "th" }
+        else if ones == 1 { suffix = "st" }
+        else if ones == 2 { suffix = "nd" }
+        else if ones == 3 { suffix = "rd" }
+        else { suffix = "th" }
+        return "\(n)\(suffix)"
     }
 }
 
@@ -287,6 +503,7 @@ private struct StatusBadge: View {
         switch status {
         case "accepted": return .green
         case "declined": return .red
+        case "completed": return .blue
         default: return Theme.gold
         }
     }
@@ -295,6 +512,7 @@ private struct StatusBadge: View {
         switch status {
         case "accepted": return .green.opacity(0.12)
         case "declined": return .red.opacity(0.12)
+        case "completed": return .blue.opacity(0.12)
         default: return Theme.gold.opacity(0.14)
         }
     }

@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import PhotosUI
 
 struct MeView: View {
     @ObservedObject var auth: AuthViewModel
@@ -13,15 +14,18 @@ struct MeView: View {
     @State private var profile: Profile?
     @State private var matches: [Match] = []
     @State private var opponentNames: [UUID: String] = [:]
+    @State private var opponentAvatars: [UUID: String?] = [:]
     @State private var ladderPosition: Int?
     @State private var loading = true
     @State private var isEditing = false
     @State private var editName = ""
     @State private var editBio = ""
+    @State private var editAvatarUrl: String?
     @State private var saving = false
 
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
+    private let imageRepo = ImageRepository()
 
     var body: some View {
         NavigationStack {
@@ -35,11 +39,7 @@ struct MeView: View {
 
                             // MARK: Profile Header
                             VStack(spacing: 10) {
-                                Image(systemName: "person.crop.circle.fill")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 80, height: 80)
-                                    .foregroundStyle(Theme.purple.opacity(0.8))
+                                AvatarView(url: profile.avatar_url, size: 80)
 
                                 Text(profile.display_name)
                                     .font(.system(size: 26, weight: .semibold, design: .serif))
@@ -117,11 +117,14 @@ struct MeView: View {
                             } else {
                                 VStack(spacing: 10) {
                                     ForEach(matches.prefix(20)) { match in
-                                        MatchRow(
-                                            match: match,
-                                            myUserId: auth.userId,
-                                            opponentName: opponentName(for: match)
-                                        )
+                                        NavigationLink(value: opponentId(for: match)) {
+                                            MatchRow(
+                                                match: match,
+                                                myUserId: auth.userId,
+                                                opponentName: opponentName(for: match)
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
                                     }
                                 }
                             }
@@ -155,12 +158,16 @@ struct MeView: View {
             }
             .background(Theme.bg)
             .navigationTitle("Profile")
+            .navigationDestination(for: UUID.self) { playerId in
+                PlayerProfileView(playerId: playerId, auth: auth)
+            }
             .toolbar {
                 if profile != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             editName = profile?.display_name ?? ""
                             editBio = profile?.bio ?? ""
+                            editAvatarUrl = profile?.avatar_url
                             isEditing = true
                         } label: {
                             Image(systemName: "pencil")
@@ -174,7 +181,10 @@ struct MeView: View {
                 EditProfileSheet(
                     name: $editName,
                     bio: $editBio,
+                    avatarUrl: $editAvatarUrl,
                     saving: $saving,
+                    userId: auth.userId,
+                    imageRepo: imageRepo,
                     onSave: saveProfile,
                     onCancel: { isEditing = false }
                 )
@@ -200,9 +210,13 @@ struct MeView: View {
         return "\(Int(Double(wins) / Double(total) * 100))%"
     }
 
+    private func opponentId(for match: Match) -> UUID {
+        guard let uid = auth.userId else { return match.p2 }
+        return match.p1 == uid ? match.p2 : match.p1
+    }
+
     private func opponentName(for match: Match) -> String {
-        guard let uid = auth.userId else { return "Unknown" }
-        let oppId = match.p1 == uid ? match.p2 : match.p1
+        let oppId = opponentId(for: match)
         return opponentNames[oppId] ?? "Unknown"
     }
 
@@ -257,7 +271,8 @@ struct MeView: View {
                     sport: profile?.sport ?? "tennis",
                     bio: editBio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         ? nil
-                        : editBio.trimmingCharacters(in: .whitespacesAndNewlines)
+                        : editBio.trimmingCharacters(in: .whitespacesAndNewlines),
+                    avatarUrl: editAvatarUrl
                 )
                 isEditing = false
                 await loadData()
@@ -366,13 +381,49 @@ private struct MeSectionHeader: View {
 private struct EditProfileSheet: View {
     @Binding var name: String
     @Binding var bio: String
+    @Binding var avatarUrl: String?
     @Binding var saving: Bool
+    var userId: UUID?
+    var imageRepo: ImageRepository
     var onSave: () -> Void
     var onCancel: () -> Void
+
+    @State private var selectedPhoto: PhotosPickerItem?
+    @State private var uploadingAvatar = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
+                // Avatar picker
+                PhotosPicker(selection: $selectedPhoto, matching: .images) {
+                    ZStack(alignment: .bottomTrailing) {
+                        AvatarView(url: avatarUrl, size: 80)
+
+                        Image(systemName: "camera.circle.fill")
+                            .font(.system(size: 24))
+                            .foregroundStyle(Theme.purple)
+                            .background(Circle().fill(Theme.card).frame(width: 22, height: 22))
+                    }
+                }
+                .onChange(of: selectedPhoto) { _, newItem in
+                    guard let newItem, let uid = userId else { return }
+                    Task {
+                        uploadingAvatar = true
+                        defer { uploadingAvatar = false }
+                        if let data = try? await newItem.loadTransferable(type: Data.self) {
+                            if let url = try? await imageRepo.uploadAvatar(userId: uid, imageData: data) {
+                                avatarUrl = url
+                            }
+                        }
+                    }
+                }
+
+                if uploadingAvatar {
+                    ProgressView("Uploading photo...")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.sub)
+                }
+
                 VStack(alignment: .leading, spacing: 6) {
                     Text("DISPLAY NAME")
                         .font(.system(size: 11, weight: .semibold))

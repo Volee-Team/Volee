@@ -12,6 +12,7 @@ struct NearbyPlayer: Codable, Identifiable {
     let display_name: String
     let sport: String
     let rating: Int
+    let avatar_url: String?
     let distance_miles: Double
 
     /// Elo win probability vs this player

@@ -36,14 +36,20 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 18) {
 
                     // MARK: Header
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Volee")
-                            .font(.system(size: 30, weight: .bold))
-                            .foregroundStyle(Theme.text)
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Volee")
+                                .font(.system(size: 30, weight: .bold))
+                                .foregroundStyle(Theme.text)
+                            if let profile = myProfile {
+                                Text(profile.display_name)
+                                    .font(.system(size: 20, weight: .medium, design: .serif))
+                                    .foregroundStyle(Theme.sub)
+                            }
+                        }
+                        Spacer()
                         if let profile = myProfile {
-                            Text(profile.display_name)
-                                .font(.system(size: 20, weight: .medium, design: .serif))
-                                .foregroundStyle(Theme.sub)
+                            AvatarView(url: profile.avatar_url, size: 44)
                         }
                     }
                     .padding(.top, 4)
@@ -115,19 +121,25 @@ struct HomeView: View {
 
                         VStack(spacing: 10) {
                             ForEach(nearbyPlayers) { player in
-                                PlayerCard(
-                                    player: player,
-                                    ladderPosition: playerLadderPosition(for: player),
-                                    onChallenge: { challengeTarget = player }
-                                )
+                                NavigationLink(value: player.id) {
+                                    PlayerCard(
+                                        player: player,
+                                        ladderPosition: playerLadderPosition(for: player),
+                                        onChallenge: { challengeTarget = player }
+                                    )
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     } else if let nearest = nearestPlayer {
                         SectionHeader(title: "Nearest Player")
 
-                        NearestPlayerCard(player: nearest) {
-                            challengeTarget = nearest
+                        NavigationLink(value: nearest.id) {
+                            NearestPlayerCard(player: nearest) {
+                                challengeTarget = nearest
+                            }
                         }
+                        .buttonStyle(.plain)
 
                         Text("No players found in your area yet")
                             .font(.system(size: 13))
@@ -146,6 +158,9 @@ struct HomeView: View {
                 .padding(.bottom, 24)
             }
             .background(Theme.bg)
+            .navigationDestination(for: UUID.self) { playerId in
+                PlayerProfileView(playerId: playerId, auth: auth)
+            }
         }
         .task {
             await loadProfile()
@@ -406,12 +421,7 @@ private struct PlayerCard: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            // Avatar placeholder
-            Image(systemName: "person.crop.circle.fill")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 44, height: 44)
-                .foregroundStyle(Theme.purple.opacity(0.5))
+            AvatarView(url: player.avatar_url, size: 44)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(player.display_name)
@@ -419,7 +429,6 @@ private struct PlayerCard: View {
                     .foregroundStyle(Theme.text)
 
                 HStack(spacing: 8) {
-                    // "In your area" tag
                     HStack(spacing: 4) {
                         Image(systemName: "mappin.circle.fill")
                             .font(.system(size: 10))
@@ -470,11 +479,7 @@ private struct NearestPlayerCard: View {
             }
 
             HStack(spacing: 14) {
-                Image(systemName: "person.crop.circle.fill")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 44, height: 44)
-                    .foregroundStyle(Theme.purple.opacity(0.5))
+                AvatarView(url: player.avatar_url, size: 44)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(player.display_name)

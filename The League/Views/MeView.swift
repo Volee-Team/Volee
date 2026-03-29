@@ -204,7 +204,7 @@ private struct StatBox: View {
     }
 }
 
-private struct DetailRow: View {
+struct DetailRow: View {
     let title: String
     let value: String
     

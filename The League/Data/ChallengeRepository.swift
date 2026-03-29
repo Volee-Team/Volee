@@ -65,4 +65,24 @@ struct ChallengeRepository {
             .value
         return res
     }
+    
+    
+    // Update status (Accept/Decline)
+    func updateChallengeStatus(id: UUID, newStatus: String) async throws {
+        try await supabase
+            .from("challenges")
+            .update(["status": newStatus])
+            .eq("id", value: id)
+            .execute()
+    }
+
+    // Cancel a challenge (Delete it)
+    func cancelChallenge(id: UUID) async throws {
+        try await supabase
+            .from("challenges")
+            .delete()
+            .eq("id", value: id)
+            .execute()
+    }
+    
 }

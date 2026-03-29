@@ -13,7 +13,7 @@ enum PlayerTrack: String, CaseIterable {
     
     var description: String {
         switch self {
-        case .recreational: return "I mostly take lessons and want fun matches."
+        case .recreational: return "I mostly want to play socially and hit casually"
         case .tournament: return "I compete regularly and train to win matches."
         }
     }

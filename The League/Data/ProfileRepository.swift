@@ -121,4 +121,16 @@ struct ProfileRepository {
             return opponents
         }
     
+    
+    func fetchProfileById(id: UUID) async throws -> Profile {
+        let profile: Profile = try await supabase
+            .from("profiles")
+            .select()
+            .eq("id", value: id)
+            .single() // Gets just one user
+            .execute()
+            .value
+        return profile
+    }
+    
 }

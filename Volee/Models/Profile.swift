@@ -13,6 +13,7 @@ struct Profile: Codable, Identifiable {
     let sport: String
     let rating: Int
     let bio: String?
+    let avatar_url: String?
     let created_at: Date?
     let updated_at: Date?
 }

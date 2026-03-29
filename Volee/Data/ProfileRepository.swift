@@ -13,6 +13,7 @@ struct ProfileUpsert: Encodable {
     let display_name: String
     let sport: String
     let bio: String?   // optional becomes null automatically
+    let avatar_url: String?
 }
 
 struct ProfileRepository {
@@ -55,17 +56,28 @@ struct ProfileRepository {
         return Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
     }
 
-    func upsertMyProfile(userId: UUID, displayName: String, sport: String, bio: String?) async throws {
+    func upsertMyProfile(userId: UUID, displayName: String, sport: String, bio: String?, avatarUrl: String? = nil) async throws {
         let payload = ProfileUpsert(
             id: userId.uuidString,
             display_name: displayName,
             sport: sport.lowercased(),
-            bio: bio
+            bio: bio,
+            avatar_url: avatarUrl
         )
 
         try await supabase
             .from("profiles")
             .upsert(payload)
             .execute()
+    }
+
+    func searchPlayers(query: String) async throws -> [Profile] {
+        return try await supabase
+            .from("profiles")
+            .select()
+            .ilike("display_name", pattern: "%\(query)%")
+            .limit(20)
+            .execute()
+            .value
     }
 }

@@ -81,20 +81,24 @@ struct LadderView: View {
                             VStack(spacing: 8) {
                                 ForEach(Array(players.enumerated()), id: \.element.id) { index, player in
                                     let rank = index + 1
-                                    LadderRow(
-                                        player: player,
-                                        rank: rank,
-                                        isMe: player.id == userId,
-                                        onChallenge: player.id != userId ? {
-                                            challengeTarget = NearbyPlayer(
-                                                id: player.id,
-                                                display_name: player.display_name,
-                                                sport: player.sport,
-                                                rating: player.rating,
-                                                distance_miles: 0
-                                            )
-                                        } : nil
-                                    )
+                                    NavigationLink(value: player.id) {
+                                        LadderRow(
+                                            player: player,
+                                            rank: rank,
+                                            isMe: player.id == userId,
+                                            onChallenge: player.id != userId ? {
+                                                challengeTarget = NearbyPlayer(
+                                                    id: player.id,
+                                                    display_name: player.display_name,
+                                                    sport: player.sport,
+                                                    rating: player.rating,
+                                                    avatar_url: player.avatar_url,
+                                                    distance_miles: 0
+                                                )
+                                            } : nil
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                             .padding(.horizontal, 18)
@@ -106,6 +110,9 @@ struct LadderView: View {
                 }
             }
             .navigationTitle("Ladder")
+            .navigationDestination(for: UUID.self) { playerId in
+                PlayerProfileView(playerId: playerId, auth: auth)
+            }
         }
         .task { await loadPlayers() }
         .onChange(of: sportFilter) { _, _ in
@@ -221,6 +228,8 @@ private struct LadderRow: View {
                         .frame(width: 32)
                 }
             }
+
+            AvatarView(url: player.avatar_url, size: 36)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.display_name)

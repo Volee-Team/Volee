@@ -103,6 +103,7 @@ struct ChallengesView: View {
                         opponentName: opponentName(for: c),
                         isReceived: true,
                         myUserId: userId,
+                        auth: auth,
                         onAccept: { Task { await accept(c) } },
                         onDecline: { Task { await decline(c) } },
                         onReported: { Task { await loadChallenges() } }
@@ -129,6 +130,7 @@ struct ChallengesView: View {
                         opponentName: opponentName(for: c),
                         isReceived: false,
                         myUserId: userId,
+                        auth: auth,
                         onAccept: {},
                         onDecline: {},
                         onCancel: { Task { await cancel(c) } },
@@ -164,6 +166,7 @@ struct ChallengesView: View {
                         opponentName: opponentName(for: c),
                         isReceived: c.to_user == userId,
                         myUserId: userId,
+                        auth: auth,
                         onAccept: {},
                         onDecline: {}
                     )

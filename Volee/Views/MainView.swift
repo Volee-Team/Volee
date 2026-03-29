@@ -21,6 +21,9 @@ struct MainView: View {
             ChallengesView(auth: auth)
                 .tabItem { Label("Challenges", systemImage: "bolt.fill") }
 
+            SocialView(auth: auth)
+                .tabItem { Label("Social", systemImage: "person.2.fill") }
+
             MeView(auth: auth)
                 .tabItem { Label("Me", systemImage: "person.fill") }
         }

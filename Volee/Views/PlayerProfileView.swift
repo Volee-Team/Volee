@@ -1,0 +1,506 @@
+//
+//  PlayerProfileView.swift
+//  Volee
+//
+//  Created by Claude on 3/27/26.
+//
+
+import SwiftUI
+
+struct PlayerProfileView: View {
+    let playerId: UUID
+    @ObservedObject var auth: AuthViewModel
+
+    @State private var profile: Profile?
+    @State private var matches: [Match] = []
+    @State private var opponentNames: [UUID: String] = [:]
+    @State private var ladderPosition: Int?
+    @State private var loading = true
+    @State private var friendship: Friendship?
+    @State private var friendshipLoading = false
+    @State private var challengeTarget: NearbyPlayer?
+    @State private var showConversation = false
+
+    private let profileRepo = ProfileRepository()
+    private let matchRepo = MatchRepository()
+    private let friendshipRepo = FriendshipRepository()
+
+    private var isMe: Bool { playerId == auth.userId }
+
+    var body: some View {
+        Group {
+            if loading {
+                ProgressView("Loading profile...")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let profile {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+
+                        // MARK: Profile Header
+                        VStack(spacing: 10) {
+                            AvatarView(url: profile.avatar_url, size: 80)
+
+                            Text(profile.display_name)
+                                .font(.system(size: 26, weight: .semibold, design: .serif))
+                                .foregroundStyle(Theme.text)
+
+                            if let bio = profile.bio, !bio.isEmpty {
+                                Text(bio)
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(Theme.sub)
+                                    .multilineTextAlignment(.center)
+                            }
+
+                            if let date = profile.created_at {
+                                Text("Member since \(date, format: .dateTime.month(.wide).year())")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(Theme.sub.opacity(0.6))
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
+
+                        // MARK: Action Buttons
+                        if !isMe {
+                            actionButtons
+                        }
+
+                        // Gold divider
+                        Rectangle()
+                            .fill(Theme.gold.opacity(0.55))
+                            .frame(height: 1)
+                            .padding(.vertical, 2)
+
+                        // MARK: Stats Card
+                        VStack(spacing: 14) {
+                            HStack(spacing: 0) {
+                                StatColumn(value: "\(wins)", label: "WINS")
+                                GoldDivider()
+                                StatColumn(value: "\(losses)", label: "LOSSES")
+                                GoldDivider()
+                                StatColumn(value: winRate, label: "WIN RATE")
+                            }
+
+                            Rectangle()
+                                .fill(Theme.gold.opacity(0.2))
+                                .frame(height: 1)
+
+                            if let pos = ladderPosition {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "trophy.fill")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(Theme.gold)
+                                    Text("\(ordinal(pos)) on the Ladder")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(Theme.text)
+                                }
+                            }
+                        }
+                        .padding(16)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+                        )
+
+                        // MARK: Match History
+                        ProfileSectionHeader(title: "Recent Matches")
+
+                        if matches.isEmpty {
+                            Text("No matches played yet")
+                                .font(.system(size: 15))
+                                .foregroundStyle(Theme.sub.opacity(0.5))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 24)
+                        } else {
+                            VStack(spacing: 10) {
+                                ForEach(matches.prefix(20)) { match in
+                                    ProfileMatchRow(
+                                        match: match,
+                                        playerId: playerId,
+                                        opponentName: opponentName(for: match)
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(minLength: 32)
+                    }
+                    .padding(.horizontal, 18)
+                }
+            } else {
+                VStack(spacing: 12) {
+                    Text("Could not load profile")
+                        .foregroundStyle(Theme.sub)
+                    Button("Retry") { Task { await loadData() } }
+                        .foregroundStyle(Theme.purple)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(Theme.bg)
+        .navigationTitle(profile?.display_name ?? "Profile")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await loadData() }
+        .sheet(item: $challengeTarget) { player in
+            if let uid = auth.userId {
+                SendChallengeView(player: player, myUserId: uid) {
+                    // challenge sent
+                }
+            }
+        }
+        .navigationDestination(for: UUID.self) { id in
+            PlayerProfileView(playerId: id, auth: auth)
+        }
+    }
+
+    // MARK: - Action Buttons
+
+    @ViewBuilder
+    private var actionButtons: some View {
+        VStack(spacing: 10) {
+            // Challenge + Message row
+            HStack(spacing: 10) {
+                Button {
+                    guard let profile else { return }
+                    challengeTarget = NearbyPlayer(
+                        id: profile.id,
+                        display_name: profile.display_name,
+                        sport: profile.sport,
+                        rating: profile.rating,
+                        avatar_url: profile.avatar_url,
+                        distance_miles: 0
+                    )
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 13))
+                        Text("Challenge")
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .foregroundStyle(.white)
+                    .background(Theme.purple)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+
+                NavigationLink {
+                    if let uid = auth.userId {
+                        ConversationView(
+                            myUserId: uid,
+                            partnerId: playerId,
+                            partnerName: profile?.display_name ?? "Player",
+                            partnerAvatarUrl: profile?.avatar_url,
+                            auth: auth
+                        )
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bubble.left.fill")
+                            .font(.system(size: 13))
+                        Text("Message")
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .foregroundStyle(Theme.purple)
+                    .background(Theme.purple.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+
+            // Friend button
+            friendButton
+        }
+    }
+
+    @ViewBuilder
+    private var friendButton: some View {
+        if friendshipLoading {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+        } else if let friendship {
+            if friendship.isAccepted {
+                Button {
+                    Task { await removeFriend(friendship) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.badge.minus")
+                            .font(.system(size: 13))
+                        Text("Remove Friend")
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .foregroundStyle(.red)
+                    .background(.red.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            } else if friendship.isPending {
+                if friendship.user_id == auth.userId {
+                    // We sent the request
+                    Text("Friend Request Pending")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .foregroundStyle(Theme.sub)
+                        .background(Theme.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
+                        )
+                } else {
+                    // They sent the request — show accept
+                    HStack(spacing: 10) {
+                        Button {
+                            Task { await acceptFriend(friendship) }
+                        } label: {
+                            Text("Accept Friend Request")
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .foregroundStyle(.white)
+                                .background(Theme.purple)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+
+                        Button {
+                            Task { await declineFriend(friendship) }
+                        } label: {
+                            Text("Decline")
+                                .font(.system(size: 14, weight: .semibold))
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 12)
+                                .foregroundStyle(Theme.text)
+                                .background(Theme.bg)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
+                                )
+                        }
+                    }
+                }
+            }
+        } else {
+            Button {
+                Task { await sendFriendRequest() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "person.badge.plus")
+                        .font(.system(size: 13))
+                    Text("Add Friend")
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .foregroundStyle(Theme.text)
+                .background(Theme.bg)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
+                )
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private var wins: Int {
+        matches.filter { $0.winner == playerId }.count
+    }
+
+    private var losses: Int {
+        matches.filter { $0.winner != playerId }.count
+    }
+
+    private var winRate: String {
+        let total = wins + losses
+        guard total > 0 else { return "--" }
+        return "\(Int(Double(wins) / Double(total) * 100))%"
+    }
+
+    private func opponentName(for match: Match) -> String {
+        let oppId = match.p1 == playerId ? match.p2 : match.p1
+        return opponentNames[oppId] ?? "Unknown"
+    }
+
+    private func ordinal(_ n: Int) -> String {
+        let ones = n % 10
+        let tens = (n / 10) % 10
+        let suffix: String
+        if tens == 1 { suffix = "th" }
+        else if ones == 1 { suffix = "st" }
+        else if ones == 2 { suffix = "nd" }
+        else if ones == 3 { suffix = "rd" }
+        else { suffix = "th" }
+        return "\(n)\(suffix)"
+    }
+
+    // MARK: - Data Loading
+
+    private func loadData() async {
+        do {
+            let p = try await profileRepo.fetchMyProfile(userId: playerId)
+            let m = try await matchRepo.fetchMyMatches(userId: playerId)
+
+            let oppIds = Set(m.map { $0.p1 == playerId ? $0.p2 : $0.p1 })
+            let profiles = try await profileRepo.fetchProfiles(ids: Array(oppIds))
+
+            let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
+            let pos = ranked.firstIndex(where: { $0.id == playerId }).map { $0 + 1 }
+
+            profile = p
+            matches = m
+            opponentNames = profiles.mapValues { $0.display_name }
+            ladderPosition = pos
+        } catch {
+            print("PlayerProfileView load error: \(error)")
+        }
+        loading = false
+
+        // Load friendship status
+        if !isMe, let uid = auth.userId {
+            friendshipLoading = true
+            friendship = try? await friendshipRepo.fetchFriendship(userId: uid, otherId: playerId)
+            friendshipLoading = false
+        }
+    }
+
+    // MARK: - Friend Actions
+
+    private func sendFriendRequest() async {
+        guard let uid = auth.userId else { return }
+        friendshipLoading = true
+        do {
+            try await friendshipRepo.sendFriendRequest(fromUser: uid, toUser: playerId)
+            friendship = try? await friendshipRepo.fetchFriendship(userId: uid, otherId: playerId)
+        } catch {
+            print("Send friend request error: \(error)")
+        }
+        friendshipLoading = false
+    }
+
+    private func acceptFriend(_ f: Friendship) async {
+        friendshipLoading = true
+        do {
+            try await friendshipRepo.acceptFriendRequest(id: f.id)
+            friendship = try? await friendshipRepo.fetchFriendship(userId: auth.userId!, otherId: playerId)
+        } catch {
+            print("Accept friend error: \(error)")
+        }
+        friendshipLoading = false
+    }
+
+    private func declineFriend(_ f: Friendship) async {
+        friendshipLoading = true
+        do {
+            try await friendshipRepo.declineFriendRequest(id: f.id)
+            friendship = nil
+        } catch {
+            print("Decline friend error: \(error)")
+        }
+        friendshipLoading = false
+    }
+
+    private func removeFriend(_ f: Friendship) async {
+        friendshipLoading = true
+        do {
+            try await friendshipRepo.removeFriend(id: f.id)
+            friendship = nil
+        } catch {
+            print("Remove friend error: \(error)")
+        }
+        friendshipLoading = false
+    }
+}
+
+// MARK: - Supporting Views
+
+private struct StatColumn: View {
+    let value: String
+    let label: String
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(value)
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(Theme.text)
+            Text(label)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .tracking(1.2)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct GoldDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Theme.gold.opacity(0.55))
+            .frame(width: 1, height: 36)
+    }
+}
+
+private struct ProfileSectionHeader: View {
+    let title: String
+    var body: some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Theme.sub)
+            .textCase(.uppercase)
+            .tracking(1.2)
+    }
+}
+
+private struct ProfileMatchRow: View {
+    let match: Match
+    let playerId: UUID
+    let opponentName: String
+
+    private var isWin: Bool { match.winner == playerId }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(isWin ? "W" : "L")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(isWin ? .green : .red)
+                .frame(width: 28, height: 28)
+                .background((isWin ? Color.green : Color.red).opacity(0.12))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("vs \(opponentName)")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.text)
+
+                if let date = match.played_at {
+                    Text(date, format: .dateTime.month(.abbreviated).day().year())
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
+            }
+
+            Spacer()
+
+            if let score = match.score, !score.isEmpty {
+                Text(score)
+                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.text)
+            }
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+        )
+    }
+}

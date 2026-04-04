@@ -8,12 +8,14 @@
 import SwiftUI
 
 enum Theme {
-    // Deep purple + muted gold (tasteful)
-    static let purple = Color(red: 75/255, green: 46/255, blue: 131/255)   // deep royal
-    static let gold   = Color(red: 201/255, green: 162/255, blue: 39/255)  // brushed gold
+    // Mauve + Terracotta (Club / Junior market) — Bold & Dramatic
+    // Richer, more saturated colors for unmistakable terracotta/mauve feel
+    static let purple   = Color(red: 155/255, green: 126/255, blue: 122/255) // #9B7E7A terra mauve
+    static let gold     = Color(red: 198/255, green: 140/255, blue: 115/255) // #C68C73 bold terracotta
+    static let headerBg = Color(red: 155/255, green: 126/255, blue: 122/255) // #9B7E7A rich mauve for headers
 
-    static let bg     = Color(.systemGroupedBackground)
-    static let card   = Color(.systemBackground)
-    static let text   = Color.primary
-    static let sub    = Color.secondary
+    static let bg       = Color(red: 215/255, green: 195/255, blue: 180/255) // #D7C3B4 warm tan/clay background
+    static let card     = Color(red: 251/255, green: 245/255, blue: 242/255) // #FBF5F2 soft warm white
+    static let text     = Color.primary
+    static let sub      = Color.secondary
 }

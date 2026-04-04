@@ -12,7 +12,9 @@ struct ProfileUpsert: Encodable {
     let id: String
     let display_name: String
     let sport: String
-    let bio: String?   // optional becomes null automatically
+    let rating: Int        // V-Rating (100–700)
+    let tier: Int          // Volee Tier 1–6
+    let bio: String?
     let avatar_url: String?
 }
 
@@ -56,11 +58,13 @@ struct ProfileRepository {
         return Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
     }
 
-    func upsertMyProfile(userId: UUID, displayName: String, sport: String, bio: String?, avatarUrl: String? = nil) async throws {
+    func upsertMyProfile(userId: UUID, displayName: String, sport: String, bio: String?, avatarUrl: String? = nil, tier: Int = 1, vRating: Int = 100) async throws {
         let payload = ProfileUpsert(
             id: userId.uuidString,
             display_name: displayName,
             sport: sport.lowercased(),
+            rating: vRating,
+            tier: tier,
             bio: bio,
             avatar_url: avatarUrl
         )

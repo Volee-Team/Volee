@@ -2,7 +2,7 @@
 //  LocationPickerView.swift
 //  Volee
 //
-//  Created by Claude on 3/24/26.
+//  Created by Alex Epstein on 3/24/26.
 //
 
 import SwiftUI

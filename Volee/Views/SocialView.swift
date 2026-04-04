@@ -2,7 +2,7 @@
 //  SocialView.swift
 //  Volee
 //
-//  Created by Claude on 3/27/26.
+//  Created by Alex on 3/27/26.
 //
 
 import SwiftUI

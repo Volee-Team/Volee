@@ -2,7 +2,7 @@
 //  PlayerProfileView.swift
 //  Volee
 //
-//  Created by Claude on 3/27/26.
+//  Created by Alex on 3/27/26.
 //
 
 import SwiftUI
@@ -38,7 +38,7 @@ struct PlayerProfileView: View {
 
                         // MARK: Profile Header
                         VStack(spacing: 10) {
-                            AvatarView(url: profile.avatar_url, size: 80)
+                            AvatarView(url: profile.avatar_url, size: 80, name: profile.display_name)
 
                             Text(profile.display_name)
                                 .font(.system(size: 26, weight: .semibold, design: .serif))

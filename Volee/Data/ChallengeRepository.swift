@@ -22,6 +22,17 @@ struct ChallengeRepository {
         let location_lng: Double?
     }
 
+    private struct CounterOfferUpdate: Encodable, Sendable {
+        let status: String
+        let counter_offer_date: Date
+        let counter_offer_message: String?
+    }
+
+    private struct AcceptCounterUpdate: Encodable, Sendable {
+        let status: String
+        let scheduled_for: Date
+    }
+
     func sendChallenge(
         fromUser: UUID,
         toUser: UUID,
@@ -79,6 +90,32 @@ struct ChallengeRepository {
         try await supabase
             .from("challenges")
             .delete()
+            .eq("id", value: id.uuidString)
+            .execute()
+    }
+
+    /// Sends a counter offer — updates the challenge status to "counter_offered"
+    /// and sets the proposed new date and optional message.
+    func counterOfferChallenge(id: UUID, newDate: Date, message: String?) async throws {
+        let payload = CounterOfferUpdate(
+            status: "counter_offered",
+            counter_offer_date: newDate,
+            counter_offer_message: message
+        )
+        try await supabase
+            .from("challenges")
+            .update(payload)
+            .eq("id", value: id.uuidString)
+            .execute()
+    }
+
+    /// The original challenger accepts the counter offer (updates status to accepted
+    /// and moves the counter_offer_date into scheduled_for).
+    func acceptCounterOffer(id: UUID, counterDate: Date) async throws {
+        let payload = AcceptCounterUpdate(status: "accepted", scheduled_for: counterDate)
+        try await supabase
+            .from("challenges")
+            .update(payload)
             .eq("id", value: id.uuidString)
             .execute()
     }

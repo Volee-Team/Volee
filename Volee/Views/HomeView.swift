@@ -35,24 +35,27 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
 
-                    // MARK: Header
+                    // MARK: Header — Rich mauve background
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Volee")
                                 .font(.system(size: 30, weight: .bold))
-                                .foregroundStyle(Theme.text)
+                                .foregroundStyle(.white)
                             if let profile = myProfile {
                                 Text(profile.display_name)
                                     .font(.system(size: 20, weight: .medium, design: .serif))
-                                    .foregroundStyle(Theme.sub)
+                                    .foregroundStyle(.white.opacity(0.75))
                             }
                         }
                         Spacer()
                         if let profile = myProfile {
-                            AvatarView(url: profile.avatar_url, size: 44)
+                            AvatarView(url: profile.avatar_url, size: 44, name: profile.display_name)
                         }
                     }
-                    .padding(.top, 4)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 14)
+                    .background(Theme.headerBg)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                     // MARK: Error
                     if let err = loadError {
@@ -298,44 +301,44 @@ private struct RankRecordCard: View {
                 if let pos = ladderPosition {
                     Text(ordinal(pos))
                         .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(Theme.gold)
+                        .foregroundStyle(.white)
                 } else {
                     Text("--")
                         .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(Theme.sub)
+                        .foregroundStyle(.white.opacity(0.6))
                 }
                 Text("RANK")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.sub)
+                    .foregroundStyle(.white.opacity(0.7))
                     .tracking(1.2)
                 if totalPlayers > 0 {
                     Text("of \(totalPlayers)")
                         .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub.opacity(0.6))
+                        .foregroundStyle(.white.opacity(0.5))
                 }
             }
             .frame(maxWidth: .infinity)
 
-            GoldDivider()
+            GoldDivider(color: .white)
 
             // Record
             VStack(spacing: 4) {
                 Text("\(wins)-\(losses)")
                     .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(Theme.text)
+                    .foregroundStyle(.white)
                 Text("RECORD")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.sub)
+                    .foregroundStyle(.white.opacity(0.7))
                     .tracking(1.2)
                 if wins + losses > 0 {
                     Text("\(Int(Double(wins) / Double(wins + losses) * 100))% win")
                         .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub.opacity(0.6))
+                        .foregroundStyle(.white.opacity(0.5))
                 }
             }
             .frame(maxWidth: .infinity)
 
-            GoldDivider()
+            GoldDivider(color: .white)
 
             // Streak
             VStack(spacing: 4) {
@@ -346,26 +349,22 @@ private struct RankRecordCard: View {
                 } else {
                     Text("--")
                         .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(Theme.sub)
+                        .foregroundStyle(.white.opacity(0.6))
                 }
                 Text("STREAK")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.sub)
+                    .foregroundStyle(.white.opacity(0.7))
                     .tracking(1.2)
                 Text(streak.count > 0 ? (streak.isWin ? "on fire" : "bounce back") : "play a match")
                     .font(.system(size: 11))
-                    .foregroundStyle(Theme.sub.opacity(0.6))
+                    .foregroundStyle(.white.opacity(0.5))
             }
             .frame(maxWidth: .infinity)
         }
         .padding(.vertical, 18)
         .padding(.horizontal, 8)
-        .background(Theme.card)
+        .background(Theme.purple)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
-        )
     }
 
     private func ordinal(_ n: Int) -> String {
@@ -421,7 +420,7 @@ private struct PlayerCard: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            AvatarView(url: player.avatar_url, size: 44)
+            AvatarView(url: player.avatar_url, size: 44, name: player.display_name)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(player.display_name)
@@ -479,7 +478,7 @@ private struct NearestPlayerCard: View {
             }
 
             HStack(spacing: 14) {
-                AvatarView(url: player.avatar_url, size: 44)
+                AvatarView(url: player.avatar_url, size: 44, name: player.display_name)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(player.display_name)
@@ -548,9 +547,10 @@ struct SectionHeader: View {
 }
 
 private struct GoldDivider: View {
+    var color: Color = Theme.gold
     var body: some View {
         Rectangle()
-            .fill(Theme.gold.opacity(0.45))
+            .fill(color.opacity(0.45))
             .frame(width: 1, height: 44)
     }
 }

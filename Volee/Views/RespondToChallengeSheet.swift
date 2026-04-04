@@ -1,0 +1,318 @@
+//
+//  RespondToChallengeSheet.swift
+//  Volee
+//
+//  Created by Alex on 4/3/26.
+//
+
+import SwiftUI
+
+/// Sheet shown when responding to a received challenge.
+/// Lets the player accept with a quick note, decline with a note, or propose a new time.
+struct RespondToChallengeSheet: View {
+    let challenge: Challenge
+    let opponentName: String
+    var onResponded: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var mode: ResponseMode = .accept
+    @State private var selectedPreset: String? = nil
+    @State private var customMessage = ""
+    @State private var counterDate = Date().addingTimeInterval(86400) // tomorrow
+    @State private var counterMessage = ""
+    @State private var isSubmitting = false
+    @State private var submitError: String? = nil
+
+    enum ResponseMode: String, CaseIterable {
+        case accept  = "Accept"
+        case decline = "Decline"
+        case counter = "Counter"
+
+        var label: String { rawValue }
+    }
+
+    private let repo = ChallengeRepository()
+
+    // MARK: - Preset Messages
+
+    private let acceptPresets = [
+        "Let's do it! See you on the court.",
+        "Excited to play, looking forward to it!",
+        "Sounds great, game on!"
+    ]
+
+    private let declinePresets = [
+        "Thanks, but I can't make that time work.",
+        "Sorry, unavailable right now. Maybe another time?",
+        "That date doesn't work for me, but let's find another."
+    ]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 24) {
+
+                    // Header
+                    VStack(spacing: 6) {
+                        Text("Respond to \(opponentName)")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                        Text(challenge.sport.capitalized + " challenge")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+
+                    // Mode picker
+                    HStack(spacing: 0) {
+                        ForEach(ResponseMode.allCases, id: \.self) { m in
+                            Button {
+                                withAnimation(.spring(duration: 0.25)) {
+                                    mode = m
+                                    selectedPreset = nil
+                                    customMessage = ""
+                                }
+                            } label: {
+                                Text(m.label)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .foregroundStyle(mode == m ? .white : Theme.text)
+                                    .background(mode == m ? modeColor(m) : Color.clear)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+                    }
+                    .padding(4)
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                    )
+
+                    // Content
+                    switch mode {
+                    case .accept:
+                        presetSection(
+                            title: "Add a quick note",
+                            presets: acceptPresets,
+                            customPlaceholder: "Something else..."
+                        )
+                    case .decline:
+                        presetSection(
+                            title: "Let them know why",
+                            presets: declinePresets,
+                            customPlaceholder: "Add a note..."
+                        )
+                    case .counter:
+                        counterSection
+                    }
+
+                    // Error
+                    if let err = submitError {
+                        Text(err)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    // Submit button
+                    Button(action: submit) {
+                        Group {
+                            if isSubmitting {
+                                ProgressView().tint(.white)
+                            } else {
+                                Text(buttonLabel)
+                                    .font(.system(size: 16, weight: .semibold))
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .foregroundStyle(.white)
+                        .background(modeColor(mode))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .disabled(isSubmitting || (mode == .counter && counterDate < Date()))
+
+                    Spacer(minLength: 20)
+                }
+                .padding(20)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle("Respond")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(Theme.sub)
+                }
+            }
+        }
+    }
+
+    // MARK: - Preset Section
+
+    private func presetSection(title: String, presets: [String], customPlaceholder: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title.uppercased())
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .tracking(1.2)
+
+            VStack(spacing: 10) {
+                ForEach(presets, id: \.self) { preset in
+                    Button {
+                        withAnimation(.spring(duration: 0.2)) {
+                            selectedPreset = selectedPreset == preset ? nil : preset
+                            if selectedPreset != nil { customMessage = "" }
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: selectedPreset == preset
+                                  ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 20))
+                                .foregroundStyle(selectedPreset == preset
+                                                 ? modeColor(mode) : Theme.sub.opacity(0.4))
+
+                            Text(preset)
+                                .font(.system(size: 15))
+                                .foregroundStyle(Theme.text)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .padding(14)
+                        .background(selectedPreset == preset
+                                    ? modeColor(mode).opacity(0.08) : Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(selectedPreset == preset
+                                        ? modeColor(mode).opacity(0.35) : Theme.gold.opacity(0.15),
+                                        lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Custom message
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("OR WRITE YOUR OWN")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.sub.opacity(0.6))
+                        .tracking(1)
+
+                    TextField(customPlaceholder, text: $customMessage, axis: .vertical)
+                        .font(.system(size: 15))
+                        .lineLimit(2...4)
+                        .padding(12)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(customMessage.isEmpty
+                                        ? Theme.gold.opacity(0.15) : modeColor(mode).opacity(0.35),
+                                        lineWidth: 1)
+                        )
+                        .onChange(of: customMessage) { _, newValue in
+                            if !newValue.isEmpty { selectedPreset = nil }
+                        }
+                }
+            }
+        }
+    }
+
+    // MARK: - Counter Section
+
+    private var counterSection: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("PROPOSE A NEW TIME")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+
+                DatePicker(
+                    "",
+                    selection: $counterDate,
+                    in: Date()...,
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+                .datePickerStyle(.graphical)
+                .tint(Theme.gold)
+                .padding(12)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("ADD A NOTE")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+
+                TextField("Optional message to \(opponentName)...", text: $counterMessage, axis: .vertical)
+                    .font(.system(size: 15))
+                    .lineLimit(2...4)
+                    .padding(12)
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.gold.opacity(0.15), lineWidth: 1)
+                    )
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private var buttonLabel: String {
+        switch mode {
+        case .accept:  return "Accept Challenge"
+        case .decline: return "Decline"
+        case .counter: return "Send Counter Offer"
+        }
+    }
+
+    private func modeColor(_ m: ResponseMode) -> Color {
+        switch m {
+        case .accept:  return Theme.purple
+        case .decline: return Color.red.opacity(0.85)
+        case .counter: return Theme.gold
+        }
+    }
+
+    private func submit() {
+        isSubmitting = true
+        submitError = nil
+        Task {
+            do {
+                switch mode {
+                case .accept:
+                    try await repo.acceptChallenge(id: challenge.id)
+                case .decline:
+                    try await repo.declineChallenge(id: challenge.id)
+                case .counter:
+                    let msg = counterMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+                    try await repo.counterOfferChallenge(
+                        id: challenge.id,
+                        newDate: counterDate,
+                        message: msg.isEmpty ? nil : msg
+                    )
+                }
+                onResponded()
+                dismiss()
+            } catch {
+                print("RespondToChallengeSheet error:", error)
+                submitError = error.localizedDescription
+            }
+            isSubmitting = false
+        }
+    }
+}

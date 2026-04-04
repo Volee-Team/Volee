@@ -77,16 +77,24 @@ struct LadderView: View {
                                     .padding(.horizontal, 18)
                             }
 
+                            // Tier eligibility note
+                            if let me = myProfile {
+                                TierEligibilityNote(profile: me)
+                                    .padding(.horizontal, 18)
+                            }
+
                             // Player list
                             VStack(spacing: 8) {
                                 ForEach(Array(players.enumerated()), id: \.element.id) { index, player in
                                     let rank = index + 1
+                                    let eligible = canChallenge(player: player)
                                     NavigationLink(value: player.id) {
                                         LadderRow(
                                             player: player,
                                             rank: rank,
                                             isMe: player.id == userId,
-                                            onChallenge: player.id != userId ? {
+                                            canChallenge: eligible,
+                                            onChallenge: (player.id != userId && eligible) ? {
                                                 challengeTarget = NearbyPlayer(
                                                     id: player.id,
                                                     display_name: player.display_name,
@@ -127,6 +135,34 @@ struct LadderView: View {
         }
     }
 
+    // MARK: - Tier Eligibility Logic
+
+    /// Players can challenge anyone in their own tier.
+    /// If their rating is in the lower 15 of their tier range (e.g. 300-314 for Tier 3),
+    /// they can also challenge the tier below.
+    /// If their rating is in the upper 15 (e.g. 385-399 for Tier 3),
+    /// they can also challenge the tier above.
+    private func canChallenge(player: Profile) -> Bool {
+        guard let me = myProfile, player.id != userId else { return false }
+        return challengeEligible(myTier: me.tier ?? 1, myRating: me.rating,
+                                  theirTier: player.tier ?? 1)
+    }
+
+    private func challengeEligible(myTier: Int, myRating: Int, theirTier: Int) -> Bool {
+        if myTier == theirTier { return true }
+
+        let myTierMin = (myTier - 1) * 100 + 100  // e.g. Tier 3 → 300
+        let myTierMax = myTierMin + 99             // e.g. 399
+
+        // Upper edge: can challenge the tier above
+        if theirTier == myTier + 1 && myRating >= myTierMax - 14 { return true }
+
+        // Lower edge: can challenge the tier below
+        if theirTier == myTier - 1 && myRating <= myTierMin + 14 { return true }
+
+        return false
+    }
+
     private func loadPlayers() async {
         isLoading = true
         defer { isLoading = false }
@@ -135,6 +171,43 @@ struct LadderView: View {
             loadError = nil
         } catch {
             loadError = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Tier Eligibility Note
+
+private struct TierEligibilityNote: View {
+    let profile: Profile
+
+    private var tier: Int { profile.tier ?? 1 }
+    private var tierMin: Int { (tier - 1) * 100 + 100 }
+    private var tierMax: Int { tierMin + 99 }
+
+    private var isNearTop: Bool { profile.rating >= tierMax - 14 }
+    private var isNearBottom: Bool { profile.rating <= tierMin + 14 }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "info.circle")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.purple)
+            Text(noteText)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.sub)
+        }
+        .padding(10)
+        .background(Theme.purple.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var noteText: String {
+        if isNearTop && tier < 6 {
+            return "You're near the top of Tier \(tier). You can challenge Tier \(tier + 1) players."
+        } else if isNearBottom && tier > 1 {
+            return "You're near the bottom of Tier \(tier). You can challenge Tier \(tier - 1) players."
+        } else {
+            return "You can challenge any player in Tier \(tier) (V-Rating \(tierMin)-\(tierMax))."
         }
     }
 }
@@ -148,7 +221,6 @@ private struct MyRankCard: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            // Rank badge
             ZStack {
                 Circle()
                     .fill(Theme.purple)
@@ -187,11 +259,11 @@ private struct MyRankCard: View {
         let suffix: String
         let ones = n % 10
         let tens = (n / 10) % 10
-        if tens == 1 { suffix = "th" }
-        else if ones == 1 { suffix = "st" }
-        else if ones == 2 { suffix = "nd" }
-        else if ones == 3 { suffix = "rd" }
-        else { suffix = "th" }
+        if tens == 1        { suffix = "th" }
+        else if ones == 1   { suffix = "st" }
+        else if ones == 2   { suffix = "nd" }
+        else if ones == 3   { suffix = "rd" }
+        else                { suffix = "th" }
         return "\(n)\(suffix) place"
     }
 
@@ -211,11 +283,11 @@ private struct LadderRow: View {
     let player: Profile
     let rank: Int
     let isMe: Bool
+    let canChallenge: Bool
     let onChallenge: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 12) {
-            // Rank number / medal
             ZStack {
                 if rank <= 3 {
                     Text(medalEmoji)
@@ -229,28 +301,45 @@ private struct LadderRow: View {
                 }
             }
 
-            AvatarView(url: player.avatar_url, size: 36)
+            AvatarView(url: player.avatar_url, size: 36, name: player.display_name)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.display_name)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text(player.sport.capitalized)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.sub)
+                HStack(spacing: 6) {
+                    Text(player.sport.capitalized)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                    if let tier = player.tier {
+                        Text("Tier \(tier)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .foregroundStyle(Theme.purple)
+                            .background(Theme.purple.opacity(0.10))
+                            .clipShape(Capsule())
+                    }
+                }
             }
 
             Spacer()
 
-            if let onChallenge {
-                Button(action: onChallenge) {
-                    Text("Challenge")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .foregroundStyle(Theme.purple)
-                        .background(Theme.purple.opacity(0.10))
-                        .clipShape(Capsule())
+            if !isMe {
+                if let onChallenge {
+                    Button(action: onChallenge) {
+                        Text("Challenge")
+                            .font(.system(size: 13, weight: .semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .foregroundStyle(Theme.purple)
+                            .background(Theme.purple.opacity(0.10))
+                            .clipShape(Capsule())
+                    }
+                } else {
+                    Text("Tier \(player.tier ?? 1)")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.sub.opacity(0.5))
                 }
             }
         }

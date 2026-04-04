@@ -11,7 +11,8 @@ struct Profile: Codable, Identifiable {
     let id: UUID
     let display_name: String
     let sport: String
-    let rating: Int
+    let rating: Int       // V-Rating (100–700)
+    let tier: Int?        // Volee Tier 1–6
     let bio: String?
     let avatar_url: String?
     let created_at: Date?

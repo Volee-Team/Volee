@@ -16,6 +16,10 @@ struct ContentView: View {
     @State private var checking = false
     @State private var checkError: String? = nil
 
+    // Passed from onboarding → profile setup
+    @State private var pendingTier: Int = 1
+    @State private var pendingVRating: Int = 100
+
     private let repo = ProfileRepository()
 
     var body: some View {
@@ -26,12 +30,14 @@ struct ContentView: View {
                 if hasProfile == nil || checking {
                     ProgressView("Checking profile…")
                 } else if needsProfileSetup {
-                    ProfileSetupView(auth: auth) {
+                    ProfileSetupView(auth: auth, tier: pendingTier, vRating: pendingVRating) {
                         needsProfileSetup = false
                         hasProfile = true
                     }
                 } else if hasProfile == false {
-                    OnboardingView(auth: auth) {
+                    OnboardingView(auth: auth) { tier, vRating in
+                        pendingTier = tier
+                        pendingVRating = vRating
                         needsProfileSetup = true
                     }
                 } else {

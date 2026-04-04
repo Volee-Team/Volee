@@ -2,7 +2,7 @@
 //  ConversationView.swift
 //  Volee
 //
-//  Created by Claude on 3/27/26.
+//  Created by Alex Epstein on 3/27/26.
 //
 
 import SwiftUI

@@ -18,9 +18,14 @@ struct ChallengeDetailView: View {
     var onDecline: () -> Void
     var onCancel: (() -> Void)?
     var onReported: (() -> Void)?
+    /// Opens the RespondToChallengeSheet (accept/decline/counter) from the list
+    var onRespond: (() -> Void)?
+    /// Accepts a counter offer (for original challenger)
+    var onAcceptCounter: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var showReportSheet = false
+    @State private var showRespondSheet = false
     @State private var matchResult: Match?
 
     private let matchRepo = MatchRepository()
@@ -159,13 +164,64 @@ struct ChallengeDetailView: View {
 
                 // Action buttons for received pending challenges
                 if isReceived && challenge.isPending {
-                    VStack(spacing: 10) {
+                    Button(action: { showRespondSheet = true }) {
+                        Text("Respond to Challenge")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Theme.purple)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .padding(.top, 8)
+                }
+
+                // Counter offer details + accept/decline for original challenger
+                if !isReceived && challenge.isCounterOffered, let counterDate = challenge.counter_offer_date {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .foregroundStyle(Theme.gold)
+                            Text("Counter offer from \(opponentName)")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                        }
+
+                        HStack(spacing: 8) {
+                            Image(systemName: "calendar")
+                                .foregroundStyle(Theme.purple)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(counterDate, style: .date)
+                                    .font(.system(size: 15, weight: .medium))
+                                Text(counterDate, style: .time)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Theme.sub)
+                            }
+                        }
+
+                        if let msg = challenge.counter_offer_message, !msg.isEmpty {
+                            Text(msg)
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.text.opacity(0.8))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(Theme.gold.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+                    )
+                    .padding(.top, 8)
+
+                    HStack(spacing: 10) {
                         Button(action: {
-                            onAccept()
+                            onAcceptCounter?()
                             dismiss()
                         }) {
-                            Text("Accept Challenge")
-                                .font(.headline)
+                            Text("Accept New Time")
+                                .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
@@ -190,7 +246,6 @@ struct ChallengeDetailView: View {
                                 )
                         }
                     }
-                    .padding(.top, 8)
                 }
 
                 // Cancel button for sender on pending challenges
@@ -323,6 +378,15 @@ struct ChallengeDetailView: View {
                     onReported?()
                     dismiss()
                 }
+            }
+        }
+        .sheet(isPresented: $showRespondSheet) {
+            RespondToChallengeSheet(
+                challenge: challenge,
+                opponentName: opponentName
+            ) {
+                onReported?()
+                dismiss()
             }
         }
     }

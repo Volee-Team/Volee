@@ -10,79 +10,177 @@ import PhotosUI
 
 struct ProfileSetupView: View {
     @ObservedObject var auth: AuthViewModel
+    let tier: Int
+    let vRating: Int
     var onSaved: () -> Void
 
     @State private var displayName = ""
-    @State private var sport = "tennis"
     @State private var bio = ""
     @State private var saving = false
     @State private var error: String?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var avatarUrl: String?
     @State private var uploadingAvatar = false
+    @State private var uploadError: String?
 
     private let repo = ProfileRepository()
     private let imageRepo = ImageRepository()
 
+    private var canSave: Bool {
+        !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !saving && !uploadingAvatar
+    }
+
     var body: some View {
-        Form {
-            Section {
-                HStack {
-                    Spacer()
+        ScrollView {
+            VStack(spacing: 28) {
+
+                // MARK: Header
+                VStack(spacing: 6) {
+                    Text("Almost there!")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Theme.purple)
+                    Text("Set up your public profile")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.sub)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+
+                // MARK: Avatar
+                VStack(spacing: 10) {
                     PhotosPicker(selection: $selectedPhoto, matching: .images) {
                         ZStack(alignment: .bottomTrailing) {
-                            AvatarView(url: avatarUrl, size: 80)
+                            AvatarView(url: avatarUrl, size: 100)
+                                .overlay(
+                                    Circle()
+                                        .stroke(Theme.purple.opacity(0.2), lineWidth: 2)
+                                )
 
-                            Image(systemName: "camera.circle.fill")
-                                .font(.system(size: 24))
-                                .foregroundStyle(Theme.purple)
-                                .background(Circle().fill(Theme.card).frame(width: 22, height: 22))
+                            ZStack {
+                                Circle()
+                                    .fill(Theme.purple)
+                                    .frame(width: 32, height: 32)
+                                Image(systemName: "camera.fill")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(.white)
+                            }
+                            .offset(x: 4, y: 4)
                         }
                     }
                     .onChange(of: selectedPhoto) { _, newItem in
                         guard let newItem, let uid = auth.userId else { return }
                         Task {
                             uploadingAvatar = true
+                            uploadError = nil
                             defer { uploadingAvatar = false }
-                            if let data = try? await newItem.loadTransferable(type: Data.self) {
-                                if let url = try? await imageRepo.uploadAvatar(userId: uid, imageData: data) {
-                                    avatarUrl = url
+                            do {
+                                guard let data = try await newItem.loadTransferable(type: Data.self) else {
+                                    uploadError = "Could not load image data."
+                                    return
                                 }
+                                avatarUrl = try await imageRepo.uploadAvatar(userId: uid, imageData: data)
+                            } catch {
+                                print("ProfileSetupView avatar upload error:", error)
+                                uploadError = error.localizedDescription
                             }
                         }
                     }
-                    Spacer()
-                }
 
-                if uploadingAvatar {
-                    HStack {
-                        Spacer()
-                        ProgressView("Uploading photo...")
+                    if uploadingAvatar {
+                        HStack(spacing: 6) {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                            Text("Uploading photo...")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.sub)
+                        }
+                    } else if let err = uploadError {
+                        Text(err)
                             .font(.system(size: 13))
-                        Spacer()
+                            .foregroundStyle(.red)
+                    } else {
+                        Text(avatarUrl == nil ? "Tap to add a photo" : "Tap to change photo")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.sub)
                     }
                 }
-            }
 
-            Section("Profile") {
-                TextField("Display name", text: $displayName)
-                HStack {
-                    Text("Sport")
-                    Spacer()
-                    Text("Tennis")
-                        .foregroundStyle(Theme.sub)
+                // MARK: Fields
+                VStack(spacing: 16) {
+                    SetupField(label: "YOUR NAME", placeholder: "Display name", text: $displayName)
+
+                    SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about your game…",
+                               text: $bio, multiline: true)
                 }
-                TextField("Bio (optional)", text: $bio, axis: .vertical)
-            }
 
-            Button(saving ? "Saving..." : "Save Profile") {
-                Task { await saveProfile() }
-            }
-            .disabled(saving || uploadingAvatar || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                // MARK: Tier Summary (read-only reminder)
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("YOUR VOLEE TIER")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1.2)
+                        Text("Tier \(tier)")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(Theme.purple)
+                    }
 
-            if let error { Text(error).foregroundStyle(.red) }
+                    Spacer()
+
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text("V-RATING")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1.2)
+                        Text("\(vRating)")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(Theme.gold)
+                    }
+                }
+                .padding(16)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                )
+
+                // MARK: Error
+                if let error {
+                    Text(error)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                }
+
+                // MARK: Save Button
+                Button {
+                    Task { await saveProfile() }
+                } label: {
+                    Group {
+                        if saving {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("Create Profile")
+                                .font(.system(size: 17, weight: .semibold))
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .foregroundStyle(.white)
+                    .background(canSave ? Theme.purple : Theme.purple.opacity(0.4))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .disabled(!canSave)
+
+                Spacer(minLength: 32)
+            }
+            .padding(20)
         }
-        .navigationTitle("Set up")
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationTitle("Set up Profile")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func saveProfile() async {
@@ -93,15 +191,58 @@ struct ProfileSetupView: View {
         do {
             try await repo.upsertMyProfile(
                 userId: uid,
-                displayName: displayName,
-                sport: sport,
+                displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+                sport: "tennis",
                 bio: bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : bio,
-                avatarUrl: avatarUrl
+                avatarUrl: avatarUrl,
+                tier: tier,
+                vRating: vRating
             )
             error = nil
             onSaved()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Shared field component
+
+private struct SetupField: View {
+    let label: String
+    let placeholder: String
+    @Binding var text: String
+    var multiline: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .tracking(1.2)
+
+            if multiline {
+                TextField(placeholder, text: $text, axis: .vertical)
+                    .lineLimit(3...6)
+                    .font(.system(size: 16))
+                    .padding(14)
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                    )
+            } else {
+                TextField(placeholder, text: $text)
+                    .font(.system(size: 16))
+                    .padding(14)
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                    )
+            }
         }
     }
 }

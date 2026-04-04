@@ -14,7 +14,6 @@ struct MeView: View {
     @State private var profile: Profile?
     @State private var matches: [Match] = []
     @State private var opponentNames: [UUID: String] = [:]
-    @State private var opponentAvatars: [UUID: String?] = [:]
     @State private var ladderPosition: Int?
     @State private var loading = true
     @State private var isEditing = false
@@ -37,85 +36,78 @@ struct MeView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
 
-                            // MARK: Profile Header
-                            VStack(spacing: 10) {
-                                AvatarView(url: profile.avatar_url, size: 80)
+                            // MARK: Profile Header Card
+                            VStack(spacing: 0) {
+                                // Mauve top section: avatar + name + tier
+                                VStack(spacing: 12) {
+                                    AvatarView(url: profile.avatar_url, size: 88, name: profile.display_name)
+                                        .overlay(
+                                            Circle()
+                                                .stroke(.white.opacity(0.4), lineWidth: 2)
+                                        )
 
-                                Text(profile.display_name)
-                                    .font(.system(size: 26, weight: .semibold, design: .serif))
-                                    .foregroundStyle(Theme.text)
+                                    VStack(spacing: 4) {
+                                        Text(profile.display_name)
+                                            .font(.system(size: 24, weight: .bold, design: .serif))
+                                            .foregroundStyle(.white)
 
-                                if let bio = profile.bio, !bio.isEmpty {
-                                    Text(bio)
-                                        .font(.system(size: 15))
-                                        .foregroundStyle(Theme.sub)
-                                        .multilineTextAlignment(.center)
-                                } else {
-                                    Text("No bio yet")
-                                        .font(.system(size: 15))
-                                        .foregroundStyle(Theme.sub.opacity(0.5))
-                                        .italic()
-                                }
+                                        if let bio = profile.bio, !bio.isEmpty {
+                                            Text(bio)
+                                                .font(.system(size: 14))
+                                                .foregroundStyle(.white.opacity(0.75))
+                                                .multilineTextAlignment(.center)
+                                        }
+                                    }
 
-                                if let date = profile.created_at {
-                                    Text("Member since \(date, format: .dateTime.month(.wide).year())")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(Theme.sub.opacity(0.6))
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 8)
-
-                            // Gold divider
-                            Rectangle()
-                                .fill(Theme.gold.opacity(0.55))
-                                .frame(height: 1)
-                                .padding(.vertical, 2)
-
-                            // MARK: Stats Card
-                            VStack(spacing: 14) {
-                                HStack(spacing: 0) {
-                                    StatColumn(value: "\(wins)", label: "WINS")
-                                    GoldDivider()
-                                    StatColumn(value: "\(losses)", label: "LOSSES")
-                                    GoldDivider()
-                                    StatColumn(value: winRate, label: "WIN RATE")
-                                }
-
-                                Rectangle()
-                                    .fill(Theme.gold.opacity(0.2))
-                                    .frame(height: 1)
-
-                                if let pos = ladderPosition {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "trophy.fill")
-                                            .font(.system(size: 14))
-                                            .foregroundStyle(Theme.gold)
-                                        Text("\(ordinal(pos)) on the Ladder")
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .foregroundStyle(Theme.text)
+                                    // Tier + V-Rating pills
+                                    HStack(spacing: 10) {
+                                        if let tier = profile.tier {
+                                            TierPill(tier: tier)
+                                        }
+                                        VRatingPill(rating: profile.rating)
                                     }
                                 }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 24)
+                                .padding(.horizontal, 20)
+                                .background(Theme.headerBg)
+
+                                // Stats bar pinned at bottom of header card
+                                HStack(spacing: 0) {
+                                    StatColumn(value: "\(wins)", label: "WINS")
+                                    Divider().frame(height: 32).overlay(Theme.gold.opacity(0.3))
+                                    StatColumn(value: "\(losses)", label: "LOSSES")
+                                    Divider().frame(height: 32).overlay(Theme.gold.opacity(0.3))
+                                    StatColumn(value: winRate, label: "WIN RATE")
+                                    if let pos = ladderPosition {
+                                        Divider().frame(height: 32).overlay(Theme.gold.opacity(0.3))
+                                        StatColumn(value: ordinal(pos), label: "RANK")
+                                    }
+                                }
+                                .padding(.vertical, 14)
+                                .background(Theme.card)
                             }
-                            .padding(16)
-                            .background(Theme.card)
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
-                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 4)
+
+                            // MARK: Member Since
+                            if let date = profile.created_at {
+                                HStack {
+                                    Image(systemName: "calendar")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.sub)
+                                    Text("Member since \(date, format: .dateTime.month(.wide).year())")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(Theme.sub)
+                                }
+                                .padding(.horizontal, 4)
+                            }
 
                             // MARK: Match History
-                            MeSectionHeader(title: "Recent Matches")
+                            if !matches.isEmpty {
+                                MeSectionHeader(title: "Recent Matches")
 
-                            if matches.isEmpty {
-                                Text("No matches played yet")
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(Theme.sub.opacity(0.5))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 24)
-                            } else {
-                                VStack(spacing: 10) {
+                                VStack(spacing: 8) {
                                     ForEach(matches.prefix(20)) { match in
                                         NavigationLink(value: opponentId(for: match)) {
                                             MatchRow(
@@ -127,6 +119,18 @@ struct MeView: View {
                                         .buttonStyle(.plain)
                                     }
                                 }
+                            } else {
+                                VStack(spacing: 10) {
+                                    Image(systemName: "tennis.racket")
+                                        .font(.system(size: 32))
+                                        .foregroundStyle(Theme.sub.opacity(0.4))
+                                    Text("No matches yet — challenge someone!")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(Theme.sub.opacity(0.6))
+                                        .multilineTextAlignment(.center)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 32)
                             }
 
                             // MARK: Sign Out
@@ -139,12 +143,17 @@ struct MeView: View {
                                     .padding(.vertical, 14)
                                     .background(Color.red.opacity(0.1))
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(Color.red.opacity(0.15), lineWidth: 1)
+                                    )
                             }
-                            .padding(.top, 12)
+                            .padding(.top, 8)
 
                             Spacer(minLength: 32)
                         }
                         .padding(.horizontal, 18)
+                        .padding(.top, 8)
                     }
                 } else {
                     VStack(spacing: 12) {
@@ -157,7 +166,8 @@ struct MeView: View {
                 }
             }
             .background(Theme.bg)
-            .navigationTitle("Profile")
+            .navigationTitle("Me")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
             }
@@ -170,7 +180,8 @@ struct MeView: View {
                             editAvatarUrl = profile?.avatar_url
                             isEditing = true
                         } label: {
-                            Image(systemName: "pencil")
+                            Label("Edit", systemImage: "pencil")
+                                .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(Theme.purple)
                         }
                     }
@@ -221,8 +232,7 @@ struct MeView: View {
     }
 
     private func ordinal(_ n: Int) -> String {
-        let ones = n % 10
-        let tens = (n / 10) % 10
+        let ones = n % 10; let tens = (n / 10) % 10
         let suffix: String
         if tens == 1 { suffix = "th" }
         else if ones == 1 { suffix = "st" }
@@ -239,12 +249,8 @@ struct MeView: View {
         do {
             let p = try await profileRepo.fetchMyProfile(userId: uid)
             let m = try await matchRepo.fetchMyMatches(userId: uid)
-
-            // Collect opponent IDs
             let oppIds = Set(m.map { $0.p1 == uid ? $0.p2 : $0.p1 })
             let profiles = try await profileRepo.fetchProfiles(ids: Array(oppIds))
-
-            // Calculate ladder position
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
             let pos = ranked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
 
@@ -270,9 +276,10 @@ struct MeView: View {
                     displayName: name,
                     sport: profile?.sport ?? "tennis",
                     bio: editBio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? nil
-                        : editBio.trimmingCharacters(in: .whitespacesAndNewlines),
-                    avatarUrl: editAvatarUrl
+                        ? nil : editBio.trimmingCharacters(in: .whitespacesAndNewlines),
+                    avatarUrl: editAvatarUrl,
+                    tier: profile?.tier ?? 1,
+                    vRating: profile?.rating ?? 100
                 )
                 isEditing = false
                 await loadData()
@@ -281,6 +288,58 @@ struct MeView: View {
             }
             saving = false
         }
+    }
+}
+
+// MARK: - Tier Pill
+
+private struct TierPill: View {
+    let tier: Int
+
+    private var tierName: String {
+        switch tier {
+        case 1: return "Challenger"
+        case 2: return "Competitor"
+        case 3: return "Advanced"
+        case 4: return "Elite"
+        case 5: return "Performance"
+        case 6: return "National"
+        default: return "Tier \(tier)"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text("Tier \(tier)")
+                .font(.system(size: 11, weight: .bold))
+            Text(tierName)
+                .font(.system(size: 12, weight: .semibold))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.white.opacity(0.2))
+        .clipShape(Capsule())
+    }
+}
+
+// MARK: - V-Rating Pill
+
+private struct VRatingPill: View {
+    let rating: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("V")
+                .font(.system(size: 11, weight: .black))
+            Text("\(rating)")
+                .font(.system(size: 12, weight: .bold))
+        }
+        .foregroundStyle(Theme.headerBg)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Theme.gold)
+        .clipShape(Capsule())
     }
 }
 
@@ -295,11 +354,10 @@ private struct MatchRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            // W/L badge
             Text(isWin ? "W" : "L")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(isWin ? .green : .red)
-                .frame(width: 28, height: 28)
+                .frame(width: 30, height: 30)
                 .background((isWin ? Color.green : Color.red).opacity(0.12))
                 .clipShape(Circle())
 
@@ -322,8 +380,12 @@ private struct MatchRow: View {
                     .font(.system(size: 14, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Theme.text)
             }
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.sub.opacity(0.4))
         }
-        .padding(12)
+        .padding(14)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
@@ -340,26 +402,16 @@ private struct StatColumn: View {
     let label: String
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 3) {
             Text(value)
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Theme.text)
             Text(label)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(Theme.sub)
                 .tracking(1.2)
         }
         .frame(maxWidth: .infinity)
-    }
-}
-
-// MARK: - Gold Divider
-
-private struct GoldDivider: View {
-    var body: some View {
-        Rectangle()
-            .fill(Theme.gold.opacity(0.55))
-            .frame(width: 1, height: 36)
     }
 }
 
@@ -390,97 +442,126 @@ private struct EditProfileSheet: View {
 
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var uploadingAvatar = false
+    @State private var uploadError: String?
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
-                // Avatar picker
-                PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                    ZStack(alignment: .bottomTrailing) {
-                        AvatarView(url: avatarUrl, size: 80)
+            ScrollView {
+                VStack(spacing: 24) {
 
-                        Image(systemName: "camera.circle.fill")
-                            .font(.system(size: 24))
-                            .foregroundStyle(Theme.purple)
-                            .background(Circle().fill(Theme.card).frame(width: 22, height: 22))
-                    }
-                }
-                .onChange(of: selectedPhoto) { _, newItem in
-                    guard let newItem, let uid = userId else { return }
-                    Task {
-                        uploadingAvatar = true
-                        defer { uploadingAvatar = false }
-                        if let data = try? await newItem.loadTransferable(type: Data.self) {
-                            if let url = try? await imageRepo.uploadAvatar(userId: uid, imageData: data) {
-                                avatarUrl = url
+                    // Avatar Picker
+                    VStack(spacing: 8) {
+                        PhotosPicker(selection: $selectedPhoto, matching: .images) {
+                            ZStack(alignment: .bottomTrailing) {
+                                AvatarView(url: avatarUrl, size: 90, name: name)
+                                    .overlay(Circle().stroke(Theme.purple.opacity(0.3), lineWidth: 2))
+
+                                ZStack {
+                                    Circle()
+                                        .fill(Theme.purple)
+                                        .frame(width: 30, height: 30)
+                                    Image(systemName: "camera.fill")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.white)
+                                }
+                                .offset(x: 4, y: 4)
                             }
                         }
-                    }
-                }
+                        .onChange(of: selectedPhoto) { _, newItem in
+                            guard let newItem, let uid = userId else { return }
+                            Task {
+                                uploadingAvatar = true
+                                uploadError = nil
+                                defer { uploadingAvatar = false }
+                                do {
+                                    guard let data = try await newItem.loadTransferable(type: Data.self) else {
+                                        uploadError = "Could not load image data."
+                                        return
+                                    }
+                                    avatarUrl = try await imageRepo.uploadAvatar(userId: uid, imageData: data)
+                                } catch {
+                                    print("MeView avatar upload error:", error)
+                                    uploadError = error.localizedDescription
+                                }
+                            }
+                        }
 
-                if uploadingAvatar {
-                    ProgressView("Uploading photo...")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.sub)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("DISPLAY NAME")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
-                        .tracking(1)
-                    TextField("Your name", text: $name)
-                        .font(.system(size: 17))
-                        .padding(12)
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
-                        )
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("BIO")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
-                        .tracking(1)
-                    TextField("Tell others about yourself...", text: $bio, axis: .vertical)
-                        .font(.system(size: 15))
-                        .lineLimit(4...8)
-                        .padding(12)
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
-                        )
-                }
-
-                Button(action: onSave) {
-                    Group {
-                        if saving {
-                            ProgressView()
-                                .tint(.white)
+                        if uploadingAvatar {
+                            HStack(spacing: 6) {
+                                ProgressView().scaleEffect(0.8)
+                                Text("Uploading...")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.sub)
+                            }
+                        } else if let err = uploadError {
+                            Text(err)
+                                .font(.system(size: 13))
+                                .foregroundStyle(.red)
                         } else {
-                            Text("Save")
-                                .font(.system(size: 16, weight: .semibold))
+                            Text("Tap to change photo")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.sub)
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .foregroundStyle(.white)
-                    .background(name.trimmingCharacters(in: .whitespaces).isEmpty
-                                ? Theme.purple.opacity(0.4)
-                                : Theme.purple)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                }
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || saving)
 
-                Spacer()
+                    // Name Field
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("DISPLAY NAME")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1.2)
+                        TextField("Your name", text: $name)
+                            .font(.system(size: 16))
+                            .padding(14)
+                            .background(Theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                            )
+                    }
+
+                    // Bio Field
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("BIO")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1.2)
+                        TextField("Tell others about your game…", text: $bio, axis: .vertical)
+                            .font(.system(size: 15))
+                            .lineLimit(3...6)
+                            .padding(14)
+                            .background(Theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                            )
+                    }
+
+                    // Save Button
+                    Button(action: onSave) {
+                        Group {
+                            if saving {
+                                ProgressView().tint(.white)
+                            } else {
+                                Text("Save Changes")
+                                    .font(.system(size: 16, weight: .semibold))
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .foregroundStyle(.white)
+                        .background(name.trimmingCharacters(in: .whitespaces).isEmpty
+                                    ? Theme.purple.opacity(0.4) : Theme.purple)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || saving || uploadingAvatar)
+                }
+                .padding(20)
             }
-            .padding(20)
-            .background(Theme.bg)
+            .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Edit Profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

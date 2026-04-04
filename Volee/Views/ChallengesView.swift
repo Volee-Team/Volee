@@ -17,15 +17,18 @@ struct ChallengesView: View {
     @State private var loadError: String?
     @State private var selectedTab = 0
 
+    // Response sheet
+    @State private var respondTarget: Challenge? = nil
+
     private let repo = ChallengeRepository()
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
 
     private var userId: UUID? { auth.userId }
 
-    // Current: pending + accepted (not completed, not declined)
+    // Current: pending, accepted, counter_offered
     private var currentChallenges: [Challenge] {
-        challenges.filter { $0.isPending || $0.isAccepted }
+        challenges.filter { $0.isPending || $0.isAccepted || $0.isCounterOffered }
     }
 
     // Past: completed + declined
@@ -85,14 +88,22 @@ struct ChallengesView: View {
             .navigationTitle("Challenges")
         }
         .task { await loadChallenges() }
+        .sheet(item: $respondTarget) { challenge in
+            RespondToChallengeSheet(
+                challenge: challenge,
+                opponentName: opponentName(for: challenge)
+            ) {
+                Task { await loadChallenges() }
+            }
+        }
     }
 
     // MARK: - Current Tab
 
     @ViewBuilder
     private var currentTabContent: some View {
-        let received = currentChallenges.filter { $0.to_user == userId }
-        let sent = currentChallenges.filter { $0.from_user == userId }
+        let received = currentChallenges.filter { isReceivedChallenge($0) }
+        let sent = currentChallenges.filter { !isReceivedChallenge($0) }
 
         if !received.isEmpty {
             challengeSection("Received")
@@ -106,15 +117,15 @@ struct ChallengesView: View {
                         auth: auth,
                         onAccept: { Task { await accept(c) } },
                         onDecline: { Task { await decline(c) } },
-                        onReported: { Task { await loadChallenges() } }
+                        onReported: { Task { await loadChallenges() } },
+                        onRespond: { respondTarget = c }
                     )
                 } label: {
                     ChallengeRow(
                         challenge: c,
                         opponentName: opponentName(for: c),
                         isReceived: true,
-                        onAccept: { Task { await accept(c) } },
-                        onDecline: { Task { await decline(c) } }
+                        onRespond: { respondTarget = c }
                     )
                 }
                 .buttonStyle(.plain)
@@ -134,15 +145,22 @@ struct ChallengesView: View {
                         onAccept: {},
                         onDecline: {},
                         onCancel: { Task { await cancel(c) } },
-                        onReported: { Task { await loadChallenges() } }
+                        onReported: { Task { await loadChallenges() } },
+                        onAcceptCounter: c.isCounterOffered ? { Task { await acceptCounter(c) } } : nil
                     )
                 } label: {
+                    let acceptCounterAction: (() -> Void)? = c.isCounterOffered
+                        ? { Task<Void, Never> { await acceptCounter(c) } }
+                        : nil
+                    let declineCounterAction: (() -> Void)? = c.isCounterOffered
+                        ? { Task<Void, Never> { await decline(c) } }
+                        : nil
                     ChallengeRow(
                         challenge: c,
                         opponentName: opponentName(for: c),
                         isReceived: false,
-                        onAccept: {},
-                        onDecline: {}
+                        onAcceptCounter: acceptCounterAction,
+                        onDeclineCounter: declineCounterAction
                     )
                 }
                 .buttonStyle(.plain)
@@ -188,15 +206,20 @@ struct ChallengesView: View {
                 ChallengeRow(
                     challenge: c,
                     opponentName: opponentName(for: c),
-                    isReceived: c.to_user == userId,
-                    onAccept: {},
-                    onDecline: {}
+                    isReceived: c.to_user == userId
                 )
             }
         }
     }
 
     // MARK: - Helpers
+
+    /// A challenge is "received" if we are to_user, OR if we are from_user on a counter_offered challenge
+    /// (the receiver sent a counter, so we now need to respond).
+    private func isReceivedChallenge(_ c: Challenge) -> Bool {
+        if c.to_user == userId { return true }
+        return false
+    }
 
     private func emptyState(icon: String, message: String) -> some View {
         VStack(spacing: 12) {
@@ -234,7 +257,6 @@ struct ChallengesView: View {
         do {
             challenges = try await repo.fetchMyChallenges(userId: uid)
 
-            // Fetch opponent names
             let opponentIds = Set(challenges.map { $0.from_user == uid ? $0.to_user : $0.from_user })
             for id in opponentIds where profiles[id] == nil {
                 if let profile = try? await profileRepo.fetchMyProfile(userId: id) {
@@ -242,7 +264,6 @@ struct ChallengesView: View {
                 }
             }
 
-            // Fetch match results for completed challenges
             let completedChallenges = challenges.filter { $0.isCompleted }
             for c in completedChallenges where matches[c.id] == nil {
                 if let match = try? await matchRepo.fetchMatchByChallengeId(c.id) {
@@ -277,6 +298,16 @@ struct ChallengesView: View {
     private func cancel(_ challenge: Challenge) async {
         do {
             try await repo.cancelChallenge(id: challenge.id)
+            await loadChallenges()
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func acceptCounter(_ challenge: Challenge) async {
+        guard let date = challenge.counter_offer_date else { return }
+        do {
+            try await repo.acceptCounterOffer(id: challenge.id, counterDate: date)
             await loadChallenges()
         } catch {
             loadError = error.localizedDescription
@@ -324,7 +355,6 @@ private struct CompletedChallengeRow: View {
 
                 Spacer()
 
-                // Ranking change
                 if let rankChange = myRankChange {
                     RankChangeBadge(before: rankChange.before, after: rankChange.after)
                 } else {
@@ -371,7 +401,7 @@ private struct RankChangeBadge: View {
     let after: Int
 
     private var improved: Bool { after < before }
-    private var changed: Bool { after != before }
+    private var changed: Bool  { after != before }
 
     var body: some View {
         HStack(spacing: 4) {
@@ -393,11 +423,11 @@ private struct RankChangeBadge: View {
         let ones = n % 10
         let tens = (n / 10) % 10
         let suffix: String
-        if tens == 1 { suffix = "th" }
-        else if ones == 1 { suffix = "st" }
-        else if ones == 2 { suffix = "nd" }
-        else if ones == 3 { suffix = "rd" }
-        else { suffix = "th" }
+        if tens == 1        { suffix = "th" }
+        else if ones == 1   { suffix = "st" }
+        else if ones == 2   { suffix = "nd" }
+        else if ones == 3   { suffix = "rd" }
+        else                { suffix = "th" }
         return "\(n)\(suffix)"
     }
 }
@@ -408,8 +438,9 @@ private struct ChallengeRow: View {
     let challenge: Challenge
     let opponentName: String
     let isReceived: Bool
-    let onAccept: () -> Void
-    let onDecline: () -> Void
+    var onRespond: (() -> Void)? = nil
+    var onAcceptCounter: (() -> Void)? = nil
+    var onDeclineCounter: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -447,30 +478,82 @@ private struct ChallengeRow: View {
                 .foregroundStyle(Theme.sub)
             }
 
-            if isReceived && challenge.isPending {
-                HStack(spacing: 10) {
-                    Button(action: onAccept) {
-                        Text("Accept")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .foregroundStyle(.white)
-                            .background(Theme.purple)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+            // Counter offer details
+            if challenge.isCounterOffered, let counterDate = challenge.counter_offer_date {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.gold)
+                        Text("Counter offer proposed")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.gold)
                     }
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 11))
+                        Text(counterDate, style: .date)
+                        Text("at")
+                        Text(counterDate, style: .time)
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.sub)
 
-                    Button(action: onDecline) {
-                        Text("Decline")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .foregroundStyle(Theme.text)
-                            .background(Theme.bg)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                            )
+                    if let msg = challenge.counter_offer_message, !msg.isEmpty {
+                        Text(msg)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.text.opacity(0.75))
+                    }
+                }
+                .padding(10)
+                .background(Theme.gold.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+
+            // Action buttons
+            if isReceived && challenge.isPending, let onRespond {
+                Button(action: onRespond) {
+                    Text("Respond")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .foregroundStyle(.white)
+                        .background(Theme.purple)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Counter offer accept/decline for the original challenger
+            if !isReceived && challenge.isCounterOffered {
+                HStack(spacing: 10) {
+                    if let onAcceptCounter {
+                        Button(action: onAcceptCounter) {
+                            Text("Accept new time")
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .foregroundStyle(.white)
+                                .background(Theme.purple)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if let onDeclineCounter {
+                        Button(action: onDeclineCounter) {
+                            Text("Decline")
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .foregroundStyle(Theme.text)
+                                .background(Theme.bg)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -478,11 +561,12 @@ private struct ChallengeRow: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Theme.card)
+                .fill(challenge.isCounterOffered ? Theme.gold.opacity(0.06) : Theme.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+                .stroke(challenge.isCounterOffered
+                        ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.12), lineWidth: 1)
         )
     }
 }
@@ -493,7 +577,7 @@ private struct StatusBadge: View {
     let status: String
 
     var body: some View {
-        Text(status.capitalized)
+        Text(statusLabel)
             .font(.system(size: 11, weight: .semibold))
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -502,21 +586,30 @@ private struct StatusBadge: View {
             .clipShape(Capsule())
     }
 
+    private var statusLabel: String {
+        switch status {
+        case "counter_offered": return "Counter"
+        default: return status.capitalized
+        }
+    }
+
     private var foregroundColor: Color {
         switch status {
-        case "accepted": return .green
-        case "declined": return .red
-        case "completed": return .blue
-        default: return Theme.gold
+        case "accepted":        return .green
+        case "declined":        return .red
+        case "completed":       return .blue
+        case "counter_offered": return Theme.gold
+        default:                return Theme.gold
         }
     }
 
     private var backgroundColor: Color {
         switch status {
-        case "accepted": return .green.opacity(0.12)
-        case "declined": return .red.opacity(0.12)
-        case "completed": return .blue.opacity(0.12)
-        default: return Theme.gold.opacity(0.14)
+        case "accepted":        return .green.opacity(0.12)
+        case "declined":        return .red.opacity(0.12)
+        case "completed":       return .blue.opacity(0.12)
+        case "counter_offered": return Theme.gold.opacity(0.18)
+        default:                return Theme.gold.opacity(0.14)
         }
     }
 }

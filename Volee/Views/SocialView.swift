@@ -6,9 +6,11 @@
 //
 
 import SwiftUI
+internal import CoreLocation
 
 struct SocialView: View {
     @ObservedObject var auth: AuthViewModel
+    @Environment(LocationManager.self) private var locationManager
 
     @State private var selectedTab = 0
     @State private var friends: [Friendship] = []
@@ -21,18 +23,28 @@ struct SocialView: View {
     @State private var isLoading = false
     @State private var unreadMessageCount = 0
 
+    // Nearby players state
+    @State private var nearbyPlayers: [NearbyPlayer] = []
+    @State private var nearestPlayer: NearbyPlayer?
+    @State private var nearbyLoading = true
+    @State private var hasLoadedNearby = false
+    @State private var challengeTarget: NearbyPlayer?
+
     private let friendshipRepo = FriendshipRepository()
     private let profileRepo = ProfileRepository()
     private let messageRepo = MessageRepository()
+    private let nearbyRepo = NearbyRepository()
+    private let locationRepo = LocationRepository()
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 // Segmented picker
                 Picker("", selection: $selectedTab) {
-                    Text("Friends").tag(0)
-                    Text("Requests").tag(1)
-                    Text("Search").tag(2)
+                    Text("Nearby").tag(0)
+                    Text("Friends").tag(1)
+                    Text("Requests").tag(2)
+                    Text("Search").tag(3)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 18)
@@ -42,14 +54,15 @@ struct SocialView: View {
                 ZStack {
                     Theme.bg.ignoresSafeArea()
 
-                    if isLoading && selectedTab != 2 {
+                    if isLoading && selectedTab != 0 && selectedTab != 3 {
                         ProgressView("Loading...")
                             .foregroundStyle(Theme.sub)
                     } else {
                         switch selectedTab {
-                        case 0: friendsTab
-                        case 1: requestsTab
-                        case 2: searchTab
+                        case 0: nearbyTab
+                        case 1: friendsTab
+                        case 2: requestsTab
+                        case 3: searchTab
                         default: EmptyView()
                         }
                     }
@@ -86,9 +99,129 @@ struct SocialView: View {
                 PlayerProfileView(playerId: playerId, auth: auth)
             }
         }
-        .task { await loadData() }
+        .task {
+            await loadData()
+            // Wait for location, then load nearby
+            for _ in 0..<20 {
+                if locationManager.location != nil { break }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            if locationManager.location != nil && !hasLoadedNearby {
+                hasLoadedNearby = true
+                await loadNearby()
+            }
+            nearbyLoading = false
+        }
+        .onAppear {
+            hasLoadedNearby = false
+            locationManager.requestPermission()
+            if locationManager.authorizationStatus == .authorizedWhenInUse ||
+               locationManager.authorizationStatus == .authorizedAlways {
+                locationManager.requestSingleLocation()
+            }
+        }
         .onChange(of: selectedTab) { _, _ in
             Task { await loadData() }
+        }
+        .onChange(of: locationManager.location?.coordinate.latitude) { _, _ in
+            guard !hasLoadedNearby else { return }
+            hasLoadedNearby = true
+            Task {
+                await loadNearby()
+                nearbyLoading = false
+            }
+        }
+        .sheet(item: $challengeTarget) { player in
+            if let uid = auth.userId {
+                SendChallengeView(player: player, myUserId: uid) {
+                    // challenge sent
+                }
+            }
+        }
+    }
+
+    // MARK: - Nearby Tab
+
+    @ViewBuilder
+    private var nearbyTab: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if nearbyLoading {
+                    HStack {
+                        Spacer()
+                        ProgressView("Finding players nearby...")
+                            .foregroundStyle(Theme.sub)
+                        Spacer()
+                    }
+                    .padding(.vertical, 24)
+                } else if locationManager.authorizationStatus == .denied ||
+                          locationManager.authorizationStatus == .restricted {
+                    EmptyStateView(
+                        icon: "location.slash",
+                        message: "Enable location access to find nearby players"
+                    )
+                } else if locationManager.authorizationStatus == .notDetermined {
+                    VStack(spacing: 12) {
+                        EmptyStateView(
+                            icon: "location",
+                            message: "Grant location access to find players near you"
+                        )
+                        Button {
+                            locationManager.requestPermission()
+                        } label: {
+                            Text("Enable Location")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 10)
+                                .background(Theme.purple)
+                                .clipShape(Capsule())
+                        }
+                    }
+                } else if !nearbyPlayers.isEmpty {
+                    SectionHeader(title: "Players in Your Area")
+
+                    VStack(spacing: 10) {
+                        ForEach(nearbyPlayers) { player in
+                            NavigationLink(value: player.id) {
+                                NearbyPlayerCard(
+                                    player: player,
+                                    onChallenge: { challengeTarget = player }
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } else if let nearest = nearestPlayer {
+                    SectionHeader(title: "Nearest Player")
+
+                    NavigationLink(value: nearest.id) {
+                        NearestPlayerCard(player: nearest) {
+                            challengeTarget = nearest
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    Text("No players found in your area yet")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.sub.opacity(0.6))
+                        .frame(maxWidth: .infinity)
+                } else if locationManager.location != nil {
+                    EmptyStateView(
+                        icon: "person.2.slash",
+                        message: "No players found yet. Be the first in your area!"
+                    )
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+        }
+        .refreshable {
+            hasLoadedNearby = false
+            if locationManager.location != nil {
+                hasLoadedNearby = true
+                await loadNearby()
+            }
         }
     }
 
@@ -260,7 +393,6 @@ struct SocialView: View {
         defer { isLoading = false }
 
         do {
-            // Load friends
             let acceptedFriends = try await friendshipRepo.fetchAcceptedFriends(userId: uid)
             let friendIds = acceptedFriends.map { f in
                 f.user_id == uid ? f.friend_id : f.user_id
@@ -269,17 +401,33 @@ struct SocialView: View {
             friends = acceptedFriends
             friendProfiles = profiles
 
-            // Load requests
             let pendingRequests = try await friendshipRepo.fetchPendingRequests(userId: uid)
             let requestorIds = pendingRequests.map { $0.user_id }
             let reqProfiles = try await profileRepo.fetchProfiles(ids: requestorIds)
             requests = pendingRequests
             requestProfiles = reqProfiles
 
-            // Load unread count
             unreadMessageCount = try await messageRepo.fetchUnreadCount(userId: uid)
         } catch {
             print("SocialView load error: \(error)")
+        }
+    }
+
+    private func loadNearby() async {
+        guard let loc = locationManager.location else { return }
+        let lat = loc.coordinate.latitude
+        let lng = loc.coordinate.longitude
+        do {
+            try await locationRepo.upsertLocation(lat: lat, lng: lng)
+            let players = try await nearbyRepo.fetchNearby(lat: lat, lng: lng)
+            nearbyPlayers = players
+            if players.isEmpty {
+                nearestPlayer = try await nearbyRepo.fetchNearest(lat: lat, lng: lng)
+            } else {
+                nearestPlayer = nil
+            }
+        } catch {
+            print("Nearby load error: \(error)")
         }
     }
 
@@ -299,6 +447,105 @@ struct SocialView: View {
         } catch {
             print("Decline request error: \(error)")
         }
+    }
+}
+
+// MARK: - Nearby Player Card
+
+private struct NearbyPlayerCard: View {
+    let player: NearbyPlayer
+    let onChallenge: () -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            AvatarView(url: player.avatar_url, size: 44, name: player.display_name)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(player.display_name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+
+                HStack(spacing: 4) {
+                    Image(systemName: "mappin.circle.fill")
+                        .font(.system(size: 10))
+                    Text("In your area")
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.sub)
+            }
+
+            Spacer()
+
+            Button(action: onChallenge) {
+                Text("Challenge")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .foregroundStyle(.white)
+                    .background(Theme.purple)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(14)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - Nearest Player Card
+
+private struct NearestPlayerCard: View {
+    let player: NearbyPlayer
+    let onChallenge: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "location.circle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                Text("Nearest player to you")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.sub)
+            }
+
+            HStack(spacing: 14) {
+                AvatarView(url: player.avatar_url, size: 44, name: player.display_name)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(player.display_name)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+
+                    Text(String(format: "%.0f mi away", player.distance_miles))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                }
+
+                Spacer()
+            }
+
+            Button(action: onChallenge) {
+                Text("Challenge")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .foregroundStyle(.white)
+                    .background(Theme.purple)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
+        .padding(16)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Theme.sub.opacity(0.15), lineWidth: 1)
+        )
     }
 }
 

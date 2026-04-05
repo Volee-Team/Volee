@@ -23,9 +23,6 @@ struct MainView: View {
 
             SocialView(auth: auth)
                 .tabItem { Label("Social", systemImage: "person.2.fill") }
-
-            MeView(auth: auth)
-                .tabItem { Label("Me", systemImage: "person.fill") }
         }
         .tint(Theme.purple)
     }

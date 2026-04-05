@@ -23,7 +23,7 @@ struct ContentView: View {
     private let repo = ProfileRepository()
 
     var body: some View {
-        NavigationStack {
+        Group {
             if auth.session == nil {
                 AuthView(auth: auth)
             } else {
@@ -42,6 +42,7 @@ struct ContentView: View {
                     }
                 } else {
                     MainView(auth: auth)
+                        .id(auth.userId)
                 }
             }
         }
@@ -49,7 +50,7 @@ struct ContentView: View {
             await auth.loadSession()
             await refreshHasProfile()
         }
-        .onChange(of: auth.session?.user.id) {
+        .onChange(of: auth.userId) {
             // user changed (login/logout/switch accounts) → reset + re-check
             hasProfile = nil
             needsProfileSetup = false

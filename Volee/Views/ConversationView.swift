@@ -93,9 +93,7 @@ struct ConversationView: View {
                 }
             }
         }
-        .navigationDestination(for: UUID.self) { playerId in
-            PlayerProfileView(playerId: playerId, auth: auth)
-        }
+        // navigationDestination for UUID is registered on the parent NavigationStack
         .task {
             await loadMessages()
             isLoading = false

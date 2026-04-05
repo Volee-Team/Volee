@@ -358,11 +358,7 @@ struct ChallengeDetailView: View {
         .background(Theme.bg)
         .navigationTitle("Challenge Details")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: UUID.self) { playerId in
-            if let auth {
-                PlayerProfileView(playerId: playerId, auth: auth)
-            }
-        }
+        // navigationDestination for UUID is registered on the parent NavigationStack
         .task {
             if challenge.isCompleted {
                 matchResult = try? await matchRepo.fetchMatchByChallengeId(challenge.id)

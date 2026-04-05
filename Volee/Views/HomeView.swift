@@ -6,199 +6,238 @@
 //
 
 import SwiftUI
-internal import CoreLocation
 
 struct HomeView: View {
     @ObservedObject var auth: AuthViewModel
-    @Environment(LocationManager.self) private var locationManager
 
-    @State private var myProfile: Profile?
-    @State private var nearbyPlayers: [NearbyPlayer] = []
-    @State private var nearestPlayer: NearbyPlayer?
+    @State private var profile: Profile?
+    @State private var matches: [Match] = []
     @State private var ladderPosition: Int?
-    @State private var totalPlayers: Int = 0
-    @State private var myMatches: [Match] = []
-    @State private var pendingChallengeCount: Int = 0
-    @State private var isLoading = true
+    @State private var challenges: [Challenge] = []
+    @State private var challengeProfiles: [UUID: String] = [:]
+    @State private var loading = true
     @State private var loadError: String?
-    @State private var challengeTarget: NearbyPlayer?
-    @State private var hasLoadedNearby = false
+
+    // Response sheet
+    @State private var respondTarget: Challenge? = nil
 
     private let profileRepo = ProfileRepository()
-    private let nearbyRepo = NearbyRepository()
-    private let locationRepo = LocationRepository()
     private let matchRepo = MatchRepository()
     private let challengeRepo = ChallengeRepository()
 
+    private var currentChallenges: [Challenge] {
+        challenges.filter { $0.isPending || $0.isAccepted || $0.isCounterOffered }
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+            Group {
+                if loading {
+                    ProgressView("Loading...")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let profile {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
 
-                    // MARK: Header — Rich mauve background
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Volee")
-                                .font(.system(size: 30, weight: .bold))
-                                .foregroundStyle(.white)
-                            if let profile = myProfile {
-                                Text(profile.display_name)
-                                    .font(.system(size: 20, weight: .medium, design: .serif))
-                                    .foregroundStyle(.white.opacity(0.75))
-                            }
-                        }
-                        Spacer()
-                        if let profile = myProfile {
-                            AvatarView(url: profile.avatar_url, size: 44, name: profile.display_name)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 14)
-                    .background(Theme.headerBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            // MARK: Compact Profile Card
+                            NavigationLink(value: profile.id) {
+                                HStack(spacing: 14) {
+                                    AvatarView(url: profile.avatar_url, size: 56, name: profile.display_name)
+                                        .overlay(
+                                            Circle()
+                                                .stroke(.white.opacity(0.4), lineWidth: 2)
+                                        )
 
-                    // MARK: Error
-                    if let err = loadError {
-                        Text(err)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.red)
-                    }
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(profile.display_name)
+                                            .font(.system(size: 20, weight: .bold, design: .serif))
+                                            .foregroundStyle(.white)
 
-                    // MARK: Rank + Record Card
-                    if let profile = myProfile {
-                        RankRecordCard(
-                            ladderPosition: ladderPosition,
-                            totalPlayers: totalPlayers,
-                            wins: wins,
-                            losses: losses,
-                            streak: currentStreak
-                        )
-                    }
+                                        HStack(spacing: 8) {
+                                            if let tier = profile.tier {
+                                                TierPill(tier: tier)
+                                            }
+                                            VRatingPill(rating: profile.rating)
+                                        }
+                                    }
 
-                    // MARK: Pending Challenges Banner
-                    if pendingChallengeCount > 0 {
-                        PendingChallengesBanner(count: pendingChallengeCount)
-                    }
+                                    Spacer()
 
-                    // Gold divider
-                    Rectangle()
-                        .fill(Theme.gold.opacity(0.45))
-                        .frame(height: 1)
-                        .padding(.vertical, 2)
-
-                    // MARK: Players in Your Area
-                    if isLoading {
-                        HStack {
-                            Spacer()
-                            ProgressView("Finding players nearby...")
-                                .foregroundStyle(Theme.sub)
-                            Spacer()
-                        }
-                        .padding(.vertical, 24)
-                    } else if locationManager.authorizationStatus == .denied ||
-                              locationManager.authorizationStatus == .restricted {
-                        EmptyStateView(
-                            icon: "location.slash",
-                            message: "Enable location access to find nearby players"
-                        )
-                    } else if locationManager.authorizationStatus == .notDetermined {
-                        VStack(spacing: 12) {
-                            EmptyStateView(
-                                icon: "location",
-                                message: "Grant location access to find players near you"
-                            )
-                            Button {
-                                locationManager.requestPermission()
-                            } label: {
-                                Text("Enable Location")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 20)
-                                    .padding(.vertical, 10)
-                                    .background(Theme.purple)
-                                    .clipShape(Capsule())
-                            }
-                        }
-                    } else if !nearbyPlayers.isEmpty {
-                        SectionHeader(title: "Players in Your Area")
-
-                        VStack(spacing: 10) {
-                            ForEach(nearbyPlayers) { player in
-                                NavigationLink(value: player.id) {
-                                    PlayerCard(
-                                        player: player,
-                                        ladderPosition: playerLadderPosition(for: player),
-                                        onChallenge: { challengeTarget = player }
-                                    )
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(.white.opacity(0.5))
                                 }
-                                .buttonStyle(.plain)
+                                .padding(14)
+                                .background(Theme.headerBg)
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                             }
-                        }
-                    } else if let nearest = nearestPlayer {
-                        SectionHeader(title: "Nearest Player")
+                            .buttonStyle(.plain)
 
-                        NavigationLink(value: nearest.id) {
-                            NearestPlayerCard(player: nearest) {
-                                challengeTarget = nearest
+                            // MARK: Stats Row
+                            HStack(spacing: 0) {
+                                HomeStatColumn(value: "\(wins)", label: "WINS")
+                                HomeGoldDivider()
+                                HomeStatColumn(value: "\(losses)", label: "LOSSES")
+                                HomeGoldDivider()
+                                HomeStatColumn(value: streakText, label: "STREAK")
+                                if let pos = ladderPosition {
+                                    HomeGoldDivider()
+                                    HomeStatColumn(value: ordinal(pos), label: "RANK")
+                                }
                             }
-                        }
-                        .buttonStyle(.plain)
+                            .padding(.vertical, 14)
+                            .background(Theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+                            )
 
-                        Text("No players found in your area yet")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.sub.opacity(0.6))
-                            .frame(maxWidth: .infinity)
-                    } else if locationManager.location != nil {
-                        EmptyStateView(
-                            icon: "person.2.slash",
-                            message: "No players found yet. Be the first in your area!"
-                        )
+                            // MARK: Error
+                            if let err = loadError {
+                                Text(err)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.red)
+                            }
+
+                            // Gold divider
+                            Rectangle()
+                                .fill(Theme.gold.opacity(0.45))
+                                .frame(height: 1)
+                                .padding(.vertical, 2)
+
+                            // MARK: Matches
+                            SectionHeader(title: "Matches")
+
+                            let accepted = currentChallenges
+                                .filter { $0.isAccepted }
+                                .sorted { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
+                            let received = currentChallenges
+                                .filter { !$0.isAccepted && $0.to_user == auth.userId }
+                            let sent = currentChallenges
+                                .filter { !$0.isAccepted && $0.from_user == auth.userId }
+
+                            if accepted.isEmpty && received.isEmpty && sent.isEmpty {
+                                VStack(spacing: 10) {
+                                    Image(systemName: "bolt.slash")
+                                        .font(.system(size: 32))
+                                        .foregroundStyle(Theme.sub.opacity(0.4))
+                                    Text("No active matches")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(Theme.sub.opacity(0.6))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 32)
+                            } else {
+                                if !accepted.isEmpty {
+                                    HomeChallengeSection(title: "Accepted")
+                                    ForEach(accepted) { c in
+                                        NavigationLink {
+                                            ChallengeDetailView(
+                                                challenge: c,
+                                                opponentName: challengeOpponentName(for: c),
+                                                isReceived: c.to_user == auth.userId,
+                                                myUserId: auth.userId,
+                                                auth: auth,
+                                                onAccept: {},
+                                                onDecline: {},
+                                                onReported: { Task { await loadData() } }
+                                            )
+                                        } label: {
+                                            HomeChallengeRow(
+                                                challenge: c,
+                                                opponentName: challengeOpponentName(for: c),
+                                                isReceived: c.to_user == auth.userId
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+
+                                if !received.isEmpty {
+                                    HomeChallengeSection(title: "Received")
+                                    ForEach(received) { c in
+                                        NavigationLink {
+                                            ChallengeDetailView(
+                                                challenge: c,
+                                                opponentName: challengeOpponentName(for: c),
+                                                isReceived: true,
+                                                myUserId: auth.userId,
+                                                auth: auth,
+                                                onAccept: { Task { await accept(c) } },
+                                                onDecline: { Task { await decline(c) } },
+                                                onReported: { Task { await loadData() } },
+                                                onRespond: { respondTarget = c }
+                                            )
+                                        } label: {
+                                            HomeChallengeRow(
+                                                challenge: c,
+                                                opponentName: challengeOpponentName(for: c),
+                                                isReceived: true,
+                                                onRespond: c.isPending ? { respondTarget = c } : nil
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+
+                                if !sent.isEmpty {
+                                    HomeChallengeSection(title: "Sent")
+                                    ForEach(sent) { c in
+                                        NavigationLink {
+                                            ChallengeDetailView(
+                                                challenge: c,
+                                                opponentName: challengeOpponentName(for: c),
+                                                isReceived: false,
+                                                myUserId: auth.userId,
+                                                auth: auth,
+                                                onAccept: {},
+                                                onDecline: {},
+                                                onCancel: { Task { await cancel(c) } },
+                                                onReported: { Task { await loadData() } },
+                                                onAcceptCounter: c.isCounterOffered ? { Task { await acceptCounter(c) } } : nil
+                                            )
+                                        } label: {
+                                            HomeChallengeRow(
+                                                challenge: c,
+                                                opponentName: challengeOpponentName(for: c),
+                                                isReceived: false
+                                            )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+
+                            Spacer(minLength: 24)
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 8)
                     }
-
-                    Spacer(minLength: 18)
+                    .refreshable { await loadData() }
+                } else {
+                    VStack(spacing: 12) {
+                        Text("Could not load profile")
+                            .foregroundStyle(Theme.sub)
+                        Button("Retry") { Task { await loadData() } }
+                            .foregroundStyle(Theme.purple)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.horizontal, 18)
-                .padding(.bottom, 24)
             }
             .background(Theme.bg)
+            .navigationTitle("Home")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
             }
-        }
-        .task {
-            await loadProfile()
-            await loadChallenges()
-            // Wait briefly for location to arrive, then load nearby
-            for _ in 0..<20 {
-                if locationManager.location != nil { break }
-                try? await Task.sleep(for: .milliseconds(250))
-            }
-            if locationManager.location != nil && !hasLoadedNearby {
-                hasLoadedNearby = true
-                await loadNearby()
-            }
-            isLoading = false
-        }
-        .onAppear {
-            hasLoadedNearby = false
-            locationManager.requestPermission()
-            if locationManager.authorizationStatus == .authorizedWhenInUse ||
-               locationManager.authorizationStatus == .authorizedAlways {
-                locationManager.requestSingleLocation()
-            }
-        }
-        .onChange(of: locationManager.location?.coordinate.latitude) { _, _ in
-            guard !hasLoadedNearby else { return }
-            hasLoadedNearby = true
-            Task {
-                await loadNearby()
-                isLoading = false
-            }
-        }
-        .sheet(item: $challengeTarget) { player in
-            if let uid = auth.userId {
-                SendChallengeView(player: player, myUserId: uid) {
-                    // challenge sent
+            .task { await loadData() }
+            .sheet(item: $respondTarget) { challenge in
+                RespondToChallengeSheet(
+                    challenge: challenge,
+                    opponentName: challengeOpponentName(for: challenge)
+                ) {
+                    Task { await loadData() }
                 }
             }
         }
@@ -208,18 +247,18 @@ struct HomeView: View {
 
     private var wins: Int {
         guard let uid = auth.userId else { return 0 }
-        return myMatches.filter { $0.winner == uid }.count
+        return matches.filter { $0.winner == uid }.count
     }
 
     private var losses: Int {
         guard let uid = auth.userId else { return 0 }
-        return myMatches.filter { $0.winner != uid }.count
+        return matches.filter { $0.winner != uid }.count
     }
 
-    private var currentStreak: (count: Int, isWin: Bool) {
-        guard let uid = auth.userId, !myMatches.isEmpty else { return (0, true) }
-        let sorted = myMatches.sorted { ($0.played_at ?? .distantPast) > ($1.played_at ?? .distantPast) }
-        guard let first = sorted.first else { return (0, true) }
+    private var streakText: String {
+        guard let uid = auth.userId, !matches.isEmpty else { return "--" }
+        let sorted = matches.sorted { ($0.played_at ?? .distantPast) > ($1.played_at ?? .distantPast) }
+        guard let first = sorted.first else { return "--" }
         let isWin = first.winner == uid
         var count = 0
         for match in sorted {
@@ -229,147 +268,16 @@ struct HomeView: View {
                 break
             }
         }
-        return (count, isWin)
+        return count > 0 ? "\(isWin ? "W" : "L")\(count)" : "--"
     }
 
-    private func playerLadderPosition(for player: NearbyPlayer) -> Int? {
-        // Approximate: we don't have the full ladder loaded here,
-        // but we can use rating to estimate if we have ranked profiles
-        return nil // Will be populated from ranked data
-    }
-
-    // MARK: - Data Loading
-
-    private func loadProfile() async {
-        guard let uid = auth.userId else { return }
-        do {
-            myProfile = try await profileRepo.fetchMyProfile(userId: uid)
-            myMatches = try await matchRepo.fetchMyMatches(userId: uid)
-
-            // Get ladder position
-            let ranked = try await profileRepo.fetchRankedProfiles(sport: myProfile?.sport)
-            totalPlayers = ranked.count
-            ladderPosition = ranked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
-        } catch {
-            loadError = error.localizedDescription
-        }
-    }
-
-    private func loadChallenges() async {
-        guard let uid = auth.userId else { return }
-        do {
-            let challenges = try await challengeRepo.fetchMyChallenges(userId: uid)
-            pendingChallengeCount = challenges.filter { $0.status == "pending" && $0.to_user == uid }.count
-        } catch {
-            // Non-critical, just don't show banner
-        }
-    }
-
-    private func loadNearby() async {
-        guard let loc = locationManager.location else { return }
-        let lat = loc.coordinate.latitude
-        let lng = loc.coordinate.longitude
-        do {
-            try await locationRepo.upsertLocation(lat: lat, lng: lng)
-            let players = try await nearbyRepo.fetchNearby(lat: lat, lng: lng)
-            nearbyPlayers = players
-            if players.isEmpty {
-                nearestPlayer = try await nearbyRepo.fetchNearest(lat: lat, lng: lng)
-            } else {
-                nearestPlayer = nil
-            }
-            loadError = nil
-        } catch {
-            loadError = error.localizedDescription
-        }
-    }
-}
-
-// MARK: - Rank + Record Card
-
-private struct RankRecordCard: View {
-    let ladderPosition: Int?
-    let totalPlayers: Int
-    let wins: Int
-    let losses: Int
-    let streak: (count: Int, isWin: Bool)
-
-    var body: some View {
-        HStack(spacing: 0) {
-            // Rank
-            VStack(spacing: 4) {
-                if let pos = ladderPosition {
-                    Text(ordinal(pos))
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(.white)
-                } else {
-                    Text("--")
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-                Text("RANK")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .tracking(1.2)
-                if totalPlayers > 0 {
-                    Text("of \(totalPlayers)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-            }
-            .frame(maxWidth: .infinity)
-
-            GoldDivider(color: .white)
-
-            // Record
-            VStack(spacing: 4) {
-                Text("\(wins)-\(losses)")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(.white)
-                Text("RECORD")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .tracking(1.2)
-                if wins + losses > 0 {
-                    Text("\(Int(Double(wins) / Double(wins + losses) * 100))% win")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-            }
-            .frame(maxWidth: .infinity)
-
-            GoldDivider(color: .white)
-
-            // Streak
-            VStack(spacing: 4) {
-                if streak.count > 0 {
-                    Text("\(streak.isWin ? "W" : "L")\(streak.count)")
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(streak.isWin ? .green : .red)
-                } else {
-                    Text("--")
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-                Text("STREAK")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .tracking(1.2)
-                Text(streak.count > 0 ? (streak.isWin ? "on fire" : "bounce back") : "play a match")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .padding(.vertical, 18)
-        .padding(.horizontal, 8)
-        .background(Theme.purple)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    private func challengeOpponentName(for challenge: Challenge) -> String {
+        let opponentId = challenge.from_user == auth.userId ? challenge.to_user : challenge.from_user
+        return challengeProfiles[opponentId] ?? "Player"
     }
 
     private func ordinal(_ n: Int) -> String {
-        let ones = n % 10
-        let tens = (n / 10) % 10
+        let ones = n % 10; let tens = (n / 10) % 10
         let suffix: String
         if tens == 1 { suffix = "th" }
         else if ones == 1 { suffix = "st" }
@@ -378,138 +286,301 @@ private struct RankRecordCard: View {
         else { suffix = "th" }
         return "\(n)\(suffix)"
     }
-}
 
-// MARK: - Pending Challenges Banner
+    // MARK: - Challenge Actions
 
-private struct PendingChallengesBanner: View {
-    let count: Int
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.purple)
-
-            Text("You have \(count) pending challenge\(count == 1 ? "" : "s")")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.text)
-
-            Spacer()
-
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-        }
-        .padding(14)
-        .background(Theme.purple.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.purple.opacity(0.2), lineWidth: 1)
-        )
+    private func accept(_ challenge: Challenge) async {
+        do {
+            try await challengeRepo.acceptChallenge(id: challenge.id)
+            await loadData()
+        } catch { loadError = error.localizedDescription }
     }
-}
 
-// MARK: - Player Card
+    private func decline(_ challenge: Challenge) async {
+        do {
+            try await challengeRepo.declineChallenge(id: challenge.id)
+            await loadData()
+        } catch { loadError = error.localizedDescription }
+    }
 
-private struct PlayerCard: View {
-    let player: NearbyPlayer
-    let ladderPosition: Int?
-    let onChallenge: () -> Void
+    private func cancel(_ challenge: Challenge) async {
+        do {
+            try await challengeRepo.cancelChallenge(id: challenge.id)
+            await loadData()
+        } catch { loadError = error.localizedDescription }
+    }
 
-    var body: some View {
-        HStack(spacing: 14) {
-            AvatarView(url: player.avatar_url, size: 44, name: player.display_name)
+    private func acceptCounter(_ challenge: Challenge) async {
+        guard let date = challenge.counter_offer_date else { return }
+        do {
+            try await challengeRepo.acceptCounterOffer(id: challenge.id, counterDate: date)
+            await loadData()
+        } catch { loadError = error.localizedDescription }
+    }
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(player.display_name)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.text)
+    // MARK: - Data Loading
 
-                HStack(spacing: 8) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "mappin.circle.fill")
-                            .font(.system(size: 10))
-                        Text("In your area")
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.sub)
+    private func loadData() async {
+        guard let uid = auth.userId else { loading = false; return }
+        do {
+            async let profileTask = profileRepo.fetchMyProfile(userId: uid)
+            async let matchesTask = matchRepo.fetchMyMatches(userId: uid)
+            async let challengesTask = challengeRepo.fetchMyChallenges(userId: uid)
+
+            let p = try await profileTask
+            let m = try await matchesTask
+            let c = try await challengesTask
+
+            let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
+            let pos = ranked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
+
+            // Load opponent names for challenges
+            let opponentIds = Set(c.map { $0.from_user == uid ? $0.to_user : $0.from_user })
+            for id in opponentIds where challengeProfiles[id] == nil {
+                if let prof = try? await profileRepo.fetchMyProfile(userId: id) {
+                    challengeProfiles[id] = prof.display_name
                 }
             }
 
-            Spacer()
-
-            Button(action: onChallenge) {
-                Text("Challenge")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .foregroundStyle(.white)
-                    .background(Theme.purple)
-                    .clipShape(Capsule())
-            }
+            profile = p
+            matches = m
+            challenges = c
+            ladderPosition = pos
+            loadError = nil
+        } catch {
+            loadError = error.localizedDescription
+            print("HomeView load error: \(error)")
         }
-        .padding(14)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
-        )
+        loading = false
     }
 }
 
-// MARK: - Nearest Player Card (outside area fallback)
+// MARK: - Tier Pill
 
-private struct NearestPlayerCard: View {
-    let player: NearbyPlayer
-    let onChallenge: () -> Void
+private struct TierPill: View {
+    let tier: Int
+
+    private var tierName: String {
+        switch tier {
+        case 1: return "Challenger"
+        case 2: return "Competitor"
+        case 3: return "Advanced"
+        case 4: return "Elite"
+        case 5: return "Performance"
+        case 6: return "National"
+        default: return "Tier \(tier)"
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: "location.circle")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
-                Text("Nearest player to you")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.sub)
-            }
+        HStack(spacing: 4) {
+            Text("T\(tier)")
+                .font(.system(size: 10, weight: .bold))
+            Text(tierName)
+                .font(.system(size: 10, weight: .semibold))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.white.opacity(0.2))
+        .clipShape(Capsule())
+    }
+}
 
-            HStack(spacing: 14) {
-                AvatarView(url: player.avatar_url, size: 44, name: player.display_name)
+// MARK: - V-Rating Pill
 
+private struct VRatingPill: View {
+    let rating: Int
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Text("V")
+                .font(.system(size: 10, weight: .black))
+            Text("\(rating)")
+                .font(.system(size: 10, weight: .bold))
+        }
+        .foregroundStyle(Theme.headerBg)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Theme.gold)
+        .clipShape(Capsule())
+    }
+}
+
+// MARK: - Home Stat Column
+
+private struct HomeStatColumn: View {
+    let value: String
+    let label: String
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Text(value)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.text)
+            Text(label)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .tracking(1.2)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct HomeGoldDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Theme.gold.opacity(0.35))
+            .frame(width: 1, height: 36)
+    }
+}
+
+// MARK: - Home Challenge Section Header
+
+private struct HomeChallengeSection: View {
+    let title: String
+    var body: some View {
+        Text(title)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Theme.sub)
+            .textCase(.uppercase)
+            .tracking(1)
+            .padding(.top, 4)
+    }
+}
+
+// MARK: - Home Challenge Row
+
+private struct HomeChallengeRow: View {
+    let challenge: Challenge
+    let opponentName: String
+    let isReceived: Bool
+    var onRespond: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(player.display_name)
-                        .font(.system(size: 18, weight: .semibold))
+                    Text(opponentName)
+                        .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.text)
 
-                    Text(String(format: "%.0f mi away", player.distance_miles))
+                    Text(challenge.sport.capitalized)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.sub)
                 }
 
                 Spacer()
+
+                HomeStatusBadge(status: challenge.status)
             }
 
-            Button(action: onChallenge) {
-                Text("Challenge")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(.white)
-                    .background(Theme.purple)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            if let message = challenge.message, !message.isEmpty {
+                Text(message)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.text.opacity(0.8))
+                    .lineLimit(2)
+            }
+
+            if let date = challenge.scheduled_for {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 11))
+                    Text(date, style: .date)
+                    Text("at")
+                    Text(date, style: .time)
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.sub)
+            }
+
+            // Counter offer info
+            if challenge.isCounterOffered, let counterDate = challenge.counter_offer_date {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.gold)
+                    Text("Counter:")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.gold)
+                    Text(counterDate, style: .date)
+                    Text("at")
+                    Text(counterDate, style: .time)
+                }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.sub)
+                .padding(8)
+                .background(Theme.gold.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            // Respond button for received pending challenges
+            if isReceived && challenge.isPending, let onRespond {
+                Button(action: onRespond) {
+                    Text("Respond")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .foregroundStyle(.white)
+                        .background(Theme.purple)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
             }
         }
-        .padding(16)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Theme.sub.opacity(0.15), lineWidth: 1)
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(challenge.isCounterOffered ? Theme.gold.opacity(0.06) : Theme.card)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(challenge.isCounterOffered
+                        ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.12), lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - Home Status Badge
+
+private struct HomeStatusBadge: View {
+    let status: String
+
+    var body: some View {
+        Text(statusLabel)
+            .font(.system(size: 11, weight: .semibold))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .foregroundStyle(foregroundColor)
+            .background(backgroundColor)
+            .clipShape(Capsule())
+    }
+
+    private var statusLabel: String {
+        switch status {
+        case "counter_offered": return "Counter"
+        default: return status.capitalized
+        }
+    }
+
+    private var foregroundColor: Color {
+        switch status {
+        case "accepted":        return .green
+        case "declined":        return .red
+        case "completed":       return .blue
+        case "counter_offered": return Theme.gold
+        default:                return Theme.gold
+        }
+    }
+
+    private var backgroundColor: Color {
+        switch status {
+        case "accepted":        return .green.opacity(0.12)
+        case "declined":        return .red.opacity(0.12)
+        case "completed":       return .blue.opacity(0.12)
+        case "counter_offered": return Theme.gold.opacity(0.18)
+        default:                return Theme.gold.opacity(0.14)
+        }
     }
 }
 
@@ -544,18 +615,4 @@ struct SectionHeader: View {
             .tracking(1.2)
             .padding(.top, 6)
     }
-}
-
-private struct GoldDivider: View {
-    var color: Color = Theme.gold
-    var body: some View {
-        Rectangle()
-            .fill(color.opacity(0.45))
-            .frame(width: 1, height: 44)
-    }
-}
-
-#Preview {
-    HomeView(auth: AuthViewModel())
-        .environment(LocationManager())
 }

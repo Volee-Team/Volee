@@ -26,12 +26,15 @@ struct ChallengesView: View {
 
     private var userId: UUID? { auth.userId }
 
-    // Current: pending, accepted, counter_offered
-    private var currentChallenges: [Challenge] {
-        challenges.filter { $0.isPending || $0.isAccepted || $0.isCounterOffered }
+    private var pendingChallenges: [Challenge] {
+        challenges.filter { $0.isPending || $0.isCounterOffered }
     }
 
-    // Past: completed + declined
+    private var acceptedChallenges: [Challenge] {
+        challenges.filter { $0.isAccepted }
+            .sorted { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
+    }
+
     private var pastChallenges: [Challenge] {
         challenges.filter { $0.isCompleted || $0.isDeclined }
     }
@@ -41,8 +44,9 @@ struct ChallengesView: View {
             VStack(spacing: 0) {
                 // Segmented picker
                 Picker("", selection: $selectedTab) {
-                    Text("Current").tag(0)
-                    Text("Past").tag(1)
+                    Text("Pending").tag(0)
+                    Text("Accepted").tag(1)
+                    Text("Past").tag(2)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 18)
@@ -55,9 +59,11 @@ struct ChallengesView: View {
                     if isLoading && challenges.isEmpty {
                         ProgressView("Loading challenges…")
                             .foregroundStyle(Theme.sub)
-                    } else if selectedTab == 0 && currentChallenges.isEmpty && loadError == nil {
-                        emptyState(icon: "bolt.slash", message: "No active challenges")
-                    } else if selectedTab == 1 && pastChallenges.isEmpty && loadError == nil {
+                    } else if selectedTab == 0 && pendingChallenges.isEmpty && loadError == nil {
+                        emptyState(icon: "bolt.slash", message: "No pending challenges")
+                    } else if selectedTab == 1 && acceptedChallenges.isEmpty && loadError == nil {
+                        emptyState(icon: "checkmark.circle", message: "No accepted challenges")
+                    } else if selectedTab == 2 && pastChallenges.isEmpty && loadError == nil {
                         emptyState(icon: "clock", message: "No past challenges yet")
                     } else {
                         ScrollView {
@@ -69,10 +75,11 @@ struct ChallengesView: View {
                                         .padding(.horizontal)
                                 }
 
-                                if selectedTab == 0 {
-                                    currentTabContent
-                                } else {
-                                    pastTabContent
+                                switch selectedTab {
+                                case 0: pendingTabContent
+                                case 1: acceptedTabContent
+                                case 2: pastTabContent
+                                default: EmptyView()
                                 }
 
                                 Spacer(minLength: 24)
@@ -98,12 +105,12 @@ struct ChallengesView: View {
         }
     }
 
-    // MARK: - Current Tab
+    // MARK: - Pending Tab
 
     @ViewBuilder
-    private var currentTabContent: some View {
-        let received = currentChallenges.filter { isReceivedChallenge($0) }
-        let sent = currentChallenges.filter { !isReceivedChallenge($0) }
+    private var pendingTabContent: some View {
+        let received = pendingChallenges.filter { isReceivedChallenge($0) }
+        let sent = pendingChallenges.filter { !isReceivedChallenge($0) }
 
         if !received.isEmpty {
             challengeSection("Received")
@@ -165,6 +172,33 @@ struct ChallengesView: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+    }
+
+    // MARK: - Accepted Tab
+
+    @ViewBuilder
+    private var acceptedTabContent: some View {
+        ForEach(acceptedChallenges) { c in
+            NavigationLink {
+                ChallengeDetailView(
+                    challenge: c,
+                    opponentName: opponentName(for: c),
+                    isReceived: c.to_user == userId,
+                    myUserId: userId,
+                    auth: auth,
+                    onAccept: {},
+                    onDecline: {},
+                    onReported: { Task { await loadChallenges() } }
+                )
+            } label: {
+                ChallengeRow(
+                    challenge: c,
+                    opponentName: opponentName(for: c),
+                    isReceived: c.to_user == userId
+                )
+            }
+            .buttonStyle(.plain)
         }
     }
 

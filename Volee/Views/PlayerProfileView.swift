@@ -142,6 +142,19 @@ struct PlayerProfileView: View {
         .background(Theme.bg)
         .navigationTitle(profile?.display_name ?? "Profile")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if isMe {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        SettingsView(auth: auth)
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Theme.purple)
+                    }
+                }
+            }
+        }
         .task { await loadData() }
         .sheet(item: $challengeTarget) { player in
             if let uid = auth.userId {
@@ -150,9 +163,7 @@ struct PlayerProfileView: View {
                 }
             }
         }
-        .navigationDestination(for: UUID.self) { id in
-            PlayerProfileView(playerId: id, auth: auth)
-        }
+        // navigationDestination for UUID is registered on the parent NavigationStack
     }
 
     // MARK: - Action Buttons

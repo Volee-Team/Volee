@@ -1,0 +1,202 @@
+//
+//  CityPickerView.swift
+//  Volee
+//
+
+import SwiftUI
+import MapKit
+import Combine
+
+// MARK: - MKLocalSearchCompleter Delegate (standalone NSObject)
+
+private class CitySearchDelegate: NSObject, MKLocalSearchCompleterDelegate {
+    var onUpdate: (([MKLocalSearchCompletion]) -> Void)?
+
+    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        onUpdate?(completer.results)
+    }
+
+    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        onUpdate?([])
+    }
+}
+
+// MARK: - Search Completer ViewModel
+
+final class CitySearchCompleter: ObservableObject {
+    @Published var results: [MKLocalSearchCompletion] = []
+
+    private let completer = MKLocalSearchCompleter()
+    private let searchDelegate = CitySearchDelegate()
+
+    init() {
+        searchDelegate.onUpdate = { [weak self] completions in
+            self?.results = completions
+        }
+        completer.delegate = searchDelegate
+        completer.resultTypes = .address
+    }
+
+    func search(_ query: String) {
+        completer.queryFragment = query
+    }
+}
+
+// MARK: - City Picker Button
+
+/// Drop-in replacement for a city TextField. Shows current value and opens picker sheet on tap.
+struct CityPickerButton: View {
+    let label: String
+    @Binding var city: String
+    var placeholder: String = "Select a city…"
+
+    @State private var showPicker = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .tracking(1.2)
+
+            Button { showPicker = true } label: {
+                HStack {
+                    Text(city.isEmpty ? placeholder : city)
+                        .font(.system(size: 16))
+                        .foregroundStyle(city.isEmpty ? Theme.sub.opacity(0.6) : Theme.text)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                }
+                .padding(14)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $showPicker) {
+                CityPickerSheet(selected: $city)
+            }
+        }
+    }
+}
+
+// MARK: - City Picker Sheet
+
+struct CityPickerSheet: View {
+    @Binding var selected: String
+    @Environment(\.dismiss) private var dismiss
+
+    @StateObject private var completer = CitySearchCompleter()
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Theme.bg.ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    // Search bar
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(Theme.sub)
+                        TextField("Search city…", text: $query)
+                            .font(.system(size: 16))
+                            .autocorrectionDisabled()
+                            .focused($searchFocused)
+                            .onChange(of: query) { _, q in
+                                completer.search(q)
+                            }
+                        if !query.isEmpty {
+                            Button { query = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(Theme.sub)
+                            }
+                        }
+                    }
+                    .padding(12)
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.gold.opacity(0.15), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+
+                    Divider()
+
+                    if query.isEmpty {
+                        // Prompt state
+                        VStack(spacing: 12) {
+                            Image(systemName: "building.2")
+                                .font(.system(size: 36))
+                                .foregroundStyle(Theme.sub.opacity(0.35))
+                            Text("Type a city name to search")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Theme.sub)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if completer.results.isEmpty {
+                        VStack(spacing: 12) {
+                            Image(systemName: "mappin.slash")
+                                .font(.system(size: 32))
+                                .foregroundStyle(Theme.sub.opacity(0.35))
+                            Text("No cities found")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Theme.sub)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        List(completer.results, id: \.self) { result in
+                            Button {
+                                let city = result.subtitle.isEmpty
+                                    ? result.title
+                                    : "\(result.title), \(result.subtitle)"
+                                selected = city
+                                dismiss()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(result.title)
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundStyle(Theme.text)
+                                    if !result.subtitle.isEmpty {
+                                        Text(result.subtitle)
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(Theme.sub)
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                            }
+                            .listRowBackground(Theme.card)
+                        }
+                        .listStyle(.plain)
+                        .scrollDismissesKeyboard(.immediately)
+                    }
+                }
+            }
+            .navigationTitle("Select City")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                if !selected.isEmpty {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Clear") {
+                            selected = ""
+                            dismiss()
+                        }
+                        .foregroundStyle(.red)
+                    }
+                }
+            }
+            .onAppear { searchFocused = true }
+        }
+    }
+}

@@ -211,10 +211,9 @@ struct PostOpenChallengeView: View {
 
                             Spacer()
 
-                            if matchFormat == format {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.white)
-                            }
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.white)
+                                .opacity(matchFormat == format ? 1 : 0)
                         }
                         .padding(12)
                         .background(matchFormat == format ? Theme.purple : Theme.bg)
@@ -247,11 +246,7 @@ struct PostOpenChallengeView: View {
 
             switch locationType {
             case .city:
-                TextField("e.g. Miami, FL", text: $cityName)
-                    .font(.system(size: 16))
-                    .padding(12)
-                    .background(Theme.bg)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                CityPickerButton(label: "", city: $cityName, placeholder: "Select a city…")
 
             case .specific:
                 if let loc = selectedLocation {

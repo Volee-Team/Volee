@@ -939,22 +939,22 @@ private struct OpenChallengeCard: View {
             // Match details
             HStack(spacing: 12) {
                 if let fee = challenge.guest_fee, !fee.isEmpty {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 4) {
                         Image(systemName: "dollarsign.circle")
-                            .font(.system(size: 10))
+                            .font(.system(size: 13))
                         Text(fee)
                     }
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.sub)
                 }
 
                 if let balls = challenge.balls_provided, !balls.isEmpty {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 4) {
                         Image(systemName: "circle.fill")
-                            .font(.system(size: 6))
+                            .font(.system(size: 10))
                         Text(balls)
                     }
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.sub)
                 }
             }
@@ -993,11 +993,11 @@ private struct OpenChallengeCard: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Theme.gold.opacity(0.06))
+                .fill(Theme.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.45), lineWidth: 1.5)
         )
     }
 }

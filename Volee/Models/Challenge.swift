@@ -33,8 +33,8 @@ enum MatchFormat: String, CaseIterable, Codable {
     var detail: String {
         switch self {
         case .bestOf3: return "Standard match — first to win 2 sets."
-        case .proSet:  return "Single set to 8 or 10 games. Great when time is limited."
-        case .fast4:   return "Best of 3 sets, each set to 4 games. Under an hour."
+        case .proSet:  return "Single set to 8 or 10 games."
+        case .fast4:   return "Best of 3 sets, each set to 4 games."
         }
     }
 

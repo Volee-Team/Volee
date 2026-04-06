@@ -60,4 +60,5 @@ final class AuthViewModel: ObservableObject {
     }
 
     var userId: UUID? { session?.user.id }
+    var userEmail: String { session?.user.email ?? "" }
 }

@@ -164,7 +164,7 @@ struct ReportMatchView: View {
                 try await repo.reportUnrankedResult(
                     challengeId: challenge.id,
                     p1: challenge.from_user,
-                    p2: challenge.to_user,
+                    p2: challenge.to_user ?? myUserId,
                     winner: winner,
                     reportedBy: myUserId,
                     score: trimmedScore,

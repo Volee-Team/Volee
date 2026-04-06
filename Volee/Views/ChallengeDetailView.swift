@@ -111,14 +111,21 @@ struct ChallengeDetailView: View {
                 }
 
                 // Match Format
-                if let fmt = challenge.match_format, fmt != "casual" {
+                if let format = challenge.matchFormatEnum {
                     DetailCard(title: "Match Format") {
                         HStack(spacing: 8) {
-                            Image(systemName: "sportscourt")
+                            Image(systemName: format.icon)
                                 .foregroundStyle(Theme.purple)
-                            Text(challenge.matchFormatDisplay)
+                            Text(format.displayName)
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(Theme.text)
+                            Text(format.estimatedTime)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.sub)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Theme.bg)
+                                .clipShape(Capsule())
                         }
                     }
                 }

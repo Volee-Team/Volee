@@ -91,6 +91,28 @@ struct LadderView: View {
                                 .padding(.horizontal, 18)
                                 .padding(.top, 8)
 
+                                // Season info banner
+                                HStack(spacing: 10) {
+                                    Image(systemName: "calendar.circle.fill")
+                                        .font(.system(size: 16))
+                                        .foregroundStyle(Theme.gold)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("4-Month Seasons")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(Theme.text)
+                                        Text("Reset every 4 months. Your position carries over.")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(Theme.sub)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(12)
+                                .background(Theme.gold.opacity(0.08))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.2), lineWidth: 1))
+                                .padding(.horizontal, 18)
+                                .padding(.top, 8)
+
                                 if let err = loadError {
                                     Text(err)
                                         .font(.footnote)

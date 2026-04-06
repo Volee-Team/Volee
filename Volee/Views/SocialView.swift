@@ -44,7 +44,6 @@ struct SocialView: View {
                     Text("Nearby").tag(0)
                     Text("Friends").tag(1)
                     Text("Requests").tag(2)
-                    Text("Search").tag(3)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 18)
@@ -54,7 +53,7 @@ struct SocialView: View {
                 ZStack {
                     Theme.bg.ignoresSafeArea()
 
-                    if isLoading && selectedTab != 0 && selectedTab != 3 {
+                    if isLoading && selectedTab != 0 {
                         ProgressView("Loading...")
                             .foregroundStyle(Theme.sub)
                     } else {
@@ -62,7 +61,6 @@ struct SocialView: View {
                         case 0: nearbyTab
                         case 1: friendsTab
                         case 2: requestsTab
-                        case 3: searchTab
                         default: EmptyView()
                         }
                     }
@@ -123,6 +121,24 @@ struct SocialView: View {
         .onChange(of: selectedTab) { _, _ in
             Task { await loadData() }
         }
+        .onChange(of: searchQuery) { _, newValue in
+            searchTask?.cancel()
+            guard !newValue.trimmingCharacters(in: .whitespaces).isEmpty else {
+                searchResults = []
+                return
+            }
+            searchTask = Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+                do {
+                    searchResults = try await profileRepo.searchPlayers(query: newValue)
+                } catch {
+                    if !Task.isCancelled {
+                        print("Search error: \(error)")
+                    }
+                }
+            }
+        }
         .onChange(of: locationManager.location?.coordinate.latitude) { _, _ in
             guard !hasLoadedNearby else { return }
             hasLoadedNearby = true
@@ -144,83 +160,130 @@ struct SocialView: View {
 
     @ViewBuilder
     private var nearbyTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if nearbyLoading {
-                    HStack {
-                        Spacer()
-                        ProgressView("Finding players nearby...")
-                            .foregroundStyle(Theme.sub)
-                        Spacer()
-                    }
-                    .padding(.vertical, 24)
-                } else if locationManager.authorizationStatus == .denied ||
-                          locationManager.authorizationStatus == .restricted {
-                    EmptyStateView(
-                        icon: "location.slash",
-                        message: "Enable location access to find nearby players"
-                    )
-                } else if locationManager.authorizationStatus == .notDetermined {
-                    VStack(spacing: 12) {
-                        EmptyStateView(
-                            icon: "location",
-                            message: "Grant location access to find players near you"
-                        )
-                        Button {
-                            locationManager.requestPermission()
-                        } label: {
-                            Text("Enable Location")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 10)
-                                .background(Theme.purple)
-                                .clipShape(Capsule())
-                        }
-                    }
-                } else if !nearbyPlayers.isEmpty {
-                    SectionHeader(title: "Players in Your Area")
+        VStack(spacing: 0) {
+            // Search bar integrated into nearby
+            NearbySearchBar(query: $searchQuery, onClear: {
+                searchQuery = ""
+                searchResults = []
+            })
+            .padding(.horizontal, 18)
+            .padding(.top, 6)
+            .padding(.bottom, 4)
 
-                    VStack(spacing: 10) {
-                        ForEach(nearbyPlayers) { player in
-                            NavigationLink(value: player.id) {
-                                NearbyPlayerCard(
-                                    player: player,
-                                    onChallenge: { challengeTarget = player }
+            if !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+                // Show search results
+                nearbySearchResults
+            } else {
+                // Show nearby players
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if nearbyLoading {
+                            HStack {
+                                Spacer()
+                                ProgressView("Finding players nearby...")
+                                    .foregroundStyle(Theme.sub)
+                                Spacer()
+                            }
+                            .padding(.vertical, 24)
+                        } else if locationManager.authorizationStatus == .denied ||
+                                  locationManager.authorizationStatus == .restricted {
+                            EmptyStateView(
+                                icon: "location.slash",
+                                message: "Enable location access to find nearby players"
+                            )
+                        } else if locationManager.authorizationStatus == .notDetermined {
+                            VStack(spacing: 12) {
+                                EmptyStateView(
+                                    icon: "location",
+                                    message: "Grant location access to find players near you"
                                 )
+                                Button {
+                                    locationManager.requestPermission()
+                                } label: {
+                                    Text("Enable Location")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 20)
+                                        .padding(.vertical, 10)
+                                        .background(Theme.purple)
+                                        .clipShape(Capsule())
+                                }
+                            }
+                        } else if !nearbyPlayers.isEmpty {
+                            SectionHeader(title: "Players in Your Area")
+
+                            VStack(spacing: 10) {
+                                ForEach(nearbyPlayers) { player in
+                                    NavigationLink(value: player.id) {
+                                        NearbyPlayerCard(
+                                            player: player,
+                                            onChallenge: { challengeTarget = player }
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        } else if let nearest = nearestPlayer {
+                            SectionHeader(title: "Nearest Player")
+
+                            NavigationLink(value: nearest.id) {
+                                NearestPlayerCard(player: nearest) {
+                                    challengeTarget = nearest
+                                }
                             }
                             .buttonStyle(.plain)
+
+                            Text("No players found in your area yet")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.sub.opacity(0.6))
+                                .frame(maxWidth: .infinity)
+                        } else if locationManager.location != nil {
+                            EmptyStateView(
+                                icon: "person.2.slash",
+                                message: "No players found yet. Be the first in your area!"
+                            )
                         }
                     }
-                } else if let nearest = nearestPlayer {
-                    SectionHeader(title: "Nearest Player")
-
-                    NavigationLink(value: nearest.id) {
-                        NearestPlayerCard(player: nearest) {
-                            challengeTarget = nearest
-                        }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 4)
+                }
+                .refreshable {
+                    hasLoadedNearby = false
+                    if locationManager.location != nil {
+                        hasLoadedNearby = true
+                        await loadNearby()
                     }
-                    .buttonStyle(.plain)
-
-                    Text("No players found in your area yet")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.sub.opacity(0.6))
-                        .frame(maxWidth: .infinity)
-                } else if locationManager.location != nil {
-                    EmptyStateView(
-                        icon: "person.2.slash",
-                        message: "No players found yet. Be the first in your area!"
-                    )
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 8)
         }
-        .refreshable {
-            hasLoadedNearby = false
-            if locationManager.location != nil {
-                hasLoadedNearby = true
-                await loadNearby()
+    }
+
+    // MARK: - Nearby Search Results
+
+    @ViewBuilder
+    private var nearbySearchResults: some View {
+        if searchResults.isEmpty {
+            VStack(spacing: 12) {
+                Image(systemName: "person.slash")
+                    .font(.system(size: 32))
+                    .foregroundStyle(Theme.sub)
+                Text("No players found")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Theme.sub)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(searchResults) { profile in
+                        NavigationLink(value: profile.id) {
+                            SearchResultRow(profile: profile, isMe: profile.id == auth.userId)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 4)
             }
         }
     }
@@ -293,95 +356,6 @@ struct SocialView: View {
                 .padding(.top, 8)
             }
             .refreshable { await loadData() }
-        }
-    }
-
-    // MARK: - Search Tab
-
-    @ViewBuilder
-    private var searchTab: some View {
-        VStack(spacing: 0) {
-            // Search bar
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(Theme.sub)
-                TextField("Search players by name...", text: $searchQuery)
-                    .font(.system(size: 16))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-
-                if !searchQuery.isEmpty {
-                    Button {
-                        searchQuery = ""
-                        searchResults = []
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Theme.sub)
-                    }
-                }
-            }
-            .padding(12)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
-            )
-            .padding(.horizontal, 18)
-            .padding(.top, 8)
-
-            if searchQuery.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 32))
-                        .foregroundStyle(Theme.sub)
-                    Text("Search for players by name")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Theme.sub)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if searchResults.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "person.slash")
-                        .font(.system(size: 32))
-                        .foregroundStyle(Theme.sub)
-                    Text("No players found")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Theme.sub)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    VStack(spacing: 8) {
-                        ForEach(searchResults) { profile in
-                            NavigationLink(value: profile.id) {
-                                SearchResultRow(profile: profile, isMe: profile.id == auth.userId)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 8)
-                }
-            }
-        }
-        .onChange(of: searchQuery) { _, newValue in
-            searchTask?.cancel()
-            guard !newValue.trimmingCharacters(in: .whitespaces).isEmpty else {
-                searchResults = []
-                return
-            }
-            searchTask = Task {
-                try? await Task.sleep(for: .milliseconds(500))
-                guard !Task.isCancelled else { return }
-                do {
-                    searchResults = try await profileRepo.searchPlayers(query: newValue)
-                } catch {
-                    if !Task.isCancelled {
-                        print("Search error: \(error)")
-                    }
-                }
-            }
         }
     }
 
@@ -468,7 +442,7 @@ private struct NearbyPlayerCard: View {
                 HStack(spacing: 4) {
                     Image(systemName: "mappin.circle.fill")
                         .font(.system(size: 10))
-                    Text("In your area")
+                    Text(player.distance_miles < 0.1 ? "Nearby" : String(format: "%.1f mi away", player.distance_miles))
                 }
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.sub)
@@ -638,6 +612,38 @@ private struct FriendRequestRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - Nearby Search Bar
+
+private struct NearbySearchBar: View {
+    @Binding var query: String
+    var onClear: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Theme.sub)
+            TextField("Search players...", text: $query)
+                .font(.system(size: 16))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+
+            if !query.isEmpty {
+                Button(action: onClear) {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Theme.sub)
+                }
+            }
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
                 .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
         )
     }

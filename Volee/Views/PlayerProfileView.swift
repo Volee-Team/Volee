@@ -51,6 +51,26 @@ struct PlayerProfileView: View {
                                     .multilineTextAlignment(.center)
                             }
 
+                            // UTR Badge
+                            if let utr = profile.utr {
+                                HStack(spacing: 6) {
+                                    Text("UTR")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(Theme.purple)
+                                    Text(String(format: "%.1f", utr))
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Theme.text)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Theme.purple.opacity(0.08))
+                                .clipShape(Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .stroke(Theme.purple.opacity(0.2), lineWidth: 1)
+                                )
+                            }
+
                             if let date = profile.created_at {
                                 Text("Member since \(date, format: .dateTime.month(.wide).year())")
                                     .font(.system(size: 12, weight: .medium))

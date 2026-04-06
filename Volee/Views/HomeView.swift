@@ -272,7 +272,12 @@ struct HomeView: View {
     }
 
     private func challengeOpponentName(for challenge: Challenge) -> String {
-        let opponentId = challenge.from_user == auth.userId ? challenge.to_user : challenge.from_user
+        let opponentId: UUID
+        if challenge.from_user == auth.userId {
+            opponentId = challenge.to_user ?? challenge.from_user
+        } else {
+            opponentId = challenge.from_user
+        }
         return challengeProfiles[opponentId] ?? "Player"
     }
 
@@ -335,7 +340,9 @@ struct HomeView: View {
             let pos = ranked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
 
             // Load opponent names for challenges
-            let opponentIds = Set(c.map { $0.from_user == uid ? $0.to_user : $0.from_user })
+            let opponentIds = Set(c.compactMap { ch -> UUID? in
+                if ch.from_user == uid { return ch.to_user } else { return ch.from_user }
+            })
             for id in opponentIds where challengeProfiles[id] == nil {
                 if let prof = try? await profileRepo.fetchMyProfile(userId: id) {
                     challengeProfiles[id] = prof.display_name

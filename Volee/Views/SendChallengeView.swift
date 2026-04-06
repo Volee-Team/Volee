@@ -24,7 +24,23 @@ struct SendChallengeView: View {
     @State private var isSending = false
     @State private var sendError: String?
 
+    // Match format
+    @State private var matchFormat: MatchFormat = .bestOf3
+
+    // Challenge extras
+    @State private var guestFee = ""
+    @State private var ballsOption: BallsOption = .illBring
+    @State private var courtInfo = ""
+    @State private var advice = ""
+    @State private var showExtras = false
+
     private let repo = ChallengeRepository()
+
+    enum BallsOption: String, CaseIterable {
+        case illBring   = "I'll bring balls"
+        case bringOwn   = "Bring your own"
+        case provided   = "Balls provided at court"
+    }
 
     var body: some View {
         NavigationStack {
@@ -57,6 +73,9 @@ struct SendChallengeView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                        // Match Format
+                        matchFormatSection
 
                         // Message
                         VStack(alignment: .leading, spacing: 8) {
@@ -96,62 +115,10 @@ struct SendChallengeView: View {
                         .animation(.easeInOut, value: includeSchedule)
 
                         // Location
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Location")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Theme.sub)
+                        locationSection
 
-                            if let loc = selectedLocation {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(loc.name)
-                                            .font(.system(size: 15, weight: .medium))
-                                            .foregroundStyle(Theme.text)
-                                        Text(String(format: "%.4f, %.4f", loc.coordinate.latitude, loc.coordinate.longitude))
-                                            .font(.system(size: 12, design: .monospaced))
-                                            .foregroundStyle(Theme.sub)
-                                    }
-                                    Spacer()
-                                    Button {
-                                        selectedLocation = nil
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .foregroundStyle(Theme.sub)
-                                    }
-                                }
-
-                                // Mini map preview
-                                Map(position: .constant(.region(MKCoordinateRegion(
-                                    center: loc.coordinate,
-                                    latitudinalMeters: 1500,
-                                    longitudinalMeters: 1500
-                                )))) {
-                                    Marker(loc.name, coordinate: loc.coordinate)
-                                        .tint(Theme.purple)
-                                }
-                                .frame(height: 140)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                .allowsHitTesting(false)
-                            }
-
-                            Button {
-                                showLocationPicker = true
-                            } label: {
-                                HStack {
-                                    Image(systemName: "map")
-                                    Text(selectedLocation == nil ? "Choose on Map" : "Change Location")
-                                }
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.purple)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .background(Theme.purple.opacity(0.10))
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                            }
-                        }
-                        .padding()
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        // Extras (guest fee, balls, court info, advice)
+                        extrasSection
 
                         // Error
                         if let err = sendError {
@@ -196,6 +163,208 @@ struct SendChallengeView: View {
         }
     }
 
+    // MARK: - Match Format Section
+
+    private var matchFormatSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Match Format")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.sub)
+
+            VStack(spacing: 8) {
+                ForEach(MatchFormat.allCases, id: \.self) { format in
+                    Button {
+                        withAnimation(.spring(duration: 0.2)) { matchFormat = format }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: format.icon)
+                                .font(.system(size: 18))
+                                .foregroundStyle(matchFormat == format ? .white : Theme.purple)
+                                .frame(width: 28)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 8) {
+                                    Text(format.displayName)
+                                        .font(.system(size: 15, weight: .semibold))
+                                    Text(format.estimatedTime)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(matchFormat == format ? .white.opacity(0.2) : Theme.bg)
+                                        .clipShape(Capsule())
+                                }
+                                .foregroundStyle(matchFormat == format ? .white : Theme.text)
+
+                                Text(format.detail)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(matchFormat == format ? .white.opacity(0.8) : Theme.sub)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            Spacer()
+
+                            if matchFormat == format {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .padding(12)
+                        .background(matchFormat == format ? Theme.purple : Theme.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding()
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Location Section
+
+    private var locationSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Location")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.sub)
+
+            if let loc = selectedLocation {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(loc.name)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Theme.text)
+                        Text(String(format: "%.4f, %.4f", loc.coordinate.latitude, loc.coordinate.longitude))
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    Spacer()
+                    Button {
+                        selectedLocation = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Theme.sub)
+                    }
+                }
+
+                // Mini map preview
+                Map(position: .constant(.region(MKCoordinateRegion(
+                    center: loc.coordinate,
+                    latitudinalMeters: 1500,
+                    longitudinalMeters: 1500
+                )))) {
+                    Marker(loc.name, coordinate: loc.coordinate)
+                        .tint(Theme.purple)
+                }
+                .frame(height: 140)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .allowsHitTesting(false)
+            }
+
+            Button {
+                showLocationPicker = true
+            } label: {
+                HStack {
+                    Image(systemName: "map")
+                    Text(selectedLocation == nil ? "Choose on Map" : "Change Location")
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Theme.purple.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+        }
+        .padding()
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Extras Section
+
+    private var extrasSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.spring(duration: 0.25)) { showExtras.toggle() }
+            } label: {
+                HStack {
+                    Image(systemName: "info.circle")
+                    Text(showExtras ? "Hide match details" : "Add match details")
+                        .font(.system(size: 14, weight: .medium))
+                    Spacer()
+                    Image(systemName: showExtras ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12))
+                }
+                .foregroundStyle(Theme.purple)
+            }
+
+            if showExtras {
+                VStack(spacing: 14) {
+                    // Guest fee
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("GUEST FEE")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1)
+                        TextField("e.g. $10, Free, N/A", text: $guestFee)
+                            .font(.system(size: 15))
+                            .padding(10)
+                            .background(Theme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+
+                    // Balls
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("BALLS")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1)
+                        Picker("Balls", selection: $ballsOption) {
+                            ForEach(BallsOption.allCases, id: \.self) { opt in
+                                Text(opt.rawValue).tag(opt)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    // Court info
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("COURT INFO")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1)
+                        TextField("e.g. Has lights, indoor, clay court", text: $courtInfo)
+                            .font(.system(size: 15))
+                            .padding(10)
+                            .background(Theme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+
+                    // Advice
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("TIPS & ADVICE")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1)
+                        TextField("e.g. Bring water, towels, sunscreen", text: $advice)
+                            .font(.system(size: 15))
+                            .padding(10)
+                            .background(Theme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding()
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Send
+
     private func send() async {
         isSending = true
         defer { isSending = false }
@@ -209,7 +378,12 @@ struct SendChallengeView: View {
                 scheduledFor: includeSchedule ? scheduledDate : nil,
                 locationName: selectedLocation?.name,
                 locationLat: selectedLocation?.coordinate.latitude,
-                locationLng: selectedLocation?.coordinate.longitude
+                locationLng: selectedLocation?.coordinate.longitude,
+                matchFormat: matchFormat,
+                guestFee: guestFee.isEmpty ? nil : guestFee,
+                ballsProvided: ballsOption.rawValue,
+                courtInfo: courtInfo.isEmpty ? nil : courtInfo,
+                advice: advice.isEmpty ? nil : advice
             )
             sendError = nil
             onSent()

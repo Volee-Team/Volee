@@ -22,6 +22,8 @@ struct ChallengeDetailView: View {
     var onRespond: (() -> Void)?
     /// Accepts a counter offer (for original challenger)
     var onAcceptCounter: (() -> Void)?
+    /// Declines a counter offer
+    var onDeclineCounter: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var showReportSheet = false
@@ -31,7 +33,7 @@ struct ChallengeDetailView: View {
     private let matchRepo = MatchRepository()
 
     private var opponentId: UUID {
-        challenge.from_user == myUserId ? challenge.to_user : challenge.from_user
+        challenge.from_user == myUserId ? (challenge.to_user ?? challenge.from_user) : challenge.from_user
     }
 
     var body: some View {
@@ -60,15 +62,71 @@ struct ChallengeDetailView: View {
                 }
                 .padding(.top, 12)
 
-                // Sport
+                // Sport & Format
                 DetailCard(title: "Sport") {
-                    HStack(spacing: 8) {
-                        Image(systemName: "tennis.racket")
-                            .font(.system(size: 20))
-                            .foregroundStyle(Theme.purple)
-                        Text(challenge.sport.capitalized)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Theme.text)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "tennis.racket")
+                                .font(.system(size: 20))
+                                .foregroundStyle(Theme.purple)
+                            Text(challenge.sport.capitalized)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                        }
+
+                        if let format = challenge.matchFormatEnum {
+                            HStack(spacing: 6) {
+                                Image(systemName: format.icon)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Theme.gold)
+                                Text(format.displayName)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(Theme.text)
+                                Text(format.estimatedTime)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.sub)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Theme.bg)
+                                    .clipShape(Capsule())
+                            }
+                        }
+
+                        if challenge.isOpenChallenge {
+                            HStack(spacing: 6) {
+                                Image(systemName: "megaphone.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.gold)
+                                Text("Open Challenge")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.gold)
+                                if challenge.is_ranked == false {
+                                    Text("• Unranked")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(Theme.sub)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Match Format
+                if let format = challenge.matchFormatEnum {
+                    DetailCard(title: "Match Format") {
+                        HStack(spacing: 8) {
+                            Image(systemName: format.icon)
+                                .foregroundStyle(Theme.purple)
+                            Text(format.displayName)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                            Text(format.estimatedTime)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.sub)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Theme.bg)
+                                .clipShape(Capsule())
+                        }
                     }
                 }
 
@@ -79,6 +137,26 @@ struct ChallengeDetailView: View {
                             .font(.system(size: 15))
                             .foregroundStyle(Theme.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+
+                // Match Details (guest fee, balls, court info, advice)
+                if hasExtras {
+                    DetailCard(title: "Match Details") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if let guestFee = challenge.guest_fee, !guestFee.isEmpty {
+                                DetailRow(icon: "dollarsign.circle", label: "Guest Fee", value: guestFee)
+                            }
+                            if let balls = challenge.balls_provided, !balls.isEmpty {
+                                DetailRow(icon: "circle.fill", label: "Balls", value: balls)
+                            }
+                            if let court = challenge.court_info, !court.isEmpty {
+                                DetailRow(icon: "building.2", label: "Court", value: court)
+                            }
+                            if let advice = challenge.advice, !advice.isEmpty {
+                                DetailRow(icon: "lightbulb", label: "Tips", value: advice)
+                            }
+                        }
                     }
                 }
 
@@ -386,6 +464,13 @@ struct ChallengeDetailView: View {
             }
         }
     }
+    private var hasExtras: Bool {
+        (challenge.guest_fee != nil && !(challenge.guest_fee?.isEmpty ?? true)) ||
+        (challenge.balls_provided != nil && !(challenge.balls_provided?.isEmpty ?? true)) ||
+        (challenge.court_info != nil && !(challenge.court_info?.isEmpty ?? true)) ||
+        (challenge.advice != nil && !(challenge.advice?.isEmpty ?? true))
+    }
+
     private func myRankChange(match: Match, userId: UUID) -> (before: Int, after: Int)? {
         if userId == match.p1, let before = match.p1_rank_before, let after = match.p1_rank_after {
             return (before, after)
@@ -464,6 +549,29 @@ private struct DetailCard<Content: View>: View {
             RoundedRectangle(cornerRadius: 14)
                 .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
         )
+    }
+}
+
+// MARK: - Detail Row
+
+private struct DetailRow: View {
+    let icon: String
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.purple)
+                .frame(width: 20)
+            Text(label)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.sub)
+            Text(value)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.text)
+        }
     }
 }
 

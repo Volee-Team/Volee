@@ -16,6 +16,7 @@ struct ProfileSetupView: View {
 
     @State private var displayName = ""
     @State private var bio = ""
+    @State private var utrString = ""
     @State private var saving = false
     @State private var error: String?
     @State private var selectedPhoto: PhotosPickerItem?
@@ -39,10 +40,10 @@ struct ProfileSetupView: View {
                 VStack(spacing: 6) {
                     Text("Almost there!")
                         .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(Theme.purple)
+                        .foregroundStyle(Theme.text)
                     Text("Set up your public profile")
                         .font(.system(size: 15))
-                        .foregroundStyle(Theme.sub)
+                        .foregroundStyle(Theme.text.opacity(0.7))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8)
@@ -112,6 +113,31 @@ struct ProfileSetupView: View {
 
                     SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about your game…",
                                text: $bio, multiline: true)
+
+                    // UTR Field
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("UTR (OPTIONAL)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1.2)
+
+                        HStack(spacing: 10) {
+                            TextField("e.g. 8.5", text: $utrString)
+                                .font(.system(size: 16))
+                                .keyboardType(.decimalPad)
+                                .padding(14)
+                                .background(Theme.card)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                                )
+
+                            Text("Universal Tennis Rating")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.sub)
+                        }
+                    }
                 }
 
                 // MARK: Tier Summary (read-only reminder)
@@ -188,6 +214,8 @@ struct ProfileSetupView: View {
         saving = true
         defer { saving = false }
 
+        let utrValue = Double(utrString.trimmingCharacters(in: .whitespaces))
+
         do {
             try await repo.upsertMyProfile(
                 userId: uid,
@@ -196,7 +224,8 @@ struct ProfileSetupView: View {
                 bio: bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : bio,
                 avatarUrl: avatarUrl,
                 tier: tier,
-                vRating: vRating
+                vRating: vRating,
+                utr: utrValue
             )
             error = nil
             onSaved()

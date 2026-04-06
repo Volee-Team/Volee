@@ -16,8 +16,7 @@ struct ProfileSetupView: View {
 
     @State private var displayName = ""
     @State private var bio = ""
-    @State private var utrText = ""
-    @State private var city = ""
+    @State private var utrString = ""
     @State private var saving = false
     @State private var error: String?
     @State private var selectedPhoto: PhotosPickerItem?
@@ -44,7 +43,7 @@ struct ProfileSetupView: View {
                         .foregroundStyle(Theme.text)
                     Text("Set up your public profile")
                         .font(.system(size: 15))
-                        .foregroundStyle(Theme.text.opacity(0.6))
+                        .foregroundStyle(Theme.text.opacity(0.7))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8)
@@ -115,9 +114,30 @@ struct ProfileSetupView: View {
                     SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about your game…",
                                text: $bio, multiline: true)
 
-                    SetupField(label: "CITY / AREA", placeholder: "e.g. New York, NY", text: $city)
+                    // UTR Field
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("UTR (OPTIONAL)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1.2)
 
-                    SetupField(label: "UTR RATING (OPTIONAL)", placeholder: "e.g. 8.5", text: $utrText, keyboard: .decimalPad)
+                        HStack(spacing: 10) {
+                            TextField("e.g. 8.5", text: $utrString)
+                                .font(.system(size: 16))
+                                .keyboardType(.decimalPad)
+                                .padding(14)
+                                .background(Theme.card)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                                )
+
+                            Text("Universal Tennis Rating")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.sub)
+                        }
+                    }
                 }
 
                 // MARK: Tier Summary (read-only reminder)
@@ -194,19 +214,18 @@ struct ProfileSetupView: View {
         saving = true
         defer { saving = false }
 
+        let utrValue = Double(utrString.trimmingCharacters(in: .whitespaces))
+
         do {
-            let utrValue = Double(utrText.trimmingCharacters(in: .whitespacesAndNewlines))
-            let cityValue = city.trimmingCharacters(in: .whitespacesAndNewlines)
             try await repo.upsertMyProfile(
                 userId: uid,
                 displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
                 sport: "tennis",
                 bio: bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : bio,
-                utr: utrValue,
-                city: cityValue.isEmpty ? nil : cityValue,
                 avatarUrl: avatarUrl,
                 tier: tier,
-                vRating: vRating
+                vRating: vRating,
+                utr: utrValue
             )
             error = nil
             onSaved()
@@ -223,13 +242,12 @@ private struct SetupField: View {
     let placeholder: String
     @Binding var text: String
     var multiline: Bool = false
-    var keyboard: UIKeyboardType = .default
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.text.opacity(0.55))
+                .foregroundStyle(Theme.sub)
                 .tracking(1.2)
 
             if multiline {
@@ -246,7 +264,6 @@ private struct SetupField: View {
             } else {
                 TextField(placeholder, text: $text)
                     .font(.system(size: 16))
-                    .keyboardType(keyboard)
                     .padding(14)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

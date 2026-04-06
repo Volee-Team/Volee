@@ -11,20 +11,19 @@ struct ChallengesView: View {
     @ObservedObject var auth: AuthViewModel
 
     @State private var challenges: [Challenge] = []
-    @State private var openChallenges: [OpenChallenge] = []
+    @State private var openChallenges: [Challenge] = []
     @State private var matches: [UUID: Match] = [:]  // challenge_id → Match
     @State private var profiles: [UUID: String] = [:]
     @State private var isLoading = false
     @State private var loadError: String?
-    @State private var selectedTab = 0
-    @State private var showPostOpenChallenge = false
-    @State private var myDisplayName = ""
+    @State private var selectedTab = 3  // Default to Open tab
 
     // Response sheet
     @State private var respondTarget: Challenge? = nil
+    // Post open challenge
+    @State private var showPostOpenChallenge = false
 
     private let repo = ChallengeRepository()
-    private let openRepo = OpenChallengeRepository()
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
 
@@ -48,6 +47,7 @@ struct ChallengesView: View {
             VStack(spacing: 0) {
                 // Segmented picker
                 Picker("", selection: $selectedTab) {
+                    Text("Open").tag(3)
                     Text("Pending").tag(0)
                     Text("Accepted").tag(1)
                     Text("Past").tag(2)
@@ -63,6 +63,8 @@ struct ChallengesView: View {
                     if isLoading && challenges.isEmpty {
                         ProgressView("Loading challenges…")
                             .foregroundStyle(Theme.sub)
+                    } else if selectedTab == 3 {
+                        openTabContent
                     } else if selectedTab == 0 && pendingChallenges.isEmpty && loadError == nil {
                         emptyState(icon: "bolt.slash", message: "No pending challenges")
                     } else if selectedTab == 1 && acceptedChallenges.isEmpty && loadError == nil {
@@ -97,24 +99,6 @@ struct ChallengesView: View {
             }
             .background(Theme.bg)
             .navigationTitle("Challenges")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 4) {
-                        Button(action: { showPostOpenChallenge = true }) {
-                            Image(systemName: "megaphone.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.purple)
-                                .frame(width: 44, height: 44)
-                        }
-                        Button(action: sendTestChallenge) {
-                            Image(systemName: "hammer.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.purple)
-                                .frame(width: 44, height: 44)
-                        }
-                    }
-                }
-            }
         }
         .task { await loadChallenges() }
         .sheet(item: $respondTarget) { challenge in
@@ -125,22 +109,12 @@ struct ChallengesView: View {
                 Task { await loadChallenges() }
             }
         }
-        .sheet(isPresented: $showPostOpenChallenge) {
-            PostOpenChallengeView(
-                myUserId: userId ?? UUID(),
-                myDisplayName: myDisplayName
-            ) {
-                Task { await loadOpenChallenges() }
-            }
-        }
     }
 
     // MARK: - Pending Tab
 
     @ViewBuilder
     private var pendingTabContent: some View {
-        myOpenChallengesContent
-
         let received = pendingChallenges.filter { isReceivedChallenge($0) }
         let sent = pendingChallenges.filter { !isReceivedChallenge($0) }
 
@@ -157,8 +131,7 @@ struct ChallengesView: View {
                         onAccept: { Task { await accept(c) } },
                         onDecline: { Task { await decline(c) } },
                         onReported: { Task { await loadChallenges() } },
-                        onRespond: { respondTarget = c },
-                        onDeclineCounter: { Task { await declineCounterAction(c) } }
+                        onRespond: { respondTarget = c }
                     )
                 } label: {
                     ChallengeRow(
@@ -175,53 +148,95 @@ struct ChallengesView: View {
         if !sent.isEmpty {
             challengeSection("Sent")
             ForEach(sent) { c in
-                NavigationLink {
-                    ChallengeDetailView(
-                        challenge: c,
-                        opponentName: opponentName(for: c),
-                        isReceived: false,
-                        myUserId: userId,
-                        auth: auth,
-                        onAccept: {},
-                        onDecline: {},
-                        onCancel: { Task { await cancel(c) } },
-                        onReported: { Task { await loadChallenges() } },
-                        onAcceptCounter: c.isCounterOffered ? { Task<Void, Never> { await acceptCounter(c) } } : nil,
-                        onDeclineCounter: c.isCounterOffered ? { Task<Void, Never> { await declineCounterAction(c) } } : nil
-                    )
-                } label: {
-                    let acceptCounterAction: (() -> Void)? = c.isCounterOffered
-                        ? { Task<Void, Never> { await acceptCounter(c) } }
-                        : nil
-                    let declineCounterAction: (() -> Void)? = c.isCounterOffered
-                        ? { Task<Void, Never> { await decline(c) } }
-                        : nil
-                    ChallengeRow(
-                        challenge: c,
-                        opponentName: opponentName(for: c),
-                        isReceived: false,
-                        onAcceptCounter: acceptCounterAction,
-                        onDeclineCounter: declineCounterAction
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
+                if c.isCounterOffered {
+                    // Counter-offered challenges: no NavigationLink wrapping the buttons
+                    // so the accept/decline buttons actually work
+                    VStack(spacing: 0) {
+                        NavigationLink {
+                            ChallengeDetailView(
+                                challenge: c,
+                                opponentName: opponentName(for: c),
+                                isReceived: false,
+                                myUserId: userId,
+                                auth: auth,
+                                onAccept: {},
+                                onDecline: {},
+                                onCancel: { Task { await cancel(c) } },
+                                onReported: { Task { await loadChallenges() } },
+                                onAcceptCounter: { Task { await acceptCounter(c) } }
+                            )
+                        } label: {
+                            ChallengeRow(
+                                challenge: c,
+                                opponentName: opponentName(for: c),
+                                isReceived: false
+                            )
+                        }
+                        .buttonStyle(.plain)
 
-    // MARK: - My Open Challenges section (within pending tab)
+                        // Counter offer action buttons OUTSIDE the NavigationLink
+                        HStack(spacing: 10) {
+                            Button {
+                                Task { await acceptCounter(c) }
+                            } label: {
+                                Text("Accept new time")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .foregroundStyle(.white)
+                                    .background(Theme.purple)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
 
-    @ViewBuilder
-    private var myOpenChallengesContent: some View {
-        let mine = openChallenges.filter { $0.isOpen }
-        if !mine.isEmpty {
-            challengeSection("Open (Anyone Can Accept)")
-            ForEach(mine) { oc in
-                OpenChallengeRow(openChallenge: oc) {
-                    Task {
-                        try? await openRepo.cancelOpenChallenge(id: oc.id)
-                        await loadOpenChallenges()
+                            Button {
+                                Task { await decline(c) }
+                            } label: {
+                                Text("Decline")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .foregroundStyle(Theme.text)
+                                    .background(Theme.bg)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
+                                    )
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 14)
+                        .padding(.top, -4)
+                        .background(
+                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
+                                .fill(Theme.gold.opacity(0.06))
+                        )
+                        .overlay(
+                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
+                                .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+                        )
                     }
+                } else {
+                    NavigationLink {
+                        ChallengeDetailView(
+                            challenge: c,
+                            opponentName: opponentName(for: c),
+                            isReceived: false,
+                            myUserId: userId,
+                            auth: auth,
+                            onAccept: {},
+                            onDecline: {},
+                            onCancel: { Task { await cancel(c) } },
+                            onReported: { Task { await loadChallenges() } }
+                        )
+                    } label: {
+                        ChallengeRow(
+                            challenge: c,
+                            opponentName: opponentName(for: c),
+                            isReceived: false
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -298,10 +313,92 @@ struct ChallengesView: View {
         }
     }
 
+    // MARK: - Open Tab
+
+    @ViewBuilder
+    private var openTabContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                // Post button
+                Button {
+                    showPostOpenChallenge = true
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "megaphone.fill")
+                            .font(.system(size: 16))
+                        Text("Post Open Challenge")
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Theme.gold)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .padding(.bottom, 4)
+
+                if openChallenges.isEmpty {
+                    VStack(spacing: 12) {
+                        Image(systemName: "megaphone")
+                            .font(.system(size: 32))
+                            .foregroundStyle(Theme.sub.opacity(0.4))
+                        Text("No open challenges nearby")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(Theme.sub)
+                        Text("Be the first to post one!")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.sub.opacity(0.6))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+                } else {
+                    // My open challenges
+                    let myOpen = openChallenges.filter { $0.from_user == userId }
+                    let othersOpen = openChallenges.filter { $0.from_user != userId }
+
+                    if !myOpen.isEmpty {
+                        challengeSection("Your Open Challenges")
+                        ForEach(myOpen) { c in
+                            OpenChallengeCard(
+                                challenge: c,
+                                posterName: "You",
+                                isOwn: true,
+                                onCancel: { Task { await cancel(c) } }
+                            )
+                        }
+                    }
+
+                    if !othersOpen.isEmpty {
+                        challengeSection("Available Nearby")
+                        ForEach(othersOpen) { c in
+                            OpenChallengeCard(
+                                challenge: c,
+                                posterName: profiles[c.from_user] ?? "Player",
+                                isOwn: false,
+                                onAccept: { Task { await acceptOpen(c) } }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(minLength: 24)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+        }
+        .refreshable { await loadChallenges() }
+        .sheet(isPresented: $showPostOpenChallenge) {
+            if let uid = userId {
+                PostOpenChallengeView(myUserId: uid) {
+                    Task { await loadChallenges() }
+                }
+            }
+        }
+    }
+
     // MARK: - Helpers
 
-    /// A challenge is "received" if we are to_user, OR if we are from_user on a counter_offered challenge
-    /// (the receiver sent a counter, so we now need to respond).
+    /// A challenge is "received" if we are to_user
     private func isReceivedChallenge(_ c: Challenge) -> Bool {
         if c.to_user == userId { return true }
         return false
@@ -329,20 +426,16 @@ struct ChallengesView: View {
     }
 
     private func opponentName(for challenge: Challenge) -> String {
-        let opponentId = challenge.from_user == userId ? challenge.to_user : challenge.from_user
+        let opponentId: UUID
+        if challenge.from_user == userId {
+            opponentId = challenge.to_user ?? challenge.from_user
+        } else {
+            opponentId = challenge.from_user
+        }
         return profiles[opponentId] ?? "Player"
     }
 
     // MARK: - Data
-
-    private func loadOpenChallenges() async {
-        guard let uid = userId else { return }
-        do {
-            openChallenges = try await openRepo.fetchMyOpenChallenges(userId: uid)
-        } catch {
-            // non-critical, silent fail
-        }
-    }
 
     private func loadChallenges() async {
         guard let uid = userId else { return }
@@ -352,15 +445,18 @@ struct ChallengesView: View {
         do {
             challenges = try await repo.fetchMyChallenges(userId: uid)
 
-            // Also load my display name for open challenge posting
-            if myDisplayName.isEmpty, let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
-                myDisplayName = profile.display_name
-            }
+            // Also load open challenges
+            openChallenges = try await repo.fetchOpenChallenges()
 
-            await loadOpenChallenges()
+            // Gather all profile IDs we need
+            let directOpponentIds = Set(challenges.compactMap { c -> UUID? in
+                guard let toUser = c.to_user else { return nil }
+                return c.from_user == uid ? toUser : c.from_user
+            })
+            let openPosterIds = Set(openChallenges.map { $0.from_user })
+            let allIds = directOpponentIds.union(openPosterIds)
 
-            let opponentIds = Set(challenges.map { $0.from_user == uid ? $0.to_user : $0.from_user })
-            for id in opponentIds where profiles[id] == nil {
+            for id in allIds where profiles[id] == nil {
                 if let profile = try? await profileRepo.fetchMyProfile(userId: id) {
                     profiles[id] = profile.display_name
                 }
@@ -416,33 +512,13 @@ struct ChallengesView: View {
         }
     }
 
-    private func declineCounterAction(_ challenge: Challenge) async {
+    private func acceptOpen(_ challenge: Challenge) async {
+        guard let uid = userId else { return }
         do {
-            try await repo.declineChallenge(id: challenge.id)
+            try await repo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
             await loadChallenges()
         } catch {
             loadError = error.localizedDescription
-        }
-    }
-
-    private func sendTestChallenge() {
-        guard let uid = userId else { return }
-        Task {
-            do {
-                try await repo.sendChallenge(
-                    fromUser: uid,
-                    toUser: uid,
-                    sport: "Tennis",
-                    message: "Test challenge 🧪",
-                    scheduledFor: Date().addingTimeInterval(86400),
-                    locationName: nil,
-                    locationLat: nil,
-                    locationLng: nil
-                )
-                await loadChallenges()
-            } catch {
-                loadError = error.localizedDescription
-            }
         }
     }
 }
@@ -582,9 +658,21 @@ private struct ChallengeRow: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Theme.text)
 
-                    Text(challenge.sport.capitalized)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.sub)
+                    HStack(spacing: 8) {
+                        Text(challenge.sport.capitalized)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.sub)
+
+                        if let format = challenge.matchFormatEnum {
+                            Text(format.shortName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .foregroundStyle(Theme.purple)
+                                .background(Theme.purple.opacity(0.10))
+                                .clipShape(Capsule())
+                        }
+                    }
                 }
 
                 Spacer()
@@ -746,68 +834,170 @@ private struct StatusBadge: View {
     }
 }
 
+// MARK: - Open Challenge Card
 
-// MARK: - Open Challenge Row
-
-private struct OpenChallengeRow: View {
-    let openChallenge: OpenChallenge
-    let onCancel: () -> Void
+private struct OpenChallengeCard: View {
+    let challenge: Challenge
+    let posterName: String
+    let isOwn: Bool
+    var onCancel: (() -> Void)? = nil
+    var onAccept: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Image(systemName: "megaphone.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.purple)
-                    Text("Open Challenge")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.purple)
-                        .textCase(.uppercase)
-                        .tracking(0.8)
-                }
-
-                Text(openChallenge.matchFormatDisplay)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-
-                HStack(spacing: 4) {
-                    Image(systemName: "location.circle")
-                        .font(.system(size: 11))
-                    Text("Within \(Int(openChallenge.radius_miles)) miles")
-                        .font(.system(size: 12))
-                }
-                .foregroundStyle(Theme.sub)
-
-                if let scheduled = openChallenge.scheduled_for {
-                    HStack(spacing: 4) {
-                        Image(systemName: "calendar")
-                            .font(.system(size: 11))
-                        Text(scheduled.formatted(date: .abbreviated, time: .shortened))
+        VStack(alignment: .leading, spacing: 10) {
+            // Header
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "megaphone.fill")
                             .font(.system(size: 12))
+                            .foregroundStyle(Theme.gold)
+                        Text(posterName)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Theme.text)
                     }
+
+                    HStack(spacing: 8) {
+                        Text(challenge.sport.capitalized)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.sub)
+
+                        if let format = challenge.matchFormatEnum {
+                            Text(format.shortName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .foregroundStyle(Theme.purple)
+                                .background(Theme.purple.opacity(0.10))
+                                .clipShape(Capsule())
+                        }
+
+                        if challenge.is_ranked == false {
+                            Text("Unranked")
+                                .font(.system(size: 11, weight: .semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .foregroundStyle(Theme.sub)
+                                .background(Theme.sub.opacity(0.10))
+                                .clipShape(Capsule())
+                        }
+                    }
+                }
+
+                Spacer()
+
+                if let range = challenge.range_miles {
+                    Text("\(Int(range)) mi")
+                        .font(.system(size: 12, weight: .bold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .foregroundStyle(Theme.purple)
+                        .background(Theme.purple.opacity(0.10))
+                        .clipShape(Capsule())
+                }
+            }
+
+            // Message
+            if let message = challenge.message, !message.isEmpty {
+                Text(message)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.text.opacity(0.8))
+            }
+
+            // Location
+            if let city = challenge.city, !city.isEmpty {
+                HStack(spacing: 4) {
+                    Image(systemName: "mappin.circle")
+                        .font(.system(size: 12))
+                    Text(city)
+                }
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.sub)
+            } else if let locName = challenge.location_name {
+                HStack(spacing: 4) {
+                    Image(systemName: "mappin.circle.fill")
+                        .font(.system(size: 12))
+                    Text(locName)
+                }
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.sub)
+            }
+
+            // Schedule
+            if let date = challenge.scheduled_for {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 11))
+                    Text(date, style: .date)
+                    Text("at")
+                    Text(date, style: .time)
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.sub)
+            }
+
+            // Match details
+            HStack(spacing: 12) {
+                if let fee = challenge.guest_fee, !fee.isEmpty {
+                    HStack(spacing: 3) {
+                        Image(systemName: "dollarsign.circle")
+                            .font(.system(size: 10))
+                        Text(fee)
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.sub)
+                }
+
+                if let balls = challenge.balls_provided, !balls.isEmpty {
+                    HStack(spacing: 3) {
+                        Image(systemName: "circle.fill")
+                            .font(.system(size: 6))
+                        Text(balls)
+                    }
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.sub)
                 }
             }
 
-            Spacer()
-
-            Button(action: onCancel) {
-                Text("Cancel")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.red.opacity(0.1))
-                    .clipShape(Capsule())
+            // Actions
+            if isOwn {
+                if let onCancel {
+                    Button(action: onCancel) {
+                        Text("Cancel Challenge")
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .foregroundStyle(.red)
+                            .background(.red.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            } else {
+                if let onAccept {
+                    Button(action: onAccept) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "hand.raised.fill")
+                                .font(.system(size: 13))
+                            Text("I'm In!")
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .foregroundStyle(.white)
+                        .background(Theme.purple)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                }
             }
         }
         .padding(14)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Theme.gold.opacity(0.06))
+        )
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.purple.opacity(0.2), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
         )
     }
 }

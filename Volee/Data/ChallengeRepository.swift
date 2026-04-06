@@ -10,9 +10,11 @@ import Supabase
 
 struct ChallengeRepository {
 
+    // MARK: - Insert Payloads
+
     private struct ChallengeInsert: Encodable, Sendable {
         let from_user: String
-        let to_user: String
+        let to_user: String?
         let sport: String
         let message: String?
         let status: String
@@ -21,6 +23,14 @@ struct ChallengeRepository {
         let location_lat: Double?
         let location_lng: Double?
         let match_format: String?
+        let challenge_type: String
+        let range_miles: Double?
+        let city: String?
+        let is_ranked: Bool?
+        let guest_fee: String?
+        let balls_provided: String?
+        let court_info: String?
+        let advice: String?
     }
 
     private struct CounterOfferUpdate: Encodable, Sendable {
@@ -34,6 +44,8 @@ struct ChallengeRepository {
         let scheduled_for: Date
     }
 
+    // MARK: - Direct Challenge
+
     func sendChallenge(
         fromUser: UUID,
         toUser: UUID,
@@ -43,7 +55,11 @@ struct ChallengeRepository {
         locationName: String?,
         locationLat: Double?,
         locationLng: Double?,
-        matchFormat: String? = nil
+        matchFormat: MatchFormat? = nil,
+        guestFee: String? = nil,
+        ballsProvided: String? = nil,
+        courtInfo: String? = nil,
+        advice: String? = nil
     ) async throws {
         let payload = ChallengeInsert(
             from_user: fromUser.uuidString,
@@ -55,13 +71,77 @@ struct ChallengeRepository {
             location_name: locationName,
             location_lat: locationLat,
             location_lng: locationLng,
-            match_format: matchFormat
+            match_format: matchFormat?.rawValue,
+            challenge_type: "direct",
+            range_miles: nil,
+            city: nil,
+            is_ranked: true,
+            guest_fee: guestFee,
+            balls_provided: ballsProvided,
+            court_info: courtInfo,
+            advice: advice
         )
         try await supabase
             .from("challenges")
             .insert(payload)
             .execute()
     }
+
+    // MARK: - Open Challenge
+
+    func sendOpenChallenge(
+        fromUser: UUID,
+        sport: String,
+        message: String?,
+        scheduledFor: Date?,
+        locationName: String?,
+        locationLat: Double?,
+        locationLng: Double?,
+        city: String?,
+        rangeMiles: Double,
+        isRanked: Bool,
+        matchFormat: MatchFormat? = nil,
+        guestFee: String? = nil,
+        ballsProvided: String? = nil,
+        courtInfo: String? = nil,
+        advice: String? = nil
+    ) async throws {
+        let payload = ChallengeInsert(
+            from_user: fromUser.uuidString,
+            to_user: nil,
+            sport: sport.lowercased(),
+            message: message,
+            status: "pending",
+            scheduled_for: scheduledFor,
+            location_name: locationName,
+            location_lat: locationLat,
+            location_lng: locationLng,
+            match_format: matchFormat?.rawValue,
+            challenge_type: "open",
+            range_miles: rangeMiles,
+            city: city,
+            is_ranked: isRanked,
+            guest_fee: guestFee,
+            balls_provided: ballsProvided,
+            court_info: courtInfo,
+            advice: advice
+        )
+        try await supabase
+            .from("challenges")
+            .insert(payload)
+            .execute()
+    }
+
+    /// Accept an open challenge (sets to_user to the accepting player)
+    func acceptOpenChallenge(id: UUID, acceptingUser: UUID) async throws {
+        try await supabase
+            .from("challenges")
+            .update(["status": "accepted", "to_user": acceptingUser.uuidString])
+            .eq("id", value: id.uuidString)
+            .execute()
+    }
+
+    // MARK: - Fetch
 
     func fetchMyChallenges(userId: UUID) async throws -> [Challenge] {
         return try await supabase
@@ -72,6 +152,20 @@ struct ChallengeRepository {
             .execute()
             .value
     }
+
+    /// Fetch open challenges (for the open challenge board)
+    func fetchOpenChallenges() async throws -> [Challenge] {
+        return try await supabase
+            .from("challenges")
+            .select()
+            .eq("challenge_type", value: "open")
+            .eq("status", value: "pending")
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    // MARK: - Actions
 
     func acceptChallenge(id: UUID) async throws {
         try await supabase

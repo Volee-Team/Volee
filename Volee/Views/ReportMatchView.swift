@@ -26,7 +26,7 @@ struct ReportMatchView: View {
     private var winner: UUID { iWon ? myUserId : opponentId }
 
     private var opponentId: UUID {
-        challenge.from_user == myUserId ? challenge.to_user : challenge.from_user
+        challenge.from_user == myUserId ? (challenge.to_user ?? myUserId) : challenge.from_user
     }
 
     var body: some View {

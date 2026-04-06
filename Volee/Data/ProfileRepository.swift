@@ -1,5 +1,6 @@
 //
 //  ProfileRepository.swift
+//  Volee
 //
 //  Created by John Dsouza on 2/18/26.
 //
@@ -14,9 +15,9 @@ struct ProfileUpsert: Encodable {
     let rating: Int        // V-Rating (100–700)
     let tier: Int          // Volee Tier 1–6
     let bio: String?
-    let utr: Double?
-    let city: String?
     let avatar_url: String?
+    let utr: Double?
+    let age_range: String?
 }
 
 struct ProfileRepository {
@@ -59,7 +60,7 @@ struct ProfileRepository {
         return Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
     }
 
-    func upsertMyProfile(userId: UUID, displayName: String, sport: String, bio: String?, utr: Double? = nil, city: String? = nil, avatarUrl: String? = nil, tier: Int = 1, vRating: Int = 100) async throws {
+    func upsertMyProfile(userId: UUID, displayName: String, sport: String, bio: String?, avatarUrl: String? = nil, tier: Int = 1, vRating: Int = 100, utr: Double? = nil, ageRange: String? = nil) async throws {
         let payload = ProfileUpsert(
             id: userId.uuidString,
             display_name: displayName,
@@ -67,9 +68,9 @@ struct ProfileRepository {
             rating: vRating,
             tier: tier,
             bio: bio,
+            avatar_url: avatarUrl,
             utr: utr,
-            city: city,
-            avatar_url: avatarUrl
+            age_range: ageRange
         )
 
         try await supabase

@@ -1,52 +1,56 @@
 //
 //  PostOpenChallengeView.swift
+//  Volee
 //
 //  Created by Claude on 4/5/26.
 //
 
 import SwiftUI
+import MapKit
 
+/// Sheet to post an open challenge that anyone nearby can pick up.
 struct PostOpenChallengeView: View {
     let myUserId: UUID
-    let myDisplayName: String
     var onPosted: () -> Void
 
     @Environment(\.dismiss) private var dismiss
 
     @State private var message = ""
-    @State private var matchFormat = "casual"
-    @State private var includeSchedule = false
     @State private var scheduledDate = Date().addingTimeInterval(86400)
-    @State private var radiusMiles: Double = 10
-    @State private var isPosting = false
-    @State private var postError: String?
+    @State private var includeSchedule = true
+    @State private var matchFormat: MatchFormat = .bestOf3
 
-    // Location
-    @State private var locationMode = "city"   // "city" or "specific"
-    @State private var cityArea = ""
-    @State private var specificLocation = ""
+    // Location: specific or city/area
+    @State private var locationType: LocationType = .city
+    @State private var cityName = ""
+    @State private var selectedLocation: SelectedLocation?
+    @State private var showLocationPicker = false
 
-    private let repo = OpenChallengeRepository()
+    // Range
+    @State private var rangeMiles: Double = 10
+    @State private var isRanked = true
 
-    private let matchFormats: [(label: String, value: String)] = [
-        ("Casual / Any", "casual"),
-        ("Best of 3 Sets", "best_of_3"),
-        ("Full Match (Best of 5)", "full_match"),
-        ("Pro Set", "pro_set"),
-    ]
+    // Extras
+    @State private var guestFee = ""
+    @State private var ballsOption: BallsOption = .illBring
+    @State private var courtInfo = ""
+    @State private var advice = ""
+    @State private var showExtras = false
 
-    private var locationName: String? {
-        if locationMode == "specific" {
-            let s = specificLocation.trimmingCharacters(in: .whitespacesAndNewlines)
-            let c = cityArea.trimmingCharacters(in: .whitespacesAndNewlines)
-            if s.isEmpty && c.isEmpty { return nil }
-            if s.isEmpty { return c }
-            if c.isEmpty { return s }
-            return "\(s), \(c)"
-        } else {
-            let c = cityArea.trimmingCharacters(in: .whitespacesAndNewlines)
-            return c.isEmpty ? nil : c
-        }
+    @State private var isSending = false
+    @State private var sendError: String?
+
+    private let repo = ChallengeRepository()
+
+    enum LocationType: String, CaseIterable {
+        case city     = "City / Area"
+        case specific = "Specific Court"
+    }
+
+    enum BallsOption: String, CaseIterable {
+        case illBring   = "I'll bring balls"
+        case bringOwn   = "Bring your own"
+        case provided   = "Balls provided at court"
     }
 
     var body: some View {
@@ -57,84 +61,26 @@ struct PostOpenChallengeView: View {
                 ScrollView {
                     VStack(spacing: 20) {
 
-                        // Header info
+                        // Header
                         VStack(spacing: 6) {
                             Image(systemName: "megaphone.fill")
                                 .font(.system(size: 36))
-                                .foregroundStyle(Theme.purple)
-                            Text("Post an Open Challenge")
-                                .font(.title2.bold())
+                                .foregroundStyle(Theme.gold)
+                            Text("Post Open Challenge")
+                                .font(.system(size: 22, weight: .bold))
                                 .foregroundStyle(Theme.text)
-                            Text("Any nearby player can pick this up and accept.")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.text.opacity(0.6))
-                                .multilineTextAlignment(.center)
+                            Text("Anyone nearby can pick this up")
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.sub)
                         }
                         .padding(.top, 8)
 
                         // Match Format
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Match Format")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Theme.sub)
-
-                            ForEach(matchFormats, id: \.value) { format in
-                                Button(action: { matchFormat = format.value }) {
-                                    HStack {
-                                        Text(format.label)
-                                            .font(.system(size: 15, weight: .medium))
-                                            .foregroundStyle(matchFormat == format.value ? .white : Theme.text)
-                                        Spacer()
-                                        if matchFormat == format.value {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .foregroundStyle(.white)
-                                        }
-                                    }
-                                    .padding(12)
-                                    .background(matchFormat == format.value ? Theme.purple : Theme.bg)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                }
-                                .buttonStyle(.plain)
-                                .animation(.spring(duration: 0.2), value: matchFormat)
-                            }
-                        }
-                        .padding()
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                        // Location
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Location")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Theme.sub)
-
-                            Picker("", selection: $locationMode) {
-                                Text("City / Area").tag("city")
-                                Text("Specific Court").tag("specific")
-                            }
-                            .pickerStyle(.segmented)
-
-                            TextField("City or area (e.g. Brooklyn, NY)", text: $cityArea)
-                                .padding(12)
-                                .background(Theme.bg)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-
-                            if locationMode == "specific" {
-                                TextField("Court / facility name (optional)", text: $specificLocation)
-                                    .padding(12)
-                                    .background(Theme.bg)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                    .transition(.opacity.combined(with: .move(edge: .top)))
-                            }
-                        }
-                        .padding()
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .animation(.easeInOut(duration: 0.2), value: locationMode)
+                        matchFormatSection
 
                         // Schedule
                         VStack(alignment: .leading, spacing: 8) {
-                            Toggle("Schedule a time", isOn: $includeSchedule)
+                            Toggle("Set a time", isOn: $includeSchedule)
                                 .tint(Theme.purple)
 
                             if includeSchedule {
@@ -153,32 +99,11 @@ struct PostOpenChallengeView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .animation(.easeInOut, value: includeSchedule)
 
-                        // Radius
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Text("Visible to players within")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(Theme.sub)
-                                Spacer()
-                                Text("\(Int(radiusMiles)) miles")
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(Theme.purple)
-                            }
+                        // Location
+                        locationSection
 
-                            Slider(value: $radiusMiles, in: 5...50, step: 5)
-                                .tint(Theme.purple)
-
-                            HStack {
-                                Text("5 mi")
-                                Spacer()
-                                Text("50 mi")
-                            }
-                            .font(.caption)
-                            .foregroundStyle(Theme.text.opacity(0.5))
-                        }
-                        .padding()
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        // Range
+                        rangeSection
 
                         // Message
                         VStack(alignment: .leading, spacing: 8) {
@@ -186,7 +111,7 @@ struct PostOpenChallengeView: View {
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(Theme.sub)
 
-                            TextField("Looking for a match this weekend…", text: $message, axis: .vertical)
+                            TextField("Looking for a match this weekend!", text: $message, axis: .vertical)
                                 .lineLimit(3...6)
                                 .padding(12)
                                 .background(Theme.bg)
@@ -196,33 +121,39 @@ struct PostOpenChallengeView: View {
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
-                        if let err = postError {
+                        // Extras
+                        extrasSection
+
+                        // Error
+                        if let err = sendError {
                             Text(err)
                                 .font(.footnote)
                                 .foregroundStyle(.red)
                                 .multilineTextAlignment(.center)
                         }
 
+                        // Post button
                         Button(action: { Task { await post() } }) {
                             HStack {
-                                if isPosting {
+                                if isSending {
                                     ProgressView().tint(.white)
                                 } else {
                                     Image(systemName: "megaphone.fill")
-                                    Text("Post Open Challenge")
+                                        .font(.system(size: 14))
+                                    Text("Post Challenge")
                                         .font(.headline)
                                 }
                             }
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(isPosting ? Theme.purple.opacity(0.6) : Theme.purple)
+                            .background(isSending ? Theme.gold.opacity(0.6) : Theme.gold)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
-                        .disabled(isPosting)
+                        .disabled(isSending)
                         .padding(.top, 4)
 
-                        Spacer(minLength: 32)
+                        Spacer(minLength: 20)
                     }
                     .padding()
                 }
@@ -234,31 +165,325 @@ struct PostOpenChallengeView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .sheet(isPresented: $showLocationPicker) {
+                LocationPickerView(selectedLocation: $selectedLocation)
+            }
         }
     }
 
+    // MARK: - Match Format
+
+    private var matchFormatSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Match Format")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.sub)
+
+            VStack(spacing: 8) {
+                ForEach(MatchFormat.allCases, id: \.self) { format in
+                    Button {
+                        withAnimation(.spring(duration: 0.2)) { matchFormat = format }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: format.icon)
+                                .font(.system(size: 18))
+                                .foregroundStyle(matchFormat == format ? .white : Theme.purple)
+                                .frame(width: 28)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 8) {
+                                    Text(format.displayName)
+                                        .font(.system(size: 15, weight: .semibold))
+                                    Text(format.estimatedTime)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(matchFormat == format ? .white.opacity(0.2) : Theme.bg)
+                                        .clipShape(Capsule())
+                                }
+                                .foregroundStyle(matchFormat == format ? .white : Theme.text)
+
+                                Text(format.detail)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(matchFormat == format ? .white.opacity(0.8) : Theme.sub)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            Spacer()
+
+                            if matchFormat == format {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .padding(12)
+                        .background(matchFormat == format ? Theme.purple : Theme.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding()
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Location
+
+    private var locationSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Location")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.sub)
+
+            // Location type toggle
+            Picker("Location Type", selection: $locationType) {
+                ForEach(LocationType.allCases, id: \.self) { type in
+                    Text(type.rawValue).tag(type)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            switch locationType {
+            case .city:
+                TextField("e.g. Miami, FL", text: $cityName)
+                    .font(.system(size: 16))
+                    .padding(12)
+                    .background(Theme.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+
+            case .specific:
+                if let loc = selectedLocation {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(loc.name)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Theme.text)
+                            Text(String(format: "%.4f, %.4f", loc.coordinate.latitude, loc.coordinate.longitude))
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(Theme.sub)
+                        }
+                        Spacer()
+                        Button { selectedLocation = nil } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(Theme.sub)
+                        }
+                    }
+
+                    Map(position: .constant(.region(MKCoordinateRegion(
+                        center: loc.coordinate,
+                        latitudinalMeters: 1500,
+                        longitudinalMeters: 1500
+                    )))) {
+                        Marker(loc.name, coordinate: loc.coordinate)
+                            .tint(Theme.purple)
+                    }
+                    .frame(height: 120)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .allowsHitTesting(false)
+                }
+
+                Button {
+                    showLocationPicker = true
+                } label: {
+                    HStack {
+                        Image(systemName: "map")
+                        Text(selectedLocation == nil ? "Choose on Map" : "Change Location")
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.purple)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Theme.purple.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
+
+            // Ranked toggle
+            Toggle(isOn: $isRanked) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ranked Match")
+                        .font(.system(size: 15, weight: .medium))
+                    Text("Unranked if playing outside your ladder's city")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
+            }
+            .tint(Theme.purple)
+        }
+        .padding()
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Range
+
+    private var rangeSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Visibility Range")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.sub)
+                Spacer()
+                Text("\(Int(rangeMiles)) miles")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.purple)
+            }
+
+            // Quick select buttons
+            HStack(spacing: 10) {
+                ForEach([5.0, 10.0, 20.0], id: \.self) { miles in
+                    Button {
+                        withAnimation(.spring(duration: 0.2)) { rangeMiles = miles }
+                    } label: {
+                        Text("\(Int(miles)) mi")
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .foregroundStyle(rangeMiles == miles ? .white : Theme.purple)
+                            .background(rangeMiles == miles ? Theme.purple : Theme.purple.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+
+            Slider(value: $rangeMiles, in: 1...50, step: 1)
+                .tint(Theme.purple)
+
+            Text("Only players within \(Int(rangeMiles)) miles will see this challenge")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+        }
+        .padding()
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Extras
+
+    private var extrasSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.spring(duration: 0.25)) { showExtras.toggle() }
+            } label: {
+                HStack {
+                    Image(systemName: "info.circle")
+                    Text(showExtras ? "Hide match details" : "Add match details")
+                        .font(.system(size: 14, weight: .medium))
+                    Spacer()
+                    Image(systemName: showExtras ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12))
+                }
+                .foregroundStyle(Theme.purple)
+            }
+
+            if showExtras {
+                VStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("GUEST FEE")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1)
+                        TextField("e.g. $10, Free, N/A", text: $guestFee)
+                            .font(.system(size: 15))
+                            .padding(10)
+                            .background(Theme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("BALLS")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1)
+                        Picker("Balls", selection: $ballsOption) {
+                            ForEach(BallsOption.allCases, id: \.self) { opt in
+                                Text(opt.rawValue).tag(opt)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("COURT INFO")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1)
+                        TextField("e.g. Has lights, indoor, clay court", text: $courtInfo)
+                            .font(.system(size: 15))
+                            .padding(10)
+                            .background(Theme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("TIPS & ADVICE")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1)
+                        TextField("e.g. Bring water, towels, sunscreen", text: $advice)
+                            .font(.system(size: 15))
+                            .padding(10)
+                            .background(Theme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding()
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Post
+
     private func post() async {
-        isPosting = true
-        defer { isPosting = false }
+        isSending = true
+        defer { isSending = false }
+
+        let locationName: String?
+        let locationLat: Double?
+        let locationLng: Double?
+        let city: String?
+
+        switch locationType {
+        case .city:
+            locationName = nil
+            locationLat = nil
+            locationLng = nil
+            city = cityName.isEmpty ? nil : cityName
+        case .specific:
+            locationName = selectedLocation?.name
+            locationLat = selectedLocation?.coordinate.latitude
+            locationLng = selectedLocation?.coordinate.longitude
+            city = nil
+        }
 
         do {
-            try await repo.postOpenChallenge(
+            try await repo.sendOpenChallenge(
                 fromUser: myUserId,
-                posterName: myDisplayName,
                 sport: "tennis",
                 message: message.isEmpty ? nil : message,
-                matchFormat: matchFormat == "casual" ? nil : matchFormat,
                 scheduledFor: includeSchedule ? scheduledDate : nil,
                 locationName: locationName,
-                locationLat: nil,
-                locationLng: nil,
-                radiusMiles: radiusMiles
+                locationLat: locationLat,
+                locationLng: locationLng,
+                city: city,
+                rangeMiles: rangeMiles,
+                isRanked: isRanked,
+                matchFormat: matchFormat,
+                guestFee: guestFee.isEmpty ? nil : guestFee,
+                ballsProvided: ballsOption.rawValue,
+                courtInfo: courtInfo.isEmpty ? nil : courtInfo,
+                advice: advice.isEmpty ? nil : advice
             )
-            postError = nil
+            sendError = nil
             onPosted()
             dismiss()
         } catch {
-            postError = error.localizedDescription
+            sendError = error.localizedDescription
         }
     }
 }

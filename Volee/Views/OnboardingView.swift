@@ -76,11 +76,11 @@ enum AgeRange: String, CaseIterable {
 
     var icon: String {
         switch self {
-        case .under18:  return "figure.child"
-        case .age18to25: return "figure.run"
-        case .age26to35: return "figure.tennis"
-        case .age36to50: return "figure.walk"
-        case .age50plus: return "figure.roll"
+        case .under18:   return "person.crop.circle"
+        case .age18to25: return "bolt.fill"
+        case .age26to35: return "flame.fill"
+        case .age36to50: return "star.fill"
+        case .age50plus: return "crown.fill"
         }
     }
 }
@@ -318,11 +318,10 @@ private struct BallCard: View {
 
                 Spacer()
 
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.white)
-                }
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(.white)
+                    .opacity(isSelected ? 1 : 0)
             }
             .padding(16)
             .background(isSelected ? ball.color : Theme.card)
@@ -387,11 +386,10 @@ private struct AgeCard: View {
 
                 Spacer()
 
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.white)
-                }
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(.white)
+                    .opacity(isSelected ? 1 : 0)
             }
             .padding(16)
             .background(isSelected ? Theme.purple : Theme.card)
@@ -462,11 +460,10 @@ private struct IntentCard: View {
 
                 Spacer()
 
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.white)
-                }
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(.white)
+                    .opacity(isSelected ? 1 : 0)
             }
             .padding(16)
             .background(isSelected ? Theme.purple : Theme.card)
@@ -581,10 +578,9 @@ private struct FrequencyCard: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(isSelected ? .white : Theme.text)
                 Spacer()
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.white)
-                }
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.white)
+                    .opacity(isSelected ? 1 : 0)
             }
             .padding(16)
             .background(isSelected ? Theme.gold : Theme.card)

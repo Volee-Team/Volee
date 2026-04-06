@@ -203,10 +203,9 @@ struct SendChallengeView: View {
 
                             Spacer()
 
-                            if matchFormat == format {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(.white)
-                            }
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.white)
+                                .opacity(matchFormat == format ? 1 : 0)
                         }
                         .padding(12)
                         .background(matchFormat == format ? Theme.purple : Theme.bg)

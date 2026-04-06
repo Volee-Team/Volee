@@ -11,16 +11,20 @@ struct ChallengesView: View {
     @ObservedObject var auth: AuthViewModel
 
     @State private var challenges: [Challenge] = []
+    @State private var openChallenges: [OpenChallenge] = []
     @State private var matches: [UUID: Match] = [:]  // challenge_id → Match
     @State private var profiles: [UUID: String] = [:]
     @State private var isLoading = false
     @State private var loadError: String?
     @State private var selectedTab = 0
+    @State private var showPostOpenChallenge = false
+    @State private var myDisplayName = ""
 
     // Response sheet
     @State private var respondTarget: Challenge? = nil
 
     private let repo = ChallengeRepository()
+    private let openRepo = OpenChallengeRepository()
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
 
@@ -93,6 +97,24 @@ struct ChallengesView: View {
             }
             .background(Theme.bg)
             .navigationTitle("Challenges")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 4) {
+                        Button(action: { showPostOpenChallenge = true }) {
+                            Image(systemName: "megaphone.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.purple)
+                                .frame(width: 44, height: 44)
+                        }
+                        Button(action: sendTestChallenge) {
+                            Image(systemName: "hammer.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.purple)
+                                .frame(width: 44, height: 44)
+                        }
+                    }
+                }
+            }
         }
         .task { await loadChallenges() }
         .sheet(item: $respondTarget) { challenge in
@@ -103,12 +125,22 @@ struct ChallengesView: View {
                 Task { await loadChallenges() }
             }
         }
+        .sheet(isPresented: $showPostOpenChallenge) {
+            PostOpenChallengeView(
+                myUserId: userId ?? UUID(),
+                myDisplayName: myDisplayName
+            ) {
+                Task { await loadOpenChallenges() }
+            }
+        }
     }
 
     // MARK: - Pending Tab
 
     @ViewBuilder
     private var pendingTabContent: some View {
+        myOpenChallengesContent
+
         let received = pendingChallenges.filter { isReceivedChallenge($0) }
         let sent = pendingChallenges.filter { !isReceivedChallenge($0) }
 
@@ -125,7 +157,8 @@ struct ChallengesView: View {
                         onAccept: { Task { await accept(c) } },
                         onDecline: { Task { await decline(c) } },
                         onReported: { Task { await loadChallenges() } },
-                        onRespond: { respondTarget = c }
+                        onRespond: { respondTarget = c },
+                        onDeclineCounter: { Task { await declineCounterAction(c) } }
                     )
                 } label: {
                     ChallengeRow(
@@ -153,7 +186,8 @@ struct ChallengesView: View {
                         onDecline: {},
                         onCancel: { Task { await cancel(c) } },
                         onReported: { Task { await loadChallenges() } },
-                        onAcceptCounter: c.isCounterOffered ? { Task { await acceptCounter(c) } } : nil
+                        onAcceptCounter: c.isCounterOffered ? { Task<Void, Never> { await acceptCounter(c) } } : nil,
+                        onDeclineCounter: c.isCounterOffered ? { Task<Void, Never> { await declineCounterAction(c) } } : nil
                     )
                 } label: {
                     let acceptCounterAction: (() -> Void)? = c.isCounterOffered
@@ -171,6 +205,24 @@ struct ChallengesView: View {
                     )
                 }
                 .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: - My Open Challenges section (within pending tab)
+
+    @ViewBuilder
+    private var myOpenChallengesContent: some View {
+        let mine = openChallenges.filter { $0.isOpen }
+        if !mine.isEmpty {
+            challengeSection("Open (Anyone Can Accept)")
+            ForEach(mine) { oc in
+                OpenChallengeRow(openChallenge: oc) {
+                    Task {
+                        try? await openRepo.cancelOpenChallenge(id: oc.id)
+                        await loadOpenChallenges()
+                    }
+                }
             }
         }
     }
@@ -283,6 +335,15 @@ struct ChallengesView: View {
 
     // MARK: - Data
 
+    private func loadOpenChallenges() async {
+        guard let uid = userId else { return }
+        do {
+            openChallenges = try await openRepo.fetchMyOpenChallenges(userId: uid)
+        } catch {
+            // non-critical, silent fail
+        }
+    }
+
     private func loadChallenges() async {
         guard let uid = userId else { return }
         isLoading = true
@@ -290,6 +351,13 @@ struct ChallengesView: View {
 
         do {
             challenges = try await repo.fetchMyChallenges(userId: uid)
+
+            // Also load my display name for open challenge posting
+            if myDisplayName.isEmpty, let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
+                myDisplayName = profile.display_name
+            }
+
+            await loadOpenChallenges()
 
             let opponentIds = Set(challenges.map { $0.from_user == uid ? $0.to_user : $0.from_user })
             for id in opponentIds where profiles[id] == nil {
@@ -345,6 +413,36 @@ struct ChallengesView: View {
             await loadChallenges()
         } catch {
             loadError = error.localizedDescription
+        }
+    }
+
+    private func declineCounterAction(_ challenge: Challenge) async {
+        do {
+            try await repo.declineChallenge(id: challenge.id)
+            await loadChallenges()
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func sendTestChallenge() {
+        guard let uid = userId else { return }
+        Task {
+            do {
+                try await repo.sendChallenge(
+                    fromUser: uid,
+                    toUser: uid,
+                    sport: "Tennis",
+                    message: "Test challenge 🧪",
+                    scheduledFor: Date().addingTimeInterval(86400),
+                    locationName: nil,
+                    locationLat: nil,
+                    locationLng: nil
+                )
+                await loadChallenges()
+            } catch {
+                loadError = error.localizedDescription
+            }
         }
     }
 }
@@ -645,5 +743,71 @@ private struct StatusBadge: View {
         case "counter_offered": return Theme.gold.opacity(0.18)
         default:                return Theme.gold.opacity(0.14)
         }
+    }
+}
+
+
+// MARK: - Open Challenge Row
+
+private struct OpenChallengeRow: View {
+    let openChallenge: OpenChallenge
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "megaphone.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.purple)
+                    Text("Open Challenge")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.purple)
+                        .textCase(.uppercase)
+                        .tracking(0.8)
+                }
+
+                Text(openChallenge.matchFormatDisplay)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+
+                HStack(spacing: 4) {
+                    Image(systemName: "location.circle")
+                        .font(.system(size: 11))
+                    Text("Within \(Int(openChallenge.radius_miles)) miles")
+                        .font(.system(size: 12))
+                }
+                .foregroundStyle(Theme.sub)
+
+                if let scheduled = openChallenge.scheduled_for {
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 11))
+                        Text(scheduled.formatted(date: .abbreviated, time: .shortened))
+                            .font(.system(size: 12))
+                    }
+                    .foregroundStyle(Theme.sub)
+                }
+            }
+
+            Spacer()
+
+            Button(action: onCancel) {
+                Text("Cancel")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.red.opacity(0.1))
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(14)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.purple.opacity(0.2), lineWidth: 1)
+        )
     }
 }

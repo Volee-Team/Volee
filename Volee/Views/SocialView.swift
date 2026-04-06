@@ -468,7 +468,7 @@ private struct NearbyPlayerCard: View {
                 HStack(spacing: 4) {
                     Image(systemName: "mappin.circle.fill")
                         .font(.system(size: 10))
-                    Text("In your area")
+                    Text(player.distance_miles < 0.1 ? "Nearby" : String(format: "%.1f mi away", player.distance_miles))
                 }
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.sub)

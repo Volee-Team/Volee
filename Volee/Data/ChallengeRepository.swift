@@ -20,6 +20,7 @@ struct ChallengeRepository {
         let location_name: String?
         let location_lat: Double?
         let location_lng: Double?
+        let match_format: String?
     }
 
     private struct CounterOfferUpdate: Encodable, Sendable {
@@ -41,7 +42,8 @@ struct ChallengeRepository {
         scheduledFor: Date?,
         locationName: String?,
         locationLat: Double?,
-        locationLng: Double?
+        locationLng: Double?,
+        matchFormat: String? = nil
     ) async throws {
         let payload = ChallengeInsert(
             from_user: fromUser.uuidString,
@@ -52,7 +54,8 @@ struct ChallengeRepository {
             scheduled_for: scheduledFor,
             location_name: locationName,
             location_lat: locationLat,
-            location_lng: locationLng
+            location_lng: locationLng,
+            match_format: matchFormat
         )
         try await supabase
             .from("challenges")

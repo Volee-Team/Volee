@@ -1,6 +1,5 @@
 //
 //  Match.swift
-//  Volee
 //
 //  Created by Claude on 3/25/26.
 //
@@ -23,4 +22,9 @@ struct Match: Codable, Identifiable {
     let p1_rank_after: Int?
     let p2_rank_before: Int?
     let p2_rank_after: Int?
+    let is_ranked: Bool?    // false = out-of-city / unranked, ratings unchanged
 }
+
+// MARK: - SQL migrations required
+// ALTER TABLE matches ADD COLUMN IF NOT EXISTS is_ranked boolean DEFAULT true;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS city text;

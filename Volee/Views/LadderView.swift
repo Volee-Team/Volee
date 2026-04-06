@@ -11,7 +11,7 @@ struct LadderView: View {
     @ObservedObject var auth: AuthViewModel
 
     @State private var players: [Profile] = []
-    @State private var sportFilter: String? = nil
+    @State private var sportFilter: String? = "tennis"
     @State private var isLoading = false
     @State private var loadError: String?
     @State private var challengeTarget: NearbyPlayer?

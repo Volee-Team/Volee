@@ -14,6 +14,8 @@ struct Profile: Codable, Identifiable {
     let rating: Int       // V-Rating (100–700)
     let tier: Int?        // Volee Tier 1–6
     let bio: String?
+    let utr: Double?
+    let city: String?
     let avatar_url: String?
     let created_at: Date?
     let updated_at: Date?

@@ -16,6 +16,8 @@ struct ProfileSetupView: View {
 
     @State private var displayName = ""
     @State private var bio = ""
+    @State private var utrText = ""
+    @State private var city = ""
     @State private var saving = false
     @State private var error: String?
     @State private var selectedPhoto: PhotosPickerItem?
@@ -39,10 +41,10 @@ struct ProfileSetupView: View {
                 VStack(spacing: 6) {
                     Text("Almost there!")
                         .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(Theme.purple)
+                        .foregroundStyle(Theme.text)
                     Text("Set up your public profile")
                         .font(.system(size: 15))
-                        .foregroundStyle(Theme.sub)
+                        .foregroundStyle(Theme.text.opacity(0.6))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8)
@@ -112,6 +114,10 @@ struct ProfileSetupView: View {
 
                     SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about your game…",
                                text: $bio, multiline: true)
+
+                    SetupField(label: "CITY / AREA", placeholder: "e.g. New York, NY", text: $city)
+
+                    SetupField(label: "UTR RATING (OPTIONAL)", placeholder: "e.g. 8.5", text: $utrText, keyboard: .decimalPad)
                 }
 
                 // MARK: Tier Summary (read-only reminder)
@@ -189,11 +195,15 @@ struct ProfileSetupView: View {
         defer { saving = false }
 
         do {
+            let utrValue = Double(utrText.trimmingCharacters(in: .whitespacesAndNewlines))
+            let cityValue = city.trimmingCharacters(in: .whitespacesAndNewlines)
             try await repo.upsertMyProfile(
                 userId: uid,
                 displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
                 sport: "tennis",
                 bio: bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : bio,
+                utr: utrValue,
+                city: cityValue.isEmpty ? nil : cityValue,
                 avatarUrl: avatarUrl,
                 tier: tier,
                 vRating: vRating
@@ -213,12 +223,13 @@ private struct SetupField: View {
     let placeholder: String
     @Binding var text: String
     var multiline: Bool = false
+    var keyboard: UIKeyboardType = .default
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.sub)
+                .foregroundStyle(Theme.text.opacity(0.55))
                 .tracking(1.2)
 
             if multiline {
@@ -235,6 +246,7 @@ private struct SetupField: View {
             } else {
                 TextField(placeholder, text: $text)
                     .font(.system(size: 16))
+                    .keyboardType(keyboard)
                     .padding(14)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

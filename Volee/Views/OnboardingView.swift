@@ -9,26 +9,57 @@ import SwiftUI
 
 // MARK: - Supporting Types
 
+enum SkillLevel: Int, CaseIterable {
+    case beginner     = 0
+    case intermediate = 1
+    case advanced     = 2
+
+    var label: String {
+        switch self {
+        case .beginner:     return "Beginner"
+        case .intermediate: return "Intermediate"
+        case .advanced:     return "Advanced"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .beginner:     return "Learning the game, working on fundamentals"
+        case .intermediate: return "Consistent rallies, developing strategy"
+        case .advanced:     return "Strong technique, competitive match play"
+        }
+    }
+
+    var emoji: String {
+        switch self {
+        case .beginner:     return "🟠"
+        case .intermediate: return "🟢"
+        case .advanced:     return "🎾"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .beginner:     return Color(red: 0.90, green: 0.52, blue: 0.22)
+        case .intermediate: return Color(red: 0.30, green: 0.68, blue: 0.34)
+        case .advanced:     return Color(red: 0.80, green: 0.70, blue: 0.10)
+        }
+    }
+
+    // Maps to old BallType for tier calculation
+    var ballType: BallType {
+        switch self {
+        case .beginner:     return .orange
+        case .intermediate: return .green
+        case .advanced:     return .yellow
+        }
+    }
+}
+
 enum BallType: String, CaseIterable {
     case orange = "Orange"
     case green  = "Green"
     case yellow = "Yellow"
-
-    var emoji: String {
-        switch self {
-        case .orange: return "🟠"
-        case .green:  return "🟢"
-        case .yellow: return "🎾"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .orange: return "Beginner – Intermediate"
-        case .green:  return "Intermediate – Advanced"
-        case .yellow: return "Advanced – Elite"
-        }
-    }
 
     var color: Color {
         switch self {
@@ -38,25 +69,24 @@ enum BallType: String, CaseIterable {
         }
     }
 
-    /// Ladder name
     var ladder: String { "\(rawValue) Ladder" }
 }
 
 enum PlayIntent: String, CaseIterable {
-    case social      = "Fun & Social"
-    case competitive = "Competitive Matchplay"
+    case recreational = "Recreational"
+    case tournament   = "Tournament"
 
     var icon: String {
         switch self {
-        case .social:      return "figure.play"
-        case .competitive: return "trophy.fill"
+        case .recreational: return "figure.play"
+        case .tournament:   return "trophy.fill"
         }
     }
 
     var detail: String {
         switch self {
-        case .social:      return "I play for fun, fitness, and new friends."
-        case .competitive: return "I compete to improve my ranking and win."
+        case .recreational: return "I play for fun, fitness, and new friends."
+        case .tournament:   return "I compete in tournaments and ranked matches."
         }
     }
 }
@@ -85,7 +115,7 @@ struct TierResult {
 // MARK: - Tier Calculation
 
 func calculateTier(ball: BallType, intent: PlayIntent, years: Int, tournaments: TournamentFrequency) -> TierResult {
-    let isCompetitive  = intent == .competitive
+    let isCompetitive  = intent == .tournament
     let hasTournaments = tournaments != .never
     let regularPlay    = tournaments == .regularly
     let experienced    = years >= 3
@@ -149,35 +179,53 @@ func calculateTier(ball: BallType, intent: PlayIntent, years: Int, tournaments: 
 
 struct OnboardingView: View {
     @ObservedObject var auth: AuthViewModel
-    /// Called with (tier, vRating) when onboarding is complete
     var onComplete: (Int, Int) -> Void
 
     @State private var step = 0
 
     // Answers
-    @State private var ballType: BallType         = .orange
-    @State private var playIntent: PlayIntent      = .social
-    @State private var yearsPlaying: Int           = 0
-    @State private var tournaments: TournamentFrequency = .never
+    @State private var skillLevel: SkillLevel           = .beginner
+    @State private var playIntent: PlayIntent            = .recreational
+    @State private var yearsPlaying: Int                 = 0
+    @State private var age: Int                          = 18
+    @State private var tournaments: TournamentFrequency  = .never
 
     var result: TierResult {
-        calculateTier(ball: ballType, intent: playIntent, years: yearsPlaying, tournaments: tournaments)
+        calculateTier(ball: skillLevel.ballType, intent: playIntent, years: yearsPlaying, tournaments: tournaments)
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .topLeading) {
             Theme.bg.ignoresSafeArea()
 
             switch step {
             case 0: WelcomeStep { step = 1 }
-            case 1: BallTypeStep(selection: $ballType, onNext: { step = 2 })
-            case 2: PlayIntentStep(selection: $playIntent, onNext: { step = 3 })
-            case 3: YearsStep(years: $yearsPlaying, onNext: { step = 4 })
-            case 4: TournamentStep(selection: $tournaments, onNext: { step = 5 })
-            case 5: TierResultStep(result: result) { finalVRating in
-                onComplete(result.tier, finalVRating)
+            case 1: SkillSliderStep(skill: $skillLevel, onNext: { step = 2 })
+            case 2: AgeStep(age: $age, onNext: { step = 3 })
+            case 3: PlayIntentStep(selection: $playIntent, onNext: { step = 4 })
+            case 4: YearsStep(years: $yearsPlaying, onNext: { step = 5 })
+            case 5: TournamentStep(selection: $tournaments, onNext: { step = 6 })
+            case 6: TierResultStep(result: result) { finalVRating in
+                step = 7
+            }
+            case 7: LadderOrientationStep(result: result) {
+                onComplete(result.tier, result.vRating)
             }
             default: EmptyView()
+            }
+
+            // Back button (all steps except welcome and final)
+            if step > 0 && step < 7 {
+                Button(action: { step -= 1 }) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .padding(12)
+                        .background(Theme.card)
+                        .clipShape(Circle())
+                }
+                .padding(.top, 60)
+                .padding(.leading, 20)
             }
         }
         .animation(.easeInOut(duration: 0.35), value: step)
@@ -194,18 +242,23 @@ private struct WelcomeStep: View {
             Spacer()
 
             VStack(spacing: 16) {
-                Image(systemName: "tennis.racket")
-                    .font(.system(size: 72))
-                    .foregroundStyle(Theme.gold)
+                ZStack {
+                    Circle()
+                        .fill(Theme.purple.opacity(0.12))
+                        .frame(width: 110, height: 110)
+                    Text("V")
+                        .font(.system(size: 72, weight: .bold, design: .rounded))
+                        .foregroundStyle(Theme.purple)
+                }
 
                 Text("Welcome to\nVolee")
                     .font(.system(size: 38, weight: .bold))
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.purple)
+                    .foregroundStyle(Theme.text)
 
-                Text("Answer 4 quick questions and we'll\nplace you in your Volee Tier.")
+                Text("Answer a few quick questions and we'll\nplace you in your Volee Tier.")
                     .font(.subheadline)
-                    .foregroundStyle(Theme.sub)
+                    .foregroundStyle(Theme.text.opacity(0.6))
                     .multilineTextAlignment(.center)
             }
 
@@ -219,25 +272,115 @@ private struct WelcomeStep: View {
     }
 }
 
-// MARK: - Step 1: Ball Type
+// MARK: - Step 1: Skill Slider
 
-private struct BallTypeStep: View {
-    @Binding var selection: BallType
+private struct SkillSliderStep: View {
+    @Binding var skill: SkillLevel
+    var onNext: () -> Void
+
+    @State private var sliderValue: Double = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            OnboardingHeader(step: 1, total: 5, title: "What's your tennis skill level?")
+
+            Spacer()
+
+            VStack(spacing: 28) {
+                // Current level display
+                VStack(spacing: 10) {
+                    Text(skill.emoji)
+                        .font(.system(size: 64))
+                        .animation(.spring(duration: 0.3), value: skill)
+
+                    Text(skill.label)
+                        .font(.system(size: 32, weight: .bold))
+                        .foregroundStyle(skill.color)
+                        .animation(.spring(duration: 0.3), value: skill)
+
+                    Text(skill.detail)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.text.opacity(0.6))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 20)
+                        .animation(.easeInOut(duration: 0.2), value: skill)
+                }
+                .frame(minHeight: 140)
+
+                // Slider
+                VStack(spacing: 12) {
+                    Slider(value: $sliderValue, in: 0...2, step: 1)
+                        .tint(skill.color)
+                        .onChange(of: sliderValue) { _, val in
+                            skill = SkillLevel(rawValue: Int(val)) ?? .beginner
+                        }
+
+                    HStack {
+                        Text("Beginner")
+                        Spacer()
+                        Text("Intermediate")
+                        Spacer()
+                        Text("Advanced")
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.text.opacity(0.5))
+                }
+                .padding(20)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.horizontal)
+            }
+
+            Spacer()
+
+            NextButton(action: onNext)
+                .padding(.horizontal)
+                .padding(.bottom, 40)
+        }
+    }
+}
+
+// MARK: - Step 2: Age
+
+private struct AgeStep: View {
+    @Binding var age: Int
     var onNext: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 1, total: 4, title: "What ball do you currently play with?")
+            OnboardingHeader(step: 2, total: 5, title: "How old are you?")
 
             Spacer()
 
-            VStack(spacing: 14) {
-                ForEach(BallType.allCases, id: \.self) { ball in
-                    BallCard(ball: ball, isSelected: selection == ball) {
-                        selection = ball
-                    }
+            VStack(spacing: 8) {
+                Text("\(age)")
+                    .font(.system(size: 64, weight: .bold))
+                    .foregroundStyle(Theme.purple)
+                    .contentTransition(.numericText())
+                    .animation(.spring(duration: 0.25), value: age)
+
+                Text("years old")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Theme.text.opacity(0.6))
+
+                Slider(value: Binding(
+                    get: { Double(age) },
+                    set: { age = Int($0) }
+                ), in: 8...80, step: 1)
+                .tint(Theme.purple)
+                .padding(.horizontal, 4)
+
+                HStack {
+                    Text("8")
+                    Spacer()
+                    Text("80")
                 }
+                .font(.caption)
+                .foregroundStyle(Theme.text.opacity(0.5))
             }
+            .padding()
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .padding(.horizontal)
 
             Spacer()
@@ -249,48 +392,7 @@ private struct BallTypeStep: View {
     }
 }
 
-private struct BallCard: View {
-    let ball: BallType
-    let isSelected: Bool
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 16) {
-                Text(ball.emoji)
-                    .font(.system(size: 36))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(ball.rawValue) Ball")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(isSelected ? .white : Theme.text)
-                    Text(ball.subtitle)
-                        .font(.system(size: 13))
-                        .foregroundStyle(isSelected ? .white.opacity(0.8) : Theme.sub)
-                }
-
-                Spacer()
-
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.white)
-                }
-            }
-            .padding(16)
-            .background(isSelected ? ball.color : Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(isSelected ? ball.color : Theme.gold.opacity(0.2), lineWidth: isSelected ? 0 : 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .animation(.spring(duration: 0.25), value: isSelected)
-    }
-}
-
-// MARK: - Step 2: Play Intent
+// MARK: - Step 3: Play Intent
 
 private struct PlayIntentStep: View {
     @Binding var selection: PlayIntent
@@ -298,7 +400,7 @@ private struct PlayIntentStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 2, total: 4, title: "What is your primary goal on Volee?")
+            OnboardingHeader(step: 3, total: 5, title: "How do you play tennis?")
 
             Spacer()
 
@@ -339,7 +441,7 @@ private struct IntentCard: View {
                         .foregroundStyle(isSelected ? .white : Theme.text)
                     Text(intent.detail)
                         .font(.system(size: 13))
-                        .foregroundStyle(isSelected ? .white.opacity(0.8) : Theme.sub)
+                        .foregroundStyle(isSelected ? .white.opacity(0.8) : Theme.text.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -364,7 +466,7 @@ private struct IntentCard: View {
     }
 }
 
-// MARK: - Step 3: Years Playing
+// MARK: - Step 4: Years Playing
 
 private struct YearsStep: View {
     @Binding var years: Int
@@ -374,7 +476,7 @@ private struct YearsStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 3, total: 4, title: "How many years have you been playing consistently?")
+            OnboardingHeader(step: 4, total: 5, title: "How many years have you been playing?")
 
             Spacer()
 
@@ -398,7 +500,7 @@ private struct YearsStep: View {
                     Text("10+")
                 }
                 .font(.caption)
-                .foregroundStyle(Theme.sub)
+                .foregroundStyle(Theme.text.opacity(0.5))
             }
             .padding()
             .background(Theme.card)
@@ -414,7 +516,7 @@ private struct YearsStep: View {
     }
 }
 
-// MARK: - Step 4: Tournament Frequency
+// MARK: - Step 5: Tournament Frequency
 
 private struct TournamentStep: View {
     @Binding var selection: TournamentFrequency
@@ -422,7 +524,7 @@ private struct TournamentStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 4, total: 4, title: "How often do you play organized, competitive matches?")
+            OnboardingHeader(step: 5, total: 5, title: "How often do you play organized, competitive matches?")
 
             Spacer()
 
@@ -435,7 +537,7 @@ private struct TournamentStep: View {
 
                 Text("Tournaments, school matches, league play, etc.")
                     .font(.caption)
-                    .foregroundStyle(Theme.sub)
+                    .foregroundStyle(Theme.text.opacity(0.5))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
             }
@@ -480,11 +582,10 @@ private struct FrequencyCard: View {
     }
 }
 
-// MARK: - Step 5: Tier Result
+// MARK: - Step 6: Tier Result
 
 private struct TierResultStep: View {
     let result: TierResult
-    /// Passes back the final chosen V-Rating
     var onContinue: (Int) -> Void
 
     @State private var showDispute = false
@@ -506,15 +607,13 @@ private struct TierResultStep: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 28) {
-                // Header
                 VStack(spacing: 8) {
                     Text("Your Volee Tier")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
+                        .foregroundStyle(Theme.text.opacity(0.6))
                         .tracking(1.2)
                         .textCase(.uppercase)
 
-                    // Tier badge
                     VStack(spacing: 6) {
                         Text("TIER \(result.tier)")
                             .font(.system(size: 13, weight: .bold))
@@ -536,7 +635,7 @@ private struct TierResultStep: View {
 
                         Text(result.description)
                             .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(.white.opacity(0.85))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 28)
@@ -544,11 +643,10 @@ private struct TierResultStep: View {
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
 
-                // V-Rating
                 VStack(spacing: 8) {
                     Text("Estimated V-Rating")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
+                        .foregroundStyle(Theme.text.opacity(0.6))
                         .tracking(1)
                         .textCase(.uppercase)
 
@@ -558,12 +656,12 @@ private struct TierResultStep: View {
                             .foregroundStyle(Theme.purple)
                         Text("/ 700")
                             .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(Theme.sub)
+                            .foregroundStyle(Theme.text.opacity(0.5))
                     }
 
-                    Text("Based on your answers. This updates as you play matches.")
+                    Text("Based on your answers. Updates as you play.")
                         .font(.caption)
-                        .foregroundStyle(Theme.sub)
+                        .foregroundStyle(Theme.text.opacity(0.55))
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
@@ -571,7 +669,6 @@ private struct TierResultStep: View {
                 .background(Theme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                // Dispute / Adjust
                 VStack(spacing: 14) {
                     Button {
                         withAnimation(.spring(duration: 0.3)) { showDispute.toggle() }
@@ -586,7 +683,7 @@ private struct TierResultStep: View {
                         VStack(spacing: 10) {
                             Text("Drag to adjust within Tier \(result.tier) range (\(Int(tierRatingRange.lowerBound))–\(Int(tierRatingRange.upperBound)))")
                                 .font(.caption)
-                                .foregroundStyle(Theme.sub)
+                                .foregroundStyle(Theme.text.opacity(0.55))
                                 .multilineTextAlignment(.center)
 
                             Slider(value: $adjustedRating, in: tierRatingRange, step: 1)
@@ -599,9 +696,147 @@ private struct TierResultStep: View {
                     }
                 }
 
-                // CTA
-                NextButton(label: "Looks good — set up my profile") {
+                NextButton(label: "Continue") {
                     onContinue(finalRating)
+                }
+                .padding(.bottom, 32)
+            }
+            .padding()
+        }
+    }
+}
+
+// MARK: - Step 7: Ladder Orientation
+
+private struct LadderOrientationStep: View {
+    let result: TierResult
+    var onContinue: () -> Void
+
+    private struct InfoRow: View {
+        let icon: String
+        let iconColor: Color
+        let title: String
+        let detail: String
+
+        var body: some View {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(detail)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.text.opacity(0.6))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                VStack(spacing: 6) {
+                    Text("How the Ladder works")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("You're starting at Tier \(result.tier) — \(result.tierName). Here's what that means.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.text.opacity(0.6))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                // Tier badge
+                HStack(spacing: 16) {
+                    VStack(spacing: 4) {
+                        Text("\(result.vRating)")
+                            .font(.system(size: 36, weight: .bold))
+                            .foregroundStyle(Theme.purple)
+                        Text("V-Rating")
+                            .font(.caption)
+                            .foregroundStyle(Theme.text.opacity(0.55))
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    Divider().frame(height: 50)
+
+                    VStack(spacing: 4) {
+                        Text("Tier \(result.tier)")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(result.ball.color)
+                        Text(result.tierName)
+                            .font(.caption)
+                            .foregroundStyle(Theme.text.opacity(0.55))
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .padding(20)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                // How it works
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("How it works")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+
+                    InfoRow(icon: "bolt.fill", iconColor: Theme.purple,
+                            title: "Challenge nearby players",
+                            detail: "Send challenges to players in your tier or one tier above or below.")
+
+                    InfoRow(icon: "chart.line.uptrend.xyaxis", iconColor: .green,
+                            title: "Win → your rating goes up",
+                            detail: "Beat a higher-rated player for a bigger boost.")
+
+                    InfoRow(icon: "chart.line.downtrend.xyaxis", iconColor: Theme.gold,
+                            title: "Lose → small drop",
+                            detail: "Losing to a lower-rated player costs more points.")
+
+                    InfoRow(icon: "arrow.up.circle.fill", iconColor: result.ball.color,
+                            title: "Climb the ladder",
+                            detail: "Reach the top of your tier to break into the next one.")
+
+                    InfoRow(icon: "calendar", iconColor: Theme.purple,
+                            title: "Seasons reset every 4 months",
+                            detail: "Your new starting position is based on where you finished.")
+                }
+                .padding(20)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                // Who to play
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Who you can challenge")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+
+                    InfoRow(icon: "person.fill.checkmark", iconColor: Theme.purple,
+                            title: "Same tier (\(result.vRating - 50)–\(result.vRating + 50) V-Rating)",
+                            detail: "Best matchups — competitive and fair.")
+
+                    if result.tier < 6 {
+                        InfoRow(icon: "arrow.up.right.circle", iconColor: .green,
+                                title: "One tier up — stretch matches",
+                                detail: "Win here and your rating jumps fast.")
+                    }
+
+                    if result.tier > 1 {
+                        InfoRow(icon: "arrow.down.right.circle", iconColor: Theme.gold,
+                                title: "One tier down — social matches",
+                                detail: "Just for fun — lower stakes.")
+                    }
+                }
+                .padding(20)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                NextButton(label: "Set up my profile") {
+                    onContinue()
                 }
                 .padding(.bottom, 32)
             }
@@ -634,6 +869,7 @@ private struct OnboardingHeader: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding()
+        .padding(.top, 44) // space for back button
     }
 }
 

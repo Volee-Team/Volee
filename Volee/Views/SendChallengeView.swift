@@ -17,7 +17,15 @@ struct SendChallengeView: View {
 
     @State private var sport = "tennis"
     @State private var message = ""
+    @State private var matchFormat = "casual"
     @State private var includeSchedule = false
+
+    private let matchFormats: [(label: String, value: String)] = [
+        ("Casual / Any", "casual"),
+        ("Best of 3 Sets", "best_of_3"),
+        ("Full Match (Best of 5)", "full_match"),
+        ("Pro Set", "pro_set"),
+    ]
     @State private var scheduledDate = Date().addingTimeInterval(86400) // tomorrow
     @State private var selectedLocation: SelectedLocation?
     @State private var showLocationPicker = false
@@ -55,6 +63,36 @@ struct SendChallengeView: View {
                         }
                         .padding()
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                        // Match Format
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Match Format")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Theme.sub)
+
+                            ForEach(matchFormats, id: \.value) { format in
+                                Button(action: { matchFormat = format.value }) {
+                                    HStack {
+                                        Text(format.label)
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundStyle(matchFormat == format.value ? .white : Theme.text)
+                                        Spacer()
+                                        if matchFormat == format.value {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .foregroundStyle(.white)
+                                        }
+                                    }
+                                    .padding(12)
+                                    .background(matchFormat == format.value ? Theme.purple : Theme.bg)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
+                                .animation(.spring(duration: 0.2), value: matchFormat)
+                            }
+                        }
+                        .padding()
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
@@ -209,7 +247,8 @@ struct SendChallengeView: View {
                 scheduledFor: includeSchedule ? scheduledDate : nil,
                 locationName: selectedLocation?.name,
                 locationLat: selectedLocation?.coordinate.latitude,
-                locationLng: selectedLocation?.coordinate.longitude
+                locationLng: selectedLocation?.coordinate.longitude,
+                matchFormat: matchFormat == "casual" ? nil : matchFormat
             )
             sendError = nil
             onSent()

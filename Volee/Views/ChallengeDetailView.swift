@@ -22,6 +22,8 @@ struct ChallengeDetailView: View {
     var onRespond: (() -> Void)?
     /// Accepts a counter offer (for original challenger)
     var onAcceptCounter: (() -> Void)?
+    /// Declines a counter offer
+    var onDeclineCounter: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var showReportSheet = false
@@ -69,6 +71,19 @@ struct ChallengeDetailView: View {
                         Text(challenge.sport.capitalized)
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(Theme.text)
+                    }
+                }
+
+                // Match Format
+                if let fmt = challenge.match_format, fmt != "casual" {
+                    DetailCard(title: "Match Format") {
+                        HStack(spacing: 8) {
+                            Image(systemName: "sportscourt")
+                                .foregroundStyle(Theme.purple)
+                            Text(challenge.matchFormatDisplay)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                        }
                     }
                 }
 

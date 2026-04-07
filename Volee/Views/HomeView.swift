@@ -15,6 +15,7 @@ struct HomeView: View {
     @State private var ladderPosition: Int?
     @State private var challenges: [Challenge] = []
     @State private var challengeProfiles: [UUID: String] = [:]
+    @State private var openChallenges: [Challenge] = []
     @State private var loading = true
     @State private var loadError: String?
 
@@ -105,6 +106,30 @@ struct HomeView: View {
                                 .fill(Theme.gold.opacity(0.45))
                                 .frame(height: 1)
                                 .padding(.vertical, 2)
+
+                            // MARK: Open Challenges (nearby, posted by others)
+                            let othersOpen = openChallenges.filter { $0.from_user != auth.userId }
+                            if !othersOpen.isEmpty {
+                                HStack {
+                                    SectionHeader(title: "Open Challenges Nearby")
+                                    Spacer()
+                                }
+
+                                ForEach(othersOpen.prefix(3)) { c in
+                                    HomeOpenChallengeRow(
+                                        challenge: c,
+                                        posterName: challengeProfiles[c.from_user] ?? "Player"
+                                    ) {
+                                        Task { await acceptOpen(c) }
+                                    }
+                                }
+
+                                // Gold divider
+                                Rectangle()
+                                    .fill(Theme.gold.opacity(0.45))
+                                    .frame(height: 1)
+                                    .padding(.vertical, 2)
+                            }
 
                             // MARK: Matches
                             SectionHeader(title: "Matches")
@@ -325,25 +350,36 @@ struct HomeView: View {
 
     // MARK: - Data Loading
 
+    private func acceptOpen(_ challenge: Challenge) async {
+        guard let uid = auth.userId else { return }
+        do {
+            try await challengeRepo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
+            await loadData()
+        } catch { loadError = error.localizedDescription }
+    }
+
     private func loadData() async {
         guard let uid = auth.userId else { loading = false; return }
         do {
-            async let profileTask = profileRepo.fetchMyProfile(userId: uid)
-            async let matchesTask = matchRepo.fetchMyMatches(userId: uid)
+            async let profileTask   = profileRepo.fetchMyProfile(userId: uid)
+            async let matchesTask   = matchRepo.fetchMyMatches(userId: uid)
             async let challengesTask = challengeRepo.fetchMyChallenges(userId: uid)
+            async let openTask      = challengeRepo.fetchOpenChallenges()
 
-            let p = try await profileTask
-            let m = try await matchesTask
-            let c = try await challengesTask
+            let p  = try await profileTask
+            let m  = try await matchesTask
+            let c  = try await challengesTask
+            let oc = try await openTask
 
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
             let pos = ranked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
 
-            // Load opponent names for challenges
-            let opponentIds = Set(c.compactMap { ch -> UUID? in
-                if ch.from_user == uid { return ch.to_user } else { return ch.from_user }
+            // Load names for challenge opponents + open challenge posters
+            let directIds = Set(c.compactMap { ch -> UUID? in
+                ch.from_user == uid ? ch.to_user : ch.from_user
             })
-            for id in opponentIds where challengeProfiles[id] == nil {
+            let openIds = Set(oc.map { $0.from_user })
+            for id in directIds.union(openIds) where challengeProfiles[id] == nil {
                 if let prof = try? await profileRepo.fetchMyProfile(userId: id) {
                     challengeProfiles[id] = prof.display_name
                 }
@@ -352,6 +388,7 @@ struct HomeView: View {
             profile = p
             matches = m
             challenges = c
+            openChallenges = oc
             ladderPosition = pos
             loadError = nil
         } catch {
@@ -588,6 +625,82 @@ private struct HomeStatusBadge: View {
         case "counter_offered": return Theme.gold.opacity(0.18)
         default:                return Theme.gold.opacity(0.14)
         }
+    }
+}
+
+// MARK: - Home Open Challenge Row
+
+private struct HomeOpenChallengeRow: View {
+    let challenge: Challenge
+    let posterName: String
+    let onAccept: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "megaphone.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.gold)
+                    Text(posterName)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                }
+
+                HStack(spacing: 6) {
+                    if let fmt = challenge.matchFormatEnum {
+                        Text(fmt.shortName)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Theme.sub)
+                        Text("·")
+                            .foregroundStyle(Theme.sub.opacity(0.5))
+                        Text(fmt.estimatedTime)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    if let loc = challenge.city, !loc.isEmpty {
+                        Text("·")
+                            .foregroundStyle(Theme.sub.opacity(0.5))
+                        Image(systemName: "mappin.circle")
+                            .font(.system(size: 11))
+                        Text(loc)
+                    }
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+
+                if let date = challenge.scheduled_for {
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 11))
+                        Text(date, style: .date)
+                        Text("at")
+                        Text(date, style: .time)
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.sub.opacity(0.8))
+                }
+            }
+
+            Spacer()
+
+            Button(action: onAccept) {
+                Text("Accept")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Theme.gold)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(14)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+        )
     }
 }
 

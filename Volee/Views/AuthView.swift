@@ -24,16 +24,14 @@ struct AuthView: View {
             ScrollView {
                 VStack(spacing: 0) {
 
-                    Spacer().frame(height: 80)
+                    Spacer().frame(height: 120)
 
                     // MARK: Logo / Brand
                     VStack(spacing: 8) {
-                        Text("V")
-                            .font(.system(size: 56, weight: .black))
-                            .foregroundStyle(Theme.gold)
-                            .frame(width: 90, height: 90)
-                            .background(.white.opacity(0.15))
-                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        Image("VLogo")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 140, height: 140)
 
                         Text("Volee")
                             .font(.system(size: 38, weight: .bold, design: .serif))
@@ -139,6 +137,20 @@ struct AuthView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .shadow(color: .black.opacity(0.08), radius: 16, y: 8)
                     .padding(.horizontal, 24)
+
+                    // MARK: Quick Test Account
+                    Button {
+                        Task { await auth.quickTestSignUp() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "hammer.fill")
+                                .font(.system(size: 12))
+                            Text("Create Test Account")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(.white.opacity(0.45))
+                        .padding(.top, 20)
+                    }
 
                     Spacer().frame(height: 40)
                 }

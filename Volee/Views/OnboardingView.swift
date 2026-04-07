@@ -181,8 +181,8 @@ func skillLevelLabel(for rating: Int) -> String {
 
 struct OnboardingView: View {
     @ObservedObject var auth: AuthViewModel
-    /// Called with (tier, vRating) when onboarding is complete
-    var onComplete: (Int, Int) -> Void
+    /// Called with (tier, vRating, ageRange) when onboarding is complete
+    var onComplete: (Int, Int, String) -> Void
 
     @State private var step = 0
 
@@ -212,7 +212,7 @@ struct OnboardingView: View {
             case 5: TournamentStep(selection: $tournaments, onNext: { step = 6 }, onBack: { step = 4 })
             case 6: TierResultStep(result: result) { finalVRating in
                 step = 7
-                onComplete(result.tier, finalVRating)
+                onComplete(result.tier, finalVRating, ageRange.rawValue)
             }
                 .overlay(alignment: .topLeading) {
                     BackChevron { step = 5 }
@@ -220,7 +220,7 @@ struct OnboardingView: View {
                         .padding(.top, 8)
                 }
             case 7: LadderOrientationStep(result: result) {
-                onComplete(result.tier, result.vRating)
+                onComplete(result.tier, result.vRating, ageRange.rawValue)
             }
             default: EmptyView()
             }
@@ -239,10 +239,11 @@ private struct WelcomeStep: View {
             Spacer()
 
             VStack(spacing: 16) {
-                // V logo instead of tennis racket
-                Text("V")
-                    .font(.system(size: 80, weight: .black, design: .serif))
-                    .foregroundStyle(Theme.gold)
+                // V logo
+                Image("VLogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 180, height: 180)
 
                 Text("Welcome to\nVolee")
                     .font(.system(size: 38, weight: .bold))

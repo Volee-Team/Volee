@@ -81,6 +81,29 @@ struct LadderView: View {
     private let repo = ProfileRepository()
     private var userId: UUID? { auth.userId }
 
+    // MARK: - Season
+
+    // Season 1 started March 1, 2026 — resets every 4 months
+    private var seasonEndDate: Date {
+        let cal = Calendar.current
+        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
+        let now = Date()
+        let monthsElapsed = cal.dateComponents([.month], from: start, to: now).month ?? 0
+        let currentSeason = monthsElapsed / 4
+        return cal.date(byAdding: .month, value: (currentSeason + 1) * 4, to: start)!
+    }
+
+    private var currentSeasonNumber: Int {
+        let cal = Calendar.current
+        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
+        let monthsElapsed = cal.dateComponents([.month], from: start, to: Date()).month ?? 0
+        return (monthsElapsed / 4) + 1
+    }
+
+    private var daysUntilReset: Int {
+        max(0, Calendar.current.dateComponents([.day], from: Date(), to: seasonEndDate).day ?? 0)
+    }
+
     // MARK: - Computed
 
     private var myProfile: Profile? {
@@ -356,6 +379,34 @@ struct LadderView: View {
                     }
                     .padding(.horizontal, 18)
                     .padding(.top, 12)
+
+                    // Season info banner
+                    HStack(spacing: 10) {
+                        Image(systemName: "calendar.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Theme.gold)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text("Season \(currentSeasonNumber)")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(Theme.text)
+                                Text("·")
+                                    .foregroundStyle(Theme.sub.opacity(0.5))
+                                Text("Ends \(seasonEndDate, format: .dateTime.month(.abbreviated).day().year())")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.gold)
+                            }
+                            Text("Resets in \(daysUntilReset) days. Your position carries over.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.sub)
+                        }
+                        Spacer()
+                    }
+                    .padding(12)
+                    .background(Theme.gold.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.2), lineWidth: 1))
+                    .padding(.horizontal, 18)
 
                     if let err = loadError {
                         Text(err)

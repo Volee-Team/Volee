@@ -7,6 +7,7 @@
 
 import SwiftUI
 import PhotosUI
+import UserNotifications
 
 struct SettingsView: View {
     @ObservedObject var auth: AuthViewModel
@@ -17,6 +18,8 @@ struct SettingsView: View {
 
     @State private var profile: Profile?
     @State private var showEditProfile = false
+    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @State private var showNotificationDeniedAlert = false
 
     private let repo = ProfileRepository()
 
@@ -41,7 +44,12 @@ struct SettingsView: View {
         .background(Theme.bg)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await loadProfile() }
+        .task { await loadProfile(); await checkNotificationStatus() }
+        .alert("Notifications Disabled", isPresented: $showNotificationDeniedAlert) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("Enable notifications in iOS Settings → Volee to get match alerts.")
+        }
         .sheet(isPresented: $showEditProfile, onDismiss: { Task { await loadProfile() } }) {
             if let uid = auth.userId {
                 EditProfileView(auth: auth, existingProfile: profile) {
@@ -141,8 +149,35 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeader(icon: "bell.badge.fill", title: "Notifications")
 
-            Toggle("Notify me of nearby matches", isOn: $notifyNearbyMatches)
-                .tint(Theme.purple)
+            // Denied banner
+            if notificationStatus == .denied {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.orange)
+                    Text("Notifications are disabled. Enable them in iOS Settings → Volee.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.text.opacity(0.75))
+                }
+                .padding(10)
+                .background(Color.orange.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+
+            Toggle("Notify me of nearby matches", isOn: Binding(
+                get: { notifyNearbyMatches },
+                set: { newValue in
+                    if newValue {
+                        requestNotificationPermission { granted in
+                            notifyNearbyMatches = granted
+                            if !granted { showNotificationDeniedAlert = true }
+                        }
+                    } else {
+                        notifyNearbyMatches = false
+                    }
+                }
+            ))
+            .tint(Theme.purple)
 
             if notifyNearbyMatches {
                 VStack(alignment: .leading, spacing: 8) {
@@ -232,6 +267,20 @@ struct SettingsView: View {
     private func loadProfile() async {
         guard let uid = auth.userId else { return }
         profile = try? await repo.fetchMyProfile(userId: uid)
+    }
+
+    private func checkNotificationStatus() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        await MainActor.run { notificationStatus = settings.authorizationStatus }
+    }
+
+    private func requestNotificationPermission(completion: @escaping (Bool) -> Void) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            DispatchQueue.main.async {
+                notificationStatus = granted ? .authorized : .denied
+                completion(granted)
+            }
+        }
     }
 }
 

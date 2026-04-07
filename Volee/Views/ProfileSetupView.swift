@@ -45,7 +45,7 @@ struct ProfileSetupView: View {
                         .foregroundStyle(Theme.text)
                     Text("Set up your public profile")
                         .font(.system(size: 15))
-                        .foregroundStyle(Theme.text.opacity(0.7))
+                        .foregroundStyle(Theme.text.opacity(0.9))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8)

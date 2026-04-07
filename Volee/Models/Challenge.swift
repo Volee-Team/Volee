@@ -32,9 +32,12 @@ enum MatchFormat: String, CaseIterable, Codable {
 
     var detail: String {
         switch self {
-        case .bestOf3: return "Standard match — first to win 2 sets."
-        case .proSet:  return "Single set to 8 or 10 games."
-        case .fast4:   return "Best of 3 sets, each set to 4 games."
+        case .bestOf3:
+            return "Standard match — first to win 2 sets wins. Most clubs reserve 90 min courts, perfect for a full match."
+        case .proSet:
+            return "One set played to 8 games (or 10 if time allows). Great when time is limited — no tiebreak needed."
+        case .fast4:
+            return "Best of 3 sets, each set to just 4 games instead of 6. Popular in Junior and Orange Ball play. Takes under an hour."
         }
     }
 
@@ -42,7 +45,7 @@ enum MatchFormat: String, CaseIterable, Codable {
         switch self {
         case .bestOf3: return "~90 min"
         case .proSet:  return "~45–60 min"
-        case .fast4:   return "~45 min"
+        case .fast4:   return "<1 hour"
         }
     }
 

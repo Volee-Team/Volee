@@ -252,7 +252,7 @@ private struct WelcomeStep: View {
 
                 Text("Answer a few quick questions and we'll\nplace you in your Volee Tier.")
                     .font(.subheadline)
-                    .foregroundStyle(Theme.text.opacity(0.7))
+                    .foregroundStyle(Theme.text.opacity(0.9))
                     .multilineTextAlignment(.center)
             }
 
@@ -314,7 +314,7 @@ private struct BallCard: View {
                         .foregroundStyle(isSelected ? .white : Theme.text)
                     Text(ball.subtitle)
                         .font(.system(size: 13))
-                        .foregroundStyle(isSelected ? .white.opacity(0.8) : Theme.text.opacity(0.6))
+                        .foregroundStyle(isSelected ? .white.opacity(0.9) : Theme.text.opacity(0.82))
                 }
 
                 Spacer()
@@ -455,7 +455,7 @@ private struct IntentCard: View {
                         .foregroundStyle(isSelected ? .white : Theme.text)
                     Text(intent.detail)
                         .font(.system(size: 13))
-                        .foregroundStyle(isSelected ? .white.opacity(0.8) : Theme.text.opacity(0.6))
+                        .foregroundStyle(isSelected ? .white.opacity(0.9) : Theme.text.opacity(0.82))
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -514,7 +514,7 @@ private struct YearsStep: View {
                     Text("10+")
                 }
                 .font(.caption)
-                .foregroundStyle(Theme.text.opacity(0.6))
+                .foregroundStyle(Theme.text.opacity(0.8))
             }
             .padding()
             .background(Theme.card)
@@ -552,7 +552,7 @@ private struct TournamentStep: View {
 
                 Text("Tournaments, school matches, league play, etc.")
                     .font(.caption)
-                    .foregroundStyle(Theme.text.opacity(0.6))
+                    .foregroundStyle(Theme.text.opacity(0.8))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
             }
@@ -603,7 +603,7 @@ private struct TierResultStep: View {
     /// Passes back the final chosen V-Rating
     var onContinue: (Int) -> Void
 
-    @State private var showDispute = false
+    @State private var showDispute = true
     @State private var adjustedRating: Double
 
     init(result: TierResult, onContinue: @escaping (Int) -> Void) {
@@ -626,7 +626,7 @@ private struct TierResultStep: View {
                 VStack(spacing: 8) {
                     Text("Your Volee Tier")
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.text.opacity(0.7))
+                        .foregroundStyle(Theme.text)
                         .tracking(1.2)
                         .textCase(.uppercase)
 
@@ -664,7 +664,7 @@ private struct TierResultStep: View {
                 VStack(spacing: 8) {
                     Text("Volee Score")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.text.opacity(0.7))
+                        .foregroundStyle(Theme.text)
                         .tracking(1)
                         .textCase(.uppercase)
 
@@ -674,7 +674,7 @@ private struct TierResultStep: View {
                             .foregroundStyle(Theme.purple)
                         Text("/ 700")
                             .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(Theme.text.opacity(0.5))
+                            .foregroundStyle(Theme.text.opacity(0.75))
                     }
 
                     // Skill level slider label
@@ -688,7 +688,7 @@ private struct TierResultStep: View {
 
                     Text("Based on your answers. This updates as you play matches.")
                         .font(.caption)
-                        .foregroundStyle(Theme.text.opacity(0.6))
+                        .foregroundStyle(Theme.text.opacity(0.82))
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
@@ -698,45 +698,35 @@ private struct TierResultStep: View {
 
                 // Dispute / Adjust
                 VStack(spacing: 14) {
-                    Button {
-                        withAnimation(.spring(duration: 0.3)) { showDispute.toggle() }
-                    } label: {
-                        Label(showDispute ? "Hide adjustment" : "Adjust my starting rating",
-                              systemImage: showDispute ? "chevron.up" : "slider.horizontal.3")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Theme.purple)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Adjust your starting skill level")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.text.opacity(0.85))
+
+                        Text("Tier \(result.tier) range: \(Int(tierRatingRange.lowerBound))–\(Int(tierRatingRange.upperBound))")
+                            .font(.caption)
+                            .foregroundStyle(Theme.text.opacity(0.7))
                     }
 
-                    if showDispute {
-                        VStack(spacing: 10) {
-                            Text("Drag to adjust within Tier \(result.tier) range (\(Int(tierRatingRange.lowerBound))–\(Int(tierRatingRange.upperBound)))")
-                                .font(.caption)
-                                .foregroundStyle(Theme.text.opacity(0.6))
-                                .multilineTextAlignment(.center)
+                    VStack(spacing: 6) {
+                        Slider(value: $adjustedRating, in: tierRatingRange, step: 1)
+                            .tint(result.ball.color)
 
-                            // Slider with skill level labels
-                            VStack(spacing: 6) {
-                                Slider(value: $adjustedRating, in: tierRatingRange, step: 1)
-                                    .tint(result.ball.color)
-
-                                HStack {
-                                    Text("Beginner")
-                                        .font(.system(size: 10, weight: .medium))
-                                    Spacer()
-                                    Text("Intermediate")
-                                        .font(.system(size: 10, weight: .medium))
-                                    Spacer()
-                                    Text("Advanced")
-                                        .font(.system(size: 10, weight: .medium))
-                                }
-                                .foregroundStyle(Theme.text.opacity(0.5))
-                            }
+                        HStack {
+                            Text("Beginner")
+                                .font(.system(size: 11, weight: .semibold))
+                            Spacer()
+                            Text("Intermediate")
+                                .font(.system(size: 11, weight: .semibold))
+                            Spacer()
+                            Text("Advanced")
+                                .font(.system(size: 11, weight: .semibold))
                         }
-                        .padding()
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .foregroundStyle(Theme.text.opacity(0.75))
                     }
+                    .padding()
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
 
                 // CTA
@@ -774,7 +764,7 @@ private struct LadderOrientationStep: View {
 
                     Text("Compete, climb, and earn your rank.")
                         .font(.system(size: 15))
-                        .foregroundStyle(Theme.text.opacity(0.7))
+                        .foregroundStyle(Theme.text.opacity(0.9))
                 }
 
                 // Info cards
@@ -838,7 +828,7 @@ private struct OrientationCard: View {
                     .foregroundStyle(Theme.text)
                 Text(detail)
                     .font(.system(size: 14))
-                    .foregroundStyle(Theme.text.opacity(0.7))
+                    .foregroundStyle(Theme.text.opacity(0.88))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

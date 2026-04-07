@@ -22,7 +22,7 @@ struct MainView: View {
                 .tabItem { Label("Challenges", systemImage: "bolt.fill") }
 
             SocialView(auth: auth)
-                .tabItem { Label("Rec", systemImage: "figure.tennis") }
+                .tabItem { Label("Social", systemImage: "person.2.fill") }
         }
         .tint(Theme.purple)
     }

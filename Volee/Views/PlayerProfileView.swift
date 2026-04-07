@@ -20,6 +20,7 @@ struct PlayerProfileView: View {
     @State private var friendshipLoading = false
     @State private var challengeTarget: NearbyPlayer?
     @State private var showConversation = false
+    @State private var showEditProfile = false
 
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
@@ -43,6 +44,17 @@ struct PlayerProfileView: View {
                             Text(profile.display_name)
                                 .font(.system(size: 26, weight: .semibold, design: .serif))
                                 .foregroundStyle(Theme.text)
+
+                            if let city = profile.city, !city.isEmpty {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "mappin.circle.fill")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Theme.purple)
+                                    Text(city)
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(Theme.sub)
+                                }
+                            }
 
                             if let bio = profile.bio, !bio.isEmpty {
                                 Text(bio)
@@ -165,13 +177,29 @@ struct PlayerProfileView: View {
         .toolbar {
             if isMe {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        SettingsView(auth: auth)
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Theme.purple)
+                    HStack(spacing: 4) {
+                        Button {
+                            showEditProfile = true
+                        } label: {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Theme.purple)
+                        }
+                        NavigationLink {
+                            SettingsView(auth: auth)
+                        } label: {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Theme.purple)
+                        }
                     }
+                }
+            }
+        }
+        .sheet(isPresented: $showEditProfile) {
+            if let profile {
+                EditProfileView(auth: auth, currentProfile: profile) {
+                    Task { await loadData() }
                 }
             }
         }

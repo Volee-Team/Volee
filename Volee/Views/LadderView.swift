@@ -25,6 +25,20 @@ struct LadderView: View {
     private let repo = ProfileRepository()
     private var userId: UUID? { auth.userId }
 
+    // Season 1 started March 1, 2026 — resets every 4 months
+    private var seasonEndDate: Date {
+        let cal = Calendar.current
+        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
+        let now = Date()
+        let monthsElapsed = cal.dateComponents([.month], from: start, to: now).month ?? 0
+        let currentSeason = monthsElapsed / 4
+        return cal.date(byAdding: .month, value: (currentSeason + 1) * 4, to: start)!
+    }
+
+    private var daysUntilReset: Int {
+        max(0, Calendar.current.dateComponents([.day], from: Date(), to: seasonEndDate).day ?? 0)
+    }
+
     private var myRank: Int? {
         guard let uid = userId else { return nil }
         if let idx = players.firstIndex(where: { $0.id == uid }) {
@@ -97,10 +111,17 @@ struct LadderView: View {
                                         .font(.system(size: 16))
                                         .foregroundStyle(Theme.gold)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text("4-Month Seasons")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(Theme.text)
-                                        Text("Reset every 4 months. Your position carries over.")
+                                        HStack(spacing: 6) {
+                                            Text("Season 1")
+                                                .font(.system(size: 13, weight: .bold))
+                                                .foregroundStyle(Theme.text)
+                                            Text("·")
+                                                .foregroundStyle(Theme.sub.opacity(0.5))
+                                            Text("Ends \(seasonEndDate, format: .dateTime.month(.abbreviated).day().year())")
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundStyle(Theme.gold)
+                                        }
+                                        Text("Resets in \(daysUntilReset) days. Your position carries over.")
                                             .font(.system(size: 11))
                                             .foregroundStyle(Theme.sub)
                                     }

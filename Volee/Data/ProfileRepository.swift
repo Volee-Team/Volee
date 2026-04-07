@@ -18,6 +18,7 @@ struct ProfileUpsert: Encodable {
     let avatar_url: String?
     let utr: Double?
     let age_range: String?
+    let city: String?
 }
 
 struct ProfileRepository {
@@ -60,7 +61,7 @@ struct ProfileRepository {
         return Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
     }
 
-    func upsertMyProfile(userId: UUID, displayName: String, sport: String, bio: String?, avatarUrl: String? = nil, tier: Int = 1, vRating: Int = 100, utr: Double? = nil, ageRange: String? = nil) async throws {
+    func upsertMyProfile(userId: UUID, displayName: String, sport: String, bio: String?, avatarUrl: String? = nil, tier: Int = 1, vRating: Int = 100, utr: Double? = nil, ageRange: String? = nil, city: String? = nil) async throws {
         let payload = ProfileUpsert(
             id: userId.uuidString,
             display_name: displayName,
@@ -70,7 +71,8 @@ struct ProfileRepository {
             bio: bio,
             avatar_url: avatarUrl,
             utr: utr,
-            age_range: ageRange
+            age_range: ageRange,
+            city: city
         )
 
         try await supabase

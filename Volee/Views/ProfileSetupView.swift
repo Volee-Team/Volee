@@ -12,10 +12,12 @@ struct ProfileSetupView: View {
     @ObservedObject var auth: AuthViewModel
     let tier: Int
     let vRating: Int
+    let ageRange: String
     var onSaved: () -> Void
 
     @State private var displayName = ""
     @State private var bio = ""
+    @State private var city = ""
     @State private var utrString = ""
     @State private var saving = false
     @State private var error: String?
@@ -110,6 +112,8 @@ struct ProfileSetupView: View {
                 // MARK: Fields
                 VStack(spacing: 16) {
                     SetupField(label: "YOUR NAME", placeholder: "Display name", text: $displayName)
+
+                    SetupField(label: "CITY / AREA", placeholder: "e.g. New York, NY", text: $city)
 
                     SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about your game…",
                                text: $bio, multiline: true)
@@ -215,6 +219,7 @@ struct ProfileSetupView: View {
         defer { saving = false }
 
         let utrValue = Double(utrString.trimmingCharacters(in: .whitespaces))
+        let cityValue = city.trimmingCharacters(in: .whitespacesAndNewlines)
 
         do {
             try await repo.upsertMyProfile(
@@ -225,7 +230,9 @@ struct ProfileSetupView: View {
                 avatarUrl: avatarUrl,
                 tier: tier,
                 vRating: vRating,
-                utr: utrValue
+                utr: utrValue,
+                ageRange: ageRange.isEmpty ? nil : ageRange,
+                city: cityValue.isEmpty ? nil : cityValue
             )
             error = nil
             onSaved()

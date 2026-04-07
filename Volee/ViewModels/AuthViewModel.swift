@@ -50,6 +50,22 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
+    func quickTestSignUp() async {
+        let random = Int.random(in: 10000...99999)
+        let testEmail = "test\(random)@volee.test"
+        let testPassword = "test123456"
+        email = testEmail
+        password = testPassword
+        do {
+            _ = try await supabase.auth.signUp(email: testEmail, password: testPassword)
+            session = try? await supabase.auth.session
+            errorMessage = nil
+            print("Test account created:", testEmail)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func signOut() async {
         do {
             try await supabase.auth.signOut()

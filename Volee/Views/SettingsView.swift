@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UserNotifications
 
 struct SettingsView: View {
     @ObservedObject var auth: AuthViewModel
@@ -13,6 +14,9 @@ struct SettingsView: View {
     // Notification preferences
     @AppStorage("notifyNearbyMatches") private var notifyNearbyMatches = false
     @AppStorage("notifyRangeMiles") private var notifyRangeMiles = 10.0
+
+    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @State private var showNotificationDeniedAlert = false
 
     var body: some View {
         ScrollView {
@@ -29,8 +33,35 @@ struct SettingsView: View {
                             .foregroundStyle(Theme.text)
                     }
 
-                    Toggle("Notify me of nearby matches", isOn: $notifyNearbyMatches)
-                        .tint(Theme.purple)
+                    // Denied banner
+                    if notificationStatus == .denied {
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.orange)
+                            Text("Notifications are disabled in Settings. Enable them in iOS Settings → Volee.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.text.opacity(0.75))
+                        }
+                        .padding(10)
+                        .background(Color.orange.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    Toggle("Notify me of nearby matches", isOn: Binding(
+                        get: { notifyNearbyMatches },
+                        set: { newValue in
+                            if newValue {
+                                requestNotificationPermission { granted in
+                                    notifyNearbyMatches = granted
+                                    if !granted { showNotificationDeniedAlert = true }
+                                }
+                            } else {
+                                notifyNearbyMatches = false
+                            }
+                        }
+                    ))
+                    .tint(Theme.purple)
 
                     if notifyNearbyMatches {
                         VStack(alignment: .leading, spacing: 8) {
@@ -121,5 +152,32 @@ struct SettingsView: View {
         .background(Theme.bg)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .task { await checkNotificationStatus() }
+        .alert("Notifications Blocked", isPresented: $showNotificationDeniedAlert) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Go to iOS Settings → Volee → Notifications to enable them.")
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func checkNotificationStatus() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        notificationStatus = settings.authorizationStatus
+    }
+
+    private func requestNotificationPermission(completion: @escaping (Bool) -> Void) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            DispatchQueue.main.async {
+                notificationStatus = granted ? .authorized : .denied
+                completion(granted)
+            }
+        }
     }
 }

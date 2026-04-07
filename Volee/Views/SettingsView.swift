@@ -51,8 +51,8 @@ struct SettingsView: View {
             Text("Enable notifications in iOS Settings → Volee to get match alerts.")
         }
         .sheet(isPresented: $showEditProfile, onDismiss: { Task { await loadProfile() } }) {
-            if let uid = auth.userId {
-                EditProfileView(auth: auth, existingProfile: profile) {
+            if let p = profile {
+                EditProfileView(auth: auth, currentProfile: p) {
                     showEditProfile = false
                     Task { await loadProfile() }
                 }

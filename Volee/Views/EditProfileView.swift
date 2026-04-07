@@ -44,116 +44,113 @@ struct EditProfileView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
+            ZStack {
+                Theme.bg.ignoresSafeArea()
+                ScrollView {
+                    VStack(spacing: 24) {
 
-                    // Avatar
-                    VStack(spacing: 8) {
-                        PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                            ZStack(alignment: .bottomTrailing) {
-                                AvatarView(url: avatarUrl, size: 90, name: displayName)
-                                    .overlay(Circle().stroke(Theme.purple.opacity(0.2), lineWidth: 2))
-
-                                ZStack {
-                                    Circle().fill(Theme.purple).frame(width: 30, height: 30)
-                                    Image(systemName: "camera.fill")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(.white)
-                                }
-                                .offset(x: 4, y: 4)
-                            }
-                        }
-                        .onChange(of: selectedPhoto) { _, newItem in
-                            guard let newItem, let uid = auth.userId else { return }
-                            Task {
-                                uploadingAvatar = true
-                                uploadError = nil
-                                defer { uploadingAvatar = false }
-                                do {
-                                    guard let data = try await newItem.loadTransferable(type: Data.self) else { return }
-                                    avatarUrl = try await imageRepo.uploadAvatar(userId: uid, imageData: data)
-                                } catch {
-                                    uploadError = error.localizedDescription
+                        // Avatar
+                        VStack(spacing: 8) {
+                            PhotosPicker(selection: $selectedPhoto, matching: .images) {
+                                ZStack(alignment: .bottomTrailing) {
+                                    AvatarView(url: avatarUrl, size: 90, name: displayName)
+                                        .overlay(Circle().stroke(Theme.purple.opacity(0.25), lineWidth: 2))
+                                    ZStack {
+                                        Circle().fill(Theme.purple).frame(width: 30, height: 30)
+                                        Image(systemName: "camera.fill")
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(.white)
+                                    }
+                                    .offset(x: 4, y: 4)
                                 }
                             }
-                        }
-
-                        if uploadingAvatar {
-                            HStack(spacing: 6) {
-                                ProgressView().scaleEffect(0.8)
-                                Text("Uploading...").font(.system(size: 13)).foregroundStyle(Theme.sub)
+                            .onChange(of: selectedPhoto) { _, newItem in
+                                guard let newItem, let uid = auth.userId else { return }
+                                Task {
+                                    uploadingAvatar = true
+                                    uploadError = nil
+                                    defer { uploadingAvatar = false }
+                                    do {
+                                        guard let data = try await newItem.loadTransferable(type: Data.self) else { return }
+                                        avatarUrl = try await imageRepo.uploadAvatar(userId: uid, imageData: data)
+                                    } catch {
+                                        uploadError = error.localizedDescription
+                                    }
+                                }
                             }
-                        } else if let err = uploadError {
-                            Text(err).font(.system(size: 13)).foregroundStyle(.red)
-                        } else {
-                            Text("Tap to change photo")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.sub)
-                        }
-                    }
 
-                    // Fields
-                    VStack(spacing: 16) {
-                        EditField(label: "NAME", placeholder: "Display name", text: $displayName)
-
-                        EditField(label: "CITY / AREA", placeholder: "e.g. New York, NY", text: $city)
-
-                        EditField(label: "BIO (OPTIONAL)", placeholder: "Tell others about your game…",
-                                  text: $bio, multiline: true)
-
-                        // UTR
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("UTR (OPTIONAL)")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Theme.sub)
-                                .tracking(1.2)
-
-                            HStack(spacing: 10) {
-                                TextField("e.g. 8.5", text: $utrText)
-                                    .font(.system(size: 16))
-                                    .keyboardType(.decimalPad)
-                                    .padding(14)
-                                    .background(Theme.card)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
-                                    )
-
-                                Text("Universal Tennis Rating")
-                                    .font(.system(size: 12))
+                            if uploadingAvatar {
+                                HStack(spacing: 6) {
+                                    ProgressView().scaleEffect(0.8)
+                                    Text("Uploading…").font(.system(size: 13)).foregroundStyle(Theme.sub)
+                                }
+                            } else if let err = uploadError {
+                                Text(err).font(.system(size: 13)).foregroundStyle(.red)
+                            } else {
+                                Text("Tap to change photo")
+                                    .font(.system(size: 13))
                                     .foregroundStyle(Theme.sub)
                             }
                         }
-                    }
 
-                    if let err = saveError {
-                        Text(err).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
-                    }
+                        // Fields
+                        VStack(spacing: 16) {
+                            EditProfileField(label: "NAME", placeholder: "Display name", text: $displayName)
 
-                    Button {
-                        Task { await save() }
-                    } label: {
-                        Group {
-                            if saving {
-                                ProgressView().tint(.white)
-                            } else {
-                                Text("Save Changes").font(.system(size: 17, weight: .semibold))
+                            CityPickerButton(label: "CITY", city: $city)
+
+                            EditProfileField(label: "BIO (OPTIONAL)", placeholder: "Tell others about your game…",
+                                      text: $bio, multiline: true)
+
+                            // UTR
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("UTR (OPTIONAL)")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                                    .tracking(1.2)
+                                HStack(spacing: 10) {
+                                    TextField("e.g. 8.5", text: $utrText)
+                                        .font(.system(size: 16))
+                                        .keyboardType(.decimalPad)
+                                        .padding(14)
+                                        .background(Theme.card)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1))
+                                    Text("Universal Tennis Rating")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Theme.sub)
+                                }
                             }
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .foregroundStyle(.white)
-                        .background(canSave ? Theme.purple : Theme.purple.opacity(0.4))
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .disabled(!canSave)
 
-                    Spacer(minLength: 32)
+                        if let err = saveError {
+                            Text(err).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
+                        }
+
+                        Button {
+                            Task { await save() }
+                        } label: {
+                            Group {
+                                if saving {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Text("Save Changes").font(.system(size: 17, weight: .semibold))
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .foregroundStyle(.white)
+                            .background(canSave ? Theme.purple : Theme.purple.opacity(0.4))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .disabled(!canSave)
+
+                        Spacer(minLength: 32)
+                    }
+                    .padding(20)
                 }
-                .padding(20)
             }
-            .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Edit Profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -194,9 +191,9 @@ struct EditProfileView: View {
     }
 }
 
-// MARK: - Edit Field
+// MARK: - Edit Profile Field
 
-private struct EditField: View {
+private struct EditProfileField: View {
     let label: String
     let placeholder: String
     @Binding var text: String
@@ -216,20 +213,16 @@ private struct EditField: View {
                     .padding(14)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
-                    )
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1))
             } else {
                 TextField(placeholder, text: $text)
                     .font(.system(size: 16))
                     .padding(14)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
-                    )
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1))
             }
         }
     }

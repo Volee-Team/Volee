@@ -1,0 +1,20 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Claude Code worktrees
+.claude/worktrees/
+
+# Swift Package Manager
+.build/
+Packages/
+
+# CocoaPods
+Pods/

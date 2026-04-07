@@ -10,15 +10,13 @@ import SwiftUI
 // MARK: - Ladder Scope
 
 private enum LadderScope: String, CaseIterable {
-    case tiers   = "Tiers"
-    case city    = "City"
-    case country = "Country"
+    case tiers = "Tiers"
+    case city  = "City"
 
     var icon: String {
         switch self {
-        case .tiers:   return "square.grid.2x2.fill"
-        case .city:    return "building.2.fill"
-        case .country: return "globe"
+        case .tiers: return "square.grid.2x2.fill"
+        case .city:  return "building.2.fill"
         }
     }
 }
@@ -111,11 +109,6 @@ struct LadderView: View {
         return players.first { $0.id == uid }
     }
 
-    private var myRankInCountry: Int? {
-        guard let uid = userId else { return nil }
-        return (players.firstIndex(where: { $0.id == uid }).map { $0 + 1 })
-    }
-
     private var myRankInCity: Int? {
         guard let uid = userId else { return nil }
         return (cityPlayers.firstIndex(where: { $0.id == uid }).map { $0 + 1 })
@@ -166,9 +159,8 @@ struct LadderView: View {
                         ladderSearchResults
                     } else {
                         switch scope {
-                        case .tiers:   tiersContent
-                        case .city:    cityContent
-                        case .country: countryContent
+                        case .tiers: tiersContent
+                        case .city:  cityContent
                         }
                     }
                 }
@@ -353,91 +345,7 @@ struct LadderView: View {
         }
     }
 
-    // MARK: - Country Content
-
-    @ViewBuilder
-    private var countryContent: some View {
-        if players.isEmpty && loadError == nil {
-            emptyState(icon: "globe", message: "No players ranked yet")
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-
-                    // Country header
-                    HStack(spacing: 10) {
-                        Image(systemName: "globe")
-                            .font(.system(size: 18))
-                            .foregroundStyle(Theme.purple)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Global Rankings")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(Theme.text)
-                            Text("\(players.count) ranked \(players.count == 1 ? "player" : "players")")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.sub)
-                        }
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 12)
-
-                    // Season info banner
-                    HStack(spacing: 10) {
-                        Image(systemName: "calendar.circle.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(Theme.gold)
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text("Season \(currentSeasonNumber)")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(Theme.text)
-                                Text("·")
-                                    .foregroundStyle(Theme.sub.opacity(0.5))
-                                Text("Ends \(seasonEndDate, format: .dateTime.month(.abbreviated).day().year())")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Theme.gold)
-                            }
-                            Text("Resets in \(daysUntilReset) days. Your position carries over.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(Theme.sub)
-                        }
-                        Spacer()
-                    }
-                    .padding(12)
-                    .background(Theme.gold.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.2), lineWidth: 1))
-                    .padding(.horizontal, 18)
-
-                    if let err = loadError {
-                        Text(err)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .padding(.horizontal, 18)
-                    }
-
-                    // My rank pinned
-                    if let me = myProfile, let rank = myRankInCountry {
-                        MyRankCard(profile: me, rank: rank, total: players.count, accentColor: Theme.purple)
-                            .padding(.horizontal, 18)
-                    }
-
-                    // Tier eligibility note
-                    if let me = myProfile {
-                        TierEligibilityNote(profile: me)
-                            .padding(.horizontal, 18)
-                    }
-
-                    rankList(players, scope: players)
-                        .padding(.horizontal, 18)
-
-                    Spacer(minLength: 24)
-                }
-            }
-            .refreshable { await loadPlayers() }
-        }
-    }
-
-    // MARK: - Shared Player List (City / Country)
+    // MARK: - Shared Player List (City)
 
     @ViewBuilder
     private func rankList(_ list: [Profile], scope: [Profile]) -> some View {
@@ -949,7 +857,7 @@ private struct MyRankCard: View {
     }
 }
 
-// MARK: - Ladder Row (City / Country)
+// MARK: - Ladder Row (City)
 
 private struct LadderRow: View {
     let player: Profile

@@ -10,6 +10,7 @@ import Auth
 
 struct ContentView: View {
     @StateObject private var auth = AuthViewModel()
+    @StateObject private var subscriptionManager = SubscriptionManager()
 
     @State private var hasProfile: Bool? = nil
     @State private var needsProfileSetup = false
@@ -26,8 +27,13 @@ struct ContentView: View {
     var body: some View {
         Group {
             if auth.session == nil {
+                // Not logged in — show auth screen
                 AuthView(auth: auth)
+            } else if !subscriptionManager.isSubscribed {
+                // Logged in but no active subscription — hard paywall
+                PaywallView(auth: auth)
             } else {
+                // Subscribed — proceed with profile flow
                 if hasProfile == nil || checking {
                     ProgressView("Checking profile…")
                 } else if needsProfileSetup {
@@ -48,12 +54,12 @@ struct ContentView: View {
                 }
             }
         }
+        .environmentObject(subscriptionManager)
         .task {
             await auth.loadSession()
             await refreshHasProfile()
         }
         .onChange(of: auth.userId) {
-            // user changed (login/logout/switch accounts) → reset + re-check
             hasProfile = nil
             needsProfileSetup = false
             checkError = nil
@@ -75,7 +81,6 @@ struct ContentView: View {
             hasProfile = (profile != nil)
             checkError = nil
         } catch {
-            // If this errors due to RLS, you'll see it and we can fix policies
             hasProfile = false
             checkError = error.localizedDescription
             print("fetchMyProfile error:", error.localizedDescription)

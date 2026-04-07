@@ -10,6 +10,7 @@ import UserNotifications
 
 struct SettingsView: View {
     @ObservedObject var auth: AuthViewModel
+    @EnvironmentObject var subscriptionManager: SubscriptionManager
 
     // Notification preferences
     @AppStorage("notifyNearbyMatches") private var notifyNearbyMatches = false
@@ -25,6 +26,9 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
+
+                // MARK: Subscription
+                subscriptionSection
 
                 // MARK: Account Information
                 accountInfoSection
@@ -57,6 +61,59 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Subscription Section
+
+    private var subscriptionSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader(icon: "crown.fill", title: "Subscription")
+
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Volee Pro")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(subscriptionManager.isSubscribed ? "Active — $29.99/month" : "No active subscription")
+                        .font(.system(size: 13))
+                        .foregroundStyle(subscriptionManager.isSubscribed ? Theme.gold : Theme.sub)
+                }
+                Spacer()
+                Image(systemName: subscriptionManager.isSubscribed ? "checkmark.seal.fill" : "xmark.seal")
+                    .font(.system(size: 22))
+                    .foregroundStyle(subscriptionManager.isSubscribed ? Theme.gold : Theme.sub)
+            }
+            .padding(14)
+            .background(Theme.bg)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            Button {
+                Task {
+                    if let url = URL(string: "itms-apps://apps.apple.com/account/subscriptions") {
+                        await UIApplication.shared.open(url)
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.right.circle.fill")
+                        .font(.system(size: 14))
+                    Text("Manage Subscription")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(Theme.purple)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+                .background(Theme.purple.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Theme.purple.opacity(0.2), lineWidth: 1))
+            }
+        }
+        .padding(16)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(Theme.gold.opacity(0.12), lineWidth: 1))
     }
 
     // MARK: - Account Information Section

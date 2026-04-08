@@ -22,6 +22,8 @@ struct SocialView: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var isLoading = false
     @State private var unreadMessageCount = 0
+    @State private var showMyProfile = false
+    @State private var myProfile: Profile?
 
     // Nearby players state
     @State private var nearbyPlayers: [NearbyPlayer] = []
@@ -41,7 +43,7 @@ struct SocialView: View {
             VStack(spacing: 0) {
                 // Segmented picker
                 Picker("", selection: $selectedTab) {
-                    Text("Nearby").tag(0)
+                    Text("Players").tag(0)
                     Text("Friends").tag(1)
                     Text("Requests").tag(2)
                 }
@@ -70,26 +72,35 @@ struct SocialView: View {
             .navigationTitle("Social")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        if let uid = auth.userId {
-                            ConversationListView(auth: auth, myUserId: uid)
-                        }
-                    } label: {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: "bubble.left.and.bubble.right.fill")
-                                .font(.system(size: 16))
-                                .foregroundStyle(Theme.purple)
-
-                            if unreadMessageCount > 0 {
-                                Text("\(min(unreadMessageCount, 99))")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(3)
-                                    .background(Color.red)
-                                    .clipShape(Circle())
-                                    .offset(x: 8, y: -6)
+                    HStack(spacing: 14) {
+                        // Messages button
+                        NavigationLink {
+                            if let uid = auth.userId {
+                                ConversationListView(auth: auth, myUserId: uid)
+                            }
+                        } label: {
+                            ZStack(alignment: .topTrailing) {
+                                Image(systemName: "bubble.left.and.bubble.right.fill")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Theme.purple)
+                                if unreadMessageCount > 0 {
+                                    Text("\(min(unreadMessageCount, 99))")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(3)
+                                        .background(Color.red)
+                                        .clipShape(Circle())
+                                        .offset(x: 8, y: -6)
+                                }
                             }
                         }
+
+                        // Profile button
+                        Button { showMyProfile = true } label: {
+                            AvatarView(url: myProfile?.avatar_url, size: 30, name: myProfile?.display_name)
+                                .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -145,6 +156,13 @@ struct SocialView: View {
             Task {
                 await loadNearby()
                 nearbyLoading = false
+            }
+        }
+        .sheet(isPresented: $showMyProfile) {
+            if let uid = auth.userId {
+                NavigationStack {
+                    PlayerProfileView(playerId: uid, auth: auth)
+                }
             }
         }
         .sheet(item: $challengeTarget) { player in
@@ -367,6 +385,9 @@ struct SocialView: View {
         defer { isLoading = false }
 
         do {
+            if myProfile == nil {
+                myProfile = try? await profileRepo.fetchMyProfile(userId: uid)
+            }
             let acceptedFriends = try await friendshipRepo.fetchAcceptedFriends(userId: uid)
             let friendIds = acceptedFriends.map { f in
                 f.user_id == uid ? f.friend_id : f.user_id

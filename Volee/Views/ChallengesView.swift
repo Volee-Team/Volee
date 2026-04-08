@@ -18,10 +18,17 @@ struct ChallengesView: View {
     @State private var loadError: String?
     @State private var selectedTab = 3  // Default to Open tab
 
+    // My profile (for avatar in toolbar)
+    @State private var myProfile: Profile?
+
     // Response sheet
     @State private var respondTarget: Challenge? = nil
+    // Open challenge respond sheet
+    @State private var openRespondTarget: Challenge? = nil
     // Post open challenge
     @State private var showPostOpenChallenge = false
+    // My profile sheet
+    @State private var showMyProfile = false
     // Toast
     @State private var toast: ToastData? = nil
 
@@ -101,6 +108,25 @@ struct ChallengesView: View {
             }
             .background(Theme.bg)
             .navigationTitle("Challenges")
+            .navigationDestination(for: UUID.self) { playerId in
+                PlayerProfileView(playerId: playerId, auth: auth)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showMyProfile = true } label: {
+                        AvatarView(url: myProfile?.avatar_url, size: 30, name: myProfile?.display_name)
+                            .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .sheet(isPresented: $showMyProfile) {
+            if let uid = userId {
+                NavigationStack {
+                    PlayerProfileView(playerId: uid, auth: auth)
+                }
+            }
         }
         .task { await loadChallenges() }
         .sheet(item: $respondTarget) { challenge in
@@ -110,6 +136,13 @@ struct ChallengesView: View {
             ) {
                 Task { await loadChallenges() }
             }
+        }
+        .sheet(item: $openRespondTarget) { challenge in
+            OpenChallengeRespondSheet(
+                challenge: challenge,
+                posterName: profiles[challenge.from_user] ?? "Player",
+                onAccept: { Task { await acceptOpen(challenge) } }
+            )
         }
         .toast($toast)
     }
@@ -152,8 +185,8 @@ struct ChallengesView: View {
             challengeSection("Sent")
             ForEach(sent) { c in
                 if c.isCounterOffered {
-                    // Counter-offered challenges: no NavigationLink wrapping the buttons
-                    // so the accept/decline buttons actually work
+                    // Counter-offered: show respond button so original challenger
+                    // can accept, decline, OR counter-counter
                     VStack(spacing: 0) {
                         NavigationLink {
                             ChallengeDetailView(
@@ -177,35 +210,18 @@ struct ChallengesView: View {
                         }
                         .buttonStyle(.plain)
 
-                        // Counter offer action buttons OUTSIDE the NavigationLink
-                        HStack(spacing: 10) {
-                            Button {
-                                Task { await acceptCounter(c) }
-                            } label: {
-                                Text("Accept new time")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .foregroundStyle(.white)
-                                    .background(Theme.purple)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                            }
-
-                            Button {
-                                Task { await decline(c) }
-                            } label: {
-                                Text("Decline")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .foregroundStyle(Theme.text)
-                                    .background(Theme.bg)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 10)
-                                            .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                                    )
-                            }
+                        // Respond button — opens full RespondToChallengeSheet
+                        // so they can accept the time, decline, or counter-counter
+                        Button {
+                            respondTarget = c
+                        } label: {
+                            Text("Respond to Counter")
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .foregroundStyle(.white)
+                                .background(Theme.gold)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
                         .padding(.horizontal, 14)
                         .padding(.bottom, 14)
@@ -378,7 +394,7 @@ struct ChallengesView: View {
                                 challenge: c,
                                 posterName: profiles[c.from_user] ?? "Player",
                                 isOwn: false,
-                                onAccept: { Task { await acceptOpen(c) } }
+                                onRespond: { openRespondTarget = c }
                             )
                         }
                     }
@@ -449,6 +465,9 @@ struct ChallengesView: View {
         defer { isLoading = false }
 
         do {
+            if myProfile == nil {
+                myProfile = try? await profileRepo.fetchMyProfile(userId: uid)
+            }
             challenges = try await repo.fetchMyChallenges(userId: uid)
 
             // Also load open challenges
@@ -856,7 +875,7 @@ private struct OpenChallengeCard: View {
     let posterName: String
     let isOwn: Bool
     var onCancel: (() -> Void)? = nil
-    var onAccept: (() -> Void)? = nil
+    var onRespond: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -988,12 +1007,12 @@ private struct OpenChallengeCard: View {
                     }
                 }
             } else {
-                if let onAccept {
-                    Button(action: onAccept) {
+                if let onRespond {
+                    Button(action: onRespond) {
                         HStack(spacing: 6) {
-                            Image(systemName: "hand.raised.fill")
+                            Image(systemName: "bubble.left.fill")
                                 .font(.system(size: 13))
-                            Text("I'm In!")
+                            Text("Respond")
                         }
                         .font(.system(size: 14, weight: .semibold))
                         .frame(maxWidth: .infinity)
@@ -1014,5 +1033,176 @@ private struct OpenChallengeCard: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Theme.gold.opacity(0.45), lineWidth: 1.5)
         )
+    }
+}
+
+// MARK: - Open Challenge Respond Sheet
+
+private struct OpenChallengeRespondSheet: View {
+    let challenge: Challenge
+    let posterName: String
+    let onAccept: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var isAccepting = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+
+                    // Poster info header
+                    VStack(spacing: 6) {
+                        Image(systemName: "megaphone.fill")
+                            .font(.system(size: 32))
+                            .foregroundStyle(Theme.gold)
+                        Text(posterName)
+                            .font(.system(size: 24, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                        Text("is looking for a match")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+
+                    // Match format
+                    if let format = challenge.matchFormatEnum {
+                        DetailRow2(icon: format.icon, label: "Format", value: "\(format.displayName) · \(format.estimatedTime)")
+                    }
+
+                    // Location
+                    if let city = challenge.city, !city.isEmpty {
+                        DetailRow2(icon: "mappin.circle.fill", label: "Location", value: city)
+                    } else if let loc = challenge.location_name {
+                        DetailRow2(icon: "mappin.circle.fill", label: "Location", value: loc)
+                    }
+
+                    // Date/time
+                    if let date = challenge.scheduled_for {
+                        DetailRow2(
+                            icon: "calendar",
+                            label: "Scheduled",
+                            value: date.formatted(date: .abbreviated, time: .shortened)
+                        )
+                    }
+
+                    // Guest fee
+                    if let fee = challenge.guest_fee, !fee.isEmpty {
+                        DetailRow2(icon: "dollarsign.circle", label: "Guest Fee", value: fee)
+                    }
+
+                    // Balls
+                    if let balls = challenge.balls_provided, !balls.isEmpty {
+                        DetailRow2(icon: "circle.fill", label: "Balls", value: balls)
+                    }
+
+                    // Court info
+                    if let court = challenge.court_info, !court.isEmpty {
+                        DetailRow2(icon: "building.2", label: "Court", value: court)
+                    }
+
+                    // Message
+                    if let msg = challenge.message, !msg.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("MESSAGE")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.sub)
+                                .tracking(1)
+                            Text(msg)
+                                .font(.system(size: 15))
+                                .foregroundStyle(Theme.text)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(14)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+                    }
+
+                    // Ranked/unranked notice
+                    if challenge.is_ranked == false {
+                        HStack(spacing: 8) {
+                            Image(systemName: "info.circle.fill")
+                                .foregroundStyle(Theme.sub)
+                            Text("This challenge won't affect your ladder ranking.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.sub)
+                        }
+                        .padding(12)
+                        .background(Theme.sub.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    // Accept button
+                    Button {
+                        isAccepting = true
+                        onAccept()
+                        dismiss()
+                    } label: {
+                        HStack(spacing: 8) {
+                            if isAccepting {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "hand.raised.fill")
+                                Text("I'm In!")
+                            }
+                        }
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Theme.purple)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .disabled(isAccepting)
+
+                    Button("Maybe Later") { dismiss() }
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+
+                    Spacer(minLength: 20)
+                }
+                .padding(20)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle("Open Challenge")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                        .foregroundStyle(Theme.sub)
+                }
+            }
+        }
+    }
+}
+
+private struct DetailRow2: View {
+    let icon: String
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16))
+                .foregroundStyle(Theme.purple)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label.uppercased())
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(0.8)
+                Text(value)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.text)
+            }
+            Spacer()
+        }
+        .padding(14)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
     }
 }

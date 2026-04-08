@@ -65,6 +65,15 @@ struct ContentView: View {
             checkError = nil
             Task { await refreshHasProfile() }
         }
+        .onChange(of: subscriptionManager.isSubscribed) { _, isSubscribed in
+            // Re-check profile whenever the paywall is cleared so onboarding
+            // isn't skipped for brand-new users
+            if isSubscribed {
+                hasProfile = nil
+                needsProfileSetup = false
+                Task { await refreshHasProfile() }
+            }
+        }
     }
 
     private func refreshHasProfile() async {

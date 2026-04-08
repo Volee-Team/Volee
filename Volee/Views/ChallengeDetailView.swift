@@ -28,12 +28,20 @@ struct ChallengeDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showReportSheet = false
     @State private var showRespondSheet = false
+    @State private var showConfirmSheet = false
     @State private var matchResult: Match?
 
     private let matchRepo = MatchRepository()
+    private let challengeRepo = ChallengeRepository()
 
     private var opponentId: UUID {
         challenge.from_user == myUserId ? (challenge.to_user ?? challenge.from_user) : challenge.from_user
+    }
+
+    // Whether I am the one who needs to confirm (i.e. NOT the proposer)
+    private var iNeedToConfirm: Bool {
+        guard let uid = myUserId else { return false }
+        return challenge.isScorePending && challenge.proposed_by != uid
     }
 
     var body: some View {
@@ -62,7 +70,91 @@ struct ChallengeDetailView: View {
                 }
                 .padding(.top, 12)
 
-                // Sport & Format
+                // Score Pending banner (for the proposer)
+                if challenge.isScorePending && !iNeedToConfirm {
+                    HStack(spacing: 10) {
+                        Image(systemName: "clock.badge")
+                            .font(.system(size: 18))
+                            .foregroundStyle(Theme.gold)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Waiting for confirmation")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.gold)
+                            if let score = challenge.proposed_score {
+                                Text("You proposed: \(score)")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.sub)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(14)
+                    .background(Theme.gold.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.3), lineWidth: 1))
+                }
+
+                // Score Confirmation prompt (for the non-proposer)
+                if iNeedToConfirm {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "flag.checkered")
+                                .font(.system(size: 18))
+                                .foregroundStyle(Theme.gold)
+                            Text("Score to Confirm")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(Theme.text)
+                        }
+
+                        if let score = challenge.proposed_score {
+                            VStack(spacing: 4) {
+                                Text("Proposed Score")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                                    .textCase(.uppercase)
+                                    .tracking(0.8)
+                                Text(score)
+                                    .font(.system(size: 26, weight: .bold))
+                                    .foregroundStyle(Theme.text)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(12)
+                            .background(Theme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+
+                        if let winnerId = challenge.proposed_winner {
+                            let winnerIsMe = winnerId == myUserId
+                            HStack(spacing: 8) {
+                                Image(systemName: winnerIsMe ? "trophy.fill" : "xmark.circle.fill")
+                                    .foregroundStyle(winnerIsMe ? .yellow : .red)
+                                Text(winnerIsMe ? "You won (proposed)" : "\(opponentName) won (proposed)")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Theme.text)
+                            }
+                        }
+
+                        Button(action: { showConfirmSheet = true }) {
+                            Text("Review & Confirm Score")
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Theme.gold)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                    }
+                    .padding(14)
+                    .background(Theme.gold.opacity(0.07))
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(Theme.gold.opacity(0.3), lineWidth: 1.5)
+                    )
+                    .padding(.top, 4)
+                }
+
+                // Sport
                 DetailCard(title: "Sport") {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
@@ -72,24 +164,6 @@ struct ChallengeDetailView: View {
                             Text(challenge.sport.capitalized)
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(Theme.text)
-                        }
-
-                        if let format = challenge.matchFormatEnum {
-                            HStack(spacing: 6) {
-                                Image(systemName: format.icon)
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(Theme.gold)
-                                Text(format.displayName)
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(Theme.text)
-                                Text(format.estimatedTime)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Theme.sub)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Theme.bg)
-                                    .clipShape(Capsule())
-                            }
                         }
 
                         if challenge.isOpenChallenge {
@@ -293,37 +367,17 @@ struct ChallengeDetailView: View {
                     )
                     .padding(.top, 8)
 
-                    HStack(spacing: 10) {
-                        Button(action: {
-                            onAcceptCounter?()
-                            dismiss()
-                        }) {
-                            Text("Accept New Time")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(Theme.purple)
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
-                        }
-
-                        Button(action: {
-                            onDecline()
-                            dismiss()
-                        }) {
-                            Text("Decline")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.text)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(Theme.bg)
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14)
-                                        .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                                )
-                        }
+                    // Open full respond sheet so they can accept, decline, or counter-counter
+                    Button(action: { showRespondSheet = true }) {
+                        Text("Respond to Counter")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Theme.gold)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
+                    .padding(.top, 4)
                 }
 
                 // Cancel button for sender on pending challenges
@@ -416,8 +470,8 @@ struct ChallengeDetailView: View {
                                 }
 
                                 // Opponent ranking change
-                                let opponentId = match.p1 == uid ? match.p2 : match.p1
-                                if let oppRank = myRankChange(match: match, userId: opponentId) {
+                                let oppId = match.p1 == uid ? match.p2 : match.p1
+                                if let oppRank = myRankChange(match: match, userId: oppId) {
                                     RankingRow(
                                         label: opponentName,
                                         before: oppRank.before,
@@ -436,7 +490,6 @@ struct ChallengeDetailView: View {
         .background(Theme.bg)
         .navigationTitle("Challenge Details")
         .navigationBarTitleDisplayMode(.inline)
-        // navigationDestination for UUID is registered on the parent NavigationStack
         .task {
             if challenge.isCompleted {
                 matchResult = try? await matchRepo.fetchMatchByChallengeId(challenge.id)
@@ -463,7 +516,22 @@ struct ChallengeDetailView: View {
                 dismiss()
             }
         }
+        .sheet(isPresented: $showConfirmSheet) {
+            if let uid = myUserId {
+                ScoreConfirmationSheet(
+                    challenge: challenge,
+                    opponentName: opponentName,
+                    myUserId: uid,
+                    matchRepo: matchRepo,
+                    challengeRepo: challengeRepo
+                ) {
+                    onReported?()
+                    dismiss()
+                }
+            }
+        }
     }
+
     private var hasExtras: Bool {
         (challenge.guest_fee != nil && !(challenge.guest_fee?.isEmpty ?? true)) ||
         (challenge.balls_provided != nil && !(challenge.balls_provided?.isEmpty ?? true)) ||
@@ -581,7 +649,7 @@ private struct StatusBadgeLarge: View {
     let status: String
 
     var body: some View {
-        Text(status.capitalized)
+        Text(labelFor(status))
             .font(.system(size: 14, weight: .bold))
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
@@ -590,19 +658,28 @@ private struct StatusBadgeLarge: View {
             .clipShape(Capsule())
     }
 
+    private func labelFor(_ s: String) -> String {
+        switch s {
+        case "score_pending": return "Score Pending"
+        default: return s.capitalized
+        }
+    }
+
     private var foregroundColor: Color {
         switch status {
-        case "accepted": return .green
-        case "declined": return .red
-        default: return Theme.gold
+        case "accepted":      return .green
+        case "declined":      return .red
+        case "score_pending": return Theme.gold
+        default:              return Theme.gold
         }
     }
 
     private var backgroundColor: Color {
         switch status {
-        case "accepted": return .green.opacity(0.12)
-        case "declined": return .red.opacity(0.12)
-        default: return Theme.gold.opacity(0.14)
+        case "accepted":      return .green.opacity(0.12)
+        case "declined":      return .red.opacity(0.12)
+        case "score_pending": return Theme.gold.opacity(0.18)
+        default:              return Theme.gold.opacity(0.14)
         }
     }
 }

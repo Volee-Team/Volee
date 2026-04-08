@@ -7,8 +7,6 @@
 
 import Foundation
 
-// MARK: - Match Format
-
 enum MatchFormat: String, CaseIterable, Codable {
     case bestOf3     = "best_of_3"
     case proSet      = "pro_set"
@@ -23,7 +21,6 @@ enum MatchFormat: String, CaseIterable, Codable {
         case .unstructured: return "Casual / Unstructured"
         }
     }
-
     var shortName: String {
         switch self {
         case .bestOf3:      return "Best of 3"
@@ -32,20 +29,14 @@ enum MatchFormat: String, CaseIterable, Codable {
         case .unstructured: return "Casual"
         }
     }
-
     var detail: String {
         switch self {
-        case .bestOf3:
-            return "Standard match — first to win 2 sets wins. Most clubs reserve 90 min courts, perfect for a full match."
-        case .proSet:
-            return "One set to 8 games. No tiebreak — must win by 2. Used worldwide when court time is limited."
-        case .fast4:
-            return "Best of 3 sets, each set to 4 games instead of 6. Common in Junior and Orange Ball play."
-        case .unstructured:
-            return "Play however you like — rally, drill, hit sets, or a full match. No set format or scoring rules."
+        case .bestOf3: return "Standard match — first to win 2 sets wins."
+        case .proSet:  return "One set to 8 games. No tiebreak — must win by 2."
+        case .fast4:   return "Best of 3 sets, each set to 4 games instead of 6."
+        case .unstructured: return "Play however you like — rally, drill, hit sets, or a full match."
         }
     }
-
     var estimatedTime: String {
         switch self {
         case .bestOf3:      return "~90 min"
@@ -54,7 +45,6 @@ enum MatchFormat: String, CaseIterable, Codable {
         case .unstructured: return "Any length"
         }
     }
-
     var icon: String {
         switch self {
         case .bestOf3:      return "sportscourt"
@@ -63,7 +53,6 @@ enum MatchFormat: String, CaseIterable, Codable {
         case .unstructured: return "figure.tennis"
         }
     }
-
     var shortSummary: String {
         switch self {
         case .bestOf3:      return "Standard — first to 2 sets"
@@ -74,19 +63,15 @@ enum MatchFormat: String, CaseIterable, Codable {
     }
 }
 
-// MARK: - Challenge Type
-
 enum ChallengeType: String, Codable {
     case direct = "direct"
     case open   = "open"
 }
 
-// MARK: - Challenge Model
-
 struct Challenge: Codable, Identifiable {
     let id: UUID
     let from_user: UUID
-    let to_user: UUID?               // nil for open challenges
+    let to_user: UUID?
     let sport: String
     let message: String?
     let status: String
@@ -94,31 +79,36 @@ struct Challenge: Codable, Identifiable {
     let location_name: String?
     let location_lat: Double?
     let location_lng: Double?
-    // Counter offer fields
     let counter_offer_date: Date?
     let counter_offer_message: String?
-    // Match format
     let match_format: String?
-    // Challenge type & open challenge fields
-    let challenge_type: String?       // "direct" or "open"
-    let range_miles: Double?          // visibility range for open challenges
-    let city: String?                 // city/area for open challenges
-    let is_ranked: Bool?              // false if outside your ladder's city
-    // Challenge extras
-    let guest_fee: String?            // e.g. "$10" or "Free"
-    let balls_provided: String?       // e.g. "I'll bring balls", "Bring your own"
-    let court_info: String?           // e.g. "Court has lights", "Indoor"
-    let advice: String?               // e.g. "Bring water and sunscreen"
+    let challenge_type: String?
+    let range_miles: Double?
+    let city: String?
+    let is_ranked: Bool?
+    let guest_fee: String?
+    let balls_provided: String?
+    let court_info: String?
+    let advice: String?
     let created_at: Date?
     let updated_at: Date?
+
+    // Score confirmation fields
+    let proposed_score: String?
+    let proposed_winner: UUID?
+    let proposed_by: UUID?
 
     var isPending: Bool        { status == "pending" }
     var isAccepted: Bool       { status == "accepted" }
     var isDeclined: Bool       { status == "declined" }
     var isCompleted: Bool      { status == "completed" }
     var isCounterOffered: Bool { status == "counter_offered" }
+    var isScorePending: Bool   { status == "score_pending" }
     var hasLocation: Bool      { location_lat != nil && location_lng != nil }
     var isOpenChallenge: Bool  { challenge_type == "open" }
+
+    var proposedWinnerId: UUID? { proposed_winner }
+    var proposedById: UUID?     { proposed_by }
 
     var matchFormatEnum: MatchFormat? {
         guard let match_format else { return nil }
@@ -126,9 +116,7 @@ struct Challenge: Codable, Identifiable {
     }
 }
 
-// MARK: - SQL migrations required
-// Run in Supabase SQL editor:
-//
+// SQL migrations:
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS counter_offer_date timestamptz;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS counter_offer_message text;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS match_format text;
@@ -140,4 +128,7 @@ struct Challenge: Codable, Identifiable {
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS balls_provided text;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS court_info text;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS advice text;
-// ALTER TABLE challenges ALTER COLUMN to_user DROP NOT NULL;  -- allow null for open challenges
+// ALTER TABLE challenges ALTER COLUMN to_user DROP NOT NULL;
+// ALTER TABLE challenges ADD COLUMN IF NOT EXISTS proposed_score text;
+// ALTER TABLE challenges ADD COLUMN IF NOT EXISTS proposed_winner uuid;
+// ALTER TABLE challenges ADD COLUMN IF NOT EXISTS proposed_by uuid;

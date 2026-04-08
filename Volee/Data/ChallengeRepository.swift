@@ -44,6 +44,20 @@ struct ChallengeRepository {
         let scheduled_for: Date
     }
 
+    private struct ProposeScoreUpdate: Encodable, Sendable {
+        let status: String
+        let proposed_score: String
+        let proposed_winner: String
+        let proposed_by: String
+    }
+
+    private struct DisputeScoreUpdate: Encodable, Sendable {
+        let status: String
+        let proposed_score: String?
+        let proposed_winner: String?
+        let proposed_by: String?
+    }
+
     // MARK: - Direct Challenge
 
     func sendChallenge(
@@ -214,6 +228,40 @@ struct ChallengeRepository {
             .from("challenges")
             .update(payload)
             .eq("id", value: id.uuidString)
+            .execute()
+    }
+
+    // MARK: - Score Confirmation
+
+    /// Player proposes a score — sets challenge to "score_pending" with proposed fields.
+    /// Ratings are NOT updated yet.
+    func proposeScore(challengeId: UUID, winner: UUID, score: String, proposedBy: UUID) async throws {
+        let payload = ProposeScoreUpdate(
+            status: "score_pending",
+            proposed_score: score,
+            proposed_winner: winner.uuidString,
+            proposed_by: proposedBy.uuidString
+        )
+        try await supabase
+            .from("challenges")
+            .update(payload)
+            .eq("id", value: challengeId.uuidString)
+            .execute()
+    }
+
+    /// The non-proposing player disputes the score — resets challenge to "accepted"
+    /// so both players can try again.
+    func disputeScore(challengeId: UUID) async throws {
+        let payload = DisputeScoreUpdate(
+            status: "accepted",
+            proposed_score: nil,
+            proposed_winner: nil,
+            proposed_by: nil
+        )
+        try await supabase
+            .from("challenges")
+            .update(payload)
+            .eq("id", value: challengeId.uuidString)
             .execute()
     }
 }

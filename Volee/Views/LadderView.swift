@@ -59,6 +59,7 @@ struct LadderView: View {
     // City browsing — nil = my home city
     @State private var browseCity: String? = nil
     @State private var showCityPicker = false
+    @State private var showMyProfile = false
 
     // Search
     @State private var searchQuery = ""
@@ -144,8 +145,8 @@ struct LadderView: View {
         NavigationStack {
             VStack(spacing: 0) {
 
-                // City selector bar
-                cityBar
+                // Combined info card
+                ladderInfoCard
                     .padding(.horizontal, 18)
                     .padding(.top, 12)
                     .padding(.bottom, 8)
@@ -177,6 +178,22 @@ struct LadderView: View {
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
             }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showMyProfile = true } label: {
+                        AvatarView(url: myProfile?.avatar_url, size: 30, name: myProfile?.display_name)
+                            .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .sheet(isPresented: $showMyProfile) {
+            if let uid = userId {
+                NavigationStack {
+                    PlayerProfileView(playerId: uid, auth: auth)
+                }
+            }
         }
         .task { await loadPlayers() }
         .onChange(of: sportFilter) { _, _ in Task { await loadPlayers() } }
@@ -197,51 +214,89 @@ struct LadderView: View {
         }
     }
 
-    // MARK: - City Bar
+    // MARK: - Combined Info Card
 
-    private var cityBar: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "mappin.circle.fill")
-                .font(.system(size: 15))
-                .foregroundStyle(isBrowsingOtherCity ? Theme.gold : Theme.purple)
+    private var ladderInfoCard: some View {
+        let me = myProfile
+        let tier = me?.tier ?? 0
+        let tierColor = TierMeta.color(for: tier)
+        let cityCount = players.filter { ($0.city ?? "").lowercased() == myCity.lowercased() }.count
 
-            Text(activeCity.isEmpty ? "No city set" : activeCity)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.text)
-
-            if isBrowsingOtherCity {
-                Text("Unranked matches")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.gold)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Theme.gold.opacity(0.12))
+        return VStack(spacing: 10) {
+            // Row 1: city + browse button
+            HStack(spacing: 8) {
+                Image(systemName: "mappin.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(isBrowsingOtherCity ? Theme.gold : Theme.purple)
+                Text(activeCity.isEmpty ? "No city set" : activeCity)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                if isBrowsingOtherCity {
+                    Text("Unranked")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Theme.gold)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Theme.gold.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+                Spacer()
+                Button {
+                    showCityPicker = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(isBrowsingOtherCity ? "Change" : "Browse")
+                            .font(.system(size: 12, weight: .medium))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.purple)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Theme.purple.opacity(0.10))
                     .clipShape(Capsule())
+                }
             }
 
-            Spacer()
+            Divider().opacity(0.5)
 
-            Button {
-                showCityPicker = true
-            } label: {
-                HStack(spacing: 4) {
-                    Text(isBrowsingOtherCity ? "Change" : "Browse cities")
-                        .font(.system(size: 13, weight: .medium))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
+            // Row 2: rank · season · tier — all in one line
+            HStack(spacing: 0) {
+                // Rank
+                if !isBrowsingOtherCity, let rank = myRankInCity, cityCount > 0 {
+                    LadderInfoChip(
+                        icon: "list.number",
+                        text: "#\(rank) of \(cityCount)",
+                        color: Theme.purple
+                    )
+                } else if !isBrowsingOtherCity {
+                    LadderInfoChip(icon: "list.number", text: "Unranked", color: Theme.sub)
                 }
-                .foregroundStyle(Theme.purple)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Theme.purple.opacity(0.10))
-                .clipShape(Capsule())
+
+                // Season
+                LadderInfoChip(
+                    icon: "calendar.badge.clock",
+                    text: "S\(currentSeasonNumber) · \(daysUntilReset)d",
+                    color: Theme.purple
+                )
+
+                // Tier
+                if tier > 0 {
+                    LadderInfoChip(
+                        icon: TierMeta.icon(for: tier),
+                        text: "T\(tier) \(TierMeta.name(for: tier))",
+                        color: tierColor
+                    )
+                }
+
+                Spacer()
             }
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(
-            isBrowsingOtherCity ? Theme.gold.opacity(0.4) : Theme.gold.opacity(0.2), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(
+            isBrowsingOtherCity ? Theme.gold.opacity(0.4) : Theme.gold.opacity(0.25), lineWidth: 1))
     }
 
     // MARK: - Ladder Content
@@ -266,60 +321,31 @@ struct LadderView: View {
             emptyState(icon: "person.3", message: "No players in \(activeCity) yet\nBe the first!")
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-
-                    // Season banner
-                    HStack(spacing: 10) {
-                        Image(systemName: "calendar.badge.clock")
-                            .font(.system(size: 14))
-                            .foregroundStyle(Theme.purple)
-                        Text("Season \(currentSeasonNumber)")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.purple)
-                        Spacer()
-                        Text("\(daysUntilReset) days left")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Theme.sub)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(Theme.purple.opacity(0.09))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
+                VStack(alignment: .leading, spacing: 10) {
 
                     // Unranked notice when browsing another city
                     if isBrowsingOtherCity {
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle.fill")
-                                .font(.system(size: 14))
+                                .font(.system(size: 13))
                                 .foregroundStyle(Theme.gold)
-                            Text("Challenges here won't affect your home city ranking — perfect for planning a travel match.")
+                            Text("Challenges here won't affect your home city ranking.")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.text.opacity(0.80))
                         }
-                        .padding(12)
+                        .padding(10)
                         .background(Theme.gold.opacity(0.10))
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10)
                             .stroke(Theme.gold.opacity(0.3), lineWidth: 1))
                         .padding(.horizontal, 18)
-                    }
-
-                    // My rank card (only for home city)
-                    if !isBrowsingOtherCity, let me = myProfile, let rank = myRankInCity {
-                        MyRankCard(
-                            profile: me,
-                            rank: rank,
-                            total: players.filter { ($0.city ?? "").lowercased() == myCity.lowercased() }.count,
-                            accentColor: Theme.purple
-                        )
-                        .padding(.horizontal, 18)
+                        .padding(.top, 8)
                     }
 
                     // Player list
                     rankListNew(ladderPlayers)
                         .padding(.horizontal, 18)
+                        .padding(.top, isBrowsingOtherCity ? 0 : 8)
 
                     Spacer(minLength: 24)
                 }
@@ -336,7 +362,7 @@ struct LadderView: View {
         let cityAll = players
             .filter { ($0.city ?? "").lowercased() == activeCity.lowercased() }
             .sorted { $0.rating > $1.rating }
-        VStack(spacing: 8) {
+        VStack(spacing: 5) {
             ForEach(list) { player in
                 let rank = (cityAll.firstIndex(where: { $0.id == player.id }) ?? 0) + 1
                 let eligible = canChallenge(player: player)
@@ -854,76 +880,65 @@ private struct LadderRow: View {
     private var tierColor: Color { TierMeta.color(for: player.tier ?? 1) }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
+            // Rank number
             Group {
                 if rank <= 3 {
                     Text(medal)
-                        .font(.system(size: 20))
+                        .font(.system(size: 16))
                 } else {
                     Text("\(rank)")
-                        .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
                         .foregroundStyle(Theme.sub)
                 }
             }
-            .frame(width: 32, alignment: .center)
+            .frame(width: 26, alignment: .center)
 
-            AvatarView(url: player.avatar_url, size: 36, name: player.display_name)
+            AvatarView(url: player.avatar_url, size: 30, name: player.display_name)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(player.display_name)
-                        .font(.system(size: 16, weight: isMe ? .bold : .semibold))
-                        .foregroundStyle(isMe ? Theme.purple : Theme.text)
-                    if isMe {
-                        Text("YOU")
-                            .font(.system(size: 10, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Theme.purple)
-                            .clipShape(Capsule())
-                    }
-                }
-                HStack(spacing: 6) {
-                    if let tier = player.tier {
-                        Text("T\(tier) · \(TierMeta.name(for: tier))")
-                            .font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .foregroundStyle(TierMeta.color(for: tier))
-                            .background(TierMeta.color(for: tier).opacity(0.10))
-                            .clipShape(Capsule())
-                    }
-                    Text("V-\(player.rating)")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.sub)
+            HStack(spacing: 6) {
+                Text(player.display_name)
+                    .font(.system(size: 14, weight: isMe ? .bold : .semibold))
+                    .foregroundStyle(isMe ? Theme.purple : Theme.text)
+                    .lineLimit(1)
+                if isMe {
+                    Text("YOU")
+                        .font(.system(size: 9, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Theme.purple)
+                        .clipShape(Capsule())
                 }
             }
 
             Spacer()
 
-            if !isMe {
-                if let onChallenge {
-                    Button(action: onChallenge) {
-                        Text("Challenge")
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .foregroundStyle(Theme.purple)
-                            .background(Theme.purple.opacity(0.10))
-                            .clipShape(Capsule())
-                    }
+            Text("V-\(player.rating)")
+                .font(.system(size: 12, weight: isMe ? .semibold : .regular))
+                .foregroundStyle(isMe ? Theme.purple.opacity(0.8) : Theme.sub)
+
+            if !isMe, let onChallenge {
+                Button(action: onChallenge) {
+                    Text("Challenge")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .foregroundStyle(Theme.purple)
+                        .background(Theme.purple.opacity(0.10))
+                        .clipShape(Capsule())
                 }
             }
         }
-        .padding(14)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(isMe ? Theme.purple.opacity(0.14) : Theme.card)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(isMe ? Theme.purple.opacity(0.5) : Theme.gold.opacity(0.35), lineWidth: isMe ? 2 : 1)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(isMe ? Theme.purple.opacity(0.5) : Theme.gold.opacity(0.25), lineWidth: isMe ? 2 : 1)
         )
     }
 
@@ -934,5 +949,28 @@ private struct LadderRow: View {
         case 3: return "🥉"
         default: return ""
         }
+    }
+}
+
+// MARK: - Ladder Info Chip
+
+private struct LadderInfoChip: View {
+    let icon: String
+    let text: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+            Text(text)
+                .font(.system(size: 11, weight: .semibold))
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(color.opacity(0.10))
+        .clipShape(Capsule())
+        .padding(.trailing, 6)
     }
 }

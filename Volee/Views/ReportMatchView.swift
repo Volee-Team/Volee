@@ -15,13 +15,23 @@ struct ReportMatchView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var iWon = true
-    @State private var score = ""
     @State private var isSubmitting = false
     @State private var submitError: String?
     @State private var isUnranked = false
+    @State private var notes = ""
+
+    // Best of 3 / Fast4: up to 3 sets
+    @State private var setScores: [(mine: String, theirs: String)] = [("", ""), ("", ""), ("", "")]
+
+    // Pro Set: single row
+    @State private var proMine = ""
+    @State private var proTheirs = ""
 
     private let repo = MatchRepository()
+    private let challengeRepo = ChallengeRepository()
     private let profileRepo = ProfileRepository()
+
+    private var format: MatchFormat { challenge.matchFormatEnum ?? .bestOf3 }
 
     private var winner: UUID { iWon ? myUserId : opponentId }
 
@@ -29,15 +39,82 @@ struct ReportMatchView: View {
         challenge.from_user == myUserId ? (challenge.to_user ?? myUserId) : challenge.from_user
     }
 
+    // MARK: - Computed score string
+
+    private var compiledScore: String {
+        switch format {
+        case .bestOf3, .fast4:
+            var sets: [String] = []
+            for s in setScores {
+                let m = s.mine.trimmingCharacters(in: .whitespaces)
+                let t = s.theirs.trimmingCharacters(in: .whitespaces)
+                if !m.isEmpty && !t.isEmpty {
+                    sets.append("\(m)-\(t)")
+                }
+            }
+            return sets.joined(separator: ", ")
+
+        case .proSet:
+            let m = proMine.trimmingCharacters(in: .whitespaces)
+            let t = proTheirs.trimmingCharacters(in: .whitespaces)
+            if !m.isEmpty && !t.isEmpty { return "\(m)-\(t)" }
+            return ""
+
+        case .unstructured:
+            return notes.trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    private var isScoreValid: Bool {
+        switch format {
+        case .bestOf3, .fast4:
+            return !compiledScore.isEmpty && validateSetScores()
+        case .proSet:
+            return !proMine.isEmpty && !proTheirs.isEmpty
+        case .unstructured:
+            return true // score optional
+        }
+    }
+
+    private func validateSetScores() -> Bool {
+        let maxGames: Int
+        switch format {
+        case .fast4: maxGames = 4
+        default:     maxGames = 7 // 0-7 allows tiebreak set score
+        }
+        for s in setScores {
+            let m = s.mine.trimmingCharacters(in: .whitespaces)
+            let t = s.theirs.trimmingCharacters(in: .whitespaces)
+            guard !m.isEmpty || !t.isEmpty else { continue }
+            guard let mv = Int(m), let tv = Int(t) else { return false }
+            if mv > maxGames || tv > maxGames { return false }
+        }
+        return true
+    }
+
+    // For bestOf3: show set 3 only if player1 won set1 and player2 won set2 (or vice versa)
+    private var showSet3: Bool {
+        guard format == .bestOf3 || format == .fast4 else { return true }
+        let s1m = Int(setScores[0].mine.trimmingCharacters(in: .whitespaces)) ?? 0
+        let s1t = Int(setScores[0].theirs.trimmingCharacters(in: .whitespaces)) ?? 0
+        let s2m = Int(setScores[1].mine.trimmingCharacters(in: .whitespaces)) ?? 0
+        let s2t = Int(setScores[1].theirs.trimmingCharacters(in: .whitespaces)) ?? 0
+        let s1HasResult = !setScores[0].mine.isEmpty && !setScores[0].theirs.isEmpty
+        let s2HasResult = !setScores[1].mine.isEmpty && !setScores[1].theirs.isEmpty
+        guard s1HasResult && s2HasResult else { return false }
+        let p1WonS1 = s1m > s1t
+        let p1WonS2 = s2m > s2t
+        return p1WonS1 != p1WonS2 // one each — need decider
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
                 Theme.bg.ignoresSafeArea()
-
                 ScrollView {
                     VStack(spacing: 20) {
 
-                        // Match info
+                        // Match header
                         VStack(spacing: 6) {
                             Text("vs \(opponentName)")
                                 .font(.title2.bold())
@@ -47,6 +124,9 @@ struct ReportMatchView: View {
                                 .foregroundStyle(Theme.sub)
                         }
                         .padding(.top, 8)
+
+                        // Format banner
+                        formatBanner
 
                         // Unranked banner
                         if isUnranked {
@@ -67,42 +147,14 @@ struct ReportMatchView: View {
                             .padding(14)
                             .background(Theme.gold.opacity(0.10))
                             .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
-                            )
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.3), lineWidth: 1))
                         }
 
                         // Winner picker
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Who won?")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Theme.sub)
+                        winnerPicker
 
-                            Picker("Winner", selection: $iWon) {
-                                Text("I Won").tag(true)
-                                Text("\(opponentName) Won").tag(false)
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        .padding()
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                        // Score
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Score")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Theme.sub)
-
-                            TextField("e.g. 6-4, 7-5", text: $score)
-                                .padding(12)
-                                .background(Theme.bg)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                        }
-                        .padding()
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        // Score entry (format-aware)
+                        scoreEntry
 
                         if let err = submitError {
                             Text(err)
@@ -111,23 +163,32 @@ struct ReportMatchView: View {
                                 .multilineTextAlignment(.center)
                         }
 
+                        // Submit
                         Button(action: { Task { await submit() } }) {
                             HStack {
                                 if isSubmitting {
                                     ProgressView().tint(.white)
                                 } else {
-                                    Text("Submit Result")
+                                    Image(systemName: "paperplane.fill")
+                                    Text("Propose Score")
                                         .font(.headline)
                                 }
                             }
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(isSubmitting ? Theme.purple.opacity(0.6) : Theme.purple)
+                            .background(isSubmitting || !isScoreValid ? Theme.purple.opacity(0.5) : Theme.purple)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
-                        .disabled(isSubmitting || score.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(isSubmitting || !isScoreValid)
                         .padding(.top, 4)
+
+                        Text("Your opponent will need to confirm the score before ratings are updated.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                            .multilineTextAlignment(.center)
+
+                        Spacer(minLength: 20)
                     }
                     .padding()
                 }
@@ -143,45 +204,246 @@ struct ReportMatchView: View {
         .task { await loadCities() }
     }
 
+    // MARK: - Format Banner
+
+    @ViewBuilder
+    private var formatBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: format.icon)
+                .font(.system(size: 16))
+                .foregroundStyle(Theme.purple)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(format.displayName)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                Text(format.detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+            }
+            Spacer()
+            Text(format.estimatedTime)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Theme.purple.opacity(0.10))
+                .clipShape(Capsule())
+        }
+        .padding(14)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.purple.opacity(0.2), lineWidth: 1))
+    }
+
+    // MARK: - Winner Picker
+
+    @ViewBuilder
+    private var winnerPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Who won?")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.sub)
+
+            Picker("Winner", selection: $iWon) {
+                Text("I Won").tag(true)
+                Text("\(opponentName) Won").tag(false)
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding()
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Score Entry
+
+    @ViewBuilder
+    private var scoreEntry: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            switch format {
+            case .bestOf3, .fast4:
+                setScoreEntry
+
+            case .proSet:
+                proSetEntry
+
+            case .unstructured:
+                unstructuredEntry
+            }
+        }
+        .padding()
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private var setScoreEntry: some View {
+        Text("Score by Set")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Theme.sub)
+
+        let maxGames = format == .fast4 ? 4 : 7
+        let hint = format == .fast4 ? "Max \(maxGames)" : "0–\(maxGames)"
+
+        // Column headers
+        HStack {
+            Text("Set")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .frame(width: 36, alignment: .leading)
+            Spacer()
+            Text("You")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .frame(width: 60, alignment: .center)
+            Text("–")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Theme.sub)
+                .frame(width: 20, alignment: .center)
+            Text("Them")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .frame(width: 60, alignment: .center)
+        }
+
+        // Set 1
+        SetInputRow(label: "Set 1", hint: hint, mine: $setScores[0].mine, theirs: $setScores[0].theirs)
+
+        // Set 2
+        SetInputRow(label: "Set 2", hint: hint, mine: $setScores[1].mine, theirs: $setScores[1].theirs)
+
+        // Set 3 (conditional)
+        if showSet3 {
+            SetInputRow(label: "Set 3", hint: hint, mine: $setScores[2].mine, theirs: $setScores[2].theirs)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+
+        if !compiledScore.isEmpty {
+            HStack {
+                Text("Score:")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.sub)
+                Text(compiledScore)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.text)
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var proSetEntry: some View {
+        Text("Pro Set Score")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Theme.sub)
+
+        Text("First to 8 games (win by 2)")
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.sub)
+
+        SetInputRow(label: "Games", hint: "0–10", mine: $proMine, theirs: $proTheirs)
+
+        if !proMine.isEmpty && !proTheirs.isEmpty {
+            HStack {
+                Text("Score:")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.sub)
+                Text("\(proMine)-\(proTheirs)")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.text)
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var unstructuredEntry: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Notes (optional)")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.sub)
+
+            TextField("e.g. played 2 sets, great rally session", text: $notes)
+                .padding(12)
+                .background(Theme.bg)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    // MARK: - Data Loading
+
     private func loadCities() async {
-        async let myProfile = profileRepo.fetchMyProfile(userId: myUserId)
-        async let oppProfile = profileRepo.fetchMyProfile(userId: opponentId)
-        let myCity = (try? await myProfile)?.city ?? ""
-        let oppCity = (try? await oppProfile)?.city ?? ""
+        async let myProfileTask = profileRepo.fetchMyProfile(userId: myUserId)
+        async let oppProfileTask = profileRepo.fetchMyProfile(userId: opponentId)
+        let myCity = (try? await myProfileTask)?.city ?? ""
+        let oppCity = (try? await oppProfileTask)?.city ?? ""
         if !myCity.isEmpty, !oppCity.isEmpty {
             isUnranked = myCity.lowercased() != oppCity.lowercased()
         }
     }
 
+    // MARK: - Submit
+
     private func submit() async {
         isSubmitting = true
         defer { isSubmitting = false }
 
-        let trimmedScore = score.trimmingCharacters(in: .whitespaces)
+        let finalScore = compiledScore
 
         do {
-            if isUnranked {
-                try await repo.reportUnrankedResult(
-                    challengeId: challenge.id,
-                    p1: challenge.from_user,
-                    p2: challenge.to_user ?? myUserId,
-                    winner: winner,
-                    reportedBy: myUserId,
-                    score: trimmedScore,
-                    sport: challenge.sport
-                )
-            } else {
-                try await repo.reportResult(
-                    challengeId: challenge.id,
-                    winner: winner,
-                    score: trimmedScore
-                )
-            }
+            // Use proposeScore — ratings won't update until opponent confirms
+            try await challengeRepo.proposeScore(
+                challengeId: challenge.id,
+                winner: winner,
+                score: finalScore,
+                proposedBy: myUserId
+            )
             submitError = nil
             onReported()
             dismiss()
         } catch {
             submitError = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Set Input Row
+
+private struct SetInputRow: View {
+    let label: String
+    let hint: String
+    @Binding var mine: String
+    @Binding var theirs: String
+
+    var body: some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.text)
+                .frame(width: 52, alignment: .leading)
+
+            Spacer()
+
+            TextField(hint, text: $mine)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.center)
+                .frame(width: 60)
+                .padding(.vertical, 8)
+                .background(Theme.bg)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            Text("–")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.sub)
+                .frame(width: 20, alignment: .center)
+
+            TextField(hint, text: $theirs)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.center)
+                .frame(width: 60)
+                .padding(.vertical, 8)
+                .background(Theme.bg)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
         }
     }
 }

@@ -21,13 +21,28 @@ struct HomeView: View {
 
     // Response sheet
     @State private var respondTarget: Challenge? = nil
+    // Score confirmation
+    @State private var confirmTarget: Challenge? = nil
+    @State private var isConfirming = false
+    @State private var isDisputing = false
 
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
     private let challengeRepo = ChallengeRepository()
 
     private var currentChallenges: [Challenge] {
-        challenges.filter { $0.isPending || $0.isAccepted || $0.isCounterOffered }
+        challenges.filter { $0.isPending || $0.isAccepted || $0.isCounterOffered || $0.isScorePending }
+    }
+
+    // Pending received challenges that need a response
+    private var pendingReceived: [Challenge] {
+        challenges.filter { $0.isPending && $0.to_user == auth.userId }
+    }
+
+    // Challenges where the OTHER player proposed a score and I need to confirm
+    private var scoreConfirmations: [Challenge] {
+        guard let uid = auth.userId else { return [] }
+        return challenges.filter { $0.isScorePending && $0.proposed_by != uid }
     }
 
     var body: some View {
@@ -40,40 +55,6 @@ struct HomeView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
 
-                            // MARK: Compact Profile Card
-                            NavigationLink(value: profile.id) {
-                                HStack(spacing: 14) {
-                                    AvatarView(url: profile.avatar_url, size: 56, name: profile.display_name)
-                                        .overlay(
-                                            Circle()
-                                                .stroke(.white.opacity(0.4), lineWidth: 2)
-                                        )
-
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(profile.display_name)
-                                            .font(.system(size: 20, weight: .bold, design: .serif))
-                                            .foregroundStyle(.white)
-
-                                        HStack(spacing: 8) {
-                                            if let tier = profile.tier {
-                                                TierPill(tier: tier)
-                                            }
-                                            VRatingPill(rating: profile.rating)
-                                        }
-                                    }
-
-                                    Spacer()
-
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(.white.opacity(0.5))
-                                }
-                                .padding(14)
-                                .background(Theme.headerBg)
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-
                             // MARK: Stats Row
                             HStack(spacing: 0) {
                                 HomeStatColumn(value: "\(wins)", label: "WINS")
@@ -81,10 +62,8 @@ struct HomeView: View {
                                 HomeStatColumn(value: "\(losses)", label: "LOSSES")
                                 HomeGoldDivider()
                                 HomeStatColumn(value: streakText, label: "STREAK")
-                                if let pos = ladderPosition {
-                                    HomeGoldDivider()
-                                    HomeStatColumn(value: ordinal(pos), label: "RANK")
-                                }
+                                HomeGoldDivider()
+                                HomeStatColumn(value: ladderPosition.map { ordinal($0) } ?? "--", label: "RANK")
                             }
                             .padding(.vertical, 14)
                             .background(Theme.card)
@@ -94,11 +73,20 @@ struct HomeView: View {
                                     .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
                             )
 
+                            // MARK: Ladder / Season / Tier Info
+                            homeInfoCard(profile: profile)
+
                             // MARK: Error
                             if let err = loadError {
                                 Text(err)
                                     .font(.system(size: 12))
                                     .foregroundStyle(.red)
+                            }
+
+                            // MARK: Action Required
+                            let actionCount = pendingReceived.count + scoreConfirmations.count
+                            if actionCount > 0 {
+                                actionRequiredSection
                             }
 
                             // Gold divider
@@ -138,9 +126,9 @@ struct HomeView: View {
                                 .filter { $0.isAccepted }
                                 .sorted { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
                             let received = currentChallenges
-                                .filter { !$0.isAccepted && $0.to_user == auth.userId }
+                                .filter { !$0.isAccepted && !$0.isScorePending && $0.to_user == auth.userId }
                             let sent = currentChallenges
-                                .filter { !$0.isAccepted && $0.from_user == auth.userId }
+                                .filter { !$0.isAccepted && !$0.isScorePending && $0.from_user == auth.userId }
 
                             if accepted.isEmpty && received.isEmpty && sent.isEmpty {
                                 VStack(spacing: 10) {
@@ -256,6 +244,17 @@ struct HomeView: View {
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
             }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if let uid = auth.userId {
+                        NavigationLink(value: uid) {
+                            AvatarView(url: profile?.avatar_url, size: 30, name: profile?.display_name)
+                                .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
             .task { await loadData() }
             .sheet(item: $respondTarget) { challenge in
                 RespondToChallengeSheet(
@@ -265,6 +264,185 @@ struct HomeView: View {
                     Task { await loadData() }
                 }
             }
+        }
+    }
+
+    // MARK: - Action Required Section
+
+    @ViewBuilder
+    private var actionRequiredSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.purple)
+                Text("Action Required")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Text("\(pendingReceived.count + scoreConfirmations.count)")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Theme.purple)
+                    .clipShape(Capsule())
+            }
+
+            // Pending received challenges
+            ForEach(pendingReceived) { c in
+                ActionRequiredRow(
+                    icon: "bolt.fill",
+                    color: Theme.purple,
+                    title: "\(challengeOpponentName(for: c)) challenged you",
+                    subtitle: c.sport.capitalized + (c.matchFormatEnum.map { " · " + $0.shortName } ?? ""),
+                    actionLabel: "Respond"
+                ) {
+                    respondTarget = c
+                }
+            }
+
+            // Score confirmations
+            ForEach(scoreConfirmations) { c in
+                ActionRequiredRow(
+                    icon: "flag.checkered",
+                    color: Theme.gold,
+                    title: "Confirm score vs \(challengeOpponentName(for: c))",
+                    subtitle: c.proposed_score.map { "Proposed: \($0)" } ?? "Score proposed",
+                    actionLabel: "Review"
+                ) {
+                    confirmTarget = c
+                }
+            }
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Theme.purple.opacity(0.06))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.purple.opacity(0.25), lineWidth: 1.5)
+        )
+        .sheet(item: $confirmTarget) { c in
+            ScoreConfirmationSheet(
+                challenge: c,
+                opponentName: challengeOpponentName(for: c),
+                myUserId: auth.userId,
+                matchRepo: matchRepo,
+                challengeRepo: challengeRepo
+            ) {
+                Task { await loadData() }
+            }
+        }
+    }
+
+    // MARK: - Season Helpers
+
+    private var seasonEndDate: Date {
+        let cal = Calendar.current
+        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
+        let now = Date()
+        let monthsElapsed = cal.dateComponents([.month], from: start, to: now).month ?? 0
+        let currentSeason = monthsElapsed / 4
+        return cal.date(byAdding: .month, value: (currentSeason + 1) * 4, to: start)!
+    }
+
+    private var currentSeasonNumber: Int {
+        let cal = Calendar.current
+        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
+        let monthsElapsed = cal.dateComponents([.month], from: start, to: Date()).month ?? 0
+        return (monthsElapsed / 4) + 1
+    }
+
+    private var daysUntilReset: Int {
+        max(0, Calendar.current.dateComponents([.day], from: Date(), to: seasonEndDate).day ?? 0)
+    }
+
+    // MARK: - Info Card
+
+    @ViewBuilder
+    private func homeInfoCard(profile: Profile) -> some View {
+        let tier = profile.tier ?? 0
+        let tierColor = tierColorFor(tier)
+
+        VStack(spacing: 10) {
+            HStack(spacing: 0) {
+                // Tier
+                if tier > 0 {
+                    HomeInfoChip(
+                        icon: tierIconFor(tier),
+                        text: "T\(tier) · \(tierNameFor(tier))",
+                        color: tierColor
+                    )
+                }
+                // Season
+                HomeInfoChip(
+                    icon: "calendar.badge.clock",
+                    text: "Season \(currentSeasonNumber) · \(daysUntilReset)d left",
+                    color: Theme.purple
+                )
+                Spacer()
+            }
+
+            if let city = profile.city, !city.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "mappin.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.purple)
+                    Text(city)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    if let pos = ladderPosition {
+                        Text("·")
+                            .foregroundStyle(Theme.sub.opacity(0.5))
+                        Text("#\(pos) on local ladder")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    Spacer()
+                }
+            }
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+        )
+    }
+
+    private func tierNameFor(_ tier: Int) -> String {
+        switch tier {
+        case 6: return "Legend"
+        case 5: return "Champion"
+        case 4: return "Elite"
+        case 3: return "Competitor"
+        case 2: return "Contender"
+        default: return "Challenger"
+        }
+    }
+
+    private func tierColorFor(_ tier: Int) -> Color {
+        switch tier {
+        case 6: return Color(red: 0.96, green: 0.77, blue: 0.19)
+        case 5: return Color(red: 0.47, green: 0.24, blue: 0.80)
+        case 4: return Color(red: 0.22, green: 0.56, blue: 0.95)
+        case 3: return Color(red: 0.18, green: 0.72, blue: 0.56)
+        case 2: return Color(red: 0.97, green: 0.55, blue: 0.20)
+        default: return Color(red: 0.58, green: 0.58, blue: 0.62)
+        }
+    }
+
+    private func tierIconFor(_ tier: Int) -> String {
+        switch tier {
+        case 6: return "crown.fill"
+        case 5: return "star.fill"
+        case 4: return "bolt.fill"
+        case 3: return "flame.fill"
+        case 2: return "arrow.up.circle.fill"
+        default: return "circle.fill"
         }
     }
 
@@ -372,7 +550,12 @@ struct HomeView: View {
             let oc = try await openTask
 
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
-            let pos = ranked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
+            // City-based rank — filter to same city, sort by rating
+            let myCity = p?.city ?? ""
+            let cityRanked = ranked
+                .filter { ($0.city ?? "").lowercased() == myCity.lowercased() && !myCity.isEmpty }
+                .sorted { $0.rating > $1.rating }
+            let pos = cityRanked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
 
             // Load names for challenge opponents + open challenge posters
             let directIds = Set(c.compactMap { ch -> UUID? in
@@ -396,6 +579,239 @@ struct HomeView: View {
             print("HomeView load error: \(error)")
         }
         loading = false
+    }
+}
+
+// MARK: - Action Required Row
+
+private struct ActionRequiredRow: View {
+    let icon: String
+    let color: Color
+    let title: String
+    let subtitle: String
+    let actionLabel: String
+    let onAction: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16))
+                .foregroundStyle(color)
+                .frame(width: 32, height: 32)
+                .background(color.opacity(0.12))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+            }
+
+            Spacer()
+
+            Button(action: onAction) {
+                Text(actionLabel)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(color)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(10)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(color.opacity(0.2), lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - Score Confirmation Sheet
+
+struct ScoreConfirmationSheet: View {
+    let challenge: Challenge
+    let opponentName: String
+    let myUserId: UUID?
+    let matchRepo: MatchRepository
+    let challengeRepo: ChallengeRepository
+    var onDone: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var notificationManager: InAppNotificationManager
+
+    @State private var isConfirming = false
+    @State private var isDisputing = false
+    @State private var error: String?
+
+    private var proposerName: String { opponentName }
+    private var proposedScore: String { challenge.proposed_score ?? "—" }
+    private var proposedWinnerIsMe: Bool {
+        guard let uid = myUserId, let winner = challenge.proposed_winner else { return false }
+        return winner == uid
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Theme.bg.ignoresSafeArea()
+                VStack(spacing: 24) {
+                    VStack(spacing: 8) {
+                        Image(systemName: "flag.checkered")
+                            .font(.system(size: 40))
+                            .foregroundStyle(Theme.gold)
+                        Text("Confirm Score")
+                            .font(.title2.bold())
+                            .foregroundStyle(Theme.text)
+                        Text("\(proposerName) proposed a score")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.sub)
+                    }
+                    .padding(.top, 16)
+
+                    VStack(spacing: 12) {
+                        // Score display
+                        VStack(spacing: 6) {
+                            Text("Proposed Score")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.sub)
+                                .textCase(.uppercase)
+                                .tracking(1)
+                            Text(proposedScore)
+                                .font(.system(size: 28, weight: .bold))
+                                .foregroundStyle(Theme.text)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(16)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14)
+                                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                        )
+
+                        // Winner display
+                        HStack(spacing: 8) {
+                            Image(systemName: proposedWinnerIsMe ? "trophy.fill" : "xmark.circle")
+                                .foregroundStyle(proposedWinnerIsMe ? .yellow : .red)
+                            Text(proposedWinnerIsMe ? "Proposed winner: You" : "Proposed winner: \(opponentName)")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(12)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .padding(.horizontal, 20)
+
+                    if let err = error {
+                        Text(err)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal)
+                    }
+
+                    VStack(spacing: 12) {
+                        // Confirm button
+                        Button(action: { Task { await confirm() } }) {
+                            HStack {
+                                if isConfirming {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Image(systemName: "checkmark.circle.fill")
+                                    Text("Confirm Score")
+                                        .font(.headline)
+                                }
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(isConfirming ? .green.opacity(0.6) : Color.green)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                        .disabled(isConfirming || isDisputing)
+
+                        // Dispute button
+                        Button(action: { Task { await dispute() } }) {
+                            HStack {
+                                if isDisputing {
+                                    ProgressView().tint(Theme.text)
+                                } else {
+                                    Image(systemName: "exclamationmark.triangle")
+                                    Text("Dispute Score")
+                                        .font(.headline)
+                                }
+                            }
+                            .foregroundStyle(isDisputing ? Theme.sub : Theme.text)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Theme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14)
+                                    .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
+                            )
+                        }
+                        .disabled(isConfirming || isDisputing)
+
+                        Text("Confirming updates both players' V-Ratings. Disputing lets you re-enter the score.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 20)
+
+                    Spacer()
+                }
+            }
+            .navigationTitle("Score Review")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func confirm() async {
+        guard let winner = challenge.proposed_winner,
+              let score = challenge.proposed_score else { return }
+        isConfirming = true
+        defer { isConfirming = false }
+        do {
+            // Run the RPC to record the result and update ratings
+            try await matchRepo.reportResult(
+                challengeId: challenge.id,
+                winner: winner,
+                score: score
+            )
+            notificationManager.notifyScoreConfirmed(score: score)
+            onDone()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func dispute() async {
+        isDisputing = true
+        defer { isDisputing = false }
+        do {
+            try await challengeRepo.disputeScore(challengeId: challenge.id)
+            onDone()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
     }
 }
 
@@ -603,6 +1019,7 @@ private struct HomeStatusBadge: View {
     private var statusLabel: String {
         switch status {
         case "counter_offered": return "Counter"
+        case "score_pending":   return "Score Pending"
         default: return status.capitalized
         }
     }
@@ -613,6 +1030,7 @@ private struct HomeStatusBadge: View {
         case "declined":        return .red
         case "completed":       return .blue
         case "counter_offered": return Theme.gold
+        case "score_pending":   return Theme.gold
         default:                return Theme.gold
         }
     }
@@ -623,6 +1041,7 @@ private struct HomeStatusBadge: View {
         case "declined":        return .red.opacity(0.12)
         case "completed":       return .blue.opacity(0.12)
         case "counter_offered": return Theme.gold.opacity(0.35)
+        case "score_pending":   return Theme.gold.opacity(0.18)
         default:                return Theme.gold.opacity(0.14)
         }
     }
@@ -722,6 +1141,27 @@ struct EmptyStateView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
+    }
+}
+
+struct HomeInfoChip: View {
+    let icon: String
+    let text: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+            Text(text)
+                .font(.system(size: 11, weight: .semibold))
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(color.opacity(0.10))
+        .clipShape(Capsule())
+        .padding(.trailing, 6)
     }
 }
 

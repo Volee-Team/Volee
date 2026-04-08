@@ -177,21 +177,12 @@ struct PlayerProfileView: View {
         .toolbar {
             if isMe {
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 4) {
-                        Button {
-                            showEditProfile = true
-                        } label: {
-                            Image(systemName: "pencil")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Theme.purple)
-                        }
-                        NavigationLink {
-                            SettingsView(auth: auth)
-                        } label: {
-                            Image(systemName: "gearshape")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Theme.purple)
-                        }
+                    NavigationLink {
+                        SettingsView(auth: auth)
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Theme.purple)
                     }
                 }
             }

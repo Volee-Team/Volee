@@ -18,7 +18,9 @@ struct ConversationView: View {
     @State private var newMessage = ""
     @State private var isLoading = true
     @State private var isSending = false
+    @State private var sendError: String?
     @State private var pollTimer: Timer?
+    @State private var showPartnerProfile = false
 
     private let messageRepo = MessageRepository()
 
@@ -54,30 +56,38 @@ struct ConversationView: View {
             }
 
             // Input bar
-            HStack(spacing: 10) {
-                TextField("Message...", text: $newMessage, axis: .vertical)
-                    .font(.system(size: 16))
-                    .lineLimit(1...4)
-                    .padding(10)
-                    .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 20)
-                            .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
-                    )
-
-                Button {
-                    Task { await sendMessage() }
-                } label: {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 32))
-                        .foregroundStyle(
-                            newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? Theme.sub.opacity(0.3)
-                                : Theme.purple
-                        )
+            VStack(spacing: 4) {
+                if let err = sendError {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 14)
                 }
-                .disabled(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+                HStack(spacing: 10) {
+                    TextField("Message...", text: $newMessage, axis: .vertical)
+                        .font(.system(size: 16))
+                        .lineLimit(1...4)
+                        .padding(10)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20)
+                                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                        )
+
+                    Button {
+                        Task { await sendMessage() }
+                    } label: {
+                        Image(systemName: isSending ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
+                            .font(.system(size: 32))
+                            .foregroundStyle(
+                                newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    ? Theme.sub.opacity(0.3)
+                                    : Theme.purple
+                            )
+                    }
+                    .disabled(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -88,12 +98,18 @@ struct ConversationView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: partnerId) {
+                Button {
+                    showPartnerProfile = true
+                } label: {
                     AvatarView(url: partnerAvatarUrl, size: 28)
                 }
             }
         }
-        // navigationDestination for UUID is registered on the parent NavigationStack
+        .sheet(isPresented: $showPartnerProfile) {
+            NavigationStack {
+                PlayerProfileView(playerId: partnerId, auth: auth)
+            }
+        }
         .task {
             await loadMessages()
             isLoading = false
@@ -114,17 +130,19 @@ struct ConversationView: View {
         }
     }
 
+    @MainActor
     private func sendMessage() async {
         let body = newMessage.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
         isSending = true
+        sendError = nil
         newMessage = ""
         do {
             try await messageRepo.sendMessage(fromUser: myUserId, toUser: partnerId, body: body)
             await loadMessages()
         } catch {
+            sendError = "Failed to send. Try again."
             print("Send message error: \(error)")
-            newMessage = body // Restore on failure
         }
         isSending = false
     }

@@ -134,6 +134,7 @@ struct ProfileSetupView: View {
                         HStack(spacing: 10) {
                             TextField("e.g. 8.5", text: $utrString)
                                 .font(.system(size: 16))
+                                .foregroundStyle(Theme.text)
                                 .keyboardType(.decimalPad)
                                 .padding(14)
                                 .background(Theme.card)
@@ -219,6 +220,7 @@ struct ProfileSetupView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    @MainActor
     private func saveProfile() async {
         guard let uid = auth.userId else { return }
         saving = true
@@ -267,6 +269,7 @@ private struct SetupField: View {
                 TextField(placeholder, text: $text, axis: .vertical)
                     .lineLimit(3...6)
                     .font(.system(size: 16))
+                    .foregroundStyle(Theme.text)
                     .padding(14)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -277,6 +280,7 @@ private struct SetupField: View {
             } else {
                 TextField(placeholder, text: $text)
                     .font(.system(size: 16))
+                    .foregroundStyle(Theme.text)
                     .padding(14)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

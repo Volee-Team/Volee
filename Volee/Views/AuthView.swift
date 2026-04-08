@@ -61,11 +61,12 @@ struct AuthView: View {
 
                             TextField("Enter email address", text: $auth.email)
                                 .font(.system(size: 16))
+                                .foregroundStyle(Theme.text)
                                 .textInputAutocapitalization(.never)
                                 .keyboardType(.emailAddress)
                                 .autocorrectionDisabled()
                                 .padding(14)
-                                .background(Theme.bg.opacity(0.5))
+                                .background(Theme.bg)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -82,8 +83,9 @@ struct AuthView: View {
 
                             SecureField("Enter password", text: $auth.password)
                                 .font(.system(size: 16))
+                                .foregroundStyle(Theme.text)
                                 .padding(14)
-                                .background(Theme.bg.opacity(0.5))
+                                .background(Theme.bg)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)

@@ -8,10 +8,10 @@
 import SwiftUI
 
 enum Theme {
-    // Volee — Rich Mauve + Terracotta
-    static let purple   = Color(red: 148/255, green: 82/255, blue: 122/255)  // #945278 deep mauve
-    static let gold     = Color(red: 200/255, green: 85/255, blue: 50/255)   // #C85532 rich terracotta
-    static let headerBg = Color(red: 118/255, green: 58/255, blue: 96/255)   // #763A60 dark mauve
+    // Volee — Dark Mauve + Warm Clay
+    static let purple   = Color(red: 122/255, green: 84/255, blue: 104/255)  // #7A5468 dark muted mauve
+    static let gold     = Color(red: 184/255, green: 112/255, blue: 90/255)  // #B8705A warm clay
+    static let headerBg = Color(red: 100/255, green: 66/255, blue: 84/255)   // #644254 deeper mauve header
 
     static let bg       = Color(red: 243/255, green: 237/255, blue: 233/255) // #F3EDE9 warm cream
     static let card     = Color(red: 255/255, green: 252/255, blue: 250/255) // #FFFCFA warm white

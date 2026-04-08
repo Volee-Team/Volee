@@ -137,12 +137,6 @@ struct PaywallView: View {
                         Group {
                             if subscriptionManager.isPurchasing {
                                 ProgressView().tint(.white)
-                            } else if subscriptionManager.product == nil {
-                                HStack(spacing: 8) {
-                                    ProgressView().tint(.white).scaleEffect(0.8)
-                                    Text("Loading…")
-                                        .font(.system(size: 17, weight: .bold))
-                                }
                             } else {
                                 Text("Start Playing — \(subscriptionManager.product?.displayPrice ?? "$29.99")/mo")
                                     .font(.system(size: 17, weight: .bold))
@@ -155,7 +149,7 @@ struct PaywallView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .shadow(color: Theme.headerBg.opacity(0.4), radius: 10, y: 4)
                     }
-                    .disabled(subscriptionManager.isPurchasing || subscriptionManager.isRestoring || subscriptionManager.product == nil)
+                    .disabled(subscriptionManager.isPurchasing || subscriptionManager.isRestoring)
                     .padding(.horizontal, 22)
                     .padding(.bottom, 14)
 
@@ -178,6 +172,21 @@ struct PaywallView: View {
                     }
                     .disabled(subscriptionManager.isPurchasing || subscriptionManager.isRestoring)
                     .padding(.bottom, 8)
+
+                    #if DEBUG
+                    Button {
+                        subscriptionManager.isSubscribed = true
+                    } label: {
+                        Text("Skip — Beta Testing")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .padding(.vertical, 6)
+                            .padding(.horizontal, 14)
+                            .background(.white.opacity(0.08))
+                            .clipShape(Capsule())
+                    }
+                    .padding(.bottom, 4)
+                    #endif
 
                     // Sign out link
                     Button {

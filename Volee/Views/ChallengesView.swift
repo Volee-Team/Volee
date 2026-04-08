@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ChallengesView: View {
     @ObservedObject var auth: AuthViewModel
+    @EnvironmentObject private var notificationManager: InAppNotificationManager
 
     @State private var challenges: [Challenge] = []
     @State private var openChallenges: [Challenge] = []
@@ -532,9 +533,14 @@ struct ChallengesView: View {
 
     private func acceptCounter(_ challenge: Challenge) async {
         guard let date = challenge.counter_offer_date else { return }
+        let opponentName = opponentName(for: challenge)
         do {
             try await repo.acceptCounterOffer(id: challenge.id, counterDate: date)
             await loadChallenges()
+            notificationManager.show(icon: "checkmark.circle.fill",
+                                     title: "New Time Confirmed",
+                                     message: "Match with \(opponentName) is set.",
+                                     color: Theme.purple)
             await MainActor.run {
                 withAnimation { toast = ToastData(icon: "checkmark.circle.fill", message: "New time accepted!", color: Theme.purple) }
             }
@@ -548,6 +554,10 @@ struct ChallengesView: View {
         do {
             try await repo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
             await loadChallenges()
+            notificationManager.show(icon: "bolt.fill",
+                                     title: "You're In!",
+                                     message: "Open challenge accepted. Check your schedule.",
+                                     color: Theme.purple)
             await MainActor.run {
                 withAnimation { toast = ToastData(icon: "checkmark.circle.fill", message: "You're in! Challenge accepted.", color: Theme.purple) }
             }

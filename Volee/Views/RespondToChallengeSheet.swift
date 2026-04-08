@@ -15,6 +15,7 @@ struct RespondToChallengeSheet: View {
     var onResponded: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var notificationManager: InAppNotificationManager
     @State private var mode: ResponseMode = .accept
     @State private var selectedPreset: String? = nil
     @State private var customMessage = ""
@@ -298,11 +299,19 @@ struct RespondToChallengeSheet: View {
                 switch mode {
                 case .accept:
                     try await repo.acceptChallenge(id: challenge.id)
+                    notificationManager.show(icon: "checkmark.circle.fill",
+                                             title: "Challenge Accepted",
+                                             message: "You're on with \(opponentName). Check your calendar.",
+                                             color: Theme.purple)
                     await MainActor.run {
                         withAnimation { toast = ToastData(icon: "checkmark.circle.fill", message: "Challenge accepted! See you on the court.", color: Theme.purple) }
                     }
                 case .decline:
                     try await repo.declineChallenge(id: challenge.id)
+                    notificationManager.show(icon: "xmark.circle.fill",
+                                             title: "Challenge Declined",
+                                             message: "You declined \(opponentName)'s challenge.",
+                                             color: Theme.sub)
                     await MainActor.run {
                         withAnimation { toast = ToastData(icon: "xmark.circle", message: "Challenge declined.", color: Theme.sub) }
                     }
@@ -313,6 +322,10 @@ struct RespondToChallengeSheet: View {
                         newDate: counterDate,
                         message: msg.isEmpty ? nil : msg
                     )
+                    notificationManager.show(icon: "calendar.badge.clock",
+                                             title: "Counter Offer Sent",
+                                             message: "Proposed a new time to \(opponentName).",
+                                             color: Theme.gold)
                     await MainActor.run {
                         withAnimation { toast = ToastData(icon: "calendar.badge.clock", message: "Counter offer sent!", color: Theme.gold) }
                     }

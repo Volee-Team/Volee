@@ -14,6 +14,7 @@ struct SendChallengeView: View {
     var onSent: () -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var notificationManager: InAppNotificationManager
 
     @State private var sport = "tennis"
     @State private var message = ""
@@ -402,6 +403,10 @@ struct SendChallengeView: View {
                 advice: advice.isEmpty ? nil : advice
             )
             sendError = nil
+            notificationManager.show(icon: "bolt.fill",
+                                     title: "Challenge Sent!",
+                                     message: "\(player.display_name) will be notified.",
+                                     color: Theme.purple)
             onSent()
             dismiss()
         } catch {

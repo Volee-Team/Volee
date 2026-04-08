@@ -114,7 +114,7 @@ struct PlayerProfileView: View {
                             }
 
                             Rectangle()
-                                .fill(Theme.gold.opacity(0.2))
+                                .fill(Theme.gold.opacity(0.4))
                                 .frame(height: 1)
 
                             if let pos = ladderPosition {
@@ -559,7 +559,7 @@ private struct ProfileMatchRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
         )
     }
 }

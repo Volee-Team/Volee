@@ -63,7 +63,7 @@ struct ConversationView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 20))
                     .overlay(
                         RoundedRectangle(cornerRadius: 20)
-                            .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+                            .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
                     )
 
                 Button {
@@ -162,7 +162,7 @@ private struct MessageBubble: View {
                     .overlay(
                         !isFromMe
                             ? RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+                                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
                             : nil
                     )
 

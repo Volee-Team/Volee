@@ -91,7 +91,7 @@ struct HomeView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+                                    .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
                             )
 
                             // MARK: Error
@@ -580,7 +580,7 @@ private struct HomeChallengeRow: View {
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(challenge.isCounterOffered
-                        ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.12), lineWidth: 1)
+                        ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.35), lineWidth: 1)
         )
     }
 }
@@ -622,7 +622,7 @@ private struct HomeStatusBadge: View {
         case "accepted":        return .green.opacity(0.12)
         case "declined":        return .red.opacity(0.12)
         case "completed":       return .blue.opacity(0.12)
-        case "counter_offered": return Theme.gold.opacity(0.18)
+        case "counter_offered": return Theme.gold.opacity(0.35)
         default:                return Theme.gold.opacity(0.14)
         }
     }

@@ -116,7 +116,7 @@ struct EditProfileView: View {
                                         .background(Theme.card)
                                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1))
+                                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
                                     Text("Universal Tennis Rating")
                                         .font(.system(size: 12))
                                         .foregroundStyle(Theme.sub)
@@ -214,7 +214,7 @@ private struct EditProfileField: View {
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1))
+                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
             } else {
                 TextField(placeholder, text: $text)
                     .font(.system(size: 16))
@@ -222,7 +222,7 @@ private struct EditProfileField: View {
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1))
+                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
             }
         }
     }

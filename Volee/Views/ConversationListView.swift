@@ -126,7 +126,7 @@ private struct ConversationRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
         )
     }
 }

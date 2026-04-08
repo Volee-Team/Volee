@@ -329,7 +329,7 @@ private struct BallCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(isSelected ? ball.color : Theme.gold.opacity(0.2), lineWidth: isSelected ? 0 : 1)
+                    .stroke(isSelected ? ball.color : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -397,7 +397,7 @@ private struct AgeCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.2), lineWidth: isSelected ? 0 : 1)
+                    .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -471,7 +471,7 @@ private struct IntentCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.2), lineWidth: isSelected ? 0 : 1)
+                    .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -588,7 +588,7 @@ private struct FrequencyCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(isSelected ? Theme.gold : Theme.gold.opacity(0.2), lineWidth: isSelected ? 0 : 1)
+                    .stroke(isSelected ? Theme.gold : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -683,7 +683,7 @@ private struct TierResultStep: View {
                         .foregroundStyle(Theme.gold)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .background(Theme.gold.opacity(0.12))
+                        .background(Theme.gold.opacity(0.35))
                         .clipShape(Capsule())
 
                     Text("Based on your answers. This updates as you play matches.")
@@ -838,7 +838,7 @@ private struct OrientationCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.15), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
         )
     }
 }

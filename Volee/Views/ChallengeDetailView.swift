@@ -547,7 +547,7 @@ private struct DetailCard<Content: View>: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
         )
     }
 }

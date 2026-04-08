@@ -89,7 +89,7 @@ struct RespondToChallengeSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
-                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                     )
 
                     // Content
@@ -189,7 +189,7 @@ struct RespondToChallengeSheet: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .stroke(selectedPreset == preset
-                                        ? modeColor(mode).opacity(0.35) : Theme.gold.opacity(0.15),
+                                        ? modeColor(mode).opacity(0.35) : Theme.gold.opacity(0.35),
                                         lineWidth: 1)
                         )
                     }
@@ -212,7 +212,7 @@ struct RespondToChallengeSheet: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .stroke(customMessage.isEmpty
-                                        ? Theme.gold.opacity(0.15) : modeColor(mode).opacity(0.35),
+                                        ? Theme.gold.opacity(0.35) : modeColor(mode).opacity(0.35),
                                         lineWidth: 1)
                         )
                         .onChange(of: customMessage) { _, newValue in
@@ -246,7 +246,7 @@ struct RespondToChallengeSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14)
-                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                 )
             }
 
@@ -264,7 +264,7 @@ struct RespondToChallengeSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
-                            .stroke(Theme.gold.opacity(0.15), lineWidth: 1)
+                            .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
                     )
             }
         }

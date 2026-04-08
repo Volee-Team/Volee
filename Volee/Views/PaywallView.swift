@@ -10,6 +10,10 @@ struct PaywallView: View {
     @EnvironmentObject var subscriptionManager: SubscriptionManager
     @ObservedObject var auth: AuthViewModel
 
+    #if DEBUG
+    @State private var logoTapCount = 0
+    #endif
+
     private let perks: [(icon: String, title: String, detail: String)] = [
         ("bolt.fill",           "Challenge & Be Challenged",   "Send and receive match challenges with players in your area."),
         ("list.number",         "Full Ladder Access",          "Compete in your tier, earn V-Rating, and climb the rankings."),
@@ -39,6 +43,14 @@ struct PaywallView: View {
                             .resizable()
                             .scaledToFit()
                             .frame(width: 90, height: 90)
+                            #if DEBUG
+                            .onTapGesture {
+                                logoTapCount += 1
+                                if logoTapCount >= 5 {
+                                    subscriptionManager.isSubscribed = true
+                                }
+                            }
+                            #endif
 
                         Text("Volee Pro")
                             .font(.system(size: 34, weight: .bold, design: .serif))

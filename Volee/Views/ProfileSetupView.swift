@@ -113,7 +113,7 @@ struct ProfileSetupView: View {
                 VStack(spacing: 16) {
                     SetupField(label: "YOUR NAME", placeholder: "Display name", text: $displayName)
 
-                    SetupField(label: "CITY / AREA", placeholder: "e.g. New York, NY", text: $city)
+                    CityPickerButton(label: "CITY / AREA", city: $city)
 
                     SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about your game…",
                                text: $bio, multiline: true)
@@ -134,7 +134,7 @@ struct ProfileSetupView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                                 )
 
                             Text("Universal Tennis Rating")
@@ -173,7 +173,7 @@ struct ProfileSetupView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                 )
 
                 // MARK: Error
@@ -266,7 +266,7 @@ private struct SetupField: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                     )
             } else {
                 TextField(placeholder, text: $text)
@@ -276,7 +276,7 @@ private struct SetupField: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                     )
             }
         }

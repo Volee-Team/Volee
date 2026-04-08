@@ -209,7 +209,7 @@ struct LadderView: View {
         .clipShape(RoundedRectangle(cornerRadius: 13))
         .overlay(
             RoundedRectangle(cornerRadius: 13)
-                .stroke(Theme.gold.opacity(0.18), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
         )
     }
 
@@ -227,35 +227,44 @@ struct LadderView: View {
                 VStack(alignment: .leading, spacing: 12) {
 
                     // Tier identity header
-                    HStack(spacing: 12) {
+                    HStack(spacing: 14) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 10)
-                                .fill(TierMeta.color(for: group.tier).opacity(0.15))
-                                .frame(width: 44, height: 44)
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(.white.opacity(0.2))
+                                .frame(width: 48, height: 48)
                             Image(systemName: TierMeta.icon(for: group.tier))
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(TierMeta.color(for: group.tier))
+                                .font(.system(size: 22, weight: .bold))
+                                .foregroundStyle(.white)
                         }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Your Tier")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Theme.sub)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("YOUR TIER")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .tracking(1.2)
                             Text("Tier \(group.tier) · \(TierMeta.name(for: group.tier))")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(Theme.text)
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(.white)
                         }
                         Spacer()
-                        Text("\(group.players.count) players")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.sub)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("\(group.players.count)")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(.white)
+                            Text("players")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.7))
+                        }
                     }
-                    .padding(14)
-                    .background(TierMeta.color(for: group.tier).opacity(0.07))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(TierMeta.color(for: group.tier).opacity(0.3), lineWidth: 1.5)
+                    .padding(16)
+                    .background(
+                        LinearGradient(
+                            colors: [TierMeta.color(for: group.tier), TierMeta.color(for: group.tier).opacity(0.8)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
                     )
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: TierMeta.color(for: group.tier).opacity(0.35), radius: 8, y: 4)
                     .padding(.horizontal, 18)
                     .padding(.top, 12)
 
@@ -609,21 +618,21 @@ private struct TierLadderRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(player.display_name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.text)
+                        .font(.system(size: 15, weight: isMe ? .bold : .semibold))
+                        .foregroundStyle(isMe ? tierColor : Theme.text)
                     if isMe {
-                        Text("You")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(tierColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(tierColor.opacity(0.12))
+                        Text("YOU")
+                            .font(.system(size: 10, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(tierColor)
                             .clipShape(Capsule())
                     }
                 }
                 Text("V-\(player.rating)")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
+                    .font(.system(size: 12, weight: isMe ? .semibold : .regular))
+                    .foregroundStyle(isMe ? tierColor.opacity(0.7) : Theme.sub)
             }
 
             Spacer()
@@ -646,11 +655,11 @@ private struct TierLadderRow: View {
         .padding(.vertical, 11)
         .background(
             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(isMe ? tierColor.opacity(0.07) : Theme.card)
+                .fill(isMe ? tierColor.opacity(0.14) : Theme.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .stroke(isMe ? tierColor.opacity(0.25) : Theme.gold.opacity(0.10), lineWidth: 1)
+                .stroke(isMe ? tierColor.opacity(0.5) : Theme.gold.opacity(0.10), lineWidth: isMe ? 2 : 1)
         )
     }
 
@@ -691,7 +700,7 @@ private struct LadderSearchBar: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
         )
     }
 }
@@ -748,7 +757,7 @@ private struct LadderSearchRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.12), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
         )
     }
 }
@@ -765,17 +774,22 @@ private struct TierEligibilityNote: View {
     private var isNearBottom: Bool { profile.rating <= tierMin + 14 }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "info.circle")
-                .font(.system(size: 13))
+        HStack(spacing: 10) {
+            Image(systemName: "info.circle.fill")
+                .font(.system(size: 16))
                 .foregroundStyle(Theme.purple)
             Text(noteText)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.sub)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.text.opacity(0.85))
         }
-        .padding(10)
-        .background(Theme.purple.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.purple.opacity(0.10))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(Theme.purple.opacity(0.2), lineWidth: 1)
+        )
     }
 
     private var noteText: String {
@@ -885,9 +899,20 @@ private struct LadderRow: View {
             AvatarView(url: player.avatar_url, size: 36, name: player.display_name)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(player.display_name)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.text)
+                HStack(spacing: 6) {
+                    Text(player.display_name)
+                        .font(.system(size: 16, weight: isMe ? .bold : .semibold))
+                        .foregroundStyle(isMe ? Theme.purple : Theme.text)
+                    if isMe {
+                        Text("YOU")
+                            .font(.system(size: 10, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Theme.purple)
+                            .clipShape(Capsule())
+                    }
+                }
                 HStack(spacing: 6) {
                     if let tier = player.tier {
                         Text("T\(tier) · \(TierMeta.name(for: tier))")
@@ -923,11 +948,11 @@ private struct LadderRow: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(isMe ? Theme.purple.opacity(0.06) : Theme.card)
+                .fill(isMe ? Theme.purple.opacity(0.14) : Theme.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(isMe ? Theme.purple.opacity(0.2) : Theme.gold.opacity(0.12), lineWidth: 1)
+                .stroke(isMe ? Theme.purple.opacity(0.5) : Theme.gold.opacity(0.35), lineWidth: isMe ? 2 : 1)
         )
     }
 

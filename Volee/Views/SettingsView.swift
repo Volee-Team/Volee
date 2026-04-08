@@ -113,7 +113,7 @@ struct SettingsView: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.12), lineWidth: 1))
+            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
     }
 
     // MARK: - Account Information Section
@@ -196,7 +196,7 @@ struct SettingsView: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.12), lineWidth: 1))
+            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
     }
 
     // MARK: - Notifications Section
@@ -277,7 +277,7 @@ struct SettingsView: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.12), lineWidth: 1))
+            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
         .animation(.easeInOut, value: notifyNearbyMatches)
     }
 
@@ -304,7 +304,7 @@ struct SettingsView: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.12), lineWidth: 1))
+            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
     }
 
     // MARK: - Helpers

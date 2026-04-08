@@ -69,7 +69,7 @@ struct AuthView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                                 )
                         }
 
@@ -87,7 +87,7 @@ struct AuthView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                                 )
                         }
 

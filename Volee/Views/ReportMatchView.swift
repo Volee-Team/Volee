@@ -138,7 +138,7 @@ struct ReportMatchView: View {
                                     Text("Unranked match")
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(Theme.gold)
-                                    Text("Different cities — result won't affect V-Ratings.")
+                                    Text("Different cities. This result won't affect V-Ratings.")
                                         .font(.system(size: 12))
                                         .foregroundStyle(Theme.text.opacity(0.65))
                                 }

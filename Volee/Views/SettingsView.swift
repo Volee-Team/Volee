@@ -83,7 +83,7 @@ struct SettingsView: View {
                     Text("Volee Pro")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                    Text(subscriptionManager.isSubscribed ? "Active — $29.99/month" : "No active subscription")
+                    Text(subscriptionManager.isSubscribed ? "Active · $29.99/mo" : "No active subscription")
                         .font(.system(size: 13))
                         .foregroundStyle(subscriptionManager.isSubscribed ? Theme.gold : Theme.sub)
                 }

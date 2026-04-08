@@ -90,7 +90,7 @@ struct PaywallView: View {
                                     .font(.system(size: 16, weight: .medium))
                                     .foregroundStyle(Theme.sub)
                             }
-                            Text("Beta pricing — cancel anytime by messaging Tara")
+                            Text("Beta pricing. Cancel anytime by messaging Tara.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Theme.sub)
                         }
@@ -149,7 +149,7 @@ struct PaywallView: View {
                     Button {
                         showConfirm = true
                     } label: {
-                        Text("I've Paid — Get Access")
+                        Text("I've Paid. Let Me In")
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)

@@ -899,7 +899,7 @@ private struct LadderOrientationStep: View {
                     OrientationCard(
                         icon: "calendar.badge.clock",
                         title: "Seasons",
-                        detail: "Ladders run in 4-month seasons. Rankings reset at the end — but your next starting point is based on where you finished."
+                        detail: "Ladders run in 4-month seasons. Rankings reset at the end. Your next starting point is based on where you finished."
                     )
                 }
                 .padding(.horizontal)

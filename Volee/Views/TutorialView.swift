@@ -20,7 +20,7 @@ struct TutorialView: View {
             icon: "bolt.fill",
             color: Color(red: 0.58, green: 0.32, blue: 0.48),
             title: "Send a Challenge",
-            body: "Go to the Ladder tab and tap any player to view their profile — or hit Challenge directly. Pick a match format, set a time, choose a location, and send it. They'll get notified right away."
+            body: "Go to the Ladder tab and tap any player to view their profile or hit Challenge directly. Pick a match format, set a time, choose a location, and send it. They'll get notified right away."
         ),
         TutorialPage(
             icon: "megaphone.fill",
@@ -32,7 +32,7 @@ struct TutorialView: View {
             icon: "list.number",
             color: Color(red: 0.46, green: 0.23, blue: 0.38),
             title: "Your Ladder",
-            body: "The Ladder tab shows the 100 players closest to your V-Rating in your city. Win matches to move up. Tap 'Browse cities' to see other city ladders — challenges there are unranked, great for travel."
+            body: "The Ladder tab shows the 100 players closest to your V-Rating in your city. Win matches to move up. Tap 'Browse cities' to see other city ladders. Challenges there are unranked. Great for travel too."
         ),
         TutorialPage(
             icon: "checkmark.circle.fill",

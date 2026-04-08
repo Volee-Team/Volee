@@ -2,8 +2,6 @@
 //  PostOpenChallengeView.swift
 //  Volee
 //
-//  Created by Claude on 4/5/26.
-//
 
 import SwiftUI
 import MapKit
@@ -11,6 +9,7 @@ import MapKit
 /// Sheet to post an open challenge that anyone nearby can pick up.
 struct PostOpenChallengeView: View {
     let myUserId: UUID
+    let myCity: String
     var onPosted: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -22,12 +21,9 @@ struct PostOpenChallengeView: View {
 
     // Location: specific or city/area
     @State private var locationType: LocationType = .city
-    @State private var cityName = ""
+    @State private var cityName: String
     @State private var selectedLocation: SelectedLocation?
     @State private var showLocationPicker = false
-
-    // Range
-    @State private var rangeMiles: Double = 10
 
     // Extras
     @State private var guestFee = ""
@@ -41,6 +37,13 @@ struct PostOpenChallengeView: View {
     @State private var formatInfoTarget: MatchFormat? = nil
 
     private let repo = ChallengeRepository()
+
+    init(myUserId: UUID, myCity: String = "", onPosted: @escaping () -> Void) {
+        self.myUserId = myUserId
+        self.myCity = myCity
+        self.onPosted = onPosted
+        _cityName = State(initialValue: myCity)
+    }
 
     enum LocationType: String, CaseIterable {
         case city     = "City / Area"
@@ -69,7 +72,7 @@ struct PostOpenChallengeView: View {
                             Text("Post Open Challenge")
                                 .font(.system(size: 22, weight: .bold))
                                 .foregroundStyle(Theme.text)
-                            Text("Anyone nearby can pick this up")
+                            Text("Anyone in your area can pick this up")
                                 .font(.system(size: 14))
                                 .foregroundStyle(Theme.sub)
                         }
@@ -77,6 +80,21 @@ struct PostOpenChallengeView: View {
 
                         // Match Format
                         matchFormatSection
+
+                        // Unranked notice
+                        if matchFormat == .unstructured {
+                            HStack(spacing: 10) {
+                                Image(systemName: "info.circle.fill")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Theme.sub)
+                                Text("Casual matches don't count toward V-Rating. Great for practice or hitting.")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.text.opacity(0.75))
+                            }
+                            .padding(12)
+                            .background(Theme.sub.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
 
                         // Schedule
                         VStack(alignment: .leading, spacing: 8) {
@@ -101,9 +119,6 @@ struct PostOpenChallengeView: View {
 
                         // Location
                         locationSection
-
-                        // Range
-                        rangeSection
 
                         // Message
                         VStack(alignment: .leading, spacing: 8) {
@@ -202,6 +217,15 @@ struct PostOpenChallengeView: View {
                                         .foregroundStyle(matchFormat == format ? .white.opacity(0.85) : Theme.sub)
                                         .background(matchFormat == format ? .white.opacity(0.18) : Theme.bg)
                                         .clipShape(Capsule())
+                                    if !format.isRanked {
+                                        Text("Unranked")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .foregroundStyle(matchFormat == format ? .white.opacity(0.85) : Theme.sub)
+                                            .background(matchFormat == format ? .white.opacity(0.15) : Theme.sub.opacity(0.10))
+                                            .clipShape(Capsule())
+                                    }
                                 }
                                 Text(format.shortSummary)
                                     .font(.system(size: 12))
@@ -223,12 +247,7 @@ struct PostOpenChallengeView: View {
                                 get: { formatInfoTarget == format },
                                 set: { if !$0 { formatInfoTarget = nil } }
                             )) {
-                                Text(format.detail)
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(Theme.text)
-                                    .padding(16)
-                                    .frame(maxWidth: 260)
-                                    .presentationCompactAdaptation(.popover)
+                                FormatInfoPopover(format: format)
                             }
 
                             Image(systemName: "checkmark.circle.fill")
@@ -256,7 +275,6 @@ struct PostOpenChallengeView: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.sub)
 
-            // Location type toggle
             Picker("Location Type", selection: $locationType) {
                 ForEach(LocationType.allCases, id: \.self) { type in
                     Text(type.rawValue).tag(type)
@@ -314,50 +332,6 @@ struct PostOpenChallengeView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
             }
-
-        }
-        .padding()
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-
-    // MARK: - Range
-
-    private var rangeSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Visibility Range")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.sub)
-                Spacer()
-                Text("\(Int(rangeMiles)) miles")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.purple)
-            }
-
-            // Quick select buttons
-            HStack(spacing: 10) {
-                ForEach([5.0, 10.0, 20.0], id: \.self) { miles in
-                    Button {
-                        withAnimation(.spring(duration: 0.2)) { rangeMiles = miles }
-                    } label: {
-                        Text("\(Int(miles)) mi")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .foregroundStyle(rangeMiles == miles ? .white : Theme.purple)
-                            .background(rangeMiles == miles ? Theme.purple : Theme.purple.opacity(0.10))
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }
-                }
-            }
-
-            Slider(value: $rangeMiles, in: 1...50, step: 1)
-                .tint(Theme.purple)
-
-            Text("Only players within \(Int(rangeMiles)) miles will see this challenge")
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.sub)
         }
         .padding()
         .background(Theme.card)
@@ -422,11 +396,11 @@ struct PostOpenChallengeView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("TIPS & ADVICE")
+                        Text("TIPS")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Theme.sub)
                             .tracking(1)
-                        TextField("e.g. Bring water, towels, sunscreen", text: $advice)
+                        TextField("e.g. Bring water, outdoor courts", text: $advice)
                             .font(.system(size: 15))
                             .padding(10)
                             .background(Theme.bg)
@@ -475,8 +449,8 @@ struct PostOpenChallengeView: View {
                 locationLat: locationLat,
                 locationLng: locationLng,
                 city: city,
-                rangeMiles: rangeMiles,
-                isRanked: true,
+                rangeMiles: 50, // broad default — viewers can filter
+                isRanked: matchFormat.isRanked,
                 matchFormat: matchFormat,
                 guestFee: guestFee.isEmpty ? nil : guestFee,
                 ballsProvided: ballsOption.rawValue,
@@ -489,5 +463,95 @@ struct PostOpenChallengeView: View {
         } catch {
             sendError = error.localizedDescription
         }
+    }
+}
+
+// MARK: - Format Info Popover
+
+struct FormatInfoPopover: View {
+    let format: MatchFormat
+
+    private var bullets: [(icon: String, text: String)] {
+        switch format {
+        case .bestOf3:
+            return [
+                ("sportscourt", "3 sets, first to 6 games per set (win by 2)"),
+                ("equal.circle", "Tiebreak at 6-6"),
+                ("trophy", "First to win 2 sets wins the match"),
+                ("chart.line.uptrend.xyaxis", "Full V-Rating points on result"),
+                ("clock", "About 90 minutes")
+            ]
+        case .proSet:
+            return [
+                ("sportscourt", "1 set, first to 8 games"),
+                ("xmark.circle", "No tiebreak. Must win by 2"),
+                ("bolt", "Quick but fully competitive"),
+                ("chart.line.uptrend.xyaxis", "Counts toward V-Rating at 80% weight"),
+                ("clock", "About 45-60 minutes")
+            ]
+        case .fast4:
+            return [
+                ("sportscourt", "3 sets, each set to 4 games"),
+                ("bolt.circle", "No-ad scoring. Sudden death at deuce"),
+                ("equal.circle", "Tiebreak at 3-3 in each set"),
+                ("chart.line.uptrend.xyaxis", "Counts toward V-Rating at 70% weight"),
+                ("clock", "About 45 minutes")
+            ]
+        case .unstructured:
+            return [
+                ("figure.tennis", "No format or score tracking required"),
+                ("hand.wave", "Rally, drill, hit sets, or play casually"),
+                ("xmark.circle", "Does NOT count toward V-Rating"),
+                ("leaf", "Zero pressure. Great for practice"),
+                ("clock", "Any length")
+            ]
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Image(systemName: format.icon)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(format.isRanked ? Theme.purple : Theme.sub)
+                Text(format.displayName)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Theme.text)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(bullets, id: \.text) { bullet in
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: bullet.icon)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.purple)
+                            .frame(width: 18)
+                        Text(bullet.text)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.text)
+                    }
+                }
+            }
+
+            if !format.isRanked {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                    Text("Casual only. No V-Rating impact.")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                }
+                .padding(8)
+                .background(Theme.sub.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: 300)
+        .background(Theme.bg)
+        .presentationCompactAdaptation(.popover)
     }
 }

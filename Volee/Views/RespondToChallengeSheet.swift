@@ -23,7 +23,6 @@ struct RespondToChallengeSheet: View {
     @State private var counterMessage = ""
     @State private var isSubmitting = false
     @State private var submitError: String? = nil
-    @State private var toast: ToastData? = nil
 
     enum ResponseMode: String, CaseIterable {
         case accept  = "Accept"
@@ -151,7 +150,6 @@ struct RespondToChallengeSheet: View {
                         .foregroundStyle(Theme.sub)
                 }
             }
-            .toast($toast)
         }
     }
 
@@ -303,18 +301,12 @@ struct RespondToChallengeSheet: View {
                                              title: "Challenge Accepted",
                                              message: "You're on with \(opponentName). Check your calendar.",
                                              color: Theme.purple)
-                    await MainActor.run {
-                        withAnimation { toast = ToastData(icon: "checkmark.circle.fill", message: "Challenge accepted! See you on the court.", color: Theme.purple) }
-                    }
                 case .decline:
                     try await repo.declineChallenge(id: challenge.id)
                     notificationManager.show(icon: "xmark.circle.fill",
                                              title: "Challenge Declined",
                                              message: "You declined \(opponentName)'s challenge.",
                                              color: Theme.sub)
-                    await MainActor.run {
-                        withAnimation { toast = ToastData(icon: "xmark.circle", message: "Challenge declined.", color: Theme.sub) }
-                    }
                 case .counter:
                     let msg = counterMessage.trimmingCharacters(in: .whitespacesAndNewlines)
                     try await repo.counterOfferChallenge(
@@ -326,9 +318,6 @@ struct RespondToChallengeSheet: View {
                                              title: "Counter Offer Sent",
                                              message: "Proposed a new time to \(opponentName).",
                                              color: Theme.gold)
-                    await MainActor.run {
-                        withAnimation { toast = ToastData(icon: "calendar.badge.clock", message: "Counter offer sent!", color: Theme.gold) }
-                    }
                 }
                 try? await Task.sleep(for: .milliseconds(1500))
                 onResponded()

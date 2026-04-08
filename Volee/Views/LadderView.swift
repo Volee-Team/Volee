@@ -58,7 +58,8 @@ struct LadderView: View {
 
     // City browsing — nil = my home city
     @State private var browseCity: String? = nil
-    @State private var showCityPicker = false
+    @State private var showCityBrowser = false
+    @State private var cityBrowserQuery = ""
     @State private var showMyProfile = false
 
     // Search
@@ -203,14 +204,13 @@ struct LadderView: View {
                 SendChallengeView(player: player, myUserId: uid) { }
             }
         }
-        .confirmationDialog("Browse a City", isPresented: $showCityPicker, titleVisibility: .visible) {
-            if !myCity.isEmpty {
-                Button("My city — \(myCity)") { browseCity = nil }
-            }
-            ForEach(allCities.filter { $0.lowercased() != myCity.lowercased() }, id: \.self) { city in
-                Button(city) { browseCity = city }
-            }
-            Button("Cancel", role: .cancel) { }
+        .sheet(isPresented: $showCityBrowser) {
+            CityBrowserSheet(
+                allCities: allCities,
+                myCity: myCity,
+                browseCity: $browseCity,
+                searchQuery: $cityBrowserQuery
+            )
         }
     }
 
@@ -242,7 +242,7 @@ struct LadderView: View {
                 }
                 Spacer()
                 Button {
-                    showCityPicker = true
+                    showCityBrowser = true
                 } label: {
                     HStack(spacing: 3) {
                         Text(isBrowsingOtherCity ? "Change" : "Browse")
@@ -972,5 +972,113 @@ private struct LadderInfoChip: View {
         .background(color.opacity(0.10))
         .clipShape(Capsule())
         .padding(.trailing, 6)
+    }
+}
+
+// MARK: - City Browser Sheet
+
+private struct CityBrowserSheet: View {
+    let allCities: [String]
+    let myCity: String
+    @Binding var browseCity: String?
+    @Binding var searchQuery: String
+    @Environment(\.dismiss) private var dismiss
+
+    private var otherCities: [String] {
+        let filtered = allCities.filter { $0.lowercased() != myCity.lowercased() }
+        guard !searchQuery.isEmpty else { return filtered }
+        return filtered.filter { $0.lowercased().contains(searchQuery.lowercased()) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Theme.sub)
+                    TextField("Search cities...", text: $searchQuery)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.words)
+                    if !searchQuery.isEmpty {
+                        Button { searchQuery = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(Theme.sub)
+                        }
+                    }
+                }
+                .padding(12)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
+                List {
+                    if !myCity.isEmpty && searchQuery.isEmpty {
+                        Section("YOUR CITY") {
+                            Button {
+                                browseCity = nil
+                                dismiss()
+                            } label: {
+                                HStack {
+                                    Image(systemName: "house.fill")
+                                        .foregroundStyle(Theme.purple)
+                                        .frame(width: 20)
+                                    Text(myCity)
+                                        .foregroundStyle(Theme.text)
+                                    Spacer()
+                                    if browseCity == nil {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(Theme.purple)
+                                            .font(.system(size: 13, weight: .semibold))
+                                    }
+                                }
+                            }
+                            .listRowBackground(browseCity == nil ? Theme.purple.opacity(0.06) : nil)
+                        }
+                    }
+
+                    Section("ALL CITIES") {
+                        if otherCities.isEmpty {
+                            Text("No cities found")
+                                .foregroundStyle(Theme.sub)
+                                .font(.system(size: 14))
+                        } else {
+                            ForEach(otherCities, id: \.self) { city in
+                                Button {
+                                    browseCity = city
+                                    dismiss()
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "mappin.circle")
+                                            .foregroundStyle(Theme.sub)
+                                            .frame(width: 20)
+                                        Text(city)
+                                            .foregroundStyle(Theme.text)
+                                        Spacer()
+                                        if browseCity == city {
+                                            Image(systemName: "checkmark")
+                                                .foregroundStyle(Theme.purple)
+                                                .font(.system(size: 13, weight: .semibold))
+                                        }
+                                    }
+                                }
+                                .listRowBackground(browseCity == city ? Theme.purple.opacity(0.06) : nil)
+                            }
+                        }
+                    }
+                }
+                .listStyle(.insetGrouped)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle("Browse a City")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
     }
 }

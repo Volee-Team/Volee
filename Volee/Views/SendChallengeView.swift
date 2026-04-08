@@ -213,12 +213,7 @@ struct SendChallengeView: View {
                                 get: { formatInfoTarget == format },
                                 set: { if !$0 { formatInfoTarget = nil } }
                             )) {
-                                Text(format.detail)
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(Theme.text)
-                                    .padding(16)
-                                    .frame(maxWidth: 260)
-                                    .presentationCompactAdaptation(.popover)
+                                FormatInfoPopover(format: format)
                             }
 
                             Image(systemName: "checkmark.circle.fill")
@@ -231,6 +226,20 @@ struct SendChallengeView: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+
+            if matchFormat == .unstructured {
+                HStack(spacing: 10) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.sub)
+                    Text("Casual matches don't count toward your V-Rating.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.text.opacity(0.75))
+                }
+                .padding(12)
+                .background(Theme.sub.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
         .padding()

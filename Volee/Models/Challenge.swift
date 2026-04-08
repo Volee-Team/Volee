@@ -31,10 +31,10 @@ enum MatchFormat: String, CaseIterable, Codable {
     }
     var detail: String {
         switch self {
-        case .bestOf3: return "Standard match — first to win 2 sets wins."
-        case .proSet:  return "One set to 8 games. No tiebreak — must win by 2."
-        case .fast4:   return "Best of 3 sets, each set to 4 games instead of 6."
-        case .unstructured: return "Play however you like — rally, drill, hit sets, or a full match."
+        case .bestOf3: return "Standard format. First to win 2 sets takes the match. Tiebreak at 6-6. Full V-Rating points on result."
+        case .proSet:  return "One set to 8 games. No tiebreak. Must win by 2 games. Counts toward V-Rating at 80% weight."
+        case .fast4:   return "Best of 3 sets, each to 4 games. No-ad scoring. Tiebreak at 3-3. Counts toward V-Rating at 70% weight."
+        case .unstructured: return "No rules. Rally, drill, hit sets, or play casually. Zero pressure. Does NOT count toward your V-Rating."
         }
     }
     var estimatedTime: String {
@@ -55,11 +55,16 @@ enum MatchFormat: String, CaseIterable, Codable {
     }
     var shortSummary: String {
         switch self {
-        case .bestOf3:      return "Standard — first to 2 sets"
+        case .bestOf3:      return "First to 2 sets wins"
         case .proSet:       return "One set to 8 games"
         case .fast4:        return "Sets to 4 games, best of 3"
-        case .unstructured: return "No format — play however you like"
+        case .unstructured: return "Play your way, no score needed"
         }
+    }
+
+    /// Whether this format counts toward V-Rating
+    var isRanked: Bool {
+        self != .unstructured
     }
 }
 

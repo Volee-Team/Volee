@@ -33,6 +33,20 @@ struct ChallengesView: View {
     // Toast
     @State private var toast: ToastData? = nil
 
+    // Open challenges sort/filter
+    @State private var openSortOption: OpenSortOption = .soonest
+    @State private var showOpenFilter = false
+    @State private var openRatingWindow: Int? = nil // nil = any, 50/100/200
+
+    // Full profile cache for open challenge posters
+    @State private var posterProfiles: [UUID: Profile] = [:]
+
+    enum OpenSortOption: String, CaseIterable {
+        case soonest = "Soonest"
+        case newest = "Newest"
+        case bestMatch = "Best Match"
+    }
+
     private let repo = ChallengeRepository()
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
@@ -50,6 +64,28 @@ struct ChallengesView: View {
 
     private var pastChallenges: [Challenge] {
         challenges.filter { $0.isCompleted || $0.isDeclined }
+    }
+
+    private func sortedFilteredOpen(_ list: [Challenge]) -> [Challenge] {
+        var result = list
+        // Filter by V-rating window
+        if let window = openRatingWindow, let myRating = myProfile?.rating {
+            result = result.filter {
+                let posterRating = posterProfiles[$0.from_user]?.rating ?? myRating
+                return abs(posterRating - myRating) <= window
+            }
+        }
+        // Sort
+        switch openSortOption {
+        case .soonest:
+            result.sort { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
+        case .newest:
+            result.sort { ($0.created_at ?? .distantPast) > ($1.created_at ?? .distantPast) }
+        case .bestMatch:
+            let myRating = myProfile?.rating ?? 300
+            result.sort { abs((posterProfiles[$0.from_user]?.rating ?? myRating) - myRating) < abs((posterProfiles[$1.from_user]?.rating ?? myRating) - myRating) }
+        }
+        return result
     }
 
     var body: some View {
@@ -365,7 +401,29 @@ struct ChallengesView: View {
                 }
                 .padding(.bottom, 4)
 
-                if openChallenges.isEmpty {
+                // My open challenges
+                let myOpen = openChallenges.filter { $0.from_user == userId }
+                let othersOpen = sortedFilteredOpen(openChallenges.filter { $0.from_user != userId })
+
+                if !myOpen.isEmpty {
+                    Text("Your Posts")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                        .textCase(.uppercase)
+                        .tracking(1.2)
+                        .padding(.top, 6)
+                    ForEach(myOpen) { c in
+                        OpenChallengeCard(
+                            challenge: c,
+                            posterName: "You",
+                            posterProfile: nil,
+                            isOwn: true,
+                            onCancel: { Task { await cancel(c) } }
+                        )
+                    }
+                }
+
+                if openChallenges.filter({ $0.from_user != userId }).isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "megaphone")
                             .font(.system(size: 32))
@@ -380,28 +438,78 @@ struct ChallengesView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
                 } else {
-                    // My open challenges
-                    let myOpen = openChallenges.filter { $0.from_user == userId }
-                    let othersOpen = openChallenges.filter { $0.from_user != userId }
-
-                    if !myOpen.isEmpty {
-                        challengeSection("Your Open Challenges")
-                        ForEach(myOpen) { c in
-                            OpenChallengeCard(
-                                challenge: c,
-                                posterName: "You",
-                                isOwn: true,
-                                onCancel: { Task { await cancel(c) } }
-                            )
+                    // Sort + filter bar
+                    HStack(spacing: 8) {
+                        // Sort picker
+                        Menu {
+                            ForEach(OpenSortOption.allCases, id: \.self) { opt in
+                                Button {
+                                    openSortOption = opt
+                                } label: {
+                                    HStack {
+                                        Text(opt.rawValue)
+                                        if openSortOption == opt {
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.up.arrow.down")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(openSortOption.rawValue)
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(Theme.purple)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Theme.purple.opacity(0.10))
+                            .clipShape(Capsule())
                         }
+
+                        // Filter button
+                        Button {
+                            showOpenFilter = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(openRatingWindow.map { "±\($0) V" } ?? "Filter")
+                                    .font(.system(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(openRatingWindow != nil ? .white : Theme.purple)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(openRatingWindow != nil ? Theme.purple : Theme.purple.opacity(0.10))
+                            .clipShape(Capsule())
+                        }
+
+                        Spacer()
+
+                        Text("\(othersOpen.count) available")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
                     }
 
-                    if !othersOpen.isEmpty {
-                        challengeSection("Available Nearby")
+                    Text("Available Nearby")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                        .textCase(.uppercase)
+                        .tracking(1.2)
+                        .padding(.top, 6)
+
+                    if othersOpen.isEmpty {
+                        Text("No challenges match your filters")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.sub)
+                            .padding(.vertical, 12)
+                    } else {
                         ForEach(othersOpen) { c in
                             OpenChallengeCard(
                                 challenge: c,
                                 posterName: profiles[c.from_user] ?? "Player",
+                                posterProfile: posterProfiles[c.from_user],
                                 isOwn: false,
                                 onRespond: { openRespondTarget = c }
                             )
@@ -417,13 +525,16 @@ struct ChallengesView: View {
         .refreshable { await loadChallenges() }
         .sheet(isPresented: $showPostOpenChallenge) {
             if let uid = userId {
-                PostOpenChallengeView(myUserId: uid) {
+                PostOpenChallengeView(myUserId: uid, myCity: myProfile?.city ?? "") {
                     Task { await loadChallenges() }
                     withAnimation {
                         toast = ToastData(icon: "megaphone.fill", message: "Open challenge posted!", color: Theme.gold)
                     }
                 }
             }
+        }
+        .sheet(isPresented: $showOpenFilter) {
+            OpenFilterSheet(ratingWindow: $openRatingWindow)
         }
     }
 
@@ -493,6 +604,13 @@ struct ChallengesView: View {
             for id in allIds where profiles[id] == nil {
                 if let profile = try? await profileRepo.fetchMyProfile(userId: id) {
                     profiles[id] = profile.display_name
+                }
+            }
+
+            // Also cache full profiles for open challenge posters (needed for V-rating display/filtering)
+            for id in openPosterIds where posterProfiles[id] == nil {
+                if let profile = try? await profileRepo.fetchMyProfile(userId: id) {
+                    posterProfiles[id] = profile
                 }
             }
 
@@ -891,123 +1009,126 @@ private struct StatusBadge: View {
 private struct OpenChallengeCard: View {
     let challenge: Challenge
     let posterName: String
+    let posterProfile: Profile?
     let isOwn: Bool
     var onCancel: (() -> Void)? = nil
     var onRespond: (() -> Void)? = nil
 
+    private var locationText: String? {
+        if let city = challenge.city, !city.isEmpty { return city }
+        if let loc = challenge.location_name { return loc }
+        return nil
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Header
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "megaphone.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.gold)
-                        Text(posterName)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Theme.text)
+        VStack(alignment: .leading, spacing: 12) {
+
+            // Top row: format + ranked/unranked + time
+            HStack(spacing: 8) {
+                if let format = challenge.matchFormatEnum {
+                    HStack(spacing: 4) {
+                        Image(systemName: format.icon)
+                            .font(.system(size: 11))
+                        Text(format.shortName)
+                            .font(.system(size: 12, weight: .semibold))
                     }
+                    .foregroundStyle(Theme.purple)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Theme.purple.opacity(0.10))
+                    .clipShape(Capsule())
+                }
 
-                    HStack(spacing: 8) {
-                        Text(challenge.sport.capitalized)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.sub)
-
-                        if let format = challenge.matchFormatEnum {
-                            Text(format.shortName)
-                                .font(.system(size: 11, weight: .semibold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .foregroundStyle(Theme.purple)
-                                .background(Theme.purple.opacity(0.10))
-                                .clipShape(Capsule())
-                        }
-
-                        if challenge.is_ranked == false {
-                            Text("Unranked")
-                                .font(.system(size: 11, weight: .semibold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .foregroundStyle(Theme.sub)
-                                .background(Theme.sub.opacity(0.10))
-                                .clipShape(Capsule())
-                        }
-                    }
+                if challenge.is_ranked == false {
+                    Text("Casual")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Theme.sub.opacity(0.10))
+                        .clipShape(Capsule())
                 }
 
                 Spacer()
 
-                if let range = challenge.range_miles {
-                    Text("\(Int(range)) mi")
-                        .font(.system(size: 12, weight: .bold))
+                if let date = challenge.scheduled_for {
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 11))
+                        Text(date, style: .date)
+                        Text(date, style: .time)
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.sub)
+                } else {
+                    Text("Flexible time")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
+            }
+
+            // Location — big and prominent
+            if let loc = locationText {
+                HStack(spacing: 6) {
+                    Image(systemName: challenge.location_name != nil ? "mappin.circle.fill" : "mappin.circle")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.gold)
+                    Text(loc)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                }
+            }
+
+            // Poster info: V-rating + name
+            HStack(spacing: 8) {
+                if let rating = posterProfile?.rating {
+                    Text("V\(rating)")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.gold)
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .foregroundStyle(Theme.purple)
-                        .background(Theme.purple.opacity(0.10))
+                        .padding(.vertical, 3)
+                        .background(Theme.gold.opacity(0.12))
                         .clipShape(Capsule())
+                }
+                HStack(spacing: 4) {
+                    Image(systemName: "megaphone.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub)
+                    Text(posterName)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.sub)
                 }
             }
 
             // Message
             if let message = challenge.message, !message.isEmpty {
                 Text(message)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.text.opacity(0.8))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.text.opacity(0.75))
+                    .lineLimit(2)
             }
 
-            // Location
-            if let city = challenge.city, !city.isEmpty {
-                HStack(spacing: 4) {
-                    Image(systemName: "mappin.circle")
-                        .font(.system(size: 12))
-                    Text(city)
-                }
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.sub)
-            } else if let locName = challenge.location_name {
-                HStack(spacing: 4) {
-                    Image(systemName: "mappin.circle.fill")
-                        .font(.system(size: 12))
-                    Text(locName)
-                }
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.sub)
-            }
-
-            // Schedule
-            if let date = challenge.scheduled_for {
-                HStack(spacing: 4) {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 11))
-                    Text(date, style: .date)
-                    Text("at")
-                    Text(date, style: .time)
-                }
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.sub)
-            }
-
-            // Match details
-            HStack(spacing: 12) {
-                if let fee = challenge.guest_fee, !fee.isEmpty {
-                    HStack(spacing: 4) {
-                        Image(systemName: "dollarsign.circle")
-                            .font(.system(size: 13))
-                        Text(fee)
+            // Match extras (fee, balls)
+            let hasExtras = (challenge.guest_fee != nil && !(challenge.guest_fee ?? "").isEmpty)
+                         || (challenge.balls_provided != nil && !(challenge.balls_provided ?? "").isEmpty)
+            if hasExtras {
+                HStack(spacing: 12) {
+                    if let fee = challenge.guest_fee, !fee.isEmpty {
+                        HStack(spacing: 4) {
+                            Image(systemName: "dollarsign.circle").font(.system(size: 12))
+                            Text(fee)
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.sub)
                     }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.sub)
-                }
-
-                if let balls = challenge.balls_provided, !balls.isEmpty {
-                    HStack(spacing: 4) {
-                        Image(systemName: "circle.fill")
-                            .font(.system(size: 10))
-                        Text(balls)
+                    if let balls = challenge.balls_provided, !balls.isEmpty {
+                        HStack(spacing: 4) {
+                            Image(systemName: "circle.fill").font(.system(size: 9))
+                            Text(balls)
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.sub)
                     }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.sub)
                 }
             }
 
@@ -1028,9 +1149,9 @@ private struct OpenChallengeCard: View {
                 if let onRespond {
                     Button(action: onRespond) {
                         HStack(spacing: 6) {
-                            Image(systemName: "bubble.left.fill")
+                            Image(systemName: "bolt.fill")
                                 .font(.system(size: 13))
-                            Text("Respond")
+                            Text("I'm In")
                         }
                         .font(.system(size: 14, weight: .semibold))
                         .frame(maxWidth: .infinity)
@@ -1222,5 +1343,55 @@ private struct DetailRow2: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+    }
+}
+
+// MARK: - Open Filter Sheet
+
+private struct OpenFilterSheet: View {
+    @Binding var ratingWindow: Int?
+    @Environment(\.dismiss) private var dismiss
+
+    private let options: [(label: String, value: Int?)] = [
+        ("Any rating", nil),
+        ("±20 V-Rating", 20),
+        ("±50 V-Rating", 50),
+        ("±100 V-Rating", 100),
+        ("±200 V-Rating", 200),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("V-RATING RANGE") {
+                    ForEach(options, id: \.label) { option in
+                        Button {
+                            ratingWindow = option.value
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Text(option.label)
+                                    .foregroundStyle(Theme.text)
+                                Spacer()
+                                if ratingWindow == option.value {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(Theme.purple)
+                                        .font(.system(size: 13, weight: .semibold))
+                                }
+                            }
+                        }
+                        .listRowBackground(ratingWindow == option.value ? Theme.purple.opacity(0.06) : nil)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Filter Challenges")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
     }
 }

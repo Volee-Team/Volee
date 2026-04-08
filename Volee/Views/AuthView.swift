@@ -59,7 +59,7 @@ struct AuthView: View {
                                 .foregroundStyle(Theme.sub)
                                 .tracking(1.2)
 
-                            TextField("your@email.com", text: $auth.email)
+                            TextField("Enter email address", text: $auth.email)
                                 .font(.system(size: 16))
                                 .textInputAutocapitalization(.never)
                                 .keyboardType(.emailAddress)

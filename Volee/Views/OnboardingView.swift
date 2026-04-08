@@ -63,7 +63,7 @@ enum PlayIntent: String, CaseIterable {
 
 enum TournamentFrequency: String, CaseIterable {
     case never     = "Never"
-    case fewTimes  = "A few times"
+    case fewTimes  = "Sometimes"
     case regularly = "Regularly"
 }
 
@@ -603,7 +603,6 @@ private struct TierResultStep: View {
     /// Passes back the final chosen V-Rating
     var onContinue: (Int) -> Void
 
-    @State private var showDispute = true
     @State private var adjustedRating: Double
 
     init(result: TierResult, onContinue: @escaping (Int) -> Void) {
@@ -617,6 +616,39 @@ private struct TierResultStep: View {
     var tierRatingRange: ClosedRange<Double> {
         let base = Double((result.tier - 1) * 100 + 100)
         return base...(base + 99)
+    }
+
+    var tierPosition: TierPosition {
+        let range = tierRatingRange
+        let span = range.upperBound - range.lowerBound
+        if adjustedRating <= range.lowerBound + span * 0.33 { return .lower }
+        if adjustedRating >= range.lowerBound + span * 0.67 { return .upper }
+        return .middle
+    }
+
+    enum TierPosition: CaseIterable {
+        case lower, middle, upper
+        var label: String {
+            switch self {
+            case .lower:  return "Lower end"
+            case .middle: return "Middle"
+            case .upper:  return "Higher end"
+            }
+        }
+        var detail: String {
+            switch self {
+            case .lower:  return "I'm still building consistency at this level"
+            case .middle: return "I hold my own against most players here"
+            case .upper:  return "I usually beat players in this range"
+            }
+        }
+        var icon: String {
+            switch self {
+            case .lower:  return "arrow.down.circle"
+            case .middle: return "minus.circle"
+            case .upper:  return "arrow.up.circle"
+            }
+        }
     }
 
     var body: some View {
@@ -696,41 +728,64 @@ private struct TierResultStep: View {
                 .background(Theme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                // Dispute / Adjust
+                // Where in the tier?
                 VStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Adjust your starting skill level")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.text.opacity(0.85))
+                    Text("Where do you feel you fall within this ladder?")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .multilineTextAlignment(.center)
 
-                        Text("Tier \(result.tier) range: \(Int(tierRatingRange.lowerBound))–\(Int(tierRatingRange.upperBound))")
-                            .font(.caption)
-                            .foregroundStyle(Theme.text.opacity(0.7))
-                    }
-
-                    VStack(spacing: 6) {
-                        Slider(value: $adjustedRating, in: tierRatingRange, step: 1)
-                            .tint(result.ball.color)
-
-                        HStack {
-                            Text("Beginner")
-                                .font(.system(size: 11, weight: .semibold))
-                            Spacer()
-                            Text("Intermediate")
-                                .font(.system(size: 11, weight: .semibold))
-                            Spacer()
-                            Text("Advanced")
-                                .font(.system(size: 11, weight: .semibold))
+                    VStack(spacing: 10) {
+                        ForEach(TierPosition.allCases, id: \.self) { position in
+                            let isSelected = tierPosition == position
+                            Button {
+                                withAnimation(.spring(duration: 0.2)) {
+                                    let range = tierRatingRange
+                                    let span = range.upperBound - range.lowerBound
+                                    switch position {
+                                    case .lower:  adjustedRating = range.lowerBound + span * 0.15
+                                    case .middle: adjustedRating = range.lowerBound + span * 0.50
+                                    case .upper:  adjustedRating = range.lowerBound + span * 0.85
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 14) {
+                                    Image(systemName: position.icon)
+                                        .font(.system(size: 20))
+                                        .foregroundStyle(isSelected ? .white : result.ball.color)
+                                        .frame(width: 32)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(position.label)
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(isSelected ? .white : Theme.text)
+                                        Text(position.detail)
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(isSelected ? .white.opacity(0.85) : Theme.sub)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.white)
+                                        .opacity(isSelected ? 1 : 0)
+                                }
+                                .padding(14)
+                                .background(isSelected ? result.ball.color : Theme.card)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(isSelected ? result.ball.color : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .animation(.spring(duration: 0.25), value: isSelected)
                         }
-                        .foregroundStyle(Theme.text.opacity(0.75))
                     }
-                    .padding()
-                    .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .padding(16)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                 // CTA
-                NextButton(label: "Looks good — set up my profile") {
+                NextButton(label: "Looks good · Set up my profile") {
                     onContinue(finalRating)
                 }
                 .padding(.bottom, 32)
@@ -746,51 +801,105 @@ private struct LadderOrientationStep: View {
     let result: TierResult
     var onContinue: () -> Void
 
+    private struct LadderEntry {
+        let emoji: String
+        let name: String
+        let who: String
+        let color: Color
+        let isUser: Bool
+    }
+
+    private var allLadders: [LadderEntry] {
+        let isCompetitive = result.description == "Tournament Play"
+        return [
+            LadderEntry(emoji: "🟠", name: "Orange Recreational",   who: "Beginner & intermediate, playing for fun",    color: Color(red: 0.90, green: 0.52, blue: 0.22), isUser: result.ball == .orange && !isCompetitive),
+            LadderEntry(emoji: "🟠", name: "Orange Competitive",    who: "Beginner & intermediate, tournament players", color: Color(red: 0.90, green: 0.52, blue: 0.22), isUser: result.ball == .orange && isCompetitive),
+            LadderEntry(emoji: "🟢", name: "Green Recreational",    who: "Intermediate & advanced, playing for fun",    color: Color(red: 0.30, green: 0.68, blue: 0.34), isUser: result.ball == .green && !isCompetitive),
+            LadderEntry(emoji: "🟢", name: "Green Competitive",     who: "Intermediate & advanced, tournament players", color: Color(red: 0.30, green: 0.68, blue: 0.34), isUser: result.ball == .green && isCompetitive),
+            LadderEntry(emoji: "🎾", name: "Yellow Recreational",   who: "Advanced & elite, playing for fun",           color: Color(red: 0.80, green: 0.70, blue: 0.10), isUser: result.ball == .yellow && !isCompetitive),
+            LadderEntry(emoji: "🎾", name: "Yellow Competitive",    who: "Advanced & elite, tournament players",        color: Color(red: 0.80, green: 0.70, blue: 0.10), isUser: result.ball == .yellow && isCompetitive),
+        ]
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 28) {
-                Spacer(minLength: 20)
+                Spacer(minLength: 12)
 
                 // Header
                 VStack(spacing: 8) {
                     Image(systemName: "list.number")
-                        .font(.system(size: 48))
+                        .font(.system(size: 44))
                         .foregroundStyle(Theme.gold)
 
-                    Text("How the Ladder Works")
+                    Text("Your Ladder")
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Theme.text)
                         .multilineTextAlignment(.center)
 
-                    Text("Compete, climb, and earn your rank.")
+                    Text("Volee has 6 competitive ladders. Here's where you fit in.")
                         .font(.system(size: 15))
-                        .foregroundStyle(Theme.text.opacity(0.9))
+                        .foregroundStyle(Theme.text.opacity(0.80))
+                        .multilineTextAlignment(.center)
                 }
 
-                // Info cards
-                VStack(spacing: 14) {
-                    OrientationCard(
-                        icon: "trophy.fill",
-                        title: "6 Tiers",
-                        detail: "From Challenger (Tier 1) to National (Tier 6). You're starting in Tier \(result.tier) — \(result.tierName)."
-                    )
+                // 6 Ladders grid
+                VStack(spacing: 8) {
+                    ForEach(allLadders, id: \.name) { ladder in
+                        let isMe = ladder.isUser
+                        HStack(spacing: 14) {
+                            Text(ladder.emoji)
+                                .font(.system(size: 22))
+                                .frame(width: 36)
 
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(ladder.name)
+                                    .font(.system(size: 15, weight: isMe ? .bold : .semibold))
+                                    .foregroundStyle(isMe ? ladder.color : Theme.text)
+                                Text(ladder.who)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(isMe ? ladder.color.opacity(0.8) : Theme.sub)
+                            }
+
+                            Spacer()
+
+                            if isMe {
+                                Text("YOU")
+                                    .font(.system(size: 10, weight: .heavy))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(ladder.color)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                        .padding(12)
+                        .background(isMe ? ladder.color.opacity(0.12) : Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(isMe ? ladder.color.opacity(0.5) : Theme.gold.opacity(0.25), lineWidth: isMe ? 2 : 1)
+                        )
+                    }
+                }
+                .padding(.horizontal)
+
+                // How it works
+                VStack(spacing: 10) {
                     OrientationCard(
                         icon: "chart.line.uptrend.xyaxis",
                         title: "V-Rating",
-                        detail: "Your Volee Score (\(result.vRating)) goes up when you win and down when you lose. It reflects your true skill level."
+                        detail: "Your Volee Score (\(result.vRating)) moves up when you win and down when you lose. Challenge players in your city to climb."
                     )
-
+                    OrientationCard(
+                        icon: "mappin.circle.fill",
+                        title: "City Rankings",
+                        detail: "Your home city is where ranked matches count. You can browse other cities and challenge players there too — those matches are unranked, great for travel."
+                    )
                     OrientationCard(
                         icon: "calendar.badge.clock",
                         title: "Seasons",
-                        detail: "Ladders run in 4-month seasons. At the end of each season, rankings reset — but your new starting position is based on where you finished."
-                    )
-
-                    OrientationCard(
-                        icon: "bolt.fill",
-                        title: "Challenges",
-                        detail: "Challenge players in your tier or nearby tiers. Win to climb. You can also post open challenges for anyone nearby to pick up."
+                        detail: "Ladders run in 4-month seasons. Rankings reset at the end — but your next starting point is based on where you finished."
                     )
                 }
                 .padding(.horizontal)

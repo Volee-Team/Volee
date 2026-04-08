@@ -9,6 +9,8 @@ import SwiftUI
 
 struct MainView: View {
     @ObservedObject var auth: AuthViewModel
+    @AppStorage("hasSeenTutorial") private var hasSeenTutorial = false
+    @State private var showTutorial = false
 
     var body: some View {
         TabView {
@@ -25,5 +27,14 @@ struct MainView: View {
                 .tabItem { Label("Social", systemImage: "person.2.fill") }
         }
         .tint(Theme.purple)
+        .onAppear {
+            if !hasSeenTutorial {
+                showTutorial = true
+                hasSeenTutorial = true
+            }
+        }
+        .fullScreenCover(isPresented: $showTutorial) {
+            TutorialView(isPresented: $showTutorial)
+        }
     }
 }

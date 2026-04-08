@@ -22,6 +22,7 @@ struct RespondToChallengeSheet: View {
     @State private var counterMessage = ""
     @State private var isSubmitting = false
     @State private var submitError: String? = nil
+    @State private var toast: ToastData? = nil
 
     enum ResponseMode: String, CaseIterable {
         case accept  = "Accept"
@@ -149,6 +150,7 @@ struct RespondToChallengeSheet: View {
                         .foregroundStyle(Theme.sub)
                 }
             }
+            .toast($toast)
         }
     }
 
@@ -296,8 +298,14 @@ struct RespondToChallengeSheet: View {
                 switch mode {
                 case .accept:
                     try await repo.acceptChallenge(id: challenge.id)
+                    await MainActor.run {
+                        withAnimation { toast = ToastData(icon: "checkmark.circle.fill", message: "Challenge accepted! See you on the court.", color: Theme.purple) }
+                    }
                 case .decline:
                     try await repo.declineChallenge(id: challenge.id)
+                    await MainActor.run {
+                        withAnimation { toast = ToastData(icon: "xmark.circle", message: "Challenge declined.", color: Theme.sub) }
+                    }
                 case .counter:
                     let msg = counterMessage.trimmingCharacters(in: .whitespacesAndNewlines)
                     try await repo.counterOfferChallenge(
@@ -305,7 +313,11 @@ struct RespondToChallengeSheet: View {
                         newDate: counterDate,
                         message: msg.isEmpty ? nil : msg
                     )
+                    await MainActor.run {
+                        withAnimation { toast = ToastData(icon: "calendar.badge.clock", message: "Counter offer sent!", color: Theme.gold) }
+                    }
                 }
+                try? await Task.sleep(for: .milliseconds(1500))
                 onResponded()
                 dismiss()
             } catch {

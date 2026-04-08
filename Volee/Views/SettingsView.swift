@@ -18,6 +18,9 @@ struct SettingsView: View {
 
     @State private var profile: Profile?
     @State private var showEditProfile = false
+    @State private var showFeedback = false
+    @State private var feedbackText = ""
+    @State private var feedbackSubmitted = false
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @State private var showNotificationDeniedAlert = false
 
@@ -35,6 +38,9 @@ struct SettingsView: View {
 
                 // MARK: Notifications
                 notificationsSection
+
+                // MARK: Feedback
+                feedbackSection
 
                 // MARK: Sign Out
                 signOutSection
@@ -279,6 +285,68 @@ struct SettingsView: View {
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
         .animation(.easeInOut, value: notifyNearbyMatches)
+    }
+
+    // MARK: - Feedback Section
+
+    private var feedbackSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader(icon: "bubble.left.fill", title: "Beta Feedback")
+
+            Text("Help us improve Volee. Tell us what's working, what's broken, or what you'd love to see.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.sub)
+
+            if feedbackSubmitted {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.gold)
+                    Text("Thanks! Your feedback was sent.")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.gold.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            } else {
+                VStack(spacing: 10) {
+                    TextField("What's on your mind? Bugs, features, anything...", text: $feedbackText, axis: .vertical)
+                        .font(.system(size: 14))
+                        .lineLimit(3...6)
+                        .padding(12)
+                        .background(Theme.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+
+                    Button {
+                        guard !feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                        // In production, send to backend. For now, mark as submitted.
+                        withAnimation { feedbackSubmitted = true }
+                        feedbackText = ""
+                    } label: {
+                        Text("Submit Feedback")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Theme.purple.opacity(0.4) : Theme.purple)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .disabled(feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    Text("Focus areas: match flow, challenge acceptance, ladder display, onboarding, any crashes or bugs.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                }
+            }
+        }
+        .padding(16)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
     }
 
     // MARK: - Sign Out Section

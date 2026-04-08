@@ -28,7 +28,6 @@ struct PostOpenChallengeView: View {
 
     // Range
     @State private var rangeMiles: Double = 10
-    @State private var isRanked = true
 
     // Extras
     @State private var guestFee = ""
@@ -39,6 +38,7 @@ struct PostOpenChallengeView: View {
 
     @State private var isSending = false
     @State private var sendError: String?
+    @State private var formatInfoTarget: MatchFormat? = nil
 
     private let repo = ChallengeRepository()
 
@@ -191,25 +191,45 @@ struct PostOpenChallengeView: View {
                                 .frame(width: 28)
 
                             VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 8) {
+                                HStack(spacing: 6) {
                                     Text(format.displayName)
                                         .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(matchFormat == format ? .white : Theme.text)
                                     Text(format.estimatedTime)
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(.system(size: 11, weight: .medium))
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
-                                        .background(matchFormat == format ? .white.opacity(0.2) : Theme.bg)
+                                        .foregroundStyle(matchFormat == format ? .white.opacity(0.85) : Theme.sub)
+                                        .background(matchFormat == format ? .white.opacity(0.18) : Theme.bg)
                                         .clipShape(Capsule())
                                 }
-                                .foregroundStyle(matchFormat == format ? .white : Theme.text)
-
-                                Text(format.detail)
+                                Text(format.shortSummary)
                                     .font(.system(size: 12))
-                                    .foregroundStyle(matchFormat == format ? .white.opacity(0.8) : Theme.sub)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                    .foregroundStyle(matchFormat == format ? .white.opacity(0.80) : Theme.sub)
                             }
 
                             Spacer()
+
+                            // Info popover button
+                            Button {
+                                formatInfoTarget = format
+                            } label: {
+                                Image(systemName: "info.circle")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(matchFormat == format ? .white.opacity(0.8) : Theme.sub)
+                            }
+                            .buttonStyle(.plain)
+                            .popover(isPresented: Binding(
+                                get: { formatInfoTarget == format },
+                                set: { if !$0 { formatInfoTarget = nil } }
+                            )) {
+                                Text(format.detail)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Theme.text)
+                                    .padding(16)
+                                    .frame(maxWidth: 260)
+                                    .presentationCompactAdaptation(.popover)
+                            }
 
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(.white)
@@ -295,17 +315,6 @@ struct PostOpenChallengeView: View {
                 }
             }
 
-            // Ranked toggle
-            Toggle(isOn: $isRanked) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Ranked Match")
-                        .font(.system(size: 15, weight: .medium))
-                    Text("Unranked if playing outside your ladder's city")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.sub)
-                }
-            }
-            .tint(Theme.purple)
         }
         .padding()
         .background(Theme.card)
@@ -467,7 +476,7 @@ struct PostOpenChallengeView: View {
                 locationLng: locationLng,
                 city: city,
                 rangeMiles: rangeMiles,
-                isRanked: isRanked,
+                isRanked: true,
                 matchFormat: matchFormat,
                 guestFee: guestFee.isEmpty ? nil : guestFee,
                 ballsProvided: ballsOption.rawValue,

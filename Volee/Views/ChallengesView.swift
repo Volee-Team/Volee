@@ -22,6 +22,8 @@ struct ChallengesView: View {
     @State private var respondTarget: Challenge? = nil
     // Post open challenge
     @State private var showPostOpenChallenge = false
+    // Toast
+    @State private var toast: ToastData? = nil
 
     private let repo = ChallengeRepository()
     private let profileRepo = ProfileRepository()
@@ -109,6 +111,7 @@ struct ChallengesView: View {
                 Task { await loadChallenges() }
             }
         }
+        .toast($toast)
     }
 
     // MARK: - Pending Tab
@@ -391,6 +394,9 @@ struct ChallengesView: View {
             if let uid = userId {
                 PostOpenChallengeView(myUserId: uid) {
                     Task { await loadChallenges() }
+                    withAnimation {
+                        toast = ToastData(icon: "megaphone.fill", message: "Open challenge posted!", color: Theme.gold)
+                    }
                 }
             }
         }
@@ -497,6 +503,9 @@ struct ChallengesView: View {
         do {
             try await repo.cancelChallenge(id: challenge.id)
             await loadChallenges()
+            await MainActor.run {
+                withAnimation { toast = ToastData(icon: "xmark.circle.fill", message: "Challenge cancelled.", color: Theme.sub) }
+            }
         } catch {
             loadError = error.localizedDescription
         }
@@ -507,6 +516,9 @@ struct ChallengesView: View {
         do {
             try await repo.acceptCounterOffer(id: challenge.id, counterDate: date)
             await loadChallenges()
+            await MainActor.run {
+                withAnimation { toast = ToastData(icon: "checkmark.circle.fill", message: "New time accepted!", color: Theme.purple) }
+            }
         } catch {
             loadError = error.localizedDescription
         }
@@ -517,6 +529,9 @@ struct ChallengesView: View {
         do {
             try await repo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
             await loadChallenges()
+            await MainActor.run {
+                withAnimation { toast = ToastData(icon: "checkmark.circle.fill", message: "You're in! Challenge accepted.", color: Theme.purple) }
+            }
         } catch {
             loadError = error.localizedDescription
         }

@@ -63,6 +63,15 @@ enum MatchFormat: String, CaseIterable, Codable {
         case .unstructured: return "figure.tennis"
         }
     }
+
+    var shortSummary: String {
+        switch self {
+        case .bestOf3:      return "Standard — first to 2 sets"
+        case .proSet:       return "One set to 8 games"
+        case .fast4:        return "Sets to 4 games, best of 3"
+        case .unstructured: return "No format — play however you like"
+        }
+    }
 }
 
 // MARK: - Challenge Type

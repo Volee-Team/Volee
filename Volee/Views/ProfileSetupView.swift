@@ -113,7 +113,13 @@ struct ProfileSetupView: View {
                 VStack(spacing: 16) {
                     SetupField(label: "YOUR NAME", placeholder: "Display name", text: $displayName)
 
-                    CityPickerButton(label: "CITY / AREA", city: $city)
+                    VStack(alignment: .leading, spacing: 4) {
+                        CityPickerButton(label: "HOME AREA", city: $city)
+                        Text("Your permanent location for ranked matches. Matches in other cities are unranked.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub.opacity(0.8))
+                            .padding(.horizontal, 2)
+                    }
 
                     SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about your game…",
                                text: $bio, multiline: true)

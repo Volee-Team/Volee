@@ -93,9 +93,25 @@ final class SubscriptionManager: ObservableObject {
         }
     }
 
+    // MARK: - Beta Access (bypasses StoreKit for manual Venmo/Zelle payments)
+
+    func grantBetaAccess() {
+        UserDefaults.standard.set(true, forKey: "betaAccessGranted")
+        isSubscribed = true
+    }
+
+    private var hasBetaAccess: Bool {
+        UserDefaults.standard.bool(forKey: "betaAccessGranted")
+    }
+
     // MARK: - Check Status
 
     func refreshSubscriptionStatus() async {
+        // Beta access always wins — never let StoreKit override it
+        if hasBetaAccess {
+            isSubscribed = true
+            return
+        }
         var hasActive = false
         for await result in Transaction.currentEntitlements {
             if case .verified(let transaction) = result,

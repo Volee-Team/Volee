@@ -180,7 +180,7 @@ struct PaywallView: View {
         }
         .alert("Payment Sent?", isPresented: $showConfirm) {
             Button("Yes, let me in") {
-                subscriptionManager.isSubscribed = true
+                subscriptionManager.grantBetaAccess()
             }
             Button("Cancel", role: .cancel) { }
         } message: {

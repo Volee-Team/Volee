@@ -125,8 +125,14 @@ struct PaywallView: View {
                         Group {
                             if subscriptionManager.isPurchasing {
                                 ProgressView().tint(.white)
+                            } else if subscriptionManager.product == nil {
+                                HStack(spacing: 8) {
+                                    ProgressView().tint(.white).scaleEffect(0.8)
+                                    Text("Loading…")
+                                        .font(.system(size: 17, weight: .bold))
+                                }
                             } else {
-                                Text("Start Playing — $29.99/mo")
+                                Text("Start Playing — \(subscriptionManager.product?.displayPrice ?? "$29.99")/mo")
                                     .font(.system(size: 17, weight: .bold))
                             }
                         }
@@ -137,7 +143,7 @@ struct PaywallView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .shadow(color: Theme.headerBg.opacity(0.4), radius: 10, y: 4)
                     }
-                    .disabled(subscriptionManager.isPurchasing || subscriptionManager.isRestoring)
+                    .disabled(subscriptionManager.isPurchasing || subscriptionManager.isRestoring || subscriptionManager.product == nil)
                     .padding(.horizontal, 22)
                     .padding(.bottom, 14)
 

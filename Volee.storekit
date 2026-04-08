@@ -1,0 +1,60 @@
+{
+  "identifier" : "VoleeSKConfig",
+  "nonRenewingSubscriptions" : [],
+  "products" : [],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Load Products"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Purchase"
+      },
+      {
+        "current" : null,
+        "enabled" : false,
+        "name" : "Verification"
+      }
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "volee-pro-group",
+      "localizations" : [],
+      "name" : "Volee Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "displayPrice" : "29.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "id" : "com.volee.pro.monthly",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Full access to Volee — challenge players, climb the ladder, and connect with the tennis community.",
+              "displayName" : "Volee Pro",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.volee.pro.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Volee Pro Monthly",
+          "subscriptionGroupID" : "volee-pro-group",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 2,
+    "minor" : 0
+  }
+}

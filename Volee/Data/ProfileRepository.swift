@@ -62,12 +62,14 @@ struct ProfileRepository {
     }
 
     func upsertMyProfile(userId: UUID, displayName: String, sport: String, bio: String?, avatarUrl: String? = nil, tier: Int = 1, vRating: Int = 100, utr: Double? = nil, ageRange: String? = nil, city: String? = nil) async throws {
+        // Always compute tier from V-Rating so it stays consistent
+        let computedTier = ProfileRepository.tierFromRating(vRating)
         let payload = ProfileUpsert(
             id: userId.uuidString,
             display_name: displayName,
             sport: sport.lowercased(),
             rating: vRating,
-            tier: tier,
+            tier: computedTier,
             bio: bio,
             avatar_url: avatarUrl,
             utr: utr,
@@ -89,5 +91,41 @@ struct ProfileRepository {
             .limit(20)
             .execute()
             .value
+    }
+
+    // MARK: - Tier
+
+    /// Update only the tier field for a user (called after match confirmation).
+    func updateTier(userId: UUID, tier: Int) async throws {
+        try await supabase
+            .from("profiles")
+            .update(["tier": tier])
+            .eq("id", value: userId.uuidString)
+            .execute()
+    }
+
+    /// Compute tier (1–6) from a V-Rating.
+    /// Thresholds: 1=100–199, 2=200–299, 3=300–399, 4=400–499, 5=500–599, 6=600+
+    static func tierFromRating(_ rating: Int) -> Int {
+        switch rating {
+        case ..<200: return 1
+        case 200..<300: return 2
+        case 300..<400: return 3
+        case 400..<500: return 4
+        case 500..<600: return 5
+        default: return 6
+        }
+    }
+
+    /// Human-readable tier name matching LadderView's TierMeta.
+    static func tierName(for tier: Int) -> String {
+        switch tier {
+        case 6: return "Legend"
+        case 5: return "Champion"
+        case 4: return "Elite"
+        case 3: return "Competitor"
+        case 2: return "Contender"
+        default: return "Challenger"
+        }
     }
 }

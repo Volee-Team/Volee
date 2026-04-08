@@ -57,8 +57,8 @@ struct OpenChallengeRepository {
     }
 
     /// Fetch open challenges posted by others near the given location.
+    /// Filters by the challenge's own `radius_miles` AND the caller's requested radius.
     func fetchNearbyOpenChallenges(lat: Double, lng: Double, radiusMiles: Double = 25) async throws -> [OpenChallenge] {
-        // Simple query — filter by radius in app layer until we have an RPC
         let all: [OpenChallenge] = try await supabase
             .from("open_challenges")
             .select()
@@ -66,7 +66,31 @@ struct OpenChallengeRepository {
             .order("created_at", ascending: false)
             .execute()
             .value
-        return all
+
+        // Filter to challenges whose location is within both:
+        //  1. The viewer's requested radius (radiusMiles)
+        //  2. The challenge poster's own radius_miles setting
+        return all.filter { challenge in
+            guard let cLat = challenge.location_lat, let cLng = challenge.location_lng else {
+                // No location attached — show it (city-wide challenges)
+                return true
+            }
+            let dist = haversineDistanceMiles(lat1: lat, lng1: lng, lat2: cLat, lng2: cLng)
+            return dist <= min(radiusMiles, challenge.radius_miles)
+        }
+    }
+
+    // MARK: - Haversine
+
+    private func haversineDistanceMiles(lat1: Double, lng1: Double, lat2: Double, lng2: Double) -> Double {
+        let R = 3958.8 // Earth radius in miles
+        let dLat = (lat2 - lat1) * .pi / 180
+        let dLng = (lng2 - lng1) * .pi / 180
+        let a = sin(dLat / 2) * sin(dLat / 2)
+            + cos(lat1 * .pi / 180) * cos(lat2 * .pi / 180)
+            * sin(dLng / 2) * sin(dLng / 2)
+        let c = 2 * atan2(sqrt(a), sqrt(1 - a))
+        return R * c
     }
 
     /// Fetch open challenges posted by a specific user.

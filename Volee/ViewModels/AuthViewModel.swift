@@ -18,6 +18,9 @@ final class AuthViewModel: ObservableObject {
 
     func loadSession() async {
         session = try? await supabase.auth.session
+        if let uid = userId {
+            InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
+        }
     }
 
     func signUp() async {
@@ -29,6 +32,9 @@ final class AuthViewModel: ObservableObject {
 
             session = try? await supabase.auth.session
             errorMessage = nil
+            if let uid = userId {
+                InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
+            }
             print("Signed up. Session:", session as Any)
         } catch {
             errorMessage = error.localizedDescription
@@ -44,6 +50,9 @@ final class AuthViewModel: ObservableObject {
 
             session = try? await supabase.auth.session
             errorMessage = nil
+            if let uid = userId {
+                InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
+            }
             print("Signed in. Session:", session as Any)
         } catch {
             errorMessage = error.localizedDescription

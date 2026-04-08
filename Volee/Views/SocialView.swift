@@ -205,10 +205,7 @@ struct SocialView: View {
                             .padding(.vertical, 24)
                         } else if locationManager.authorizationStatus == .denied ||
                                   locationManager.authorizationStatus == .restricted {
-                            EmptyStateView(
-                                icon: "location.slash",
-                                message: "Enable location access to find nearby players"
-                            )
+                            LocationPermissionDeniedView()
                         } else if locationManager.authorizationStatus == .notDetermined {
                             VStack(spacing: 12) {
                                 EmptyStateView(

@@ -130,6 +130,14 @@ struct ChallengesView: View {
             }
         }
         .task { await loadChallenges() }
+        .task {
+            // Background poll — picks up new incoming challenges every 20s
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                guard !Task.isCancelled else { break }
+                await loadChallenges()
+            }
+        }
         .sheet(item: $respondTarget) { challenge in
             RespondToChallengeSheet(
                 challenge: challenge,

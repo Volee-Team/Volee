@@ -63,6 +63,16 @@ struct ConversationListView: View {
         .navigationTitle("Messages")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadConversations() }
+        .task {
+            // Poll for new messages every 10s so unread counts stay current
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled else { break }
+                if let convos = try? await messageRepo.fetchConversationList(userId: myUserId) {
+                    conversations = convos
+                }
+            }
+        }
     }
 
     private func loadConversations() async {

@@ -9,6 +9,7 @@ import SwiftUI
 
 struct HomeView: View {
     @ObservedObject var auth: AuthViewModel
+    @EnvironmentObject private var notificationManager: InAppNotificationManager
 
     @State private var profile: Profile?
     @State private var matches: [Match] = []
@@ -256,6 +257,14 @@ struct HomeView: View {
                 }
             }
             .task { await loadData() }
+            .task {
+                // Poll for new challenges/scores every 20 seconds while view is active
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(20))
+                    guard !Task.isCancelled else { break }
+                    await silentRefresh()
+                }
+            }
             .sheet(item: $respondTarget) { challenge in
                 RespondToChallengeSheet(
                     challenge: challenge,
@@ -536,7 +545,31 @@ struct HomeView: View {
         } catch { loadError = error.localizedDescription }
     }
 
+    /// Refresh data silently (no loading spinner) — used by the background poll.
+    private func silentRefresh() async {
+        let previousChallengeIds = Set(challenges.map { $0.id })
+        let previousScorePendingIds = Set(challenges.filter { $0.isScorePending }.map { $0.id })
+        await loadData(showSpinner: false)
+        // Fire in-app notifications for genuinely new events
+        guard let uid = auth.userId else { return }
+        let newPending = challenges.filter { $0.isPending && $0.to_user == uid && !previousChallengeIds.contains($0.id) }
+        for ch in newPending {
+            let name = challengeProfiles[ch.from_user] ?? "Someone"
+            notificationManager.notifyNewChallenge(from: name)
+        }
+        let newScorePending = challenges.filter { $0.isScorePending && $0.proposed_by != uid && !previousScorePendingIds.contains($0.id) }
+        for ch in newScorePending {
+            let name = challengeProfiles[ch.from_user == uid ? (ch.to_user ?? ch.from_user) : ch.from_user] ?? "Your opponent"
+            notificationManager.notifyScoreToConfirm(from: name)
+        }
+    }
+
     private func loadData() async {
+        await loadData(showSpinner: true)
+    }
+
+    private func loadData(showSpinner: Bool) async {
+        if showSpinner { loading = true }
         guard let uid = auth.userId else { loading = false; return }
         do {
             async let profileTask   = profileRepo.fetchMyProfile(userId: uid)
@@ -788,6 +821,8 @@ struct ScoreConfirmationSheet: View {
         isConfirming = true
         defer { isConfirming = false }
         do {
+            let profileRepo = ProfileRepository()
+
             // Run the RPC to record the result and update ratings
             try await matchRepo.reportResult(
                 challengeId: challenge.id,
@@ -795,6 +830,21 @@ struct ScoreConfirmationSheet: View {
                 score: score
             )
             notificationManager.notifyScoreConfirmed(score: score)
+
+            // After RPC completes, check if our rating/tier changed and notify
+            if let uid = myUserId,
+               let updatedProfile = try? await profileRepo.fetchMyProfile(userId: uid) {
+                // Update tier based on new rating
+                let computedTier = ProfileRepository.tierFromRating(updatedProfile.rating)
+                if computedTier != (updatedProfile.tier ?? 1) {
+                    try? await profileRepo.updateTier(userId: uid, tier: computedTier)
+                    let tierName = ProfileRepository.tierName(for: computedTier)
+                    if computedTier > (updatedProfile.tier ?? 1) {
+                        notificationManager.notifyTierPromotion(newTierName: tierName)
+                    }
+                }
+            }
+
             onDone()
             dismiss()
         } catch {
@@ -807,6 +857,7 @@ struct ScoreConfirmationSheet: View {
         defer { isDisputing = false }
         do {
             try await challengeRepo.disputeScore(challengeId: challenge.id)
+            notificationManager.notifyScoreDisputed()
             onDone()
             dismiss()
         } catch {

@@ -21,10 +21,13 @@ struct SettingsView: View {
     @State private var showFeedback = false
     @State private var feedbackText = ""
     @State private var feedbackSubmitted = false
+    @State private var feedbackSubmitting = false
+    @State private var feedbackError: String?
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @State private var showNotificationDeniedAlert = false
 
     private let repo = ProfileRepository()
+    private let feedbackRepo = FeedbackRepository()
 
     var body: some View {
         ScrollView {
@@ -319,21 +322,33 @@ struct SettingsView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
 
-                    Button {
-                        guard !feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                        // In production, send to backend. For now, mark as submitted.
-                        withAnimation { feedbackSubmitted = true }
-                        feedbackText = ""
-                    } label: {
-                        Text("Submit Feedback")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Theme.purple.opacity(0.4) : Theme.purple)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    if let err = feedbackError {
+                        Text(err)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
                     }
-                    .disabled(feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    Button {
+                        Task { await submitFeedback() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if feedbackSubmitting {
+                                ProgressView().tint(.white).scaleEffect(0.8)
+                            }
+                            Text(feedbackSubmitting ? "Sending…" : "Submit Feedback")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(
+                            (feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting)
+                                ? Theme.purple.opacity(0.4) : Theme.purple
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .disabled(feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting)
 
                     Text("Focus areas: match flow, challenge acceptance, ladder display, onboarding, any crashes or bugs.")
                         .font(.system(size: 11))
@@ -386,6 +401,22 @@ struct SettingsView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.text)
         }
+    }
+
+    private func submitFeedback() async {
+        let text = feedbackText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let uid = auth.userId else { return }
+        feedbackSubmitting = true
+        feedbackError = nil
+        do {
+            try await feedbackRepo.submit(userId: uid, message: text)
+            feedbackText = ""
+            withAnimation { feedbackSubmitted = true }
+        } catch {
+            feedbackError = "Couldn't send feedback. Please try again."
+            print("Feedback error: \(error)")
+        }
+        feedbackSubmitting = false
     }
 
     private func loadProfile() async {

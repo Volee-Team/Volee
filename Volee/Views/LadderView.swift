@@ -7,19 +7,6 @@
 
 import SwiftUI
 
-// MARK: - Ladder Scope
-
-private enum LadderScope: String, CaseIterable {
-    case tiers = "Tiers"
-    case city  = "City"
-
-    var icon: String {
-        switch self {
-        case .tiers: return "square.grid.2x2.fill"
-        case .city:  return "building.2.fill"
-        }
-    }
-}
 
 // MARK: - Tier Metadata
 
@@ -68,7 +55,10 @@ struct LadderView: View {
     @State private var isLoading = false
     @State private var loadError: String?
     @State private var challengeTarget: NearbyPlayer?
-    @State private var scope: LadderScope = .tiers
+
+    // City browsing — nil = my home city
+    @State private var browseCity: String? = nil
+    @State private var showCityPicker = false
 
     // Search
     @State private var searchQuery = ""
@@ -109,23 +99,43 @@ struct LadderView: View {
         return players.first { $0.id == uid }
     }
 
+    private var myCity: String { myProfile?.city ?? "" }
+
+    /// The city currently being displayed (home city or browsed city)
+    private var activeCity: String { browseCity ?? myCity }
+
+    /// Is the user browsing a city other than their home city?
+    private var isBrowsingOtherCity: Bool {
+        guard let browse = browseCity, !browse.isEmpty, !myCity.isEmpty else { return false }
+        return browse.lowercased() != myCity.lowercased()
+    }
+
+    /// Players in the active city, sorted by V-rating, capped at 100
+    private var ladderPlayers: [Profile] {
+        guard !activeCity.isEmpty else { return [] }
+        let cityFiltered = players.filter { ($0.city ?? "").lowercased() == activeCity.lowercased() }
+        let sorted = cityFiltered.sorted { $0.rating > $1.rating }
+        // Center the view around my rating if browsing home city
+        if !isBrowsingOtherCity, let me = myProfile {
+            let myIdx = sorted.firstIndex(where: { $0.id == me.id }) ?? 0
+            let start = max(0, myIdx - 50)
+            let end = min(sorted.count, start + 100)
+            return Array(sorted[start..<end])
+        }
+        return Array(sorted.prefix(100))
+    }
+
     private var myRankInCity: Int? {
         guard let uid = userId else { return nil }
-        return (cityPlayers.firstIndex(where: { $0.id == uid }).map { $0 + 1 })
+        let cityAll = players
+            .filter { ($0.city ?? "").lowercased() == myCity.lowercased() }
+            .sorted { $0.rating > $1.rating }
+        return cityAll.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
     }
 
-    private var cityPlayers: [Profile] {
-        guard let myCity = myProfile?.city, !myCity.isEmpty else { return [] }
-        return players.filter { ($0.city ?? "").lowercased() == myCity.lowercased() }
-    }
-
-    /// Groups all players by tier, sorted highest tier first.
-    private var tierGroups: [(tier: Int, players: [Profile])] {
-        let grouped = Dictionary(grouping: players) { $0.tier ?? 1 }
-        return (1...6).reversed().compactMap { tier -> (tier: Int, players: [Profile])? in
-            guard let ps = grouped[tier], !ps.isEmpty else { return nil }
-            return (tier: tier, players: ps.sorted { $0.rating > $1.rating })
-        }
+    private var allCities: [String] {
+        let cities = players.compactMap { $0.city }.filter { !$0.isEmpty }
+        return Array(Set(cities)).sorted()
     }
 
     // MARK: - Body
@@ -134,11 +144,11 @@ struct LadderView: View {
         NavigationStack {
             VStack(spacing: 0) {
 
-                // Scope picker
-                scopePicker
+                // City selector bar
+                cityBar
                     .padding(.horizontal, 18)
                     .padding(.top, 12)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 8)
 
                 // Search bar
                 LadderSearchBar(query: $searchQuery, onClear: {
@@ -158,10 +168,7 @@ struct LadderView: View {
                     } else if isSearching && !searchQuery.isEmpty {
                         ladderSearchResults
                     } else {
-                        switch scope {
-                        case .tiers: tiersContent
-                        case .city:  cityContent
-                        }
+                        ladderContent
                     }
                 }
             }
@@ -179,172 +186,139 @@ struct LadderView: View {
                 SendChallengeView(player: player, myUserId: uid) { }
             }
         }
+        .confirmationDialog("Browse a City", isPresented: $showCityPicker, titleVisibility: .visible) {
+            if !myCity.isEmpty {
+                Button("My city — \(myCity)") { browseCity = nil }
+            }
+            ForEach(allCities.filter { $0.lowercased() != myCity.lowercased() }, id: \.self) { city in
+                Button(city) { browseCity = city }
+            }
+            Button("Cancel", role: .cancel) { }
+        }
     }
 
-    // MARK: - Scope Picker
+    // MARK: - City Bar
 
-    private var scopePicker: some View {
-        HStack(spacing: 0) {
-            ForEach(LadderScope.allCases, id: \.self) { s in
-                Button {
-                    withAnimation(.spring(duration: 0.25)) { scope = s }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: s.icon)
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(s.rawValue)
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                    .foregroundStyle(scope == s ? .white : Theme.sub)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(scope == s ? Theme.purple : Color.clear)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+    private var cityBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "mappin.circle.fill")
+                .font(.system(size: 15))
+                .foregroundStyle(isBrowsingOtherCity ? Theme.gold : Theme.purple)
+
+            Text(activeCity.isEmpty ? "No city set" : activeCity)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.text)
+
+            if isBrowsingOtherCity {
+                Text("Unranked matches")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.gold)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Theme.gold.opacity(0.12))
+                    .clipShape(Capsule())
+            }
+
+            Spacer()
+
+            Button {
+                showCityPicker = true
+            } label: {
+                HStack(spacing: 4) {
+                    Text(isBrowsingOtherCity ? "Change" : "Browse cities")
+                        .font(.system(size: 13, weight: .medium))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                .buttonStyle(.plain)
+                .foregroundStyle(Theme.purple)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Theme.purple.opacity(0.10))
+                .clipShape(Capsule())
             }
         }
-        .padding(4)
+        .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 13))
-        .overlay(
-            RoundedRectangle(cornerRadius: 13)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
-        )
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(
+            isBrowsingOtherCity ? Theme.gold.opacity(0.4) : Theme.gold.opacity(0.2), lineWidth: 1))
     }
 
-    // MARK: - Tiers Content
+    // MARK: - Ladder Content
 
     @ViewBuilder
-    private var tiersContent: some View {
-        let myTier = myProfile?.tier ?? 0
-        let myGroup = tierGroups.first { $0.tier == myTier }
-
-        if myGroup == nil && myProfile == nil {
-            emptyState(icon: "square.grid.2x2", message: "No ranking data yet")
-        } else if let group = myGroup {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-
-                    // Tier identity header
-                    HStack(spacing: 14) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(.white.opacity(0.2))
-                                .frame(width: 48, height: 48)
-                            Image(systemName: TierMeta.icon(for: group.tier))
-                                .font(.system(size: 22, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("YOUR TIER")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.75))
-                                .tracking(1.2)
-                            Text("Tier \(group.tier) · \(TierMeta.name(for: group.tier))")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text("\(group.players.count)")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(.white)
-                            Text("players")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.7))
-                        }
-                    }
-                    .padding(16)
-                    .background(
-                        LinearGradient(
-                            colors: [TierMeta.color(for: group.tier), TierMeta.color(for: group.tier).opacity(0.8)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .shadow(color: TierMeta.color(for: group.tier).opacity(0.35), radius: 8, y: 4)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 12)
-
-                    // Eligibility note
-                    if let me = myProfile {
-                        TierEligibilityNote(profile: me)
-                            .padding(.horizontal, 18)
-                    }
-
-                    // Players in this tier only
-                    TierSection(
-                        tier: group.tier,
-                        players: group.players,
-                        userId: userId,
-                        myProfile: myProfile,
-                        showHeader: false
-                    ) { player in
-                        challengeTarget = makeNearbyPlayer(player)
-                    }
-                    .padding(.horizontal, 18)
-
-                    Spacer(minLength: 24)
-                }
-            }
-            .refreshable { await loadPlayers() }
-        } else {
-            emptyState(icon: "square.grid.2x2", message: "No players in your tier yet")
-        }
-    }
-
-    // MARK: - City Content
-
-    @ViewBuilder
-    private var cityContent: some View {
-        let myCity = myProfile?.city ?? ""
-        if myCity.isEmpty {
-            VStack(spacing: 14) {
-                Image(systemName: "building.2")
-                    .font(.system(size: 40))
-                    .foregroundStyle(Theme.sub.opacity(0.35))
+    private var ladderContent: some View {
+        if activeCity.isEmpty {
+            VStack(spacing: 16) {
+                Image(systemName: "mappin.slash")
+                    .font(.system(size: 44))
+                    .foregroundStyle(Theme.sub.opacity(0.4))
                 Text("No city set")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("Add your city in your profile\nto see local rankings.")
+                Text("Add your city in your profile\nto see your local ladder.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.sub)
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if cityPlayers.isEmpty {
-            emptyState(icon: "building.2", message: "No players in \(myCity) yet\nBe the first!")
+        } else if ladderPlayers.isEmpty {
+            emptyState(icon: "person.3", message: "No players in \(activeCity) yet\nBe the first!")
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
 
-                    // City header
+                    // Season banner
                     HStack(spacing: 10) {
-                        Image(systemName: "mappin.circle.fill")
-                            .font(.system(size: 18))
-                            .foregroundStyle(Theme.gold)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(myCity)
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(Theme.text)
-                            Text("\(cityPlayers.count) ranked \(cityPlayers.count == 1 ? "player" : "players")")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.sub)
-                        }
+                        Image(systemName: "calendar.badge.clock")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.purple)
+                        Text("Season \(currentSeasonNumber)")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.purple)
+                        Spacer()
+                        Text("\(daysUntilReset) days left")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Theme.sub)
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Theme.purple.opacity(0.09))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
                     .padding(.horizontal, 18)
-                    .padding(.top, 12)
+                    .padding(.top, 10)
 
-                    // My rank pinned
-                    if let me = myProfile, let rank = myRankInCity {
-                        MyRankCard(profile: me, rank: rank, total: cityPlayers.count, accentColor: Theme.gold)
-                            .padding(.horizontal, 18)
+                    // Unranked notice when browsing another city
+                    if isBrowsingOtherCity {
+                        HStack(spacing: 8) {
+                            Image(systemName: "info.circle.fill")
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.gold)
+                            Text("Challenges here won't affect your home city ranking — perfect for planning a travel match.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.text.opacity(0.80))
+                        }
+                        .padding(12)
+                        .background(Theme.gold.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10)
+                            .stroke(Theme.gold.opacity(0.3), lineWidth: 1))
+                        .padding(.horizontal, 18)
+                    }
+
+                    // My rank card (only for home city)
+                    if !isBrowsingOtherCity, let me = myProfile, let rank = myRankInCity {
+                        MyRankCard(
+                            profile: me,
+                            rank: rank,
+                            total: players.filter { ($0.city ?? "").lowercased() == myCity.lowercased() }.count,
+                            accentColor: Theme.purple
+                        )
+                        .padding(.horizontal, 18)
                     }
 
                     // Player list
-                    rankList(cityPlayers, scope: cityPlayers)
+                    rankListNew(ladderPlayers)
                         .padding(.horizontal, 18)
 
                     Spacer(minLength: 24)
@@ -354,13 +328,17 @@ struct LadderView: View {
         }
     }
 
-    // MARK: - Shared Player List (City)
+    // MARK: - Shared Player List
 
     @ViewBuilder
-    private func rankList(_ list: [Profile], scope: [Profile]) -> some View {
+    private func rankListNew(_ list: [Profile]) -> some View {
+        // Rank = position in the full city-sorted list (not just the 100-slice)
+        let cityAll = players
+            .filter { ($0.city ?? "").lowercased() == activeCity.lowercased() }
+            .sorted { $0.rating > $1.rating }
         VStack(spacing: 8) {
             ForEach(list) { player in
-                let rank = (scope.firstIndex(where: { $0.id == player.id }) ?? 0) + 1
+                let rank = (cityAll.firstIndex(where: { $0.id == player.id }) ?? 0) + 1
                 let eligible = canChallenge(player: player)
                 NavigationLink(value: player.id) {
                     LadderRow(
@@ -407,18 +385,11 @@ struct LadderView: View {
 
     // MARK: - Challenge Eligibility
 
+    /// Any player on the ladder can be challenged.
+    /// Cross-city matches will be flagged as unranked in SendChallengeView.
     private func canChallenge(player: Profile) -> Bool {
-        guard let me = myProfile, player.id != userId else { return false }
-        return challengeEligible(myTier: me.tier ?? 1, myRating: me.rating, theirTier: player.tier ?? 1)
-    }
-
-    private func challengeEligible(myTier: Int, myRating: Int, theirTier: Int) -> Bool {
-        if myTier == theirTier { return true }
-        let myTierMin = (myTier - 1) * 100 + 100
-        let myTierMax = myTierMin + 99
-        if theirTier == myTier + 1 && myRating >= myTierMax - 14 { return true }
-        if theirTier == myTier - 1 && myRating <= myTierMin + 14 { return true }
-        return false
+        guard myProfile != nil, player.id != userId else { return false }
+        return true
     }
 
     // MARK: - Search Results

@@ -10,23 +10,26 @@ import Foundation
 // MARK: - Match Format
 
 enum MatchFormat: String, CaseIterable, Codable {
-    case bestOf3   = "best_of_3"
-    case proSet    = "pro_set"
-    case fast4     = "fast4"
+    case bestOf3     = "best_of_3"
+    case proSet      = "pro_set"
+    case fast4       = "fast4"
+    case unstructured = "unstructured"
 
     var displayName: String {
         switch self {
-        case .bestOf3: return "Best of 3 Sets"
-        case .proSet:  return "Pro Set"
-        case .fast4:   return "Fast4"
+        case .bestOf3:      return "Best of 3 Sets"
+        case .proSet:       return "Pro Set"
+        case .fast4:        return "Fast4"
+        case .unstructured: return "Casual / Unstructured"
         }
     }
 
     var shortName: String {
         switch self {
-        case .bestOf3: return "Best of 3"
-        case .proSet:  return "Pro Set"
-        case .fast4:   return "Fast4"
+        case .bestOf3:      return "Best of 3"
+        case .proSet:       return "Pro Set"
+        case .fast4:        return "Fast4"
+        case .unstructured: return "Casual"
         }
     }
 
@@ -35,25 +38,29 @@ enum MatchFormat: String, CaseIterable, Codable {
         case .bestOf3:
             return "Standard match — first to win 2 sets wins. Most clubs reserve 90 min courts, perfect for a full match."
         case .proSet:
-            return "One set played to 8 games (or 10 if time allows). Great when time is limited — no tiebreak needed."
+            return "One set to 8 games. No tiebreak — must win by 2. Used worldwide when court time is limited."
         case .fast4:
-            return "Best of 3 sets, each set to just 4 games instead of 6. Popular in Junior and Orange Ball play. Takes under an hour."
+            return "Best of 3 sets, each set to 4 games instead of 6. Common in Junior and Orange Ball play."
+        case .unstructured:
+            return "Play however you like — rally, drill, hit sets, or a full match. No set format or scoring rules."
         }
     }
 
     var estimatedTime: String {
         switch self {
-        case .bestOf3: return "~90 min"
-        case .proSet:  return "~45–60 min"
-        case .fast4:   return "<1 hour"
+        case .bestOf3:      return "~90 min"
+        case .proSet:       return "~45–60 min"
+        case .fast4:        return "~45 min"
+        case .unstructured: return "Any length"
         }
     }
 
     var icon: String {
         switch self {
-        case .bestOf3: return "sportscourt"
-        case .proSet:  return "clock"
-        case .fast4:   return "bolt"
+        case .bestOf3:      return "sportscourt"
+        case .proSet:       return "clock"
+        case .fast4:        return "bolt"
+        case .unstructured: return "figure.tennis"
         }
     }
 }

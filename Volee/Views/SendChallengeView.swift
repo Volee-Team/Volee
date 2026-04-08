@@ -26,6 +26,7 @@ struct SendChallengeView: View {
 
     // Match format
     @State private var matchFormat: MatchFormat = .bestOf3
+    @State private var formatInfoTarget: MatchFormat? = nil
 
     // Challenge extras
     @State private var guestFee = ""
@@ -182,26 +183,42 @@ struct SendChallengeView: View {
                                 .foregroundStyle(matchFormat == format ? .white : Theme.purple)
                                 .frame(width: 28)
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 8) {
-                                    Text(format.displayName)
-                                        .font(.system(size: 15, weight: .semibold))
-                                    Text(format.estimatedTime)
-                                        .font(.system(size: 12, weight: .medium))
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(matchFormat == format ? .white.opacity(0.2) : Theme.bg)
-                                        .clipShape(Capsule())
-                                }
-                                .foregroundStyle(matchFormat == format ? .white : Theme.text)
+                            HStack(spacing: 8) {
+                                Text(format.displayName)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(matchFormat == format ? .white : Theme.text)
 
-                                Text(format.detail)
-                                    .font(.system(size: 12))
+                                Text(format.estimatedTime)
+                                    .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(matchFormat == format ? .white.opacity(0.8) : Theme.sub)
-                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(matchFormat == format ? .white.opacity(0.2) : Theme.bg)
+                                    .clipShape(Capsule())
                             }
 
                             Spacer()
+
+                            // Info button
+                            Button {
+                                formatInfoTarget = format
+                            } label: {
+                                Image(systemName: "info.circle")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(matchFormat == format ? .white.opacity(0.8) : Theme.sub)
+                            }
+                            .buttonStyle(.plain)
+                            .popover(isPresented: Binding(
+                                get: { formatInfoTarget == format },
+                                set: { if !$0 { formatInfoTarget = nil } }
+                            )) {
+                                Text(format.detail)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Theme.text)
+                                    .padding(16)
+                                    .frame(maxWidth: 260)
+                                    .presentationCompactAdaptation(.popover)
+                            }
 
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(.white)

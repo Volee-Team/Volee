@@ -2,203 +2,229 @@
 //  PaywallView.swift
 //  Volee
 //
+//  Beta access screen — users pay Tara directly via Venmo/Zelle.
+//
 
 import SwiftUI
-import StoreKit
 
 struct PaywallView: View {
     @EnvironmentObject var subscriptionManager: SubscriptionManager
     @ObservedObject var auth: AuthViewModel
 
-    #if DEBUG
-    @State private var logoTapCount = 0
-    #endif
+    // ── Update these with Tara's real handles ──
+    private let venmoHandle = "@Tara-Volee"       // ← change this
+    private let zelleContact = "tara@volee.app"   // ← change this (phone or email)
+    // ───────────────────────────────────────────
 
-    private let perks: [(icon: String, title: String, detail: String)] = [
-        ("bolt.fill",           "Challenge & Be Challenged",   "Send and receive match challenges with players in your area."),
-        ("list.number",         "Full Ladder Access",          "Compete in your tier, earn V-Rating, and climb the rankings."),
-        ("person.2.fill",       "Find Players Nearby",         "See who's playing in your city and connect instantly."),
-        ("calendar.badge.plus", "Open Challenges",             "Post open challenges for anyone nearby to pick up."),
-        ("chart.line.uptrend.xyaxis", "Live V-Rating",        "Your score updates after every match. Watch yourself improve."),
+    @State private var showConfirm = false
+    @State private var copiedVenmo = false
+    @State private var copiedZelle = false
+
+    private let perks: [(icon: String, text: String)] = [
+        ("bolt.fill",                  "Challenge players in your city"),
+        ("list.number",                "Climb the V-Rating ladder"),
+        ("megaphone.fill",             "Post & accept open challenges"),
+        ("chart.line.uptrend.xyaxis", "Track your wins and ranking"),
+        ("bubble.left.fill",           "Message opponents directly"),
     ]
 
     var body: some View {
         ZStack {
-            // Background
-            LinearGradient(
-                colors: [Theme.headerBg, Theme.bg],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea()
+            LinearGradient(colors: [Theme.headerBg, Theme.bg],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
 
             ScrollView {
                 VStack(spacing: 0) {
+                    Spacer().frame(height: 52)
 
-                    // MARK: Header
-                    VStack(spacing: 12) {
-                        Spacer().frame(height: 56)
-
+                    // Logo + title
+                    VStack(spacing: 10) {
                         Image("VLogo")
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 90, height: 90)
-                            #if DEBUG
-                            .onTapGesture {
-                                logoTapCount += 1
-                                if logoTapCount >= 5 {
-                                    subscriptionManager.isSubscribed = true
-                                }
-                            }
-                            #endif
+                            .frame(width: 80, height: 80)
 
-                        Text("Volee Pro")
-                            .font(.system(size: 34, weight: .bold, design: .serif))
+                        Text("Volee Beta")
+                            .font(.system(size: 32, weight: .bold, design: .serif))
                             .foregroundStyle(.white)
 
-                        Text("Everything you need to compete.")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.85))
+                        Text("Get access during our beta launch.")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.80))
                     }
-                    .padding(.bottom, 32)
-
-                    // MARK: Perks
-                    VStack(spacing: 12) {
-                        ForEach(perks, id: \.title) { perk in
-                            HStack(alignment: .top, spacing: 14) {
-                                Image(systemName: perk.icon)
-                                    .font(.system(size: 18))
-                                    .foregroundStyle(Theme.gold)
-                                    .frame(width: 28)
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(perk.title)
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(Theme.text)
-                                    Text(perk.detail)
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(Theme.text.opacity(0.82))
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Theme.card)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                    }
-                    .padding(.horizontal, 22)
                     .padding(.bottom, 28)
 
-                    // MARK: Price Card
-                    VStack(spacing: 6) {
-                        if let product = subscriptionManager.product {
-                            Text(product.displayPrice)
-                                .font(.system(size: 44, weight: .bold))
-                                .foregroundStyle(Theme.text)
-                            Text("per month")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(Theme.text.opacity(0.7))
-                            Text("Cancel anytime in your Apple subscriptions.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.text.opacity(0.6))
-                                .padding(.top, 2)
-                        } else {
-                            Text("$29.99")
-                                .font(.system(size: 44, weight: .bold))
-                                .foregroundStyle(Theme.text)
-                            Text("per month")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(Theme.text.opacity(0.7))
+                    // Perks
+                    VStack(spacing: 9) {
+                        ForEach(perks, id: \.text) { perk in
+                            HStack(spacing: 12) {
+                                Image(systemName: perk.icon)
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(Theme.gold)
+                                    .frame(width: 24)
+                                Text(perk.text)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(Theme.text)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(Theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
                     .padding(.horizontal, 22)
+                    .padding(.bottom, 24)
+
+                    // Price + payment instructions
+                    VStack(spacing: 20) {
+
+                        // Price
+                        VStack(spacing: 4) {
+                            HStack(alignment: .lastTextBaseline, spacing: 4) {
+                                Text("$29.99")
+                                    .font(.system(size: 42, weight: .bold))
+                                    .foregroundStyle(Theme.text)
+                                Text("/ month")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(Theme.sub)
+                            }
+                            Text("Beta pricing — cancel anytime by messaging Tara")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.sub)
+                        }
+
+                        Divider().opacity(0.4)
+
+                        // Instructions
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("HOW TO GET ACCESS")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Theme.sub)
+                                .tracking(1.2)
+
+                            Text("Send $29.99 to Tara via Venmo or Zelle, then tap \"I've Paid\" below. She'll confirm and you're in.")
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.text.opacity(0.85))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        // Venmo row
+                        paymentRow(
+                            icon: "v.circle.fill",
+                            label: "Venmo",
+                            value: venmoHandle,
+                            copied: $copiedVenmo
+                        ) {
+                            UIPasteboard.general.string = venmoHandle
+                            withAnimation { copiedVenmo = true }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                withAnimation { copiedVenmo = false }
+                            }
+                        }
+
+                        // Zelle row
+                        paymentRow(
+                            icon: "z.circle.fill",
+                            label: "Zelle",
+                            value: zelleContact,
+                            copied: $copiedZelle
+                        ) {
+                            UIPasteboard.general.string = zelleContact
+                            withAnimation { copiedZelle = true }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                                withAnimation { copiedZelle = false }
+                            }
+                        }
+                    }
+                    .padding(20)
                     .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
                     .padding(.horizontal, 22)
                     .padding(.bottom, 20)
 
-                    // MARK: Error
-                    if let err = subscriptionManager.purchaseError {
-                        Text(err)
-                            .font(.system(size: 13))
-                            .foregroundStyle(.red)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 22)
-                            .padding(.bottom, 12)
-                    }
-
-                    // MARK: Subscribe Button
+                    // I've Paid button
                     Button {
-                        Task { await subscriptionManager.purchase() }
+                        showConfirm = true
                     } label: {
-                        Group {
-                            if subscriptionManager.isPurchasing {
-                                ProgressView().tint(.white)
-                            } else {
-                                Text("Start Playing — \(subscriptionManager.product?.displayPrice ?? "$29.99")/mo")
-                                    .font(.system(size: 17, weight: .bold))
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 18)
-                        .foregroundStyle(.white)
-                        .background(Theme.headerBg)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .shadow(color: Theme.headerBg.opacity(0.4), radius: 10, y: 4)
+                        Text("I've Paid — Get Access")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 18)
+                            .background(Theme.headerBg)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            .shadow(color: Theme.headerBg.opacity(0.4), radius: 10, y: 4)
                     }
-                    .disabled(subscriptionManager.isPurchasing || subscriptionManager.isRestoring)
                     .padding(.horizontal, 22)
-                    .padding(.bottom, 14)
+                    .padding(.bottom, 12)
 
-                    // MARK: Restore
-                    Button {
-                        Task { await subscriptionManager.restore() }
-                    } label: {
-                        Group {
-                            if subscriptionManager.isRestoring {
-                                HStack(spacing: 6) {
-                                    ProgressView().scaleEffect(0.8).tint(.white)
-                                    Text("Restoring…")
-                                }
-                            } else {
-                                Text("Restore Purchase")
-                            }
-                        }
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
-                    }
-                    .disabled(subscriptionManager.isPurchasing || subscriptionManager.isRestoring)
-                    .padding(.bottom, 8)
+                    Text("Tara may reach out to verify your payment.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .padding(.bottom, 16)
 
-                    #if DEBUG
-                    Button {
-                        subscriptionManager.isSubscribed = true
-                    } label: {
-                        Text("Skip — Beta Testing")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.5))
-                            .padding(.vertical, 6)
-                            .padding(.horizontal, 14)
-                            .background(.white.opacity(0.08))
-                            .clipShape(Capsule())
-                    }
-                    .padding(.bottom, 4)
-                    #endif
-
-                    // Sign out link
+                    // Sign out
                     Button {
                         Task { await auth.signOut() }
                     } label: {
                         Text("Sign out")
                             .font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.4))
+                            .foregroundStyle(.white.opacity(0.35))
                     }
-                    .padding(.bottom, 40)
+                    .padding(.bottom, 44)
                 }
             }
         }
+        .alert("Payment Sent?", isPresented: $showConfirm) {
+            Button("Yes, let me in") {
+                subscriptionManager.isSubscribed = true
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Make sure you've sent $29.99 to Tara before continuing. Your access may be revoked if payment isn't received.")
+        }
+    }
+
+    private func paymentRow(
+        icon: String,
+        label: String,
+        value: String,
+        copied: Binding<Bool>,
+        onCopy: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 22))
+                .foregroundStyle(Theme.purple)
+                .frame(width: 32)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(0.8)
+                Text(value)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+            }
+
+            Spacer()
+
+            Button(action: onCopy) {
+                Text(copied.wrappedValue ? "Copied!" : "Copy")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(copied.wrappedValue ? Theme.gold : Theme.purple)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(copied.wrappedValue ? Theme.gold.opacity(0.12) : Theme.purple.opacity(0.10))
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(14)
+        .background(Theme.bg)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }

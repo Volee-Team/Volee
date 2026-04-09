@@ -5,6 +5,7 @@
 
 import SwiftUI
 import MapKit
+import CoreLocation
 import Combine
 
 // MARK: - MKLocalSearchCompleter Delegate (standalone NSObject)
@@ -93,6 +94,7 @@ struct CityPickerSheet: View {
 
     @StateObject private var completer = CitySearchCompleter()
     @State private var query = ""
+    @State private var isResolving = false
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -155,11 +157,7 @@ struct CityPickerSheet: View {
                     } else {
                         List(completer.results, id: \.self) { result in
                             Button {
-                                let city = result.subtitle.isEmpty
-                                    ? result.title
-                                    : "\(result.title), \(result.subtitle)"
-                                selected = city
-                                dismiss()
+                                Task { await resolveCompletion(result) }
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(result.title)
@@ -174,6 +172,7 @@ struct CityPickerSheet: View {
                                 .padding(.vertical, 4)
                             }
                             .listRowBackground(Theme.card)
+                            .disabled(isResolving)
                         }
                         .listStyle(.plain)
                         .scrollDismissesKeyboard(.immediately)
@@ -198,5 +197,51 @@ struct CityPickerSheet: View {
             }
             .onAppear { searchFocused = true }
         }
+    }
+
+    // Resolve the search completion → reverse geocode with en-US locale so
+    // the stored city name is always in English regardless of device language.
+    private func resolveCompletion(_ completion: MKLocalSearchCompletion) async {
+        isResolving = true
+        defer { isResolving = false }
+
+        let request = MKLocalSearch.Request(completion: completion)
+        do {
+            let response = try await MKLocalSearch(request: request).start()
+            guard let placemark = response.mapItems.first?.placemark else {
+                // Fallback: use the raw completion text
+                selected = completion.subtitle.isEmpty
+                    ? completion.title
+                    : "\(completion.title), \(completion.subtitle)"
+                dismiss()
+                return
+            }
+
+            // Reverse geocode with English locale to get English city/state names
+            let geocoder = CLGeocoder()
+            let location = CLLocation(
+                latitude: placemark.coordinate.latitude,
+                longitude: placemark.coordinate.longitude
+            )
+            let placemarks = try await geocoder.reverseGeocodeLocation(
+                location,
+                preferredLocale: Locale(identifier: "en-US")
+            )
+            if let p = placemarks.first {
+                let city  = p.locality ?? p.subAdministrativeArea ?? completion.title
+                let state = p.administrativeArea ?? ""
+                selected = state.isEmpty ? city : "\(city), \(state)"
+            } else {
+                selected = completion.subtitle.isEmpty
+                    ? completion.title
+                    : "\(completion.title), \(completion.subtitle)"
+            }
+        } catch {
+            // Network/search failure — fall back to raw text
+            selected = completion.subtitle.isEmpty
+                ? completion.title
+                : "\(completion.title), \(completion.subtitle)"
+        }
+        dismiss()
     }
 }

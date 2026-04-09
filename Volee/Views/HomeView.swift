@@ -19,6 +19,7 @@ struct HomeView: View {
     @State private var openChallenges: [Challenge] = []
     @State private var loading = true
     @State private var loadError: String?
+    @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
 
     // Response sheet
     @State private var respondTarget: Challenge? = nil
@@ -249,7 +250,7 @@ struct HomeView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     if let uid = auth.userId {
                         NavigationLink(value: uid) {
-                            AvatarView(url: profile?.avatar_url, size: 30, name: profile?.display_name)
+                            AvatarView(url: profile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: profile?.display_name)
                                 .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
                         }
                         .buttonStyle(.plain)
@@ -602,6 +603,7 @@ struct HomeView: View {
             }
 
             profile = p
+            if let url = p?.avatar_url { cachedAvatarUrl = url }
             matches = m
             challenges = c
             openChallenges = oc

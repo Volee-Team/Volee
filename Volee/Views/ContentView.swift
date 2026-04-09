@@ -57,6 +57,8 @@ struct ContentView: View {
         .environmentObject(subscriptionManager)
         .task {
             await auth.loadSession()
+            // Refresh subscription first so paywall/onboarding routing is correct on first launch
+            await subscriptionManager.refreshSubscriptionStatus()
             await refreshHasProfile()
         }
         .onChange(of: auth.userId) {

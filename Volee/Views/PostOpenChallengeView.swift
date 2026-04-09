@@ -87,7 +87,7 @@ struct PostOpenChallengeView: View {
                                 Image(systemName: "info.circle.fill")
                                     .font(.system(size: 14))
                                     .foregroundStyle(Theme.sub)
-                                Text("Casual matches don't count toward V-Rating. Great for practice or hitting.")
+                                Text("Practice mode. You still earn Growth XP — your competitive ranking stays put.")
                                     .font(.system(size: 13))
                                     .foregroundStyle(Theme.text.opacity(0.75))
                             }
@@ -478,7 +478,8 @@ struct FormatInfoPopover: View {
                 ("sportscourt", "3 sets, first to 6 games per set (win by 2)"),
                 ("equal.circle", "Tiebreak at 6-6"),
                 ("trophy", "First to win 2 sets wins the match"),
-                ("chart.line.uptrend.xyaxis", "Full V-Rating points on result"),
+                ("chart.line.uptrend.xyaxis", "Full V-Rating points. Decisive 2-0 win earns a bonus."),
+                ("sparkle", "Winner gets Growth XP + Elo gain. Loser gets Growth XP only."),
                 ("clock", "About 90 minutes")
             ]
         case .proSet:
@@ -486,7 +487,8 @@ struct FormatInfoPopover: View {
                 ("sportscourt", "1 set, first to 8 games"),
                 ("xmark.circle", "No tiebreak. Must win by 2"),
                 ("bolt", "Quick but fully competitive"),
-                ("chart.line.uptrend.xyaxis", "Counts toward V-Rating at 80% weight"),
+                ("chart.line.uptrend.xyaxis", "V-Rating at 80% weight (K=26)"),
+                ("sparkle", "Both players earn Growth XP. Loser never loses points."),
                 ("clock", "About 45-60 minutes")
             ]
         case .fast4:
@@ -494,15 +496,17 @@ struct FormatInfoPopover: View {
                 ("sportscourt", "3 sets, each set to 4 games"),
                 ("bolt.circle", "No-ad scoring. Sudden death at deuce"),
                 ("equal.circle", "Tiebreak at 3-3 in each set"),
-                ("chart.line.uptrend.xyaxis", "Counts toward V-Rating at 70% weight"),
+                ("chart.line.uptrend.xyaxis", "V-Rating at 70% weight (K=22)"),
+                ("sparkle", "Close loss still earns +2 V-Rating. Effort counts."),
                 ("clock", "About 45 minutes")
             ]
         case .unstructured:
             return [
                 ("figure.tennis", "No format or score tracking required"),
                 ("hand.wave", "Rally, drill, hit sets, or play casually"),
-                ("xmark.circle", "Does NOT count toward V-Rating"),
-                ("leaf", "Zero pressure. Great for practice"),
+                ("sparkle", "Still earns Growth XP toward your V-Rating floor"),
+                ("chart.line.uptrend.xyaxis", "Competitive V-Rating stays the same"),
+                ("leaf", "Zero pressure. Great for working on your game."),
                 ("clock", "Any length")
             ]
         }
@@ -537,10 +541,10 @@ struct FormatInfoPopover: View {
 
             if !format.isRanked {
                 HStack(spacing: 6) {
-                    Image(systemName: "info.circle.fill")
+                    Image(systemName: "sparkle")
                         .font(.system(size: 12))
-                        .foregroundStyle(Theme.sub)
-                    Text("Casual only. No V-Rating impact.")
+                        .foregroundStyle(Theme.purple)
+                    Text("Earns Growth XP. Competitive V-Rating won't change.")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.sub)
                 }

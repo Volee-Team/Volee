@@ -16,8 +16,6 @@ struct SettingsView: View {
     @AppStorage("notifyNearbyMatches") private var notifyNearbyMatches = false
     @AppStorage("notifyRangeMiles") private var notifyRangeMiles = 10.0
 
-    @State private var profile: Profile?
-    @State private var showEditProfile = false
     @State private var showFeedback = false
     @State private var feedbackText = ""
     @State private var feedbackSubmitted = false
@@ -26,7 +24,6 @@ struct SettingsView: View {
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @State private var showNotificationDeniedAlert = false
 
-    private let repo = ProfileRepository()
     private let feedbackRepo = FeedbackRepository()
 
     var body: some View {
@@ -35,9 +32,6 @@ struct SettingsView: View {
 
                 // MARK: Subscription
                 subscriptionSection
-
-                // MARK: Account Information
-                accountInfoSection
 
                 // MARK: Notifications
                 notificationsSection
@@ -56,19 +50,11 @@ struct SettingsView: View {
         .background(Theme.bg)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await loadProfile(); await checkNotificationStatus() }
+        .task { await checkNotificationStatus() }
         .alert("Notifications Disabled", isPresented: $showNotificationDeniedAlert) {
             Button("OK", role: .cancel) { }
         } message: {
             Text("Enable notifications in iOS Settings → Volee to get match alerts.")
-        }
-        .sheet(isPresented: $showEditProfile, onDismiss: { Task { await loadProfile() } }) {
-            if let p = profile {
-                EditProfileView(auth: auth, currentProfile: p) {
-                    showEditProfile = false
-                    Task { await loadProfile() }
-                }
-            }
         }
     }
 
@@ -116,89 +102,6 @@ struct SettingsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(Theme.purple.opacity(0.2), lineWidth: 1))
-            }
-        }
-        .padding(16)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
-    }
-
-    // MARK: - Account Information Section
-
-    private var accountInfoSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionHeader(icon: "person.crop.circle.fill", title: "Account Information")
-
-            // Profile preview card
-            HStack(spacing: 14) {
-                AvatarView(url: profile?.avatar_url, size: 54, name: profile?.display_name ?? "")
-                    .overlay(Circle().stroke(Theme.purple.opacity(0.2), lineWidth: 2))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(profile?.display_name ?? "—")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-
-                    HStack(spacing: 8) {
-                        if let city = profile?.city, !city.isEmpty {
-                            HStack(spacing: 4) {
-                                Image(systemName: "mappin.circle.fill")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Theme.gold)
-                                Text(city)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(Theme.sub)
-                            }
-                        }
-                        if let tier = profile?.tier {
-                            Text("Tier \(tier)")
-                                .font(.system(size: 11, weight: .semibold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .foregroundStyle(Theme.purple)
-                                .background(Theme.purple.opacity(0.10))
-                                .clipShape(Capsule())
-                        }
-                    }
-
-                    if let utr = profile?.utr {
-                        Text("UTR \(utr, specifier: "%.1f")")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
-                    }
-                }
-
-                Spacer()
-            }
-            .padding(14)
-            .background(Theme.bg)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-            // Info rows
-            if let bio = profile?.bio, !bio.isEmpty {
-                InfoRow(label: "Bio", value: bio)
-            }
-            InfoRow(label: "Email", value: auth.userEmail.isEmpty ? "—" : auth.userEmail)
-
-            // Edit button
-            Button { showEditProfile = true } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text("Edit Profile")
-                        .font(.system(size: 15, weight: .semibold))
-                }
-                .foregroundStyle(Theme.purple)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 13)
-                .background(Theme.purple.opacity(0.10))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Theme.purple.opacity(0.2), lineWidth: 1)
-                )
             }
         }
         .padding(16)
@@ -419,10 +322,6 @@ struct SettingsView: View {
         feedbackSubmitting = false
     }
 
-    private func loadProfile() async {
-        guard let uid = auth.userId else { return }
-        profile = try? await repo.fetchMyProfile(userId: uid)
-    }
 
     private func checkNotificationStatus() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()

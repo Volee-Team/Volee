@@ -88,6 +88,64 @@ struct PlayerProfileView: View {
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(Theme.sub.opacity(0.6))
                             }
+
+                            // My Account buttons
+                            if isMe {
+                                VStack(spacing: 8) {
+                                    // V-Rating + Tier chips
+                                    HStack(spacing: 8) {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: "chart.line.uptrend.xyaxis")
+                                                .font(.system(size: 11, weight: .semibold))
+                                            Text("V\(profile.rating)")
+                                                .font(.system(size: 13, weight: .bold))
+                                        }
+                                        .foregroundStyle(Theme.gold)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Theme.gold.opacity(0.12))
+                                        .clipShape(Capsule())
+
+                                        if let tier = profile.tier {
+                                            Text("Tier \(tier)")
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .foregroundStyle(Theme.purple)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 5)
+                                                .background(Theme.purple.opacity(0.10))
+                                                .clipShape(Capsule())
+                                        }
+                                    }
+
+                                    // Email
+                                    if !auth.userEmail.isEmpty {
+                                        HStack(spacing: 5) {
+                                            Image(systemName: "envelope")
+                                                .font(.system(size: 11))
+                                                .foregroundStyle(Theme.sub)
+                                            Text(auth.userEmail)
+                                                .font(.system(size: 13))
+                                                .foregroundStyle(Theme.sub)
+                                        }
+                                    }
+
+                                    // Edit Profile button
+                                    Button { showEditProfile = true } label: {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "pencil")
+                                                .font(.system(size: 13, weight: .semibold))
+                                            Text("Edit Profile")
+                                                .font(.system(size: 14, weight: .semibold))
+                                        }
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 28)
+                                        .padding(.vertical, 10)
+                                        .background(Theme.purple)
+                                        .clipShape(Capsule())
+                                    }
+                                }
+                                .padding(.top, 4)
+                            }
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)

@@ -68,6 +68,9 @@ struct LadderView: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var isSearching = false
 
+    @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
+    @State private var filterByAgeGroup = false
+
     private let repo = ProfileRepository()
     private var userId: UUID? { auth.userId }
 
@@ -115,7 +118,10 @@ struct LadderView: View {
     /// Players in the active city, sorted by V-rating, capped at 100
     private var ladderPlayers: [Profile] {
         guard !activeCity.isEmpty else { return [] }
-        let cityFiltered = players.filter { ($0.city ?? "").lowercased() == activeCity.lowercased() }
+        var cityFiltered = players.filter { ($0.city ?? "").lowercased() == activeCity.lowercased() }
+        if filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
+            cityFiltered = cityFiltered.filter { $0.age_range == myAge || $0.id == myProfile?.id }
+        }
         let sorted = cityFiltered.sorted { $0.rating > $1.rating }
         // Center the view around my rating if browsing home city
         if !isBrowsingOtherCity, let me = myProfile {
@@ -182,7 +188,7 @@ struct LadderView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showMyProfile = true } label: {
-                        AvatarView(url: myProfile?.avatar_url, size: 30, name: myProfile?.display_name)
+                        AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: myProfile?.display_name)
                             .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
                     }
                     .buttonStyle(.plain)
@@ -193,6 +199,18 @@ struct LadderView: View {
             if let uid = userId {
                 NavigationStack {
                     PlayerProfileView(playerId: uid, auth: auth)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button { showMyProfile = false } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Theme.sub)
+                                        .padding(4)
+                                        .background(Theme.card)
+                                        .clipShape(Circle())
+                                }
+                            }
+                        }
                 }
             }
         }
@@ -287,6 +305,20 @@ struct LadderView: View {
                         text: "T\(tier) \(TierMeta.name(for: tier))",
                         color: tierColor
                     )
+                }
+
+                // Age group filter chip (only if profile has an age range set)
+                if let ageRange = myProfile?.age_range, !ageRange.isEmpty {
+                    Button {
+                        withAnimation(.spring(duration: 0.2)) { filterByAgeGroup.toggle() }
+                    } label: {
+                        LadderInfoChip(
+                            icon: filterByAgeGroup ? "person.2.fill" : "person.2",
+                            text: filterByAgeGroup ? ageRange : "All ages",
+                            color: filterByAgeGroup ? Theme.gold : Theme.sub
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 Spacer()
@@ -455,6 +487,7 @@ struct LadderView: View {
         defer { isLoading = false }
         do {
             players = try await repo.fetchRankedProfiles(sport: sportFilter)
+            if let url = myProfile?.avatar_url { cachedAvatarUrl = url }
             loadError = nil
         } catch {
             loadError = error.localizedDescription

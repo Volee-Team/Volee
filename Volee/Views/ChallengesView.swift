@@ -36,10 +36,17 @@ struct ChallengesView: View {
     // Open challenges sort/filter
     @State private var openSortOption: OpenSortOption = .soonest
     @State private var showOpenFilter = false
+    @State private var showAlertConfig = false
     @State private var openRatingWindow: Int? = nil // nil = any, 50/100/200
 
     // Full profile cache for open challenge posters
     @State private var posterProfiles: [UUID: Profile] = [:]
+
+    @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
+    @AppStorage("challengeAlertsEnabled") private var alertsEnabled = false
+    @AppStorage("challengeAlertMiles") private var alertMiles: Double = 10
+    @AppStorage("challengeAlertRatingWindow") private var alertRatingWindow: Int = 50
+    @State private var knownOpenIds: Set<UUID> = []
 
     enum OpenSortOption: String, CaseIterable {
         case soonest = "Soonest"
@@ -151,7 +158,7 @@ struct ChallengesView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showMyProfile = true } label: {
-                        AvatarView(url: myProfile?.avatar_url, size: 30, name: myProfile?.display_name)
+                        AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: myProfile?.display_name)
                             .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
                     }
                     .buttonStyle(.plain)
@@ -162,6 +169,18 @@ struct ChallengesView: View {
             if let uid = userId {
                 NavigationStack {
                     PlayerProfileView(playerId: uid, auth: auth)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button { showMyProfile = false } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Theme.sub)
+                                        .padding(4)
+                                        .background(Theme.card)
+                                        .clipShape(Circle())
+                                }
+                            }
+                        }
                 }
             }
         }
@@ -377,6 +396,16 @@ struct ChallengesView: View {
         }
     }
 
+    private func shouldAlert(for challenge: Challenge) -> Bool {
+        guard alertsEnabled else { return false }
+        if alertRatingWindow > 0, let myRating = myProfile?.rating {
+            let posterRating = posterProfiles[challenge.from_user]?.rating ?? myRating
+            if abs(posterRating - myRating) > alertRatingWindow { return false }
+        }
+        // Distance filtering would require location access; skipped for now
+        return true
+    }
+
     // MARK: - Open Tab
 
     @ViewBuilder
@@ -492,12 +521,21 @@ struct ChallengesView: View {
                             .foregroundStyle(Theme.sub)
                     }
 
-                    Text("Available Nearby")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
-                        .textCase(.uppercase)
-                        .tracking(1.2)
-                        .padding(.top, 6)
+                    HStack {
+                        Text("Available Nearby")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .textCase(.uppercase)
+                            .tracking(1.2)
+                        Spacer()
+                        // Tiny alert bell
+                        Button { showAlertConfig = true } label: {
+                            Image(systemName: alertsEnabled ? "bell.fill" : "bell")
+                                .font(.system(size: 15))
+                                .foregroundStyle(alertsEnabled ? Theme.purple : Theme.sub)
+                        }
+                    }
+                    .padding(.top, 6)
 
                     if othersOpen.isEmpty {
                         Text("No challenges match your filters")
@@ -535,6 +573,13 @@ struct ChallengesView: View {
         }
         .sheet(isPresented: $showOpenFilter) {
             OpenFilterSheet(ratingWindow: $openRatingWindow)
+        }
+        .sheet(isPresented: $showAlertConfig) {
+            MatchAlertConfigSheet(
+                alertsEnabled: $alertsEnabled,
+                alertMiles: $alertMiles,
+                alertRatingWindow: $alertRatingWindow
+            )
         }
     }
 
@@ -588,6 +633,7 @@ struct ChallengesView: View {
             if myProfile == nil {
                 myProfile = try? await profileRepo.fetchMyProfile(userId: uid)
             }
+            if let url = myProfile?.avatar_url { cachedAvatarUrl = url }
             challenges = try await repo.fetchMyChallenges(userId: uid)
 
             // Also load open challenges
@@ -620,6 +666,24 @@ struct ChallengesView: View {
                     matches[c.id] = match
                 }
             }
+
+            // Fire match alerts for newly appearing open challenges
+            if alertsEnabled {
+                let newOthers = openChallenges.filter { $0.from_user != uid && !knownOpenIds.contains($0.id) }
+                for c in newOthers where shouldAlert(for: c) {
+                    let name = profiles[c.from_user] ?? "Someone"
+                    let format = c.matchFormatEnum?.shortName ?? "tennis"
+                    let loc = c.city ?? c.location_name ?? "nearby"
+                    notificationManager.show(
+                        icon: "bell.fill",
+                        title: "New Match Available",
+                        message: "\(name) posted a \(format) match in \(loc)",
+                        color: Theme.purple
+                    )
+                    break // alert once per refresh cycle
+                }
+            }
+            knownOpenIds = Set(openChallenges.map { $0.id })
 
             loadError = nil
         } catch {
@@ -829,10 +893,6 @@ private struct ChallengeRow: View {
                         .foregroundStyle(Theme.text)
 
                     HStack(spacing: 8) {
-                        Text(challenge.sport.capitalized)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.sub)
-
                         if let format = challenge.matchFormatEnum {
                             Text(format.shortName)
                                 .font(.system(size: 11, weight: .semibold))
@@ -1386,6 +1446,70 @@ private struct OpenFilterSheet: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Filter Challenges")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Match Alert Config Sheet
+
+private struct MatchAlertConfigSheet: View {
+    @Binding var alertsEnabled: Bool
+    @Binding var alertMiles: Double
+    @Binding var alertRatingWindow: Int
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Toggle("Match Alerts", isOn: $alertsEnabled)
+                        .tint(Theme.purple)
+                } footer: {
+                    Text("Get notified when new open challenges match your criteria.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
+
+                if alertsEnabled {
+                    Section("DISTANCE") {
+                        ForEach([(0.0, "Any distance"), (5.0, "Within 5 miles"), (10.0, "Within 10 miles"), (25.0, "Within 25 miles")], id: \.0) { (miles, label) in
+                            Button { alertMiles = miles } label: {
+                                HStack {
+                                    Text(label).foregroundStyle(Theme.text)
+                                    Spacer()
+                                    if alertMiles == miles {
+                                        Image(systemName: "checkmark").foregroundStyle(Theme.purple).font(.system(size: 13, weight: .semibold))
+                                    }
+                                }
+                            }
+                            .listRowBackground(alertMiles == miles ? Theme.purple.opacity(0.06) : nil)
+                        }
+                    }
+
+                    Section("V-RATING RANGE") {
+                        ForEach([(0, "Any rating"), (20, "±20 V-Rating"), (50, "±50 V-Rating"), (100, "±100 V-Rating")], id: \.0) { (window, label) in
+                            Button { alertRatingWindow = window } label: {
+                                HStack {
+                                    Text(label).foregroundStyle(Theme.text)
+                                    Spacer()
+                                    if alertRatingWindow == window {
+                                        Image(systemName: "checkmark").foregroundStyle(Theme.purple).font(.system(size: 13, weight: .semibold))
+                                    }
+                                }
+                            }
+                            .listRowBackground(alertRatingWindow == window ? Theme.purple.opacity(0.06) : nil)
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Match Alerts")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

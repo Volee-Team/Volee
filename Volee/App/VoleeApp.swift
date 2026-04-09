@@ -22,6 +22,7 @@ struct VoleeApp: App {
                 .environment(locationManager)
                 .environmentObject(notificationManager)
                 .environmentObject(seasonManager)
+                .preferredColorScheme(.light)
                 .task { await seasonManager.checkForSeasonReset() }
                 .onChange(of: seasonManager.didJustReset) { _, justReset in
                     if justReset {

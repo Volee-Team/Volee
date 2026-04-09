@@ -66,6 +66,7 @@ struct ConversationView: View {
                 HStack(spacing: 10) {
                     TextField("Message...", text: $newMessage, axis: .vertical)
                         .font(.system(size: 16))
+                        .foregroundStyle(Theme.text)
                         .lineLimit(1...4)
                         .padding(10)
                         .background(Theme.card)

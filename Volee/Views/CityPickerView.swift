@@ -5,7 +5,7 @@
 
 import SwiftUI
 import MapKit
-import CoreLocation
+internal import CoreLocation
 import Combine
 
 // MARK: - MKLocalSearchCompleter Delegate (standalone NSObject)

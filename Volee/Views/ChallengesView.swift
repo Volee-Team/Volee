@@ -17,7 +17,7 @@ struct ChallengesView: View {
     @State private var profiles: [UUID: String] = [:]
     @State private var isLoading = false
     @State private var loadError: String?
-    @State private var selectedTab = 3  // Default to Open tab
+    @State private var selectedTab = 0  // Default to Open tab
 
     // My profile (for avatar in toolbar)
     @State private var myProfile: Profile?
@@ -100,10 +100,10 @@ struct ChallengesView: View {
             VStack(spacing: 0) {
                 // Segmented picker
                 Picker("", selection: $selectedTab) {
-                    Text("Open").tag(3)
-                    Text("Pending").tag(0)
-                    Text("Accepted").tag(1)
-                    Text("Past").tag(2)
+                    Text("Open").tag(0)
+                    Text("Pending").tag(1)
+                    Text("Accepted").tag(2)
+                    Text("Past").tag(3)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 18)
@@ -116,13 +116,13 @@ struct ChallengesView: View {
                     if isLoading && challenges.isEmpty {
                         ProgressView("Loading challenges…")
                             .foregroundStyle(Theme.sub)
-                    } else if selectedTab == 3 {
+                    } else if selectedTab == 0 {
                         openTabContent
-                    } else if selectedTab == 0 && pendingChallenges.isEmpty && loadError == nil {
+                    } else if selectedTab == 1 && pendingChallenges.isEmpty && loadError == nil {
                         emptyState(icon: "bolt.slash", message: "No pending challenges")
-                    } else if selectedTab == 1 && acceptedChallenges.isEmpty && loadError == nil {
+                    } else if selectedTab == 2 && acceptedChallenges.isEmpty && loadError == nil {
                         emptyState(icon: "checkmark.circle", message: "No accepted challenges")
-                    } else if selectedTab == 2 && pastChallenges.isEmpty && loadError == nil {
+                    } else if selectedTab == 3 && pastChallenges.isEmpty && loadError == nil {
                         emptyState(icon: "clock", message: "No past challenges yet")
                     } else {
                         ScrollView {
@@ -135,9 +135,9 @@ struct ChallengesView: View {
                                 }
 
                                 switch selectedTab {
-                                case 0: pendingTabContent
-                                case 1: acceptedTabContent
-                                case 2: pastTabContent
+                                case 1: pendingTabContent
+                                case 2: acceptedTabContent
+                                case 3: pastTabContent
                                 default: EmptyView()
                                 }
 
@@ -187,11 +187,33 @@ struct ChallengesView: View {
         .task { await loadChallenges() }
         .task {
             // Background poll — picks up new incoming challenges every 20s
+            // Pauses while PostOpenChallengeView is open to prevent form resets.
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(20))
                 guard !Task.isCancelled else { break }
+                guard !showPostOpenChallenge else { continue }
                 await loadChallenges()
             }
+        }
+        .sheet(isPresented: $showPostOpenChallenge) {
+            if let uid = userId {
+                PostOpenChallengeView(myUserId: uid, myCity: myProfile?.city ?? "") {
+                    Task { await loadChallenges() }
+                    withAnimation {
+                        toast = ToastData(icon: "megaphone.fill", message: "Open challenge posted!", color: Theme.gold)
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showOpenFilter) {
+            OpenFilterSheet(ratingWindow: $openRatingWindow)
+        }
+        .sheet(isPresented: $showAlertConfig) {
+            MatchAlertConfigSheet(
+                alertsEnabled: $alertsEnabled,
+                alertMiles: $alertMiles,
+                alertRatingWindow: $alertRatingWindow
+            )
         }
         .sheet(item: $respondTarget) { challenge in
             RespondToChallengeSheet(
@@ -561,26 +583,6 @@ struct ChallengesView: View {
             .padding(.top, 8)
         }
         .refreshable { await loadChallenges() }
-        .sheet(isPresented: $showPostOpenChallenge) {
-            if let uid = userId {
-                PostOpenChallengeView(myUserId: uid, myCity: myProfile?.city ?? "") {
-                    Task { await loadChallenges() }
-                    withAnimation {
-                        toast = ToastData(icon: "megaphone.fill", message: "Open challenge posted!", color: Theme.gold)
-                    }
-                }
-            }
-        }
-        .sheet(isPresented: $showOpenFilter) {
-            OpenFilterSheet(ratingWindow: $openRatingWindow)
-        }
-        .sheet(isPresented: $showAlertConfig) {
-            MatchAlertConfigSheet(
-                alertsEnabled: $alertsEnabled,
-                alertMiles: $alertMiles,
-                alertRatingWindow: $alertRatingWindow
-            )
-        }
     }
 
     // MARK: - Helpers
@@ -788,8 +790,8 @@ private struct CompletedChallengeRow: View {
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(Theme.sub)
                         }
-                    } else {
-                        Text(challenge.sport.capitalized)
+                    } else if let format = challenge.matchFormatEnum {
+                        Text(format.shortName)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.sub)
                     }

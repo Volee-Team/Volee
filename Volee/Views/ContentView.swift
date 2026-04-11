@@ -16,7 +16,7 @@ struct ContentView: View {
     @State private var needsProfileSetup = false
     @State private var checking = false
     @State private var checkError: String? = nil
-    @AppStorage("hasAgreedToTerms") private var hasAgreedToTerms = false
+    @State private var hasAgreedToTerms = false
 
     // Passed from onboarding → profile setup
     @State private var pendingTier: Int = 1
@@ -33,6 +33,9 @@ struct ContentView: View {
             } else if !hasAgreedToTerms {
                 // Require privacy/safety consent before anything else
                 PrivacyConsentView {
+                    if let uid = auth.userId {
+                        UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
+                    }
                     hasAgreedToTerms = true
                 }
             } else if !subscriptionManager.isSubscribed {
@@ -63,14 +66,22 @@ struct ContentView: View {
         .environmentObject(subscriptionManager)
         .task {
             await auth.loadSession()
+            if let uid = auth.userId {
+                hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
+            }
             // Refresh subscription first so paywall/onboarding routing is correct on first launch
             await subscriptionManager.refreshSubscriptionStatus()
             await refreshHasProfile()
         }
-        .onChange(of: auth.userId) {
+        .onChange(of: auth.userId) { _, newId in
             hasProfile = nil
             needsProfileSetup = false
             checkError = nil
+            if let uid = newId {
+                hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
+            } else {
+                hasAgreedToTerms = false
+            }
             Task { await refreshHasProfile() }
         }
         .onChange(of: subscriptionManager.isSubscribed) { _, isSubscribed in

@@ -41,6 +41,12 @@ struct HomeView: View {
         challenges.filter { $0.isPending && $0.to_user == auth.userId }
     }
 
+    // Counter-offers that I sent and the opponent countered back — I need to respond
+    private var counterOffersToMe: [Challenge] {
+        guard let uid = auth.userId else { return [] }
+        return challenges.filter { $0.isCounterOffered && $0.from_user == uid }
+    }
+
     // Challenges where the OTHER player proposed a score and I need to confirm
     private var scoreConfirmations: [Challenge] {
         guard let uid = auth.userId else { return [] }
@@ -86,7 +92,7 @@ struct HomeView: View {
                             }
 
                             // MARK: Action Required
-                            let actionCount = pendingReceived.count + scoreConfirmations.count
+                            let actionCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count
                             if actionCount > 0 {
                                 actionRequiredSection
                             }
@@ -291,7 +297,7 @@ struct HomeView: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.text)
                 Spacer()
-                Text("\(pendingReceived.count + scoreConfirmations.count)")
+                Text("\(pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count)")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
@@ -323,6 +329,19 @@ struct HomeView: View {
                     actionLabel: "Review"
                 ) {
                     confirmTarget = c
+                }
+            }
+
+            // Counter-offers the opponent sent back to me
+            ForEach(counterOffersToMe) { c in
+                ActionRequiredRow(
+                    icon: "calendar.badge.clock",
+                    color: Theme.gold,
+                    title: "\(challengeOpponentName(for: c)) proposed a new time",
+                    subtitle: c.counter_offer_date.map { formatted($0) } ?? (c.counter_offer_message ?? "Counter offer received"),
+                    actionLabel: "Respond"
+                ) {
+                    respondTarget = c
                 }
             }
         }
@@ -493,6 +512,13 @@ struct HomeView: View {
             opponentId = challenge.from_user
         }
         return challengeProfiles[opponentId] ?? "Player"
+    }
+
+    private func formatted(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateStyle = .medium
+        f.timeStyle = .short
+        return f.string(from: date)
     }
 
     private func ordinal(_ n: Int) -> String {

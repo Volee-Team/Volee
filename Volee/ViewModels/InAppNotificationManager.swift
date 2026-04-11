@@ -119,56 +119,26 @@ final class InAppNotificationManager: ObservableObject {
 
     func notifyNewChallenge(from opponentName: String) {
         show(icon: "bolt.fill", title: "New Challenge!", message: "\(opponentName) challenged you", color: Theme.purple)
-        scheduleLocalNotification(
-            title: "New Challenge!",
-            body: "\(opponentName) challenged you to a match",
-            identifier: "new_challenge_\(UUID().uuidString)"
-        )
     }
 
     func notifyChallengeAccepted(by opponentName: String) {
         show(icon: "checkmark.circle.fill", title: "Challenge Accepted", message: "\(opponentName) accepted your challenge", color: .green)
-        scheduleLocalNotification(
-            title: "Challenge Accepted",
-            body: "\(opponentName) accepted your challenge",
-            identifier: "accepted_\(UUID().uuidString)"
-        )
     }
 
     func notifyChallengeDeclined(by opponentName: String) {
         show(icon: "xmark.circle.fill", title: "Challenge Declined", message: "\(opponentName) declined your challenge", color: .red)
-        scheduleLocalNotification(
-            title: "Challenge Declined",
-            body: "\(opponentName) declined your challenge",
-            identifier: "declined_\(UUID().uuidString)"
-        )
     }
 
     func notifyScoreToConfirm(from opponentName: String) {
         show(icon: "flag.checkered", title: "Score to Confirm", message: "\(opponentName) reported a score — confirm or dispute", color: Theme.gold)
-        scheduleLocalNotification(
-            title: "Score to Confirm",
-            body: "\(opponentName) reported a match score. Please confirm or dispute.",
-            identifier: "score_confirm_\(UUID().uuidString)"
-        )
     }
 
     func notifyScoreConfirmed(score: String) {
         show(icon: "checkmark.seal.fill", title: "Score Confirmed", message: "Match result recorded: \(score)", color: .green)
-        scheduleLocalNotification(
-            title: "Score Confirmed",
-            body: "Match result recorded: \(score)",
-            identifier: "score_confirmed_\(UUID().uuidString)"
-        )
     }
 
     func notifyScoreDisputed() {
         show(icon: "exclamationmark.triangle.fill", title: "Score Disputed", message: "Score reset — either player can re-submit the result", color: .orange)
-        scheduleLocalNotification(
-            title: "Score Disputed",
-            body: "The match score was disputed. Either player can now re-submit the result.",
-            identifier: "score_disputed_\(UUID().uuidString)"
-        )
     }
 
     func notifyRatingUpdate(oldRating: Int, newRating: Int) {
@@ -186,10 +156,5 @@ final class InAppNotificationManager: ObservableObject {
 
     func notifyTierPromotion(newTierName: String) {
         show(icon: "crown.fill", title: "Tier Promotion!", message: "You've advanced to \(newTierName)!", color: Theme.gold)
-        scheduleLocalNotification(
-            title: "Tier Promotion!",
-            body: "You've advanced to \(newTierName)!",
-            identifier: "tier_promotion_\(UUID().uuidString)"
-        )
     }
 }

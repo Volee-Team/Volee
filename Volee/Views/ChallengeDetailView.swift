@@ -228,7 +228,7 @@ struct ChallengeDetailView: View {
                                 DetailRow(icon: "building.2", label: "Court", value: court)
                             }
                             if let advice = challenge.advice, !advice.isEmpty {
-                                DetailRow(icon: "lightbulb", label: "Tips", value: advice)
+                                DetailRow(icon: "note.text", label: "Notes", value: advice)
                             }
                         }
                     }

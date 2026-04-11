@@ -122,33 +122,6 @@ struct ProfileSetupView: View {
                             .padding(.horizontal, 2)
                     }
 
-                    SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about yourself…",
-                               text: $bio, multiline: true)
-
-                    // Parent name field
-                    SetupField(label: "PARENT / GUARDIAN NAME (OPTIONAL)", placeholder: "e.g. Sarah Johnson",
-                               text: $parentName)
-
-                    // Hinge-style questions
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("PROFILE QUESTIONS (OPTIONAL)")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.sub)
-                            .tracking(1.2)
-                        Text("These appear on your profile so others can get to know you.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.sub.opacity(0.8))
-                    }
-
-                    SetupField(label: "MY FAVORITE SHOT IS…", placeholder: "e.g. Backhand slice",
-                               text: $favoriteShot)
-                    SetupField(label: "ON THE COURT I'M KNOWN FOR…", placeholder: "e.g. Never giving up on a point",
-                               text: $knownFor)
-                    SetupField(label: "MY BIGGEST MATCH MOMENT WAS…", placeholder: "e.g. Winning my first tournament",
-                               text: $biggestMoment)
-                    SetupField(label: "WHEN I'M NOT PLAYING TENNIS, I…", placeholder: "e.g. Love hiking and cooking",
-                               text: $outsideTennis)
-
                     // UTR Field
                     VStack(alignment: .leading, spacing: 6) {
                         Text("UTR (OPTIONAL)")
@@ -174,6 +147,21 @@ struct ProfileSetupView: View {
                                 .foregroundStyle(Theme.sub)
                         }
                     }
+
+                    SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about yourself…",
+                               text: $bio, multiline: true)
+
+                    // Parent name field
+                    SetupField(label: "PARENT / GUARDIAN NAME (OPTIONAL)", placeholder: "e.g. Sarah Johnson",
+                               text: $parentName)
+
+                    // Hinge-style questions (collapsible)
+                    ProfileQuestionsSection(
+                        favoriteShot: $favoriteShot,
+                        knownFor: $knownFor,
+                        biggestMoment: $biggestMoment,
+                        outsideTennis: $outsideTennis
+                    )
                 }
 
                 // MARK: Tier Summary (read-only reminder)
@@ -300,6 +288,63 @@ struct ProfileSetupView: View {
             onSaved()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Collapsible profile questions
+
+private struct ProfileQuestionsSection: View {
+    @Binding var favoriteShot: String
+    @Binding var knownFor: String
+    @Binding var biggestMoment: String
+    @Binding var outsideTennis: String
+
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.spring(duration: 0.25)) { expanded.toggle() }
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("FUN PROFILE QUESTIONS (OPTIONAL)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1.2)
+                        Text("Help others get to know you")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub.opacity(0.7))
+                    }
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
+                .padding(14)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+
+            if expanded {
+                VStack(spacing: 14) {
+                    SetupField(label: "MY FAVORITE SHOT IS…", placeholder: "e.g. Backhand slice",
+                               text: $favoriteShot)
+                    SetupField(label: "ON THE COURT I'M KNOWN FOR…", placeholder: "e.g. Never giving up on a point",
+                               text: $knownFor)
+                    SetupField(label: "MY BIGGEST MATCH MOMENT WAS…", placeholder: "e.g. Winning my first tournament",
+                               text: $biggestMoment)
+                    SetupField(label: "WHEN I'M NOT PLAYING TENNIS, I…", placeholder: "e.g. Love hiking and cooking",
+                               text: $outsideTennis)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
     }
 }

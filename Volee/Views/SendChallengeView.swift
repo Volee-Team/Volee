@@ -34,7 +34,7 @@ struct SendChallengeView: View {
     @State private var ballsOption: BallsOption = .illBring
     @State private var courtInfo = ""
     @State private var advice = ""
-    @State private var showExtras = false
+    @State private var showExtras = true
 
     private let repo = ChallengeRepository()
 
@@ -328,19 +328,6 @@ struct SendChallengeView: View {
 
             if showExtras {
                 VStack(spacing: 14) {
-                    // Guest fee
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("GUEST FEE")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.sub)
-                            .tracking(1)
-                        TextField("e.g. $10, Free, N/A", text: $guestFee)
-                            .font(.system(size: 15))
-                            .padding(10)
-                            .background(Theme.bg)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-
                     // Balls
                     VStack(alignment: .leading, spacing: 4) {
                         Text("BALLS")
@@ -353,6 +340,19 @@ struct SendChallengeView: View {
                             }
                         }
                         .pickerStyle(.segmented)
+                    }
+
+                    // Guest fee
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("GUEST FEE")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1)
+                        TextField("e.g. $10, Free, N/A", text: $guestFee)
+                            .font(.system(size: 15))
+                            .padding(10)
+                            .background(Theme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
 
                     // Court info
@@ -368,9 +368,9 @@ struct SendChallengeView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
 
-                    // Advice
+                    // Notes
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("TIPS & ADVICE")
+                        Text("NOTES")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Theme.sub)
                             .tracking(1)

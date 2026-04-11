@@ -660,9 +660,6 @@ private struct TierLadderRow: View {
                             .clipShape(Capsule())
                     }
                 }
-                Text("V-\(player.rating)")
-                    .font(.system(size: 12, weight: isMe ? .semibold : .regular))
-                    .foregroundStyle(isMe ? tierColor.opacity(0.7) : Theme.sub)
             }
 
             Spacer()
@@ -761,9 +758,6 @@ private struct LadderSearchRow: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    Text("V-Rating: \(profile.rating)")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.sub)
                     if let tier = profile.tier {
                         Text("Tier \(tier) · \(TierMeta.name(for: tier))")
                             .font(.system(size: 11, weight: .semibold))
@@ -828,7 +822,7 @@ private struct TierEligibilityNote: View {
         } else if isNearBottom && tier > 1 {
             return "You're near the bottom of Tier \(tier). You can challenge Tier \(tier - 1) players."
         } else {
-            return "You can challenge any player in Tier \(tier) (V-Rating \(tierMin)–\(tierMax))."
+            return "You can challenge any player in Tier \(tier)."
         }
     }
 }
@@ -946,10 +940,6 @@ private struct LadderRow: View {
             }
 
             Spacer()
-
-            Text("V-\(player.rating)")
-                .font(.system(size: 12, weight: isMe ? .semibold : .regular))
-                .foregroundStyle(isMe ? Theme.purple.opacity(0.8) : Theme.sub)
 
             if !isMe, let onChallenge {
                 Button(action: onChallenge) {

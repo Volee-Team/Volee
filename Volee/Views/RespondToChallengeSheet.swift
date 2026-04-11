@@ -6,12 +6,14 @@
 //
 
 import SwiftUI
+import UserNotifications
 
 /// Sheet shown when responding to a received challenge.
 /// Lets the player accept with a quick note, decline with a note, or propose a new time.
 struct RespondToChallengeSheet: View {
     let challenge: Challenge
     let opponentName: String
+    let myUserId: UUID
     var onResponded: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -33,6 +35,7 @@ struct RespondToChallengeSheet: View {
     }
 
     private let repo = ChallengeRepository()
+    private let messageRepo = MessageRepository()
 
     // MARK: - Preset Messages
 
@@ -297,16 +300,35 @@ struct RespondToChallengeSheet: View {
                 switch mode {
                 case .accept:
                     try await repo.acceptChallenge(id: challenge.id)
+
+                    // Auto-message the challenger
+                    let note = selectedPreset ?? customMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let autoBody = note.isEmpty
+                        ? "Game on! 🎾 Challenge accepted — see you on the court!"
+                        : "Challenge accepted! 🎾 \(note)"
+                    try? await messageRepo.sendMessage(
+                        fromUser: myUserId,
+                        toUser: challenge.from_user,
+                        body: autoBody
+                    )
+
+                    // Schedule a local notification 5 min after the match time
+                    if let scheduledFor = challenge.scheduled_for {
+                        scheduleScoreEntryReminder(matchDate: scheduledFor)
+                    }
+
                     notificationManager.show(icon: "checkmark.circle.fill",
                                              title: "Challenge Accepted",
                                              message: "You're on with \(opponentName). Check your calendar.",
                                              color: Theme.purple)
+
                 case .decline:
                     try await repo.declineChallenge(id: challenge.id)
                     notificationManager.show(icon: "xmark.circle.fill",
                                              title: "Challenge Declined",
                                              message: "You declined \(opponentName)'s challenge.",
                                              color: Theme.sub)
+
                 case .counter:
                     let msg = counterMessage.trimmingCharacters(in: .whitespacesAndNewlines)
                     try await repo.counterOfferChallenge(
@@ -327,6 +349,37 @@ struct RespondToChallengeSheet: View {
                 submitError = error.localizedDescription
             }
             isSubmitting = false
+        }
+    }
+
+    // MARK: - Score Entry Reminder
+
+    /// Schedules a local notification 5 minutes after the match's scheduled start time,
+    /// reminding the player to enter their score.
+    private func scheduleScoreEntryReminder(matchDate: Date) {
+        let triggerDate = matchDate.addingTimeInterval(5 * 60) // +5 min
+        guard triggerDate > Date() else { return } // skip if in the past
+
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+
+            let content = UNMutableNotificationContent()
+            content.title = "Match just ended?"
+            content.body  = "Tap to enter your score against \(opponentName) and update ratings."
+            content.sound = .default
+
+            let comps = Calendar.current.dateComponents(
+                [.year, .month, .day, .hour, .minute, .second],
+                from: triggerDate
+            )
+            let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+            let id = "score_reminder_\(challenge.id.uuidString)"
+            let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+
+            center.add(request) { error in
+                if let error { print("[Notification] Score reminder scheduling failed: \(error)") }
+            }
         }
     }
 }

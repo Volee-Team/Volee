@@ -16,6 +16,7 @@ struct ContentView: View {
     @State private var needsProfileSetup = false
     @State private var checking = false
     @State private var checkError: String? = nil
+    @AppStorage("hasAgreedToTerms") private var hasAgreedToTerms = false
 
     // Passed from onboarding → profile setup
     @State private var pendingTier: Int = 1
@@ -29,6 +30,11 @@ struct ContentView: View {
             if auth.session == nil {
                 // Not logged in — show auth screen
                 AuthView(auth: auth)
+            } else if !hasAgreedToTerms {
+                // Require privacy/safety consent before anything else
+                PrivacyConsentView {
+                    hasAgreedToTerms = true
+                }
             } else if !subscriptionManager.isSubscribed {
                 // Logged in but no active subscription — hard paywall
                 PaywallView(auth: auth)
@@ -89,7 +95,12 @@ struct ContentView: View {
 
         do {
             let profile = try await repo.fetchMyProfile(userId: uid)
-            hasProfile = (profile != nil)
+            // Only treat profile as set up if display_name is non-empty.
+            // Supabase triggers can create skeleton rows with an empty name,
+            // which would otherwise skip onboarding entirely.
+            hasProfile = profile.map {
+                !$0.display_name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            } ?? false
             checkError = nil
         } catch {
             hasProfile = false

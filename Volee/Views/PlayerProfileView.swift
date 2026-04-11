@@ -63,6 +63,22 @@ struct PlayerProfileView: View {
                                     .multilineTextAlignment(.center)
                             }
 
+                            // Managed by badge
+                            if let parentName = profile.parent_name, !parentName.isEmpty {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "figure.and.child.holdinghands")
+                                        .font(.system(size: 11))
+                                    Text("Managed by \(parentName)")
+                                        .font(.system(size: 12, weight: .medium))
+                                }
+                                .foregroundStyle(Theme.sub)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Theme.card)
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(Theme.gold.opacity(0.3), lineWidth: 1))
+                            }
+
                             // UTR Badge
                             if let utr = profile.utr {
                                 HStack(spacing: 6) {
@@ -86,18 +102,6 @@ struct PlayerProfileView: View {
                             // My Account info
                             if isMe {
                                 HStack(spacing: 8) {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "chart.line.uptrend.xyaxis")
-                                            .font(.system(size: 11, weight: .semibold))
-                                        Text("V\(profile.rating)")
-                                            .font(.system(size: 13, weight: .bold))
-                                    }
-                                    .foregroundStyle(Theme.gold)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Theme.gold.opacity(0.12))
-                                    .clipShape(Capsule())
-
                                     if let tier = profile.tier {
                                         Text("Tier \(tier)")
                                             .font(.system(size: 12, weight: .semibold))
@@ -190,6 +194,47 @@ struct PlayerProfileView: View {
                                         match: match,
                                         playerId: playerId,
                                         opponentName: opponentName(for: match)
+                                    )
+                                }
+                            }
+                        }
+
+                        // MARK: Profile Questions
+                        let hingeAnswers: [(String, String?)] = [
+                            ("My favorite shot is…", profile.favorite_shot),
+                            ("On the court I'm known for…", profile.known_for),
+                            ("My biggest match moment was…", profile.biggest_moment),
+                            ("When I'm not playing tennis, I…", profile.outside_tennis),
+                        ]
+                        let filledAnswers = hingeAnswers.filter { $0.1 != nil && !$0.1!.isEmpty }
+
+                        if !filledAnswers.isEmpty {
+                            ProfileSectionHeader(title: "About")
+                            VStack(spacing: 10) {
+                                ForEach(filledAnswers, id: \.0) { prompt, answer in
+                                    HStack(alignment: .top, spacing: 12) {
+                                        Image(systemName: "quote.bubble.fill")
+                                            .font(.system(size: 14))
+                                            .foregroundStyle(Theme.purple.opacity(0.6))
+                                            .padding(.top, 2)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(prompt)
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .foregroundStyle(Theme.sub)
+                                                .tracking(0.5)
+                                            Text(answer!)
+                                                .font(.system(size: 15))
+                                                .foregroundStyle(Theme.text)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        Spacer()
+                                    }
+                                    .padding(14)
+                                    .background(Theme.card)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
                                     )
                                 }
                             }

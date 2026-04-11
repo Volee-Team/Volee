@@ -7,6 +7,7 @@
 
 import SwiftUI
 import PhotosUI
+import UIKit
 
 struct ProfileSetupView: View {
     @ObservedObject var auth: AuthViewModel
@@ -19,10 +20,16 @@ struct ProfileSetupView: View {
     @State private var bio = ""
     @State private var city = ""
     @State private var utrString = ""
+    @State private var parentName = ""
+    @State private var favoriteShot = ""
+    @State private var knownFor = ""
+    @State private var biggestMoment = ""
+    @State private var outsideTennis = ""
     @State private var saving = false
     @State private var error: String?
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var avatarUrl: String?
+    @State private var imageToCrop: UIImage? = nil
     @State private var uploadingAvatar = false
     @State private var uploadError: String?
 
@@ -72,21 +79,15 @@ struct ProfileSetupView: View {
                         }
                     }
                     .onChange(of: selectedPhoto) { _, newItem in
-                        guard let newItem, let uid = auth.userId else { return }
+                        guard let newItem else { return }
                         Task {
-                            uploadingAvatar = true
                             uploadError = nil
-                            defer { uploadingAvatar = false }
-                            do {
-                                guard let data = try await newItem.loadTransferable(type: Data.self) else {
-                                    uploadError = "Could not load image data."
-                                    return
-                                }
-                                avatarUrl = try await imageRepo.uploadAvatar(userId: uid, imageData: data)
-                            } catch {
-                                print("ProfileSetupView avatar upload error:", error)
-                                uploadError = error.localizedDescription
+                            guard let data = try? await newItem.loadTransferable(type: Data.self),
+                                  let uiImage = UIImage(data: data) else {
+                                uploadError = "Could not load image."
+                                return
                             }
+                            imageToCrop = uiImage
                         }
                     }
 
@@ -121,8 +122,32 @@ struct ProfileSetupView: View {
                             .padding(.horizontal, 2)
                     }
 
-                    SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about your game…",
+                    SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about yourself…",
                                text: $bio, multiline: true)
+
+                    // Parent name field
+                    SetupField(label: "PARENT / GUARDIAN NAME (OPTIONAL)", placeholder: "e.g. Sarah Johnson",
+                               text: $parentName)
+
+                    // Hinge-style questions
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("PROFILE QUESTIONS (OPTIONAL)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1.2)
+                        Text("These appear on your profile so others can get to know you.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub.opacity(0.8))
+                    }
+
+                    SetupField(label: "MY FAVORITE SHOT IS…", placeholder: "e.g. Backhand slice",
+                               text: $favoriteShot)
+                    SetupField(label: "ON THE COURT I'M KNOWN FOR…", placeholder: "e.g. Never giving up on a point",
+                               text: $knownFor)
+                    SetupField(label: "MY BIGGEST MATCH MOMENT WAS…", placeholder: "e.g. Winning my first tournament",
+                               text: $biggestMoment)
+                    SetupField(label: "WHEN I'M NOT PLAYING TENNIS, I…", placeholder: "e.g. Love hiking and cooking",
+                               text: $outsideTennis)
 
                     // UTR Field
                     VStack(alignment: .leading, spacing: 6) {
@@ -166,12 +191,12 @@ struct ProfileSetupView: View {
                     Spacer()
 
                     VStack(alignment: .trailing, spacing: 3) {
-                        Text("V-RATING")
+                        Text("SKILL LEVEL")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Theme.sub)
                             .tracking(1.2)
-                        Text("\(vRating)")
-                            .font(.system(size: 17, weight: .bold))
+                        Text(skillLevelLabel(for: vRating))
+                            .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(Theme.gold)
                     }
                 }
@@ -218,6 +243,26 @@ struct ProfileSetupView: View {
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("Set up Profile")
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(item: Binding(
+            get: { imageToCrop.map { IdentifiableImage(image: $0) } },
+            set: { if $0 == nil { imageToCrop = nil } }
+        )) { identified in
+            PhotoCropView(image: identified.image) { cropped in
+                guard let uid = auth.userId else { return }
+                Task {
+                    uploadingAvatar = true
+                    uploadError = nil
+                    defer { uploadingAvatar = false }
+                    do {
+                        guard let data = cropped.jpegData(compressionQuality: 0.85) else { return }
+                        avatarUrl = try await imageRepo.uploadAvatar(userId: uid, imageData: data)
+                    } catch {
+                        print("ProfileSetupView crop upload error:", error)
+                        uploadError = error.localizedDescription
+                    }
+                }
+            }
+        }
     }
 
     @MainActor
@@ -230,17 +275,26 @@ struct ProfileSetupView: View {
         let cityValue = city.trimmingCharacters(in: .whitespacesAndNewlines)
 
         do {
+            let trim = { (s: String) -> String? in
+                let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                return t.isEmpty ? nil : t
+            }
             try await repo.upsertMyProfile(
                 userId: uid,
                 displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
                 sport: "tennis",
-                bio: bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : bio,
+                bio: trim(bio),
                 avatarUrl: avatarUrl,
                 tier: tier,
                 vRating: vRating,
                 utr: utrValue,
                 ageRange: ageRange.isEmpty ? nil : ageRange,
-                city: cityValue.isEmpty ? nil : cityValue
+                city: cityValue.isEmpty ? nil : cityValue,
+                parentName: trim(parentName),
+                favoriteShot: trim(favoriteShot),
+                knownFor: trim(knownFor),
+                biggestMoment: trim(biggestMoment),
+                outsideTennis: trim(outsideTennis)
             )
             error = nil
             onSaved()

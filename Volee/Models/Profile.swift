@@ -20,9 +20,21 @@ struct Profile: Codable, Identifiable {
     let city: String?
     let created_at: Date?
     let updated_at: Date?
+
+    // Extended profile fields
+    let parent_name: String?      // Managed-by name (e.g. "Managed by Sarah")
+    let favorite_shot: String?    // Hinge-style: "My favorite shot is…"
+    let known_for: String?        // "On the court I'm known for…"
+    let biggest_moment: String?   // "My biggest match moment was…"
+    let outside_tennis: String?   // "When I'm not playing tennis, I…"
 }
 
-// MARK: - SQL migration
+// MARK: - SQL migrations
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS utr double precision;
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS age_range text;
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS city text;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS parent_name text;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS favorite_shot text;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS known_for text;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS biggest_moment text;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS outside_tennis text;

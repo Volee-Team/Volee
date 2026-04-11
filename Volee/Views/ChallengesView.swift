@@ -47,6 +47,7 @@ struct ChallengesView: View {
     @AppStorage("challengeAlertMiles") private var alertMiles: Double = 10
     @AppStorage("challengeAlertRatingWindow") private var alertRatingWindow: Int = 50
     @State private var knownOpenIds: Set<UUID> = []
+    @State private var postChallengeCity: String = ""
 
     enum OpenSortOption: String, CaseIterable {
         case soonest = "Soonest"
@@ -70,7 +71,7 @@ struct ChallengesView: View {
     }
 
     private var pastChallenges: [Challenge] {
-        challenges.filter { $0.isCompleted || $0.isDeclined }
+        challenges.filter { $0.isCompleted || $0.isDeclined || $0.isScorePending }
     }
 
     private func sortedFilteredOpen(_ list: [Challenge]) -> [Challenge] {
@@ -197,7 +198,7 @@ struct ChallengesView: View {
         }
         .sheet(isPresented: $showPostOpenChallenge) {
             if let uid = userId {
-                PostOpenChallengeView(myUserId: uid, myCity: myProfile?.city ?? "") {
+                PostOpenChallengeView(myUserId: uid, myCity: postChallengeCity) {
                     Task { await loadChallenges() }
                     withAnimation {
                         toast = ToastData(icon: "megaphone.fill", message: "Open challenge posted!", color: Theme.gold)
@@ -218,7 +219,8 @@ struct ChallengesView: View {
         .sheet(item: $respondTarget) { challenge in
             RespondToChallengeSheet(
                 challenge: challenge,
-                opponentName: opponentName(for: challenge)
+                opponentName: opponentName(for: challenge),
+                myUserId: userId ?? UUID()
             ) {
                 Task { await loadChallenges() }
             }
@@ -378,8 +380,34 @@ struct ChallengesView: View {
 
     @ViewBuilder
     private var pastTabContent: some View {
+        let scorePendingList = pastChallenges.filter { $0.isScorePending }
         let completedList = pastChallenges.filter { $0.isCompleted }
         let declinedList = pastChallenges.filter { $0.isDeclined }
+
+        if !scorePendingList.isEmpty {
+            challengeSection("Awaiting Confirmation")
+            ForEach(scorePendingList) { c in
+                NavigationLink {
+                    ChallengeDetailView(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        isReceived: c.to_user == userId,
+                        myUserId: userId,
+                        auth: auth,
+                        onAccept: {},
+                        onDecline: {},
+                        onReported: { Task { await loadChallenges() } }
+                    )
+                } label: {
+                    ChallengeRow(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        isReceived: c.to_user == userId
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
 
         if !completedList.isEmpty {
             challengeSection("Completed")
@@ -436,6 +464,7 @@ struct ChallengesView: View {
             VStack(alignment: .leading, spacing: 12) {
                 // Post button
                 Button {
+                    postChallengeCity = myProfile?.city ?? ""
                     showPostOpenChallenge = true
                 } label: {
                     HStack(spacing: 8) {
@@ -1415,17 +1444,17 @@ private struct OpenFilterSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private let options: [(label: String, value: Int?)] = [
-        ("Any rating", nil),
-        ("±20 V-Rating", 20),
-        ("±50 V-Rating", 50),
-        ("±100 V-Rating", 100),
-        ("±200 V-Rating", 200),
+        ("Any skill level", nil),
+        ("Close match (±20)", 20),
+        ("Similar level (±50)", 50),
+        ("Nearby level (±100)", 100),
+        ("Open range (±200)", 200),
     ]
 
     var body: some View {
         NavigationStack {
             List {
-                Section("V-RATING RANGE") {
+                Section("SKILL RANGE") {
                     ForEach(options, id: \.label) { option in
                         Button {
                             ratingWindow = option.value
@@ -1494,8 +1523,8 @@ private struct MatchAlertConfigSheet: View {
                         }
                     }
 
-                    Section("V-RATING RANGE") {
-                        ForEach([(0, "Any rating"), (20, "±20 V-Rating"), (50, "±50 V-Rating"), (100, "±100 V-Rating")], id: \.0) { (window, label) in
+                    Section("SKILL RANGE") {
+                        ForEach([(0, "Any skill level"), (20, "Close match (±20)"), (50, "Similar level (±50)"), (100, "Nearby level (±100)")], id: \.0) { (window, label) in
                             Button { alertRatingWindow = window } label: {
                                 HStack {
                                     Text(label).foregroundStyle(Theme.text)

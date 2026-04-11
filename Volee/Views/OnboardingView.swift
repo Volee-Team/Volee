@@ -30,6 +30,14 @@ enum BallType: String, CaseIterable {
         }
     }
 
+    var ageRecommendation: String {
+        switch self {
+        case .orange: return "Recommended up to age 10"
+        case .green:  return "Recommended ages 10–12"
+        case .yellow: return "Ages 12 and up"
+        }
+    }
+
     var color: Color {
         switch self {
         case .orange: return Color(red: 0.90, green: 0.52, blue: 0.22)
@@ -189,11 +197,10 @@ struct OnboardingView: View {
     // Answers
     @State private var ballType: BallType         = .orange
     @State private var playIntent: PlayIntent      = .recreational
-    @State private var ageRange: AgeRange          = .age26to35
     @State private var yearsPlaying: Int           = 0
     @State private var tournaments: TournamentFrequency = .never
 
-    private let totalSteps = 5
+    private let totalSteps = 4
 
     var result: TierResult {
         calculateTier(ball: ballType, intent: playIntent, years: yearsPlaying, tournaments: tournaments)
@@ -206,21 +213,20 @@ struct OnboardingView: View {
             switch step {
             case 0: WelcomeStep { step = 1 }
             case 1: BallTypeStep(selection: $ballType, onNext: { step = 2 }, onBack: { step = 0 })
-            case 2: AgeStep(selection: $ageRange, onNext: { step = 3 }, onBack: { step = 1 })
-            case 3: PlayIntentStep(selection: $playIntent, onNext: { step = 4 }, onBack: { step = 2 })
-            case 4: YearsStep(years: $yearsPlaying, onNext: { step = 5 }, onBack: { step = 3 })
-            case 5: TournamentStep(selection: $tournaments, onNext: { step = 6 }, onBack: { step = 4 })
-            case 6: TierResultStep(result: result) { finalVRating in
-                step = 7
-                onComplete(result.tier, finalVRating, ageRange.rawValue)
+            case 2: PlayIntentStep(selection: $playIntent, onNext: { step = 3 }, onBack: { step = 1 })
+            case 3: YearsStep(years: $yearsPlaying, onNext: { step = 4 }, onBack: { step = 2 })
+            case 4: TournamentStep(selection: $tournaments, onNext: { step = 5 }, onBack: { step = 3 })
+            case 5: TierResultStep(result: result) { finalVRating in
+                step = 6
+                onComplete(result.tier, finalVRating, "")
             }
                 .overlay(alignment: .topLeading) {
-                    BackChevron { step = 5 }
+                    BackChevron { step = 4 }
                         .padding(.leading, 16)
                         .padding(.top, 8)
                 }
-            case 7: LadderOrientationStep(result: result) {
-                onComplete(result.tier, result.vRating, ageRange.rawValue)
+            case 6: LadderOrientationStep(result: result) {
+                onComplete(result.tier, result.vRating, "")
             }
             default: EmptyView()
             }
@@ -275,7 +281,7 @@ private struct BallTypeStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 1, total: 5, title: "What ball do you currently play with?", onBack: onBack)
+            OnboardingHeader(step: 1, total: 4, title: "What ball do you currently play with?", onBack: onBack)
 
             Spacer()
 
@@ -305,8 +311,11 @@ private struct BallCard: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 16) {
-                Text(ball.emoji)
-                    .font(.system(size: 36))
+                // Colored dot indicator
+                Circle()
+                    .fill(ball.color)
+                    .frame(width: 36, height: 36)
+                    .shadow(color: ball.color.opacity(0.4), radius: 4, y: 2)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(ball.rawValue) Ball")
@@ -315,6 +324,9 @@ private struct BallCard: View {
                     Text(ball.subtitle)
                         .font(.system(size: 13))
                         .foregroundStyle(isSelected ? .white.opacity(0.9) : Theme.text.opacity(0.82))
+                    Text(ball.ageRecommendation)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(isSelected ? .white.opacity(0.75) : Theme.sub)
                 }
 
                 Spacer()
@@ -414,7 +426,7 @@ private struct PlayIntentStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 3, total: 5, title: "What is your primary goal on Volee?", onBack: onBack)
+            OnboardingHeader(step: 2, total: 4, title: "What is your primary goal on Volee?", onBack: onBack)
 
             Spacer()
 
@@ -490,7 +502,7 @@ private struct YearsStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 4, total: 5, title: "How many years have you been playing consistently?", onBack: onBack)
+            OnboardingHeader(step: 3, total: 4, title: "How many years have you been playing consistently?", onBack: onBack)
 
             Spacer()
 
@@ -539,7 +551,7 @@ private struct TournamentStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 5, total: 5, title: "How often do you play organized, competitive matches?", onBack: onBack)
+            OnboardingHeader(step: 4, total: 4, title: "How often do you play organized, competitive matches?", onBack: onBack)
 
             Spacer()
 
@@ -692,33 +704,23 @@ private struct TierResultStep: View {
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 }
 
-                // V-Rating with skill level label
+                // Skill level summary
                 VStack(spacing: 8) {
-                    Text("Volee Score")
+                    Text("Your Skill Level")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .tracking(1)
                         .textCase(.uppercase)
 
-                    HStack(alignment: .lastTextBaseline, spacing: 4) {
-                        Text("\(finalRating)")
-                            .font(.system(size: 52, weight: .bold))
-                            .foregroundStyle(Theme.purple)
-                        Text("/ 700")
-                            .font(.system(size: 18, weight: .medium))
-                            .foregroundStyle(Theme.text.opacity(0.75))
-                    }
-
-                    // Skill level slider label
                     Text(skillLevelLabel(for: finalRating))
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Theme.gold)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(Theme.gold.opacity(0.35))
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 8)
+                        .background(Theme.gold.opacity(0.18))
                         .clipShape(Capsule())
 
-                    Text("Based on your answers. This updates as you play matches.")
+                    Text("Based on your answers. Your position on the ladder updates as you play matches.")
                         .font(.caption)
                         .foregroundStyle(Theme.text.opacity(0.82))
                         .multilineTextAlignment(.center)

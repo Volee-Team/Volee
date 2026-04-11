@@ -19,6 +19,11 @@ struct ProfileUpsert: Encodable {
     let utr: Double?
     let age_range: String?
     let city: String?
+    let parent_name: String?
+    let favorite_shot: String?
+    let known_for: String?
+    let biggest_moment: String?
+    let outside_tennis: String?
 }
 
 struct ProfileRepository {
@@ -61,7 +66,23 @@ struct ProfileRepository {
         return Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
     }
 
-    func upsertMyProfile(userId: UUID, displayName: String, sport: String, bio: String?, avatarUrl: String? = nil, tier: Int = 1, vRating: Int = 100, utr: Double? = nil, ageRange: String? = nil, city: String? = nil) async throws {
+    func upsertMyProfile(
+        userId: UUID,
+        displayName: String,
+        sport: String,
+        bio: String?,
+        avatarUrl: String? = nil,
+        tier: Int = 1,
+        vRating: Int = 100,
+        utr: Double? = nil,
+        ageRange: String? = nil,
+        city: String? = nil,
+        parentName: String? = nil,
+        favoriteShot: String? = nil,
+        knownFor: String? = nil,
+        biggestMoment: String? = nil,
+        outsideTennis: String? = nil
+    ) async throws {
         // Always compute tier from V-Rating so it stays consistent
         let computedTier = ProfileRepository.tierFromRating(vRating)
         let payload = ProfileUpsert(
@@ -74,7 +95,12 @@ struct ProfileRepository {
             avatar_url: avatarUrl,
             utr: utr,
             age_range: ageRange,
-            city: city
+            city: city,
+            parent_name: parentName,
+            favorite_shot: favoriteShot,
+            known_for: knownFor,
+            biggest_moment: biggestMoment,
+            outside_tennis: outsideTennis
         )
 
         try await supabase

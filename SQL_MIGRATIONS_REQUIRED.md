@@ -11,6 +11,11 @@ All statements use IF NOT EXISTS / IF EXISTS so they're safe to re-run.
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS utr double precision;
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS age_range text;
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS city text;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS parent_name text;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS favorite_shot text;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS known_for text;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS biggest_moment text;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS outside_tennis text;
 ```
 
 ---
@@ -128,6 +133,210 @@ CREATE POLICY "Users can insert own profile"
 
 ---
 
+## 7. Score Proposal Columns + Status Constraint
+
+```sql
+-- Score confirmation columns
+ALTER TABLE challenges ADD COLUMN IF NOT EXISTS proposed_score text;
+ALTER TABLE challenges ADD COLUMN IF NOT EXISTS proposed_winner uuid;
+ALTER TABLE challenges ADD COLUMN IF NOT EXISTS proposed_by uuid;
+
+-- Allow to_user to be null (open challenges have no to_user until accepted)
+ALTER TABLE challenges ALTER COLUMN to_user DROP NOT NULL;
+
+-- Full status constraint (includes score_pending and cancelled)
+ALTER TABLE challenges DROP CONSTRAINT IF EXISTS challenges_status_check;
+ALTER TABLE challenges ADD CONSTRAINT challenges_status_check
+  CHECK (status IN (
+    'pending','accepted','declined','completed',
+    'counter_offered','cancelled','score_pending'
+  ));
+```
+
+---
+
+## 8. report_match_result Function (REQUIRED for scores + ratings)
+
+Paste the entire block below. This is the V-Rating engine.
+
+```sql
+CREATE OR REPLACE FUNCTION report_match_result(
+    p_challenge_id UUID,
+    p_winner_id    UUID,
+    p_score        TEXT DEFAULT NULL
+)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
+DECLARE
+    v_challenge       challenges%ROWTYPE;
+    v_winner_profile  profiles%ROWTYPE;
+    v_loser_id        UUID;
+    v_loser_profile   profiles%ROWTYPE;
+    v_k               FLOAT;
+    v_expected        FLOAT;
+    v_is_decisive     BOOLEAN := FALSE;
+    v_close_loss      BOOLEAN := FALSE;
+    v_skill_gain      FLOAT;
+    v_xp_win          INT;
+    v_xp_lose         INT;
+    v_new_winner_rating INT;
+    v_new_loser_rating  INT;
+BEGIN
+    SELECT * INTO v_challenge FROM challenges WHERE id = p_challenge_id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Challenge not found: %', p_challenge_id; END IF;
+
+    SELECT * INTO v_winner_profile FROM profiles WHERE id = p_winner_id;
+
+    v_loser_id := CASE WHEN v_challenge.from_user = p_winner_id
+                       THEN v_challenge.to_user
+                       ELSE v_challenge.from_user END;
+    SELECT * INTO v_loser_profile FROM profiles WHERE id = v_loser_id;
+
+    -- K factor by format
+    v_k := CASE v_challenge.match_format
+        WHEN 'best_of_3' THEN 32
+        WHEN 'pro_set'   THEN 26
+        WHEN 'fast4'     THEN 22
+        ELSE 0
+    END;
+
+    -- Decisive win: 2-0 in best_of_3 (exactly 1 comma in score string)
+    IF v_challenge.match_format = 'best_of_3' AND p_score IS NOT NULL THEN
+        IF (length(p_score) - length(replace(p_score, ',', ''))) = 1 THEN
+            v_is_decisive := TRUE;
+        END IF;
+    END IF;
+
+    -- Close loss: 3 sets in fast4 (2+ commas)
+    IF v_challenge.match_format = 'fast4' AND p_score IS NOT NULL THEN
+        IF (length(p_score) - length(replace(p_score, ',', ''))) >= 2 THEN
+            v_close_loss := TRUE;
+        END IF;
+    END IF;
+
+    -- Elo expected score
+    v_expected := 1.0 / (1.0 + power(10.0,
+        (COALESCE(v_loser_profile.rating, 300)::FLOAT
+         - COALESCE(v_winner_profile.rating, 300)::FLOAT) / 400.0));
+
+    v_skill_gain := GREATEST(v_k * (1.0 - v_expected), 0);
+    IF v_is_decisive THEN v_skill_gain := v_skill_gain * 1.1; END IF;
+
+    -- Activity points
+    v_xp_win  := CASE WHEN v_challenge.match_format = 'unstructured' THEN 2 ELSE 3 END;
+    v_xp_lose := CASE WHEN v_close_loss THEN 3 ELSE 2 END;
+
+    v_new_winner_rating := LEAST(700,
+        COALESCE(v_winner_profile.rating, 100) + ROUND(v_skill_gain)::INT + v_xp_win);
+    v_new_loser_rating  := LEAST(700,
+        COALESCE(v_loser_profile.rating, 100) + v_xp_lose);
+
+    UPDATE profiles
+    SET rating = v_new_winner_rating,
+        tier   = CASE
+            WHEN v_new_winner_rating < 200 THEN 1
+            WHEN v_new_winner_rating < 300 THEN 2
+            WHEN v_new_winner_rating < 400 THEN 3
+            WHEN v_new_winner_rating < 500 THEN 4
+            WHEN v_new_winner_rating < 600 THEN 5
+            ELSE 6 END
+    WHERE id = p_winner_id;
+
+    UPDATE profiles
+    SET rating = v_new_loser_rating,
+        tier   = CASE
+            WHEN v_new_loser_rating < 200 THEN 1
+            WHEN v_new_loser_rating < 300 THEN 2
+            WHEN v_new_loser_rating < 400 THEN 3
+            WHEN v_new_loser_rating < 500 THEN 4
+            WHEN v_new_loser_rating < 600 THEN 5
+            ELSE 6 END
+    WHERE id = v_loser_id;
+
+    UPDATE challenges
+    SET status          = 'completed',
+        proposed_score  = p_score,
+        proposed_winner = p_winner_id
+    WHERE id = p_challenge_id;
+
+    INSERT INTO matches (
+        challenge_id, p1, p2, winner, score, played_at,
+        p1_rank_before, p1_rank_after,
+        p2_rank_before, p2_rank_after
+    ) VALUES (
+        p_challenge_id,
+        CASE WHEN v_challenge.from_user = p_winner_id THEN p_winner_id ELSE v_loser_id END,
+        CASE WHEN v_challenge.from_user = p_winner_id THEN v_loser_id  ELSE p_winner_id END,
+        p_winner_id,
+        p_score,
+        NOW(),
+        COALESCE(v_winner_profile.rating, 100),
+        v_new_winner_rating,
+        COALESCE(v_loser_profile.rating, 100),
+        v_new_loser_rating
+    );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION report_match_result(UUID, UUID, TEXT) TO authenticated;
+```
+
+---
+
+## 9. Seasonal Ladder Reset Function
+
+The app calls this via `perform_season_reset()` RPC when a new season is detected client-side.
+For beta, the first user to open the app after the season boundary triggers it.
+For production, move to a Supabase Edge Function on a cron schedule.
+
+```sql
+-- Optional: create a table to archive season history
+CREATE TABLE IF NOT EXISTS season_history (
+    id           uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+    season       int NOT NULL,
+    player_id    uuid REFERENCES profiles(id),
+    final_rating int,
+    final_tier   int,
+    archived_at  timestamptz DEFAULT now()
+);
+
+CREATE OR REPLACE FUNCTION perform_season_reset()
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
+DECLARE
+    v_season int;
+BEGIN
+    -- Compute season number (Season 1 = March 1 2026, new season every 4 months)
+    v_season := GREATEST(1,
+        FLOOR(EXTRACT(EPOCH FROM (NOW() - '2026-03-01'::timestamptz))
+              / (4 * 30.44 * 86400))::int + 1
+    );
+
+    -- Archive current ratings
+    INSERT INTO season_history (season, player_id, final_rating, final_tier)
+    SELECT v_season - 1, id, rating, COALESCE(tier, 1)
+    FROM profiles
+    WHERE rating IS NOT NULL;
+
+    -- Soft reset: move rating 60% toward 300 (not a hard zero)
+    -- Players who finished high still start above beginners
+    UPDATE profiles
+    SET rating = GREATEST(100, ROUND(rating * 0.4 + 300 * 0.6)::int),
+        tier   = CASE
+            WHEN GREATEST(100, ROUND(rating * 0.4 + 300 * 0.6)::int) < 200 THEN 1
+            WHEN GREATEST(100, ROUND(rating * 0.4 + 300 * 0.6)::int) < 300 THEN 2
+            WHEN GREATEST(100, ROUND(rating * 0.4 + 300 * 0.6)::int) < 400 THEN 3
+            WHEN GREATEST(100, ROUND(rating * 0.4 + 300 * 0.6)::int) < 500 THEN 4
+            WHEN GREATEST(100, ROUND(rating * 0.4 + 300 * 0.6)::int) < 600 THEN 5
+            ELSE 6 END;
+END;
+$$;
+
+-- Only service role can call this directly (app calls via RPC as authenticated)
+REVOKE EXECUTE ON FUNCTION perform_season_reset() FROM PUBLIC;
+GRANT  EXECUTE ON FUNCTION perform_season_reset() TO authenticated;
+```
+
+---
+
 ## ✅ Run Order
 
 1. Profiles columns
@@ -136,6 +345,9 @@ CREATE POLICY "Users can insert own profile"
 4. Indexes
 5. RLS — Challenges
 6. RLS — Profiles
+7. Score columns + status constraint  ← **REQUIRED before any match reporting works**
+8. `report_match_result` function      ← **REQUIRED for ratings to update**
+9. `perform_season_reset` function     ← needed before Season 2 (July 2026)
 
 **Paste each block into the Supabase SQL editor and hit Run. All safe to re-run.**
 

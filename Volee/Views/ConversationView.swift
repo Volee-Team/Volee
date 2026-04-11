@@ -20,7 +20,7 @@ struct ConversationView: View {
     @State private var isSending = false
     @State private var sendError: String?
     @State private var pollTimer: Timer?
-    @State private var showPartnerProfile = false
+    @State private var navigateToProfile = false
 
     private let messageRepo = MessageRepository()
 
@@ -99,16 +99,10 @@ struct ConversationView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showPartnerProfile = true
-                } label: {
+                NavigationLink(destination: PlayerProfileView(playerId: partnerId, auth: auth),
+                               isActive: $navigateToProfile) {
                     AvatarView(url: partnerAvatarUrl, size: 28)
                 }
-            }
-        }
-        .sheet(isPresented: $showPartnerProfile) {
-            NavigationStack {
-                PlayerProfileView(playerId: partnerId, auth: auth)
             }
         }
         .task {

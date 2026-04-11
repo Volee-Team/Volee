@@ -30,7 +30,7 @@ struct PostOpenChallengeView: View {
     @State private var ballsOption: BallsOption = .illBring
     @State private var courtInfo = ""
     @State private var advice = ""
-    @State private var showExtras = false
+    @State private var showExtras = true
 
     @State private var isSending = false
     @State private var sendError: String?
@@ -87,7 +87,7 @@ struct PostOpenChallengeView: View {
                                 Image(systemName: "info.circle.fill")
                                     .font(.system(size: 14))
                                     .foregroundStyle(Theme.sub)
-                                Text("Practice mode. You still earn Growth XP — your competitive ranking stays put.")
+                                Text("Practice mode — your ranking isn't affected.")
                                     .font(.system(size: 13))
                                     .foregroundStyle(Theme.text.opacity(0.75))
                             }
@@ -347,7 +347,7 @@ struct PostOpenChallengeView: View {
             } label: {
                 HStack {
                     Image(systemName: "info.circle")
-                    Text(showExtras ? "Hide match details" : "Add match details")
+                    Text(showExtras ? "Hide match details" : "Match details")
                         .font(.system(size: 14, weight: .medium))
                     Spacer()
                     Image(systemName: showExtras ? "chevron.up" : "chevron.down")
@@ -396,7 +396,7 @@ struct PostOpenChallengeView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("TIPS")
+                        Text("NOTES")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Theme.sub)
                             .tracking(1)
@@ -478,8 +478,8 @@ struct FormatInfoPopover: View {
                 ("sportscourt", "3 sets, first to 6 games per set (win by 2)"),
                 ("equal.circle", "Tiebreak at 6-6"),
                 ("trophy", "First to win 2 sets wins the match"),
-                ("chart.line.uptrend.xyaxis", "Full V-Rating points. Decisive 2-0 win earns a bonus."),
-                ("sparkle", "Winner gets Growth XP + Elo gain. Loser gets Growth XP only."),
+                ("chart.line.uptrend.xyaxis", "Fully competitive — ranking points at full weight"),
+                ("sparkle", "Winner climbs the ladder. Loser earns activity points."),
                 ("clock", "About 90 minutes")
             ]
         case .proSet:
@@ -487,8 +487,8 @@ struct FormatInfoPopover: View {
                 ("sportscourt", "1 set, first to 8 games"),
                 ("xmark.circle", "No tiebreak. Must win by 2"),
                 ("bolt", "Quick but fully competitive"),
-                ("chart.line.uptrend.xyaxis", "V-Rating at 80% weight (K=26)"),
-                ("sparkle", "Both players earn Growth XP. Loser never loses points."),
+                ("chart.line.uptrend.xyaxis", "Ranking points at 80% weight"),
+                ("sparkle", "Both players earn ranking points."),
                 ("clock", "About 45-60 minutes")
             ]
         case .fast4:
@@ -496,16 +496,16 @@ struct FormatInfoPopover: View {
                 ("sportscourt", "3 sets, each set to 4 games"),
                 ("bolt.circle", "No-ad scoring. Sudden death at deuce"),
                 ("equal.circle", "Tiebreak at 3-3 in each set"),
-                ("chart.line.uptrend.xyaxis", "V-Rating at 70% weight (K=22)"),
-                ("sparkle", "Close loss still earns +2 V-Rating. Effort counts."),
+                ("chart.line.uptrend.xyaxis", "Ranking points at 70% weight"),
+                ("sparkle", "Close loss still earns points. Effort counts."),
                 ("clock", "About 45 minutes")
             ]
         case .unstructured:
             return [
                 ("figure.tennis", "No format or score tracking required"),
                 ("hand.wave", "Rally, drill, hit sets, or play casually"),
-                ("sparkle", "Still earns Growth XP toward your V-Rating floor"),
-                ("chart.line.uptrend.xyaxis", "Competitive V-Rating stays the same"),
+                ("sparkle", "Still earns activity points toward your ranking floor"),
+                ("chart.line.uptrend.xyaxis", "Your ladder position stays the same"),
                 ("leaf", "Zero pressure. Great for working on your game."),
                 ("clock", "Any length")
             ]
@@ -544,7 +544,7 @@ struct FormatInfoPopover: View {
                     Image(systemName: "sparkle")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.purple)
-                    Text("Earns Growth XP. Competitive V-Rating won't change.")
+                    Text("Earns activity points. Your ladder position won't change.")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.sub)
                 }

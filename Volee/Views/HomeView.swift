@@ -269,7 +269,8 @@ struct HomeView: View {
             .sheet(item: $respondTarget) { challenge in
                 RespondToChallengeSheet(
                     challenge: challenge,
-                    opponentName: challengeOpponentName(for: challenge)
+                    opponentName: challengeOpponentName(for: challenge),
+                    myUserId: auth.userId ?? UUID()
                 ) {
                     Task { await loadData() }
                 }
@@ -797,7 +798,7 @@ struct ScoreConfirmationSheet: View {
                         }
                         .disabled(isConfirming || isDisputing)
 
-                        Text("Confirming updates both players' V-Ratings. Disputing lets you re-enter the score.")
+                        Text("Confirming updates both players' rankings. Disputing lets you re-enter the score.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)

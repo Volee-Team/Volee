@@ -30,7 +30,7 @@ struct SocialView: View {
     @State private var nearestPlayer: NearbyPlayer?
     @State private var nearbyLoading = true
     @State private var hasLoadedNearby = false
-    @State private var challengeTarget: NearbyPlayer?
+    @State private var friendRequestsSent: Set<UUID> = []
 
     private let friendshipRepo = FriendshipRepository()
     private let profileRepo = ProfileRepository()
@@ -165,13 +165,6 @@ struct SocialView: View {
                 }
             }
         }
-        .sheet(item: $challengeTarget) { player in
-            if let uid = auth.userId {
-                SendChallengeView(player: player, myUserId: uid) {
-                    // challenge sent
-                }
-            }
-        }
     }
 
     // MARK: - Nearby Tab
@@ -232,7 +225,8 @@ struct SocialView: View {
                                     NavigationLink(value: player.id) {
                                         NearbyPlayerCard(
                                             player: player,
-                                            onChallenge: { challengeTarget = player }
+                                            onAddFriend: { sendFriendRequest(to: player) },
+                                            friendRequestSent: friendRequestsSent.contains(player.id)
                                         )
                                     }
                                     .buttonStyle(.plain)
@@ -242,9 +236,11 @@ struct SocialView: View {
                             SectionHeader(title: "Nearest Player")
 
                             NavigationLink(value: nearest.id) {
-                                NearestPlayerCard(player: nearest) {
-                                    challengeTarget = nearest
-                                }
+                                NearestPlayerCard(
+                                    player: nearest,
+                                    onAddFriend: { sendFriendRequest(to: nearest) },
+                                    friendRequestSent: friendRequestsSent.contains(nearest.id)
+                                )
                             }
                             .buttonStyle(.plain)
 
@@ -440,13 +436,28 @@ struct SocialView: View {
             print("Decline request error: \(error)")
         }
     }
+
+    private func sendFriendRequest(to player: NearbyPlayer) {
+        guard let uid = auth.userId else { return }
+        friendRequestsSent.insert(player.id)
+        Task {
+            do {
+                try await friendshipRepo.sendFriendRequest(fromUser: uid, toUser: player.id)
+            } catch {
+                // Revert optimistic update on failure
+                friendRequestsSent.remove(player.id)
+                print("Send friend request error: \(error)")
+            }
+        }
+    }
 }
 
 // MARK: - Nearby Player Card
 
 private struct NearbyPlayerCard: View {
     let player: NearbyPlayer
-    let onChallenge: () -> Void
+    let onAddFriend: () -> Void
+    var friendRequestSent: Bool = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -468,15 +479,23 @@ private struct NearbyPlayerCard: View {
 
             Spacer()
 
-            Button(action: onChallenge) {
-                Text("Challenge")
+            Button(action: onAddFriend) {
+                Text(friendRequestSent ? "Requested" : "Add Friend")
                     .font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .foregroundStyle(.white)
-                    .background(Theme.purple)
+                    .foregroundStyle(friendRequestSent ? Theme.sub : .white)
+                    .background(friendRequestSent ? Theme.card : Theme.purple)
                     .clipShape(Capsule())
+                    .overlay(
+                        Group {
+                            if friendRequestSent {
+                                Capsule().stroke(Theme.sub.opacity(0.3), lineWidth: 1)
+                            }
+                        }
+                    )
             }
+            .disabled(friendRequestSent)
         }
         .padding(14)
         .background(Theme.card)
@@ -492,7 +511,8 @@ private struct NearbyPlayerCard: View {
 
 private struct NearestPlayerCard: View {
     let player: NearbyPlayer
-    let onChallenge: () -> Void
+    let onAddFriend: () -> Void
+    var friendRequestSent: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -521,15 +541,23 @@ private struct NearestPlayerCard: View {
                 Spacer()
             }
 
-            Button(action: onChallenge) {
-                Text("Challenge")
+            Button(action: onAddFriend) {
+                Text(friendRequestSent ? "Request Sent" : "Add Friend")
                     .font(.system(size: 15, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                    .foregroundStyle(.white)
-                    .background(Theme.purple)
+                    .foregroundStyle(friendRequestSent ? Theme.sub : .white)
+                    .background(friendRequestSent ? Theme.card : Theme.purple)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        Group {
+                            if friendRequestSent {
+                                RoundedRectangle(cornerRadius: 14).stroke(Theme.sub.opacity(0.3), lineWidth: 1)
+                            }
+                        }
+                    )
             }
+            .disabled(friendRequestSent)
         }
         .padding(16)
         .background(Theme.card)
@@ -692,9 +720,15 @@ private struct SearchResultRow: View {
                             .clipShape(Capsule())
                     }
                 }
-                Text("Rating: \(profile.rating)")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.sub)
+                if let city = profile.city, !city.isEmpty {
+                    Text(city)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                } else if let tier = profile.tier {
+                    Text("Tier \(tier)")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                }
             }
 
             Spacer()

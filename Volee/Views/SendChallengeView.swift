@@ -233,7 +233,7 @@ struct SendChallengeView: View {
                     Image(systemName: "info.circle.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.sub)
-                    Text("Casual matches don't count toward your V-Rating.")
+                    Text("Casual matches don't affect your ranking.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.text.opacity(0.75))
                 }

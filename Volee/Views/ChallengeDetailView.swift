@@ -510,7 +510,8 @@ struct ChallengeDetailView: View {
         .sheet(isPresented: $showRespondSheet) {
             RespondToChallengeSheet(
                 challenge: challenge,
-                opponentName: opponentName
+                opponentName: opponentName,
+                myUserId: myUserId ?? UUID()
             ) {
                 onReported?()
                 dismiss()

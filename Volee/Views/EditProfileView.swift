@@ -5,6 +5,7 @@
 
 import SwiftUI
 import PhotosUI
+import UIKit
 
 struct EditProfileView: View {
     @ObservedObject var auth: AuthViewModel
@@ -17,8 +18,14 @@ struct EditProfileView: View {
     @State private var bio: String
     @State private var city: String
     @State private var utrText: String
+    @State private var parentName: String
+    @State private var favoriteShot: String
+    @State private var knownFor: String
+    @State private var biggestMoment: String
+    @State private var outsideTennis: String
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var avatarUrl: String?
+    @State private var imageToCrop: UIImage? = nil
     @State private var uploadingAvatar = false
     @State private var uploadError: String?
     @State private var saving = false
@@ -31,11 +38,16 @@ struct EditProfileView: View {
         self.auth = auth
         self.currentProfile = currentProfile
         self.onSaved = onSaved
-        _displayName = State(initialValue: currentProfile.display_name)
-        _bio         = State(initialValue: currentProfile.bio ?? "")
-        _city        = State(initialValue: currentProfile.city ?? "")
-        _utrText     = State(initialValue: currentProfile.utr.map { String(format: "%.1f", $0) } ?? "")
-        _avatarUrl   = State(initialValue: currentProfile.avatar_url)
+        _displayName    = State(initialValue: currentProfile.display_name)
+        _bio            = State(initialValue: currentProfile.bio ?? "")
+        _city           = State(initialValue: currentProfile.city ?? "")
+        _utrText        = State(initialValue: currentProfile.utr.map { String(format: "%.1f", $0) } ?? "")
+        _avatarUrl      = State(initialValue: currentProfile.avatar_url)
+        _parentName     = State(initialValue: currentProfile.parent_name ?? "")
+        _favoriteShot   = State(initialValue: currentProfile.favorite_shot ?? "")
+        _knownFor       = State(initialValue: currentProfile.known_for ?? "")
+        _biggestMoment  = State(initialValue: currentProfile.biggest_moment ?? "")
+        _outsideTennis  = State(initialValue: currentProfile.outside_tennis ?? "")
     }
 
     private var canSave: Bool {
@@ -65,17 +77,15 @@ struct EditProfileView: View {
                                 }
                             }
                             .onChange(of: selectedPhoto) { _, newItem in
-                                guard let newItem, let uid = auth.userId else { return }
+                                guard let newItem else { return }
                                 Task {
-                                    uploadingAvatar = true
                                     uploadError = nil
-                                    defer { uploadingAvatar = false }
-                                    do {
-                                        guard let data = try await newItem.loadTransferable(type: Data.self) else { return }
-                                        avatarUrl = try await imageRepo.uploadAvatar(userId: uid, imageData: data)
-                                    } catch {
-                                        uploadError = error.localizedDescription
+                                    guard let data = try? await newItem.loadTransferable(type: Data.self),
+                                          let uiImage = UIImage(data: data) else {
+                                        uploadError = "Could not load image."
+                                        return
                                     }
+                                    imageToCrop = uiImage
                                 }
                             }
 
@@ -99,8 +109,30 @@ struct EditProfileView: View {
 
                             CityPickerButton(label: "CITY", city: $city)
 
-                            EditProfileField(label: "BIO (OPTIONAL)", placeholder: "Tell others about your game…",
+                            EditProfileField(label: "BIO (OPTIONAL)", placeholder: "Tell others about yourself…",
                                       text: $bio, multiline: true)
+
+                            EditProfileField(label: "PARENT / GUARDIAN NAME (OPTIONAL)", placeholder: "e.g. Sarah Johnson",
+                                      text: $parentName)
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("PROFILE QUESTIONS (OPTIONAL)")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                                    .tracking(1.2)
+                                Text("These appear on your profile so others can get to know you.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.sub.opacity(0.8))
+                            }
+
+                            EditProfileField(label: "MY FAVORITE SHOT IS…", placeholder: "e.g. Backhand slice",
+                                      text: $favoriteShot)
+                            EditProfileField(label: "ON THE COURT I'M KNOWN FOR…", placeholder: "e.g. Never giving up on a point",
+                                      text: $knownFor)
+                            EditProfileField(label: "MY BIGGEST MATCH MOMENT WAS…", placeholder: "e.g. Winning my first tournament",
+                                      text: $biggestMoment)
+                            EditProfileField(label: "WHEN I'M NOT PLAYING TENNIS, I…", placeholder: "e.g. Love hiking and cooking",
+                                      text: $outsideTennis)
 
                             // UTR
                             VStack(alignment: .leading, spacing: 6) {
@@ -158,6 +190,25 @@ struct EditProfileView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .fullScreenCover(item: Binding(
+                get: { imageToCrop.map { IdentifiableImage(image: $0) } },
+                set: { if $0 == nil { imageToCrop = nil } }
+            )) { identified in
+                PhotoCropView(image: identified.image) { cropped in
+                    guard let uid = auth.userId else { return }
+                    Task {
+                        uploadingAvatar = true
+                        uploadError = nil
+                        defer { uploadingAvatar = false }
+                        do {
+                            guard let data = cropped.jpegData(compressionQuality: 0.85) else { return }
+                            avatarUrl = try await imageRepo.uploadAvatar(userId: uid, imageData: data)
+                        } catch {
+                            uploadError = error.localizedDescription
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -170,17 +221,26 @@ struct EditProfileView: View {
         let cityValue = city.trimmingCharacters(in: .whitespacesAndNewlines)
 
         do {
+            let trim = { (s: String) -> String? in
+                let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                return t.isEmpty ? nil : t
+            }
             try await repo.upsertMyProfile(
                 userId: uid,
                 displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
                 sport: currentProfile.sport,
-                bio: bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : bio,
+                bio: trim(bio),
                 avatarUrl: avatarUrl,
                 tier: currentProfile.tier ?? 1,
                 vRating: currentProfile.rating,
                 utr: utrValue,
                 ageRange: currentProfile.age_range,
-                city: cityValue.isEmpty ? nil : cityValue
+                city: cityValue.isEmpty ? nil : cityValue,
+                parentName: trim(parentName),
+                favoriteShot: trim(favoriteShot),
+                knownFor: trim(knownFor),
+                biggestMoment: trim(biggestMoment),
+                outsideTennis: trim(outsideTennis)
             )
             saveError = nil
             onSaved()

@@ -70,7 +70,7 @@ struct PhotoCropView: View {
                     .padding(.trailing, 20)
                 }
                 .frame(height: 48)
-                .padding(.top, 8)
+                .padding(.top, 50)
                 .zIndex(1)
 
                 Spacer()

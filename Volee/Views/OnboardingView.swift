@@ -311,9 +311,10 @@ private struct BallCard: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 16) {
-                // Colored dot indicator
-                Circle()
-                    .fill(ball.color)
+                // Tennis ball icon
+                Image(systemName: "tennisball.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(ball.color)
                     .frame(width: 36, height: 36)
                     .shadow(color: ball.color.opacity(0.4), radius: 4, y: 2)
 

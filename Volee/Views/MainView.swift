@@ -9,17 +9,18 @@ import SwiftUI
 
 struct MainView: View {
     @ObservedObject var auth: AuthViewModel
-    @AppStorage("hasSeenTutorial") private var hasSeenTutorial = false
+    @State private var hasSeenTutorial = true  // default true to prevent flash
     @AppStorage("requestedTab") private var requestedTab: Int = -1
-    @State private var showTutorial = false
     @State private var selectedTab = 0
     @State private var pendingBadgeCount = 0
     @State private var unreadMessageCount = 0
+    @State private var playerDisplayName = ""
 
     @StateObject private var notificationManager = InAppNotificationManager.shared
 
     private let challengeRepo = ChallengeRepository()
     private let messageRepo = MessageRepository()
+    private let profileRepo = ProfileRepository()
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -45,9 +46,13 @@ struct MainView: View {
         .environmentObject(notificationManager)
         .notificationBannerOverlay()
         .onAppear {
-            if !hasSeenTutorial {
-                showTutorial = true
-                hasSeenTutorial = true
+            if let uid = auth.userId {
+                hasSeenTutorial = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
+                Task {
+                    if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
+                        playerDisplayName = profile.display_name
+                    }
+                }
             }
             Task { await refreshBadges() }
         }
@@ -57,8 +62,28 @@ struct MainView: View {
                 requestedTab = -1
             }
         }
-        .fullScreenCover(isPresented: $showTutorial) {
-            TutorialView(isPresented: $showTutorial)
+        .fullScreenCover(isPresented: Binding(
+            get: { !hasSeenTutorial },
+            set: { newValue in
+                if !newValue {
+                    hasSeenTutorial = true
+                    if let uid = auth.userId {
+                        UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
+                    }
+                }
+            }
+        )) {
+            TutorialView(isPresented: Binding(
+                get: { !hasSeenTutorial },
+                set: { newValue in
+                    if !newValue {
+                        hasSeenTutorial = true
+                        if let uid = auth.userId {
+                            UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
+                        }
+                    }
+                }
+            ), playerName: playerDisplayName)
         }
         .task {
             while !Task.isCancelled {

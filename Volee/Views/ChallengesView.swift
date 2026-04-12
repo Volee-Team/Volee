@@ -62,7 +62,7 @@ struct ChallengesView: View {
     private var userId: UUID? { auth.userId }
 
     private var pendingChallenges: [Challenge] {
-        challenges.filter { $0.isPending || $0.isCounterOffered }
+        challenges.filter { ($0.isPending || $0.isCounterOffered) && !$0.isOpenChallenge }
     }
 
     private var acceptedChallenges: [Challenge] {
@@ -100,10 +100,14 @@ struct ChallengesView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 // Tab bar with badge counts
-                HStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    let receivedPendingCount = pendingChallenges.filter { c in
+                        guard let uid = userId else { return false }
+                        return c.to_user == uid || (c.isCounterOffered && c.from_user == uid)
+                    }.count
                     ForEach(Array([
                         ("Open", 0),
-                        ("Pending", pendingChallenges.count),
+                        ("Pending", receivedPendingCount),
                         ("Accepted", 0),
                         ("Past", 0)
                     ].enumerated()), id: \.offset) { index, item in
@@ -1322,7 +1326,7 @@ private struct OpenChallengeCard: View {
 
 // MARK: - Open Challenge Respond Sheet
 
-private struct OpenChallengeRespondSheet: View {
+struct OpenChallengeRespondSheet: View {
     let challenge: Challenge
     let posterName: String
     let onAccept: () -> Void
@@ -1462,7 +1466,7 @@ private struct OpenChallengeRespondSheet: View {
     }
 }
 
-private struct DetailRow2: View {
+struct DetailRow2: View {
     let icon: String
     let label: String
     let value: String

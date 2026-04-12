@@ -24,6 +24,8 @@ struct HomeView: View {
 
     // Response sheet
     @State private var respondTarget: Challenge? = nil
+    // Open challenge respond sheet
+    @State private var openRespondTarget: Challenge? = nil
     // Score confirmation
     @State private var confirmTarget: Challenge? = nil
     @State private var isConfirming = false
@@ -46,6 +48,15 @@ struct HomeView: View {
     private var counterOffersToMe: [Challenge] {
         guard let uid = auth.userId else { return [] }
         return challenges.filter { $0.isCounterOffered && $0.from_user == uid }
+    }
+
+    // Accepted challenges whose scheduled time has passed (by at least 10 min) — score needs to be entered
+    private var scoreEntryNeeded: [Challenge] {
+        challenges.filter { c in
+            c.isAccepted
+            && c.scheduled_for != nil
+            && c.scheduled_for!.addingTimeInterval(10 * 60) < Date()
+        }
     }
 
     // Challenges where the OTHER player proposed a score and I need to confirm
@@ -93,7 +104,7 @@ struct HomeView: View {
                             }
 
                             // MARK: Action Required
-                            let actionCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count
+                            let actionCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count
                             if actionCount > 0 {
                                 actionRequiredSection
                             }
@@ -126,7 +137,7 @@ struct HomeView: View {
                                         challenge: c,
                                         posterName: challengeProfiles[c.from_user] ?? "Player"
                                     ) {
-                                        Task { await acceptOpen(c) }
+                                        openRespondTarget = c
                                     }
                                 }
 
@@ -305,6 +316,13 @@ struct HomeView: View {
                     Task { await loadData() }
                 }
             }
+            .sheet(item: $openRespondTarget) { challenge in
+                OpenChallengeRespondSheet(
+                    challenge: challenge,
+                    posterName: challengeProfiles[challenge.from_user] ?? "Player",
+                    onAccept: { Task { await acceptOpen(challenge) } }
+                )
+            }
         }
     }
 
@@ -321,13 +339,38 @@ struct HomeView: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.text)
                 Spacer()
-                Text("\(pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count)")
+                Text("\(pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count)")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Theme.purple)
                     .clipShape(Capsule())
+            }
+
+            // Accepted challenges past scheduled time — enter score
+            ForEach(scoreEntryNeeded) { c in
+                NavigationLink {
+                    ChallengeDetailView(
+                        challenge: c,
+                        opponentName: challengeOpponentName(for: c),
+                        isReceived: c.to_user == auth.userId,
+                        myUserId: auth.userId,
+                        auth: auth,
+                        onAccept: {},
+                        onDecline: {},
+                        onReported: { Task { await loadData() } }
+                    )
+                } label: {
+                    ActionRequiredRow(
+                        icon: "pencil.line",
+                        color: .orange,
+                        title: "Time to enter your score!",
+                        subtitle: "Match vs \(challengeOpponentName(for: c)) should be done.",
+                        actionLabel: "Score"
+                    ) {}
+                }
+                .buttonStyle(.plain)
             }
 
             // Pending received challenges

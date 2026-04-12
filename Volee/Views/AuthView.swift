@@ -17,7 +17,11 @@ struct AuthView: View {
         ZStack {
             // Background gradient
             LinearGradient(
-                colors: [Theme.headerBg, Theme.bg],
+                colors: [
+                    Color(red: 0.72, green: 0.45, blue: 0.42),  // warm terracotta
+                    Color(red: 0.58, green: 0.38, blue: 0.42),  // mauve
+                    Theme.bg
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
@@ -306,6 +310,7 @@ struct ConsentCheckRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .background(isChecked ? Theme.purple.opacity(0.06) : Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

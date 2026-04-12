@@ -12,6 +12,7 @@ import SwiftUI
 
 struct TutorialView: View {
     @Binding var isPresented: Bool
+    var playerName: String = ""
     @State private var page = 0
 
     private let pageCount = 7
@@ -35,7 +36,7 @@ struct TutorialView: View {
                 // Pages
                 TabView(selection: $page) {
                     TutorialWelcomePage()          .tag(0)
-                    TutorialChallengePage()        .tag(1)
+                    TutorialChallengePage(playerName: playerName).tag(1)
                     TutorialOpenChallengePage()    .tag(2)
                     TutorialLadderPage()           .tag(3)
                     TutorialAcceptPage()           .tag(4)
@@ -152,6 +153,12 @@ private struct TutorialWelcomePage: View {
 // MARK: - Page 1 — Send a Challenge
 
 private struct TutorialChallengePage: View {
+    var playerName: String = ""
+
+    private var displayName: String {
+        playerName.isEmpty ? "Tom K." : playerName
+    }
+
     var body: some View {
         TutorialPageShell(
             title: "Send a Challenge",
@@ -162,7 +169,7 @@ private struct TutorialChallengePage: View {
                 // Ladder rows
                 ForEach(0..<3) { i in
                     MockLadderRow(rank: i + 1,
-                                  name: ["Sarah M.", "Tom K.", "Alex R."][i],
+                                  name: ["Sarah M.", displayName, "Alex R."][i],
                                   rating: [412, 389, 361][i],
                                   highlighted: i == 1)
                 }
@@ -170,7 +177,7 @@ private struct TutorialChallengePage: View {
                 HStack(spacing: 8) {
                     Image(systemName: "bolt.fill")
                         .font(.system(size: 13))
-                    Text("Challenge Tom K.")
+                    Text("Challenge \(displayName)")
                         .font(.system(size: 14, weight: .semibold))
                 }
                 .foregroundStyle(.white)

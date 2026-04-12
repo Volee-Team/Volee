@@ -3,7 +3,7 @@
 //  Volee
 //
 //  Converts a raw distance in miles to a vague, privacy-friendly label.
-//  < 1 mi     → "Less than 1 mi away"
+//  < 1 mi     → "<1 mi away"
 //  1 – 4 mi   → "X mi away"  (nearest whole number)
 //  5 – 9 mi   → "Under 10 mi away"
 //  10 – 14 mi → "Under 15 mi away"
@@ -15,7 +15,7 @@ import Foundation
 func vagueDistance(_ miles: Double) -> String {
     guard miles >= 0 else { return "Nearby" }
     if miles < 1.0 {
-        return "Less than 1 mi away"
+        return "<1 mi away"
     }
     if miles < 5.0 {
         let rounded = Int(miles.rounded())

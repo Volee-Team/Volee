@@ -153,7 +153,8 @@
      INSERT INTO matches (
          challenge_id, p1, p2, winner, score, played_at,
          p1_rank_before, p1_rank_after,
-         p2_rank_before, p2_rank_after
+         p2_rank_before, p2_rank_after,
+         sport
      ) VALUES (
          p_challenge_id,
          CASE WHEN v_challenge.from_user = p_winner_id THEN p_winner_id ELSE v_loser_id END,
@@ -164,7 +165,8 @@
          COALESCE(v_winner_profile.rating, 100),
          v_new_winner_rating,
          COALESCE(v_loser_profile.rating, 100),
-         v_new_loser_rating
+         v_new_loser_rating,
+         COALESCE(v_challenge.sport, 'tennis')
      );
  END;
  $$;

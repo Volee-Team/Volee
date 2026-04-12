@@ -45,7 +45,7 @@ struct SocialView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 // Tab bar with badge on Requests
-                HStack(spacing: 0) {
+                HStack(spacing: 4) {
                     ForEach(Array([
                         ("Players", 0),
                         ("Friends", 0),

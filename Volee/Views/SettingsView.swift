@@ -14,7 +14,11 @@ struct SettingsView: View {
 
     // Notification preferences
     @AppStorage("notifyNearbyMatches") private var notifyNearbyMatches = false
-    @AppStorage("notifyRangeMiles") private var notifyRangeMiles = 10.0
+    @AppStorage("notifyRangeMiles") private var notifyRangeMiles = 20.0
+    @AppStorage("notifyFriendRequests") private var notifyFriendRequests = true
+    @AppStorage("notifyDirectMessages") private var notifyDirectMessages = true
+    @AppStorage("notifyChallenges") private var notifyChallenges = true
+    @AppStorage("notifyScores") private var notifyScores = true
 
     @State private var showFeedback = false
     @State private var feedbackText = ""
@@ -28,16 +32,16 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(spacing: 12) {
+
+                // MARK: Feedback
+                feedbackSection
 
                 // MARK: Subscription
                 subscriptionSection
 
                 // MARK: Notifications
                 notificationsSection
-
-                // MARK: Feedback
-                feedbackSection
 
                 // MARK: Sign Out
                 signOutSection
@@ -61,7 +65,7 @@ struct SettingsView: View {
     // MARK: - Subscription Section
 
     private var subscriptionSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionHeader(icon: "crown.fill", title: "Subscription")
 
             HStack(spacing: 14) {
@@ -78,33 +82,11 @@ struct SettingsView: View {
                     .font(.system(size: 22))
                     .foregroundStyle(subscriptionManager.isSubscribed ? Theme.gold : Theme.sub)
             }
-            .padding(14)
+            .padding(12)
             .background(Theme.bg)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-            Button {
-                Task {
-                    if let url = URL(string: "itms-apps://apps.apple.com/account/subscriptions") {
-                        await UIApplication.shared.open(url)
-                    }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "arrow.right.circle.fill")
-                        .font(.system(size: 14))
-                    Text("Manage Subscription")
-                        .font(.system(size: 15, weight: .semibold))
-                }
-                .foregroundStyle(Theme.purple)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 13)
-                .background(Theme.purple.opacity(0.10))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Theme.purple.opacity(0.2), lineWidth: 1))
-            }
         }
-        .padding(16)
+        .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -114,7 +96,7 @@ struct SettingsView: View {
     // MARK: - Notifications Section
 
     private var notificationsSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionHeader(icon: "bell.badge.fill", title: "Notifications")
 
             // Denied banner
@@ -132,20 +114,30 @@ struct SettingsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             }
 
-            Toggle("Notify me of nearby matches", isOn: Binding(
-                get: { notifyNearbyMatches },
-                set: { newValue in
-                    if newValue {
-                        requestNotificationPermission { granted in
-                            notifyNearbyMatches = granted
-                            if !granted { showNotificationDeniedAlert = true }
+            HStack(spacing: 12) {
+                Image(systemName: "location.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.purple)
+                    .frame(width: 20)
+                Text("Nearby Matches")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { notifyNearbyMatches },
+                    set: { newValue in
+                        if newValue {
+                            requestNotificationPermission { granted in
+                                notifyNearbyMatches = granted
+                                if !granted { showNotificationDeniedAlert = true }
+                            }
+                        } else {
+                            notifyNearbyMatches = false
                         }
-                    } else {
-                        notifyNearbyMatches = false
                     }
-                }
-            ))
-            .tint(Theme.purple)
+                ))
+                .tint(Theme.purple)
+            }
 
             if notifyNearbyMatches {
                 VStack(alignment: .leading, spacing: 8) {
@@ -184,8 +176,60 @@ struct SettingsView: View {
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
+
+            HStack(spacing: 12) {
+                Image(systemName: "person.badge.plus")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.purple)
+                    .frame(width: 20)
+                Text("Friend Requests")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Toggle("", isOn: $notifyFriendRequests)
+                    .tint(Theme.purple)
+            }
+
+            HStack(spacing: 12) {
+                Image(systemName: "message.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.purple)
+                    .frame(width: 20)
+                Text("Direct Messages")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Toggle("", isOn: $notifyDirectMessages)
+                    .tint(Theme.purple)
+            }
+
+            HStack(spacing: 12) {
+                Image(systemName: "figure.tennis")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.purple)
+                    .frame(width: 20)
+                Text("Challenges")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Toggle("", isOn: $notifyChallenges)
+                    .tint(Theme.purple)
+            }
+
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.purple)
+                    .frame(width: 20)
+                Text("Score Confirmations")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Toggle("", isOn: $notifyScores)
+                    .tint(Theme.purple)
+            }
         }
-        .padding(16)
+        .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -196,7 +240,7 @@ struct SettingsView: View {
     // MARK: - Feedback Section
 
     private var feedbackSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionHeader(icon: "bubble.left.fill", title: "Beta Feedback")
 
             Text("Help us improve Volee. Tell us what's working, what's broken, or what you'd love to see.")
@@ -260,7 +304,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .padding(16)
+        .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -270,7 +314,7 @@ struct SettingsView: View {
     // MARK: - Sign Out Section
 
     private var signOutSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionHeader(icon: "rectangle.portrait.and.arrow.right", title: "Session")
 
             Button(role: .destructive) {
@@ -286,7 +330,7 @@ struct SettingsView: View {
                         .stroke(Color.red.opacity(0.15), lineWidth: 1))
             }
         }
-        .padding(16)
+        .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -298,10 +342,10 @@ struct SettingsView: View {
     private func sectionHeader(icon: String, title: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 17))
+                .font(.system(size: 15))
                 .foregroundStyle(Theme.purple)
             Text(title)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.text)
         }
     }

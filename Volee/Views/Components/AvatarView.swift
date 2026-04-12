@@ -55,8 +55,8 @@ struct AvatarView: View {
                     .font(.system(size: size * 0.42, weight: .semibold, design: .rounded))
                     .foregroundStyle(Theme.purple)
             } else {
-                Image(systemName: "tennis.racket")
-                    .font(.system(size: size * 0.38, weight: .medium))
+                Image(systemName: "person.fill")
+                    .font(.system(size: size * 0.38))
                     .foregroundStyle(Theme.purple.opacity(0.55))
             }
         }

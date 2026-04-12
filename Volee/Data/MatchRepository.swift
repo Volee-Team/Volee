@@ -11,7 +11,7 @@ struct MatchRepository {
 
     private struct ReportParams: Encodable, Sendable {
         let p_challenge_id: String
-        let p_winner: String
+        let p_winner_id: String   // must match SQL function parameter name exactly
         let p_score: String
     }
 
@@ -19,7 +19,7 @@ struct MatchRepository {
     func reportResult(challengeId: UUID, winner: UUID, score: String) async throws {
         let params = ReportParams(
             p_challenge_id: challengeId.uuidString,
-            p_winner: winner.uuidString,
+            p_winner_id: winner.uuidString,
             p_score: score
         )
         try await supabase

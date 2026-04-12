@@ -147,12 +147,19 @@ struct ChallengeRepository {
             .execute()
     }
 
-    /// Accept an open challenge (sets to_user to the accepting player)
+    /// Accept an open challenge via SECURITY DEFINER RPC (bypasses RLS)
+    /// SQL: see SQL_MIGRATIONS_REQUIRED.md — accept_open_challenge function
     func acceptOpenChallenge(id: UUID, acceptingUser: UUID) async throws {
+        struct AcceptOpenParams: Encodable, Sendable {
+            let p_challenge_id: String
+            let p_user_id: String
+        }
+        let params = AcceptOpenParams(
+            p_challenge_id: id.uuidString,
+            p_user_id: acceptingUser.uuidString
+        )
         try await supabase
-            .from("challenges")
-            .update(["status": "accepted", "to_user": acceptingUser.uuidString])
-            .eq("id", value: id.uuidString)
+            .rpc("accept_open_challenge", params: params)
             .execute()
     }
 
@@ -206,19 +213,23 @@ struct ChallengeRepository {
             .execute()
     }
 
-    /// Sends a counter offer — updates the challenge status to "counter_offered"
-    /// and sets the proposed new date and optional message.
+    /// Sends a counter offer via SECURITY DEFINER RPC (works for both first counter and counter-counter)
+    /// SQL: see SQL_MIGRATIONS_REQUIRED.md — counter_challenge function
     func counterOfferChallenge(id: UUID, newDate: Date, message: String?, location: String? = nil) async throws {
-        let payload = CounterOfferUpdate(
-            status: "counter_offered",
-            counter_offer_date: newDate,
-            counter_offer_message: message,
-            counter_offer_location: location
+        struct CounterParams: Encodable, Sendable {
+            let p_challenge_id: String
+            let p_new_date: Date
+            let p_message: String?
+            let p_location: String?
+        }
+        let params = CounterParams(
+            p_challenge_id: id.uuidString,
+            p_new_date: newDate,
+            p_message: message,
+            p_location: location
         )
         try await supabase
-            .from("challenges")
-            .update(payload)
-            .eq("id", value: id.uuidString)
+            .rpc("counter_challenge", params: params)
             .execute()
     }
 

@@ -790,13 +790,11 @@ struct ChallengesView: View {
         do {
             try await repo.acceptCounterOffer(id: challenge.id, counterDate: date)
             await loadChallenges()
+            // Single notification — banner only
             notificationManager.show(icon: "checkmark.circle.fill",
                                      title: "New Time Confirmed",
                                      message: "Match with \(opponentName) is set.",
                                      color: Theme.purple)
-            await MainActor.run {
-                withAnimation { toast = ToastData(icon: "checkmark.circle.fill", message: "New time accepted!", color: Theme.purple) }
-            }
         } catch {
             loadError = error.localizedDescription
         }
@@ -807,13 +805,11 @@ struct ChallengesView: View {
         do {
             try await repo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
             await loadChallenges()
+            // Single notification — banner at top only (avoid toast + banner double-up)
             notificationManager.show(icon: "bolt.fill",
                                      title: "You're In!",
                                      message: "Open challenge accepted. Check your schedule.",
                                      color: Theme.purple)
-            await MainActor.run {
-                withAnimation { toast = ToastData(icon: "checkmark.circle.fill", message: "You're in! Challenge accepted.", color: Theme.purple) }
-            }
         } catch {
             loadError = error.localizedDescription
         }

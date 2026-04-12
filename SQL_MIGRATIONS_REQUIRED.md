@@ -45,10 +45,16 @@ ALTER TABLE challenges ADD COLUMN IF NOT EXISTS balls_provided text;
 ALTER TABLE challenges ADD COLUMN IF NOT EXISTS court_info text;
 ALTER TABLE challenges ADD COLUMN IF NOT EXISTS advice text;
 
--- Update status constraint to include counter_offered
+-- Counter offer location (added in session 3)
+ALTER TABLE challenges ADD COLUMN IF NOT EXISTS counter_offer_location text;
+
+-- Full status constraint — MUST include score_pending, counter_offered, cancelled
 ALTER TABLE challenges DROP CONSTRAINT IF EXISTS challenges_status_check;
 ALTER TABLE challenges ADD CONSTRAINT challenges_status_check
-  CHECK (status IN ('pending', 'accepted', 'declined', 'completed', 'counter_offered'));
+  CHECK (status IN (
+    'pending', 'accepted', 'declined', 'completed',
+    'counter_offered', 'cancelled', 'score_pending'
+  ));
 ```
 
 ---
@@ -340,16 +346,82 @@ GRANT  EXECUTE ON FUNCTION perform_season_reset() TO authenticated;
 ## ✅ Run Order
 
 1. Profiles columns
-2. Challenges columns + constraint
+2. Challenges columns + constraint  ← **includes score_pending + counter_offer_location**
 3. Matches column
 4. Indexes
 5. RLS — Challenges
 6. RLS — Profiles
-7. Score columns + status constraint  ← **REQUIRED before any match reporting works**
+7. Score columns + status constraint  ← **re-runs safe; REQUIRED before match reporting**
 8. `report_match_result` function      ← **REQUIRED for ratings to update**
 9. `perform_season_reset` function     ← needed before Season 2 (July 2026)
+10. `accept_open_challenge` function   ← **REQUIRED or accepting open challenges fails silently**
+11. `counter_challenge` function       ← **REQUIRED for counter-counter to work**
 
 **Paste each block into the Supabase SQL editor and hit Run. All safe to re-run.**
+
+---
+
+## 10. accept_open_challenge Function (REQUIRED — RLS bypass for open challenge acceptance)
+
+The accepting user is not `from_user` or `to_user` when they accept, so a SECURITY DEFINER function
+is needed to bypass the RLS UPDATE policy.
+
+```sql
+CREATE OR REPLACE FUNCTION accept_open_challenge(
+    p_challenge_id UUID,
+    p_user_id      UUID
+)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+    UPDATE challenges
+    SET status  = 'accepted',
+        to_user = p_user_id
+    WHERE id             = p_challenge_id
+      AND challenge_type = 'open'
+      AND status         = 'pending'
+      AND from_user     != p_user_id;  -- can't accept your own challenge
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Open challenge not found, already accepted, or you are the poster';
+    END IF;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION accept_open_challenge(UUID, UUID) TO authenticated;
+```
+
+---
+
+## 11. counter_challenge Function (REQUIRED — RLS bypass for counter-counter)
+
+The standard RLS UPDATE policy may restrict who can update a `counter_offered` challenge.
+This SECURITY DEFINER function verifies involvement (from_user OR to_user) then updates.
+
+```sql
+CREATE OR REPLACE FUNCTION counter_challenge(
+    p_challenge_id UUID,
+    p_new_date     TIMESTAMPTZ,
+    p_message      TEXT DEFAULT NULL,
+    p_location     TEXT DEFAULT NULL
+)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+    UPDATE challenges
+    SET status                = 'counter_offered',
+        counter_offer_date    = p_new_date,
+        counter_offer_message = p_message,
+        counter_offer_location = p_location
+    WHERE id = p_challenge_id
+      AND (from_user = auth.uid() OR to_user = auth.uid());
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Challenge not found or you are not a participant';
+    END IF;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION counter_challenge(UUID, TIMESTAMPTZ, TEXT, TEXT) TO authenticated;
+```
 
 ---
 

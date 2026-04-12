@@ -111,7 +111,10 @@ struct Challenge: Codable, Identifiable {
     var isCounterOffered: Bool { status == "counter_offered" }
     var isScorePending: Bool   { status == "score_pending" }
     var hasLocation: Bool      { location_lat != nil && location_lng != nil }
-    var isOpenChallenge: Bool  { challenge_type == "open" }
+    /// True for challenges posted to the open board.
+    /// Handles both migrated rows (challenge_type = "open") and
+    /// pre-migration rows where the column is nil but to_user is nil (open challenge heuristic).
+    var isOpenChallenge: Bool  { challenge_type == "open" || (challenge_type == nil && to_user == nil) }
 
     var proposedWinnerId: UUID? { proposed_winner }
     var proposedById: UUID?     { proposed_by }

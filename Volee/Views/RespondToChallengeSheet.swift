@@ -7,6 +7,7 @@
 
 import SwiftUI
 import UserNotifications
+import MapKit
 
 /// Sheet shown when responding to a received challenge.
 /// Lets the player accept with a quick note, decline with a note, or propose a new time.
@@ -24,6 +25,8 @@ struct RespondToChallengeSheet: View {
     @State private var counterDate = Date().addingTimeInterval(86400) // tomorrow
     @State private var counterMessage = ""
     @State private var counterLocation = ""
+    @State private var counterSelectedLocation: SelectedLocation? = nil
+    @State private var showCounterLocationPicker = false
     @State private var isSubmitting = false
     @State private var submitError: String? = nil
 
@@ -155,6 +158,9 @@ struct RespondToChallengeSheet: View {
                         .foregroundStyle(Theme.sub)
                 }
             }
+            .sheet(isPresented: $showCounterLocationPicker) {
+                LocationPickerView(selectedLocation: $counterSelectedLocation)
+            }
         }
     }
 
@@ -262,15 +268,52 @@ struct RespondToChallengeSheet: View {
                     .foregroundStyle(Theme.sub)
                     .tracking(1.2)
 
-                TextField("e.g. Riverside Tennis Club, Court 3", text: $counterLocation)
-                    .font(.system(size: 15))
-                    .padding(12)
-                    .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
-                    )
+                if let loc = counterSelectedLocation {
+                    VStack(spacing: 8) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(loc.name)
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(Theme.text)
+                                Text(String(format: "%.4f, %.4f", loc.coordinate.latitude, loc.coordinate.longitude))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Theme.sub)
+                            }
+                            Spacer()
+                            Button { counterSelectedLocation = nil } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(Theme.sub)
+                            }
+                        }
+
+                        Map(position: .constant(.region(MKCoordinateRegion(
+                            center: loc.coordinate,
+                            latitudinalMeters: 1500,
+                            longitudinalMeters: 1500
+                        )))) {
+                            Marker(loc.name, coordinate: loc.coordinate)
+                                .tint(Theme.gold)
+                        }
+                        .frame(height: 130)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .allowsHitTesting(false)
+                    }
+                }
+
+                Button {
+                    showCounterLocationPicker = true
+                } label: {
+                    HStack {
+                        Image(systemName: "map")
+                        Text(counterSelectedLocation == nil ? "Choose on Map" : "Change Location")
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.gold)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Theme.gold.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -350,7 +393,10 @@ struct RespondToChallengeSheet: View {
 
                 case .counter:
                     let msg = counterMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let loc = counterLocation.trimmingCharacters(in: .whitespacesAndNewlines)
+                    // Use the map-picked location name if available, otherwise fall back
+                    // to any typed text in the old counterLocation field
+                    let loc = counterSelectedLocation?.name
+                        ?? counterLocation.trimmingCharacters(in: .whitespacesAndNewlines)
                     try await repo.counterOfferChallenge(
                         id: challenge.id,
                         newDate: counterDate,

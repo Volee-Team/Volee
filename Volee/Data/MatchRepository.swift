@@ -17,6 +17,17 @@ struct MatchRepository {
 
     /// Ranked match — calls the RPC which updates both players' V-Ratings.
     func reportResult(challengeId: UUID, winner: UUID, score: String) async throws {
+        // Pre-patch: ensure the challenge row has sport set.
+        // Old DB rows or older versions of report_match_result without COALESCE
+        // would hit a NOT NULL constraint in the matches table.
+        struct SportPatch: Encodable, Sendable { let sport: String }
+        try? await supabase
+            .from("challenges")
+            .update(SportPatch(sport: "tennis"))
+            .eq("id", value: challengeId.uuidString)
+            .is("sport", value: nil)
+            .execute()
+
         let params = ReportParams(
             p_challenge_id: challengeId.uuidString,
             p_winner_id: winner.uuidString,

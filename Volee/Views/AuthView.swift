@@ -170,7 +170,14 @@ struct AuthView: View {
             SignUpConsentSheet {
                 // User agreed — proceed with account creation
                 showConsentSheet = false
-                Task { await auth.signUp() }
+                Task {
+                    await auth.signUp()
+                    // Save per-user agreement immediately after account creation
+                    // so ContentView won't show PrivacyConsentView again for this user
+                    if let uid = auth.userId {
+                        UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
+                    }
+                }
             } onCancel: {
                 showConsentSheet = false
             }

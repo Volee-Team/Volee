@@ -56,6 +56,17 @@ struct MainView: View {
             }
             Task { await refreshBadges() }
         }
+        .onChange(of: auth.userId) { _, uid in
+            // Re-check tutorial + display name on every sign-in so returning users
+            // are never shown the tutorial again
+            guard let uid else { return }
+            hasSeenTutorial = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
+            Task {
+                if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
+                    playerDisplayName = profile.display_name
+                }
+            }
+        }
         .onChange(of: requestedTab) { _, t in
             if t >= 0 {
                 withAnimation { selectedTab = t }
@@ -100,9 +111,13 @@ struct MainView: View {
             async let messageFetch = messageRepo.fetchUnreadCount(userId: uid)
 
             let challenges = try await challengesFetch
+            // Received pending challenges I haven't responded to
             let pendingReceived = challenges.filter { $0.isPending && $0.to_user == uid }.count
+            // Scores proposed by opponent that I need to confirm
             let scoreToConfirm = challenges.filter { $0.isScorePending && $0.proposed_by != uid }.count
-            pendingBadgeCount = pendingReceived + scoreToConfirm
+            // Counter-offers sent back at me that I need to respond to (I was the original challenger)
+            let counterOffersToMe = challenges.filter { $0.isCounterOffered && $0.from_user == uid }.count
+            pendingBadgeCount = pendingReceived + scoreToConfirm + counterOffersToMe
 
             unreadMessageCount = (try? await messageFetch) ?? 0
         } catch {

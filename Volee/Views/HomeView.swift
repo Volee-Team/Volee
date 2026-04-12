@@ -323,6 +323,17 @@ struct HomeView: View {
                     onAccept: { Task { await acceptOpen(challenge) } }
                 )
             }
+            .sheet(item: $confirmTarget) { c in
+                ScoreConfirmationSheet(
+                    challenge: c,
+                    opponentName: challengeOpponentName(for: c),
+                    myUserId: auth.userId,
+                    matchRepo: matchRepo,
+                    challengeRepo: challengeRepo
+                ) {
+                    Task { await loadData() }
+                }
+            }
         }
     }
 
@@ -330,87 +341,13 @@ struct HomeView: View {
 
     @ViewBuilder
     private var actionRequiredSection: some View {
+        let totalCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "exclamationmark.circle.fill")
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.purple)
-                Text("Action Required")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.text)
-                Spacer()
-                Text("\(pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count)")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Theme.purple)
-                    .clipShape(Capsule())
-            }
-
-            // Accepted challenges past scheduled time — enter score
-            ForEach(scoreEntryNeeded) { c in
-                NavigationLink {
-                    ChallengeDetailView(
-                        challenge: c,
-                        opponentName: challengeOpponentName(for: c),
-                        isReceived: c.to_user == auth.userId,
-                        myUserId: auth.userId,
-                        auth: auth,
-                        onAccept: {},
-                        onDecline: {},
-                        onReported: { Task { await loadData() } }
-                    )
-                } label: {
-                    ActionRequiredRow(
-                        icon: "pencil.line",
-                        color: .orange,
-                        title: "Time to enter your score!",
-                        subtitle: "Match vs \(challengeOpponentName(for: c)) should be done.",
-                        actionLabel: "Score"
-                    ) {}
-                }
-                .buttonStyle(.plain)
-            }
-
-            // Pending received challenges
-            ForEach(pendingReceived) { c in
-                ActionRequiredRow(
-                    icon: "bolt.fill",
-                    color: Theme.purple,
-                    title: "\(challengeOpponentName(for: c)) challenged you",
-                    subtitle: c.sport.capitalized + (c.matchFormatEnum.map { " · " + $0.shortName } ?? ""),
-                    actionLabel: "Respond"
-                ) {
-                    respondTarget = c
-                }
-            }
-
-            // Score confirmations
-            ForEach(scoreConfirmations) { c in
-                ActionRequiredRow(
-                    icon: "flag.checkered",
-                    color: Theme.gold,
-                    title: "Confirm score vs \(challengeOpponentName(for: c))",
-                    subtitle: c.proposed_score.map { "Proposed: \($0)" } ?? "Score proposed",
-                    actionLabel: "Review"
-                ) {
-                    confirmTarget = c
-                }
-            }
-
-            // Counter-offers the opponent sent back to me
-            ForEach(counterOffersToMe) { c in
-                ActionRequiredRow(
-                    icon: "calendar.badge.clock",
-                    color: Theme.gold,
-                    title: "\(challengeOpponentName(for: c)) proposed a new time",
-                    subtitle: c.counter_offer_date.map { formatted($0) } ?? (c.counter_offer_message ?? "Counter offer received"),
-                    actionLabel: "Respond"
-                ) {
-                    respondTarget = c
-                }
-            }
+            actionRequiredHeader(count: totalCount)
+            actionRequiredScoreEntry
+            actionRequiredPending
+            actionRequiredConfirmations
+            actionRequiredCounters
         }
         .padding(14)
         .background(
@@ -421,15 +358,102 @@ struct HomeView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Theme.purple.opacity(0.25), lineWidth: 1.5)
         )
-        .sheet(item: $confirmTarget) { c in
-            ScoreConfirmationSheet(
-                challenge: c,
-                opponentName: challengeOpponentName(for: c),
-                myUserId: auth.userId,
-                matchRepo: matchRepo,
-                challengeRepo: challengeRepo
+    }
+
+    @ViewBuilder
+    private func actionRequiredHeader(count: Int) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 16))
+                .foregroundStyle(Theme.purple)
+            Text("Action Required")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.text)
+            Spacer()
+            Text("\(count)")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Theme.purple)
+                .clipShape(Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private var actionRequiredScoreEntry: some View {
+        ForEach(scoreEntryNeeded) { c in
+            NavigationLink {
+                ChallengeDetailView(
+                    challenge: c,
+                    opponentName: challengeOpponentName(for: c),
+                    isReceived: c.to_user == auth.userId,
+                    myUserId: auth.userId,
+                    auth: auth,
+                    onAccept: {},
+                    onDecline: {},
+                    onReported: { Task { await loadData() } }
+                )
+            } label: {
+                ActionRequiredRow(
+                    icon: "pencil.line",
+                    color: .orange,
+                    title: "Time to enter your score!",
+                    subtitle: "Match vs \(challengeOpponentName(for: c)) should be done.",
+                    actionLabel: "Score"
+                ) {}
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private var actionRequiredPending: some View {
+        ForEach(pendingReceived) { c in
+            let name = challengeOpponentName(for: c)
+            let sub = c.sport.capitalized + (c.matchFormatEnum.map { " · " + $0.shortName } ?? "")
+            ActionRequiredRow(
+                icon: "bolt.fill",
+                color: Theme.purple,
+                title: "\(name) challenged you",
+                subtitle: sub,
+                actionLabel: "Respond"
             ) {
-                Task { await loadData() }
+                respondTarget = c
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var actionRequiredConfirmations: some View {
+        ForEach(scoreConfirmations) { c in
+            let name = challengeOpponentName(for: c)
+            let sub = c.proposed_score.map { "Proposed: \($0)" } ?? "Score proposed"
+            ActionRequiredRow(
+                icon: "flag.checkered",
+                color: Theme.gold,
+                title: "Confirm score vs \(name)",
+                subtitle: sub,
+                actionLabel: "Review"
+            ) {
+                confirmTarget = c
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var actionRequiredCounters: some View {
+        ForEach(counterOffersToMe) { c in
+            let name = challengeOpponentName(for: c)
+            let sub = c.counter_offer_date.map { formatted($0) } ?? (c.counter_offer_message ?? "Counter offer received")
+            ActionRequiredRow(
+                icon: "calendar.badge.clock",
+                color: Theme.gold,
+                title: "\(name) proposed a new time",
+                subtitle: sub,
+                actionLabel: "Respond"
+            ) {
+                respondTarget = c
             }
         }
     }

@@ -328,8 +328,8 @@ struct ChallengeDetailView: View {
                     .padding(.top, 8)
                 }
 
-                // Counter offer details + accept/decline for original challenger
-                if !isReceived && challenge.isCounterOffered, let counterDate = challenge.counter_offer_date {
+                // Counter offer details + respond for either side
+                if challenge.isCounterOffered, let counterDate = challenge.counter_offer_date {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.triangle.2.circlepath")
@@ -337,6 +337,8 @@ struct ChallengeDetailView: View {
                             Text("Counter offer from \(opponentName)")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(Theme.text)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
 
                         HStack(spacing: 8) {

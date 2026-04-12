@@ -36,13 +36,15 @@ struct PhotoCropView: View {
     private var maxOffsetX: CGFloat { max(0, (displayedWidth  - cropSize) / 2) }
     private var maxOffsetY: CGFloat { max(0, (displayedHeight - cropSize) / 2) }
 
+    @State private var isCropping = false
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
             VStack(spacing: 0) {
 
-                // Top bar
+                // Top bar – high zIndex so gestures below cannot intercept
                 HStack {
                     Button("Cancel") { dismiss() }
                         .foregroundStyle(.white)
@@ -53,17 +55,23 @@ struct PhotoCropView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.white)
                     Spacer()
-                    Button("Use Photo") {
+                    Button {
+                        guard !isCropping else { return }
+                        isCropping = true
                         let cropped = cropImage()
                         onCrop(cropped)
                         dismiss()
+                    } label: {
+                        Text("Use Photo")
+                            .foregroundStyle(isCropping ? Color.gray : Color(red: 0.3, green: 0.6, blue: 1.0))
+                            .font(.system(size: 16, weight: .semibold))
                     }
-                    .foregroundStyle(Color(red: 0.3, green: 0.6, blue: 1.0))
-                    .font(.system(size: 16, weight: .semibold))
+                    .disabled(isCropping)
                     .padding(.trailing, 20)
                 }
                 .frame(height: 48)
                 .padding(.top, 8)
+                .zIndex(1)
 
                 Spacer()
 
@@ -82,12 +90,15 @@ struct PhotoCropView: View {
 
                     // Dimming mask with transparent square hole
                     CropOverlay(cropSize: cropSize)
+                        .allowsHitTesting(false)
                 }
                 .frame(width: cropSize, height: cropSize)
+                .contentShape(Circle())
                 .clipShape(RoundedRectangle(cornerRadius: 140)) // circle crop
                 .overlay(
                     Circle()
                         .stroke(Color.white.opacity(0.85), lineWidth: 2)
+                        .allowsHitTesting(false)
                 )
                 .gesture(
                     SimultaneousGesture(

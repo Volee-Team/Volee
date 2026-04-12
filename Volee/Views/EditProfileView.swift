@@ -110,31 +110,6 @@ struct EditProfileView: View {
 
                             CityPickerButton(label: "CITY", city: $city)
 
-                            EditProfileField(label: "BIO (OPTIONAL)", placeholder: "Tell others about yourself…",
-                                      text: $bio, multiline: true)
-
-                            EditProfileField(label: "PARENT / GUARDIAN NAME (OPTIONAL)", placeholder: "e.g. Sarah Johnson",
-                                      text: $parentName)
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("PROFILE QUESTIONS (OPTIONAL)")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Theme.sub)
-                                    .tracking(1.2)
-                                Text("These appear on your profile so others can get to know you.")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Theme.sub.opacity(0.8))
-                            }
-
-                            EditProfileField(label: "MY FAVORITE SHOT IS…", placeholder: "e.g. Backhand slice",
-                                      text: $favoriteShot)
-                            EditProfileField(label: "ON THE COURT I'M KNOWN FOR…", placeholder: "e.g. Never giving up on a point",
-                                      text: $knownFor)
-                            EditProfileField(label: "MY BIGGEST MATCH MOMENT WAS…", placeholder: "e.g. Winning my first tournament",
-                                      text: $biggestMoment)
-                            EditProfileField(label: "WHEN I'M NOT PLAYING TENNIS, I…", placeholder: "e.g. Love hiking and cooking",
-                                      text: $outsideTennis)
-
                             // UTR
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("UTR (OPTIONAL)")
@@ -155,6 +130,36 @@ struct EditProfileView: View {
                                         .foregroundStyle(Theme.sub)
                                 }
                             }
+
+                            EditProfileField(label: "BIO (OPTIONAL)", placeholder: "Tell others about yourself…",
+                                      text: $bio, multiline: true)
+
+                            EditProfileField(label: "PARENT / GUARDIAN NAME (OPTIONAL)", placeholder: "e.g. Sarah Johnson",
+                                      text: $parentName)
+
+                            DisclosureGroup {
+                                VStack(spacing: 12) {
+                                    EditProfileField(label: "MY FAVORITE SHOT IS…", placeholder: "e.g. Backhand slice",
+                                              text: $favoriteShot)
+                                    EditProfileField(label: "ON THE COURT I'M KNOWN FOR…", placeholder: "e.g. Never giving up on a point",
+                                              text: $knownFor)
+                                    EditProfileField(label: "MY BIGGEST MATCH MOMENT WAS…", placeholder: "e.g. Winning my first tournament",
+                                              text: $biggestMoment)
+                                    EditProfileField(label: "WHEN I'M NOT PLAYING TENNIS, I…", placeholder: "e.g. Love hiking and cooking",
+                                              text: $outsideTennis)
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.purple)
+                                    Text("Fun Questions")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(Theme.text)
+                                    Spacer()
+                                }
+                            }
+                            .tint(Theme.purple)
                         }
 
                         if let err = saveError {

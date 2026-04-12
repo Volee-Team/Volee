@@ -10,7 +10,7 @@ import SwiftUI
 
 // MARK: - Tier Metadata
 
-private enum TierMeta {
+enum TierMeta {
     static func name(for tier: Int) -> String {
         switch tier {
         case 6: return "Legend"
@@ -42,6 +42,32 @@ private enum TierMeta {
         case 2: return "arrow.up.circle.fill"
         default: return "circle.fill"
         }
+    }
+
+    /// Returns "Lower", "Mid", or "Upper" based on where the rating falls within its tier range.
+    /// Each tier spans 100 points: T1=100-199, T2=200-299, etc. T6=600-700.
+    static func position(for rating: Int) -> String {
+        let tierMin: Int
+        if rating >= 600 {
+            tierMin = 600
+        } else {
+            tierMin = max(100, ((rating - 100) / 100) * 100 + 100)
+        }
+        let offset = rating - tierMin
+        let tierRange = (rating >= 600) ? 100 : 100
+        if offset < tierRange / 3 { return "Lower" }
+        if offset < (tierRange * 2) / 3 { return "Mid" }
+        return "Upper"
+    }
+
+    /// Full display like "Upper Tier 5" or "Mid Tier 3"
+    static func fullLabel(tier: Int, rating: Int) -> String {
+        "\(position(for: rating)) \(name(for: tier))"
+    }
+
+    /// Short display like "Upper T5" or "Mid T3"
+    static func shortLabel(tier: Int, rating: Int) -> String {
+        "\(position(for: rating)) T\(tier)"
     }
 }
 

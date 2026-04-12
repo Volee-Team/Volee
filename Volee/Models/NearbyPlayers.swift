@@ -7,20 +7,7 @@
 
 import Foundation
 
-/// Converts a precise distance in miles to a vague, user-friendly string.
-/// < 1 → "Less than 1 mile away"
-/// 1–5 → "1 mile away", "2 miles away", etc.
-/// > 5 → "Under 10 miles away", "Under 15 miles away", etc.
-func vagueDistance(_ miles: Double) -> String {
-    if miles < 1.0 { return "Less than 1 mile away" }
-    let rounded = Int(miles.rounded())
-    if rounded <= 5 {
-        return rounded == 1 ? "1 mile away" : "\(rounded) miles away"
-    }
-    // Bucket to next multiple of 5
-    let bucket = (Int(miles) / 5 + 1) * 5
-    return "Under \(bucket) miles away"
-}
+// vagueDistance is defined in Services/DistanceFormatter.swift
 
 struct NearbyPlayer: Codable, Identifiable {
     let id: UUID

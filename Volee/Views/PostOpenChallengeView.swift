@@ -359,18 +359,6 @@ struct PostOpenChallengeView: View {
             if showExtras {
                 VStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("GUEST FEE")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.sub)
-                            .tracking(1)
-                        TextField("e.g. $10, Free, N/A", text: $guestFee)
-                            .font(.system(size: 15))
-                            .padding(10)
-                            .background(Theme.bg)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
                         Text("BALLS")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Theme.sub)
@@ -381,6 +369,18 @@ struct PostOpenChallengeView: View {
                             }
                         }
                         .pickerStyle(.segmented)
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("GUEST FEE")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1)
+                        TextField("e.g. $10, Free, N/A", text: $guestFee)
+                            .font(.system(size: 15))
+                            .padding(10)
+                            .background(Theme.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
 
                     VStack(alignment: .leading, spacing: 4) {

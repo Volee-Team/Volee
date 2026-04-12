@@ -11,8 +11,10 @@ internal import CoreLocation
 struct SocialView: View {
     @ObservedObject var auth: AuthViewModel
     @Environment(LocationManager.self) private var locationManager
+    @EnvironmentObject private var notificationManager: InAppNotificationManager
 
     @State private var selectedTab = 0
+    @State private var knownRequestIds: Set<UUID> = []
     @State private var friends: [Friendship] = []
     @State private var friendProfiles: [UUID: Profile] = [:]
     @State private var requests: [Friendship] = []
@@ -431,6 +433,19 @@ struct SocialView: View {
             requests = pendingRequests
             requestProfiles = reqProfiles
 
+            // Notify for new friend requests
+            let newRequestIds = Set(pendingRequests.map { $0.id }).subtracting(knownRequestIds)
+            if !newRequestIds.isEmpty {
+                let requesterName = reqProfiles[pendingRequests.first(where: { newRequestIds.contains($0.id) })?.user_id ?? UUID()]?.display_name ?? "Someone"
+                notificationManager.show(
+                    icon: "person.badge.plus",
+                    title: "Friend Request",
+                    message: "\(requesterName) wants to be your friend!",
+                    color: Theme.purple
+                )
+            }
+            knownRequestIds = Set(pendingRequests.map { $0.id })
+
             unreadMessageCount = try await messageRepo.fetchUnreadCount(userId: uid)
         } catch {
             print("SocialView load error: \(error)")
@@ -458,6 +473,13 @@ struct SocialView: View {
     private func acceptRequest(_ f: Friendship) async {
         do {
             try await friendshipRepo.acceptFriendRequest(id: f.id)
+            let requesterName = requestProfiles[f.user_id]?.display_name ?? "Player"
+            notificationManager.show(
+                icon: "person.2.fill",
+                title: "Friend Added!",
+                message: "You and \(requesterName) are now friends.",
+                color: Theme.purple
+            )
             await loadData()
         } catch {
             print("Accept request error: \(error)")
@@ -618,9 +640,19 @@ private struct FriendRow: View {
                 Text(profile.display_name)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text(profile.sport.capitalized)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.sub)
+                if let tier = profile.tier {
+                    Text("Tier \(tier) \u{00B7} \(tierNameFor(tier))")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(tierColorFor(tier))
+                } else if let city = profile.city, !city.isEmpty {
+                    Text(city)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                } else {
+                    Text(profile.sport.capitalized)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                }
             }
 
             Spacer()
@@ -636,6 +668,28 @@ private struct FriendRow: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
         )
+    }
+
+    private func tierNameFor(_ tier: Int) -> String {
+        switch tier {
+        case 6: return "Legend"
+        case 5: return "Champion"
+        case 4: return "Elite"
+        case 3: return "Competitor"
+        case 2: return "Contender"
+        default: return "Challenger"
+        }
+    }
+
+    private func tierColorFor(_ tier: Int) -> Color {
+        switch tier {
+        case 6: return Color(red: 0.96, green: 0.77, blue: 0.19)
+        case 5: return Color(red: 0.47, green: 0.24, blue: 0.80)
+        case 4: return Color(red: 0.22, green: 0.56, blue: 0.95)
+        case 3: return Color(red: 0.18, green: 0.72, blue: 0.56)
+        case 2: return Color(red: 0.97, green: 0.55, blue: 0.20)
+        default: return Color(red: 0.58, green: 0.58, blue: 0.62)
+        }
     }
 }
 

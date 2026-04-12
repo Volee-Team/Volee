@@ -278,18 +278,23 @@ struct ReportMatchView: View {
 
     @ViewBuilder
     private var setScoreEntry: some View {
-        Text("Score by Set")
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Theme.sub)
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Score by Set")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.sub)
+            Text(format == .fast4 ? "Enter games won per set (0–4)" : "Enter games won per set (0–7)")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub.opacity(0.7))
+        }
 
-        let hint = format == .fast4 ? "e.g. 4" : "e.g. 6"
+        let hint = format == .fast4 ? "0–4" : "0–7"
 
         // Column headers
         HStack {
             Text("Set")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.sub)
-                .frame(width: 36, alignment: .leading)
+                .frame(width: 52, alignment: .leading)
             Spacer()
             Text("You")
                 .font(.system(size: 12, weight: .semibold))

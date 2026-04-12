@@ -78,6 +78,11 @@ final class AuthViewModel: ObservableObject {
     func signOut() async {
         do {
             try await supabase.auth.signOut()
+            // Clear privacy consent so next account must re-agree
+            if let uid = session?.user.id {
+                UserDefaults.standard.removeObject(forKey: "hasAgreedToTerms_\(uid.uuidString)")
+            }
+            UserDefaults.standard.removeObject(forKey: "hasAgreedToTerms")
             session = nil
             // Clear persisted caches so they don't bleed into the next user's session
             UserDefaults.standard.removeObject(forKey: "myAvatarUrl")

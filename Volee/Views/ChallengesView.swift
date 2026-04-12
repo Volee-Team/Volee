@@ -632,6 +632,7 @@ struct ChallengesView: View {
                                 posterName: profiles[c.from_user] ?? "Player",
                                 posterProfile: posterProfiles[c.from_user],
                                 isOwn: false,
+                                myRating: myProfile?.rating,
                                 onRespond: { openRespondTarget = c }
                             )
                         }
@@ -1124,6 +1125,16 @@ private struct StatusBadge: View {
     }
 }
 
+// MARK: - Matchup Quality
+
+private func matchupLabel(myRating: Int, theirRating: Int) -> (String, Color) {
+    let diff = abs(myRating - theirRating)
+    if diff <= 30 { return ("Great Match", Color.green) }
+    if diff <= 60 { return ("Competitive", Color(red: 0.18, green: 0.72, blue: 0.56)) }
+    if diff <= 100 { return ("Challenging", Color.orange) }
+    return ("Skill Gap", Color.red.opacity(0.7))
+}
+
 // MARK: - Open Challenge Card
 
 private struct OpenChallengeCard: View {
@@ -1131,6 +1142,7 @@ private struct OpenChallengeCard: View {
     let posterName: String
     let posterProfile: Profile?
     let isOwn: Bool
+    var myRating: Int? = nil
     var onCancel: (() -> Void)? = nil
     var onRespond: (() -> Void)? = nil
 
@@ -1199,17 +1211,30 @@ private struct OpenChallengeCard: View {
                 }
             }
 
-            // Poster info: V-rating + name
+            // Poster info: V-rating + name + matchup
             HStack(spacing: 8) {
-                if let rating = posterProfile?.rating {
-                    Text("V\(rating)")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.gold)
+                if let tier = posterProfile?.tier {
+                    let pos = TierMeta.shortLabel(tier: tier, rating: posterProfile?.rating ?? 300)
+                    Text(pos)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(TierMeta.color(for: tier))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Theme.gold.opacity(0.12))
+                        .background(TierMeta.color(for: tier).opacity(0.12))
                         .clipShape(Capsule())
                 }
+
+                if !isOwn, let myR = myRating, let theirR = posterProfile?.rating {
+                    let (label, color) = matchupLabel(myRating: myR, theirRating: theirR)
+                    Text(label)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(color)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(color.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+
                 HStack(spacing: 4) {
                     Image(systemName: "megaphone.fill")
                         .font(.system(size: 11))

@@ -31,10 +31,10 @@ enum MatchFormat: String, CaseIterable, Codable {
     }
     var detail: String {
         switch self {
-        case .bestOf3: return "Standard format. First to win 2 sets takes the match. Tiebreak at 6-6. Full V-Rating points on result."
-        case .proSet:  return "One set to 8 games. No tiebreak. Must win by 2 games. Counts toward V-Rating at 80% weight."
-        case .fast4:   return "Best of 3 sets, each to 4 games. No-ad scoring. Tiebreak at 3-3. Counts toward V-Rating at 70% weight."
-        case .unstructured: return "No rules. Rally, drill, hit sets, or play casually. Zero pressure. Does NOT count toward your V-Rating."
+        case .bestOf3: return "First to 2 sets, tiebreak at 6-6. Full V-Rating weight."
+        case .proSet:  return "One set to 8 games, win by 2. V-Rating at 80%."
+        case .fast4:   return "3 sets to 4 games, no-ad scoring. V-Rating at 70%."
+        case .unstructured: return "No format required. Does not affect V-Rating."
         }
     }
     var estimatedTime: String {

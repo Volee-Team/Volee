@@ -10,6 +10,8 @@ import SwiftUI
 struct AuthView: View {
     @ObservedObject var auth: AuthViewModel
     @State private var isSignUp = false
+    @State private var showConsentSheet = false
+    @State private var hasAgreedToTermsLocal = false
 
     var body: some View {
         ZStack {
@@ -27,6 +29,7 @@ struct AuthView: View {
                     Spacer().frame(height: 120)
 
                     // MARK: Logo / Brand
+
                     VStack(spacing: 8) {
                         Image("VLogo")
                             .resizable()
@@ -104,15 +107,14 @@ struct AuthView: View {
 
                         // Submit Button
                         Button {
-                            Task {
-                                if isSignUp {
-                                    await auth.signUp()
-                                } else {
-                                    await auth.signIn()
-                                }
+                            if isSignUp {
+                                // Sign-up: show consent first, create account after agreeing
+                                showConsentSheet = true
+                            } else {
+                                Task { await auth.signIn() }
                             }
                         } label: {
-                            Text(isSignUp ? "Create Account" : "Sign In")
+                            Text(isSignUp ? "Continue" : "Sign In")
                                 .font(.system(size: 17, weight: .bold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 16)
@@ -157,6 +159,162 @@ struct AuthView: View {
                     Spacer().frame(height: 40)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
         }
+        // Consent sheet shown BEFORE creating account during sign-up
+        .sheet(isPresented: $showConsentSheet) {
+            SignUpConsentSheet {
+                // User agreed — proceed with account creation
+                showConsentSheet = false
+                Task { await auth.signUp() }
+            } onCancel: {
+                showConsentSheet = false
+            }
+        }
+    }
+}
+
+// MARK: - Sign-Up Consent Sheet
+
+private struct SignUpConsentSheet: View {
+    var onAgreed: () -> Void
+    var onCancel: () -> Void
+
+    @State private var agreedToTerms = false
+    @State private var agreedToAge = false
+    @State private var agreedToConduct = false
+
+    private var canContinue: Bool { agreedToTerms && agreedToAge && agreedToConduct }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Theme.bg.ignoresSafeArea()
+                ScrollView {
+                    VStack(spacing: 20) {
+                        VStack(spacing: 8) {
+                            Image(systemName: "shield.fill")
+                                .font(.system(size: 40))
+                                .foregroundStyle(Theme.purple)
+                            Text("Before You Join")
+                                .font(.system(size: 24, weight: .bold))
+                                .foregroundStyle(Theme.text)
+                            Text("Please read and agree to the following.")
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.sub)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(.top, 8)
+
+                        ConsentCheckRow(
+                            icon: "doc.text.fill",
+                            title: "Terms & Privacy Policy",
+                            description: "I agree to Volee's Terms of Service and Privacy Policy. My data may be used to match me with nearby players.",
+                            isChecked: $agreedToTerms
+                        )
+                        ConsentCheckRow(
+                            icon: "person.fill.checkmark",
+                            title: "Age & Eligibility",
+                            description: "I am 13 years or older, or a parent/guardian creating this account for a minor.",
+                            isChecked: $agreedToAge
+                        )
+                        ConsentCheckRow(
+                            icon: "hand.raised.fill",
+                            title: "Community Standards",
+                            description: "I agree to treat all players with respect. Zero tolerance for harassment or unsportsmanlike conduct.",
+                            isChecked: $agreedToConduct
+                        )
+
+                        Text("⚠️ Volee connects tennis players for recreational and competitive matches. Rankings are algorithmically generated and not affiliated with UTR, USTA, or any governing body. Always meet in public, well-lit locations.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub.opacity(0.7))
+                            .multilineTextAlignment(.leading)
+                            .padding(12)
+                            .background(Theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                        Button(action: onAgreed) {
+                            Text("Agree & Create Account")
+                                .font(.system(size: 16, weight: .bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 15)
+                                .foregroundStyle(.white)
+                                .background(canContinue ? Theme.purple : Theme.purple.opacity(0.3))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                        .disabled(!canContinue)
+
+                        Spacer(minLength: 20)
+                    }
+                    .padding(.horizontal, 20)
+                }
+            }
+            .navigationTitle("Community Agreement")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel", action: onCancel)
+                        .foregroundStyle(Theme.sub)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Consent Checkbox Row (reusable)
+
+struct ConsentCheckRow: View {
+    let icon: String
+    let title: String
+    let description: String
+    @Binding var isChecked: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(.spring(duration: 0.2)) { isChecked.toggle() }
+        } label: {
+            HStack(alignment: .top, spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isChecked ? Theme.purple : Theme.bg)
+                        .frame(width: 24, height: 24)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .stroke(isChecked ? Theme.purple : Theme.sub.opacity(0.4), lineWidth: 1.5)
+                        )
+                    if isChecked {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .padding(.top, 2)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 5) {
+                        Image(systemName: icon)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.purple)
+                        Text(title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                    }
+                    Text(description)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(14)
+            .background(isChecked ? Theme.purple.opacity(0.06) : Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(isChecked ? Theme.purple.opacity(0.3) : Theme.gold.opacity(0.3), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .animation(.spring(duration: 0.2), value: isChecked)
     }
 }

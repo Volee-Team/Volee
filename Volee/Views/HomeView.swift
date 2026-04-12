@@ -20,6 +20,7 @@ struct HomeView: View {
     @State private var loading = true
     @State private var loadError: String?
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
+    @AppStorage("requestedTab") private var requestedTab: Int = -1
 
     // Response sheet
     @State private var respondTarget: Challenge? = nil
@@ -109,6 +110,15 @@ struct HomeView: View {
                                 HStack {
                                     SectionHeader(title: "Open Challenges Nearby")
                                     Spacer()
+                                    if othersOpen.count > 3 {
+                                        Button {
+                                            requestedTab = 2
+                                        } label: {
+                                            Text("See All (\(othersOpen.count))")
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .foregroundStyle(Theme.purple)
+                                        }
+                                    }
                                 }
 
                                 ForEach(othersOpen.prefix(3)) { c in
@@ -117,6 +127,20 @@ struct HomeView: View {
                                         posterName: challengeProfiles[c.from_user] ?? "Player"
                                     ) {
                                         Task { await acceptOpen(c) }
+                                    }
+                                }
+
+                                if othersOpen.count > 3 {
+                                    Button {
+                                        requestedTab = 2
+                                    } label: {
+                                        Text("See All \(othersOpen.count) Open Challenges →")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(Theme.purple)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 10)
+                                            .background(Theme.purple.opacity(0.08))
+                                            .clipShape(RoundedRectangle(cornerRadius: 10))
                                     }
                                 }
 

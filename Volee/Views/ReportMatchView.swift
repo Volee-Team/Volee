@@ -282,8 +282,7 @@ struct ReportMatchView: View {
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Theme.sub)
 
-        let maxGames = format == .fast4 ? 4 : 7
-        let hint = format == .fast4 ? "Max \(maxGames)" : "0–\(maxGames)"
+        let hint = format == .fast4 ? "e.g. 4" : "e.g. 6"
 
         // Column headers
         HStack {

@@ -10,27 +10,36 @@ import SwiftUI
 struct MainView: View {
     @ObservedObject var auth: AuthViewModel
     @AppStorage("hasSeenTutorial") private var hasSeenTutorial = false
+    @AppStorage("requestedTab") private var requestedTab: Int = -1
     @State private var showTutorial = false
+    @State private var selectedTab = 0
     @State private var pendingBadgeCount = 0
+    @State private var unreadMessageCount = 0
 
     @StateObject private var notificationManager = InAppNotificationManager.shared
 
     private let challengeRepo = ChallengeRepository()
+    private let messageRepo = MessageRepository()
 
     var body: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             HomeView(auth: auth)
                 .tabItem { Label("Home", systemImage: "house.fill") }
+                .tag(0)
 
             LadderView(auth: auth)
                 .tabItem { Label("Ladder", systemImage: "list.number") }
+                .tag(1)
 
             ChallengesView(auth: auth)
                 .tabItem { Label("Challenges", systemImage: "bolt.fill") }
                 .badge(pendingBadgeCount > 0 ? pendingBadgeCount : 0)
+                .tag(2)
 
             SocialView(auth: auth)
                 .tabItem { Label("Social", systemImage: "person.2.fill") }
+                .badge(unreadMessageCount > 0 ? unreadMessageCount : 0)
+                .tag(3)
         }
         .tint(Theme.purple)
         .environmentObject(notificationManager)
@@ -40,26 +49,37 @@ struct MainView: View {
                 showTutorial = true
                 hasSeenTutorial = true
             }
-            Task { await refreshBadgeCount() }
+            Task { await refreshBadges() }
+        }
+        .onChange(of: requestedTab) { _, t in
+            if t >= 0 {
+                withAnimation { selectedTab = t }
+                requestedTab = -1
+            }
         }
         .fullScreenCover(isPresented: $showTutorial) {
             TutorialView(isPresented: $showTutorial)
         }
         .task {
             while !Task.isCancelled {
-                await refreshBadgeCount()
+                await refreshBadges()
                 try? await Task.sleep(for: .seconds(30))
             }
         }
     }
 
-    private func refreshBadgeCount() async {
+    private func refreshBadges() async {
         guard let uid = auth.userId else { return }
         do {
-            let challenges = try await challengeRepo.fetchMyChallenges(userId: uid)
+            async let challengesFetch = challengeRepo.fetchMyChallenges(userId: uid)
+            async let messageFetch = messageRepo.fetchUnreadCount(userId: uid)
+
+            let challenges = try await challengesFetch
             let pendingReceived = challenges.filter { $0.isPending && $0.to_user == uid }.count
             let scoreToConfirm = challenges.filter { $0.isScorePending && $0.proposed_by != uid }.count
             pendingBadgeCount = pendingReceived + scoreToConfirm
+
+            unreadMessageCount = (try? await messageFetch) ?? 0
         } catch {
             print("Badge count error: \(error)")
         }

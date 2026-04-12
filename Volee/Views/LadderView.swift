@@ -503,15 +503,15 @@ struct LadderView: View {
             return
         }
         isSearching = true
-        searchTask = Task {
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            do {
-                searchResults = try await repo.searchPlayers(query: q)
-            } catch {
-                if !Task.isCancelled { print("Ladder search error: \(error)") }
-            }
-        }
+        // Filter locally from the already-loaded ladder players for instant results
+        // This also restricts results to ladder participants only
+        let lq = q.lowercased()
+        let cityPlayers = players.filter { ($0.city ?? "").lowercased() == activeCity.lowercased() }
+        let localResults = cityPlayers.filter {
+            $0.display_name.lowercased().contains(lq) ||
+            ($0.city ?? "").lowercased().contains(lq)
+        }.sorted { $0.rating > $1.rating }
+        searchResults = localResults
     }
 }
 
@@ -941,6 +941,20 @@ private struct LadderRow: View {
 
             Spacer()
 
+            // Tier badge
+            let tier = player.tier ?? 1
+            HStack(spacing: 3) {
+                Image(systemName: TierMeta.icon(for: tier))
+                    .font(.system(size: 9, weight: .bold))
+                Text("T\(tier)")
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(tierColor)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(tierColor.opacity(0.12))
+            .clipShape(Capsule())
+
             if !isMe, let onChallenge {
                 Button(action: onChallenge) {
                     Text("Challenge")
@@ -957,11 +971,11 @@ private struct LadderRow: View {
         .padding(.vertical, 9)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isMe ? Theme.purple.opacity(0.14) : Theme.card)
+                .fill(isMe ? tierColor.opacity(0.12) : Theme.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(isMe ? Theme.purple.opacity(0.5) : Theme.gold.opacity(0.25), lineWidth: isMe ? 2 : 1)
+                .stroke(isMe ? tierColor.opacity(0.5) : Theme.gold.opacity(0.25), lineWidth: isMe ? 2 : 1)
         )
     }
 

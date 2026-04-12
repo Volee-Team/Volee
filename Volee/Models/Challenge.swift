@@ -86,6 +86,7 @@ struct Challenge: Codable, Identifiable {
     let location_lng: Double?
     let counter_offer_date: Date?
     let counter_offer_message: String?
+    let counter_offer_location: String?
     let match_format: String?
     let challenge_type: String?
     let range_miles: Double?
@@ -124,6 +125,7 @@ struct Challenge: Codable, Identifiable {
 // SQL migrations:
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS counter_offer_date timestamptz;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS counter_offer_message text;
+// ALTER TABLE challenges ADD COLUMN IF NOT EXISTS counter_offer_location text;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS match_format text;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS challenge_type text DEFAULT 'direct';
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS range_miles double precision;

@@ -99,14 +99,46 @@ struct ChallengesView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Segmented picker
-                Picker("", selection: $selectedTab) {
-                    Text("Open").tag(0)
-                    Text("Pending").tag(1)
-                    Text("Accepted").tag(2)
-                    Text("Past").tag(3)
+                // Tab bar with badge counts
+                HStack(spacing: 0) {
+                    ForEach(Array([
+                        ("Open", 0),
+                        ("Pending", pendingChallenges.count),
+                        ("Accepted", 0),
+                        ("Past", 0)
+                    ].enumerated()), id: \.offset) { index, item in
+                        let (label, count) = item
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.15)) { selectedTab = index }
+                        } label: {
+                            ZStack(alignment: .topTrailing) {
+                                Text(label)
+                                    .font(.system(size: 13, weight: selectedTab == index ? .semibold : .regular))
+                                    .foregroundStyle(selectedTab == index ? Theme.purple : Theme.sub)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        selectedTab == index
+                                            ? Theme.purple.opacity(0.10)
+                                            : Theme.card
+                                    )
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                                if count > 0 {
+                                    Text("\(min(count, 99))")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 2)
+                                        .background(Color.red)
+                                        .clipShape(Capsule())
+                                        .offset(x: 4, y: -4)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .pickerStyle(.segmented)
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
                 .padding(.bottom, 4)
@@ -1070,7 +1102,8 @@ private struct StatusBadge: View {
     private var statusLabel: String {
         switch status {
         case "counter_offered": return "Counter"
-        default: return status.capitalized
+        case "score_pending":   return "Score Pending"
+        default: return status.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
 

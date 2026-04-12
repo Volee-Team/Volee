@@ -79,8 +79,9 @@ final class AuthViewModel: ObservableObject {
         do {
             try await supabase.auth.signOut()
             session = nil
-            // Clear persisted avatar so it doesn't bleed into the next user's session
+            // Clear persisted caches so they don't bleed into the next user's session
             UserDefaults.standard.removeObject(forKey: "myAvatarUrl")
+            UserDefaults.standard.removeObject(forKey: "hasSeenTutorial")
         } catch {
             errorMessage = error.localizedDescription
         }

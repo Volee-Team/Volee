@@ -45,6 +45,7 @@ struct ProfileSetupView: View {
         ScrollView {
             VStack(spacing: 28) {
 
+
                 // MARK: Header
                 VStack(spacing: 6) {
                     Text("Almost there!")
@@ -228,6 +229,7 @@ struct ProfileSetupView: View {
             }
             .padding(20)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("Set up Profile")
         .navigationBarTitleDisplayMode(.inline)

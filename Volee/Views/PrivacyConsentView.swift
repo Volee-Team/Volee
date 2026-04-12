@@ -43,21 +43,21 @@ struct PrivacyConsentView: View {
 
                     // Consent Cards
                     VStack(spacing: 14) {
-                        ConsentRow(
+                        ConsentCheckRow(
                             icon: "doc.text.fill",
                             title: "Terms & Privacy",
                             description: "I agree to Volee's Terms of Service and Privacy Policy. My data may be used to match me with nearby players and improve the app experience.",
                             isChecked: $agreedToTerms
                         )
 
-                        ConsentRow(
+                        ConsentCheckRow(
                             icon: "person.fill.checkmark",
                             title: "Age & Eligibility",
                             description: "I confirm that I am 13 years of age or older, or that I am a parent or guardian creating this account on behalf of a minor with full awareness of its content.",
                             isChecked: $agreedToAge
                         )
 
-                        ConsentRow(
+                        ConsentCheckRow(
                             icon: "hand.raised.fill",
                             title: "Community Standards",
                             description: "I agree to treat all players with respect. Volee has a zero-tolerance policy for harassment, hate speech, or unsportsmanlike conduct. Violations may result in account removal.",
@@ -96,63 +96,3 @@ struct PrivacyConsentView: View {
     }
 }
 
-// MARK: - Consent Checkbox Row
-
-private struct ConsentRow: View {
-    let icon: String
-    let title: String
-    let description: String
-    @Binding var isChecked: Bool
-
-    var body: some View {
-        Button {
-            withAnimation(.spring(duration: 0.2)) {
-                isChecked.toggle()
-            }
-        } label: {
-            HStack(alignment: .top, spacing: 14) {
-                // Checkbox
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isChecked ? Theme.purple : Theme.bg)
-                        .frame(width: 24, height: 24)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .stroke(isChecked ? Theme.purple : Theme.sub.opacity(0.4), lineWidth: 1.5)
-                        )
-                    if isChecked {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-                }
-                .padding(.top, 2)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Image(systemName: icon)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.purple)
-                        Text(title)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                    }
-                    Text(description)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.sub)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(16)
-            .background(isChecked ? Theme.purple.opacity(0.06) : Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(isChecked ? Theme.purple.opacity(0.3) : Theme.gold.opacity(0.3), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .animation(.spring(duration: 0.2), value: isChecked)
-    }
-}

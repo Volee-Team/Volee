@@ -151,6 +151,7 @@ struct SendChallengeView: View {
                     }
                     .padding()
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle("Challenge")
             .navigationBarTitleDisplayMode(.inline)

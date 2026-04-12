@@ -31,6 +31,7 @@ struct SocialView: View {
     @State private var nearbyLoading = true
     @State private var hasLoadedNearby = false
     @State private var friendRequestsSent: Set<UUID> = []
+    @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
 
     private let friendshipRepo = FriendshipRepository()
     private let profileRepo = ProfileRepository()
@@ -41,13 +42,45 @@ struct SocialView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Segmented picker
-                Picker("", selection: $selectedTab) {
-                    Text("Players").tag(0)
-                    Text("Friends").tag(1)
-                    Text("Requests").tag(2)
+                // Tab bar with badge on Requests
+                HStack(spacing: 0) {
+                    ForEach(Array([
+                        ("Players", 0),
+                        ("Friends", 0),
+                        ("Requests", requests.count)
+                    ].enumerated()), id: \.offset) { index, item in
+                        let (label, count) = item
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.15)) { selectedTab = index }
+                        } label: {
+                            ZStack(alignment: .topTrailing) {
+                                Text(label)
+                                    .font(.system(size: 13, weight: selectedTab == index ? .semibold : .regular))
+                                    .foregroundStyle(selectedTab == index ? Theme.purple : Theme.sub)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        selectedTab == index
+                                            ? Theme.purple.opacity(0.10)
+                                            : Theme.card
+                                    )
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                                if count > 0 {
+                                    Text("\(min(count, 99))")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 2)
+                                        .background(Color.red)
+                                        .clipShape(Capsule())
+                                        .offset(x: 4, y: -4)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .pickerStyle(.segmented)
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
                 .padding(.bottom, 4)
@@ -97,7 +130,7 @@ struct SocialView: View {
 
                         // Profile button
                         Button { showMyProfile = true } label: {
-                            AvatarView(url: myProfile?.avatar_url, size: 30, name: myProfile?.display_name)
+                            AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: myProfile?.display_name)
                                 .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
                         }
                         .buttonStyle(.plain)
@@ -380,6 +413,9 @@ struct SocialView: View {
         do {
             if myProfile == nil {
                 myProfile = try? await profileRepo.fetchMyProfile(userId: uid)
+                if let url = myProfile?.avatar_url, !url.isEmpty {
+                    cachedAvatarUrl = url
+                }
             }
             let acceptedFriends = try await friendshipRepo.fetchAcceptedFriends(userId: uid)
             let friendIds = acceptedFriends.map { f in
@@ -471,7 +507,7 @@ private struct NearbyPlayerCard: View {
                 HStack(spacing: 4) {
                     Image(systemName: "mappin.circle.fill")
                         .font(.system(size: 10))
-                    Text(player.distance_miles < 0.1 ? "Nearby" : String(format: "%.1f mi away", player.distance_miles))
+                    Text(vagueDistance(player.distance_miles))
                 }
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.sub)
@@ -533,7 +569,7 @@ private struct NearestPlayerCard: View {
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(Theme.text)
 
-                    Text(String(format: "%.0f mi away", player.distance_miles))
+                    Text(vagueDistance(player.distance_miles))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.sub)
                 }

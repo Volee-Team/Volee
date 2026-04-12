@@ -61,6 +61,7 @@ struct EditProfileView: View {
                 ScrollView {
                     VStack(spacing: 24) {
 
+
                         // Avatar
                         VStack(spacing: 8) {
                             PhotosPicker(selection: $selectedPhoto, matching: .images) {
@@ -160,34 +161,39 @@ struct EditProfileView: View {
                             Text(err).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center)
                         }
 
-                        Button {
-                            Task { await save() }
-                        } label: {
-                            Group {
-                                if saving {
-                                    ProgressView().tint(.white)
-                                } else {
-                                    Text("Save Changes").font(.system(size: 17, weight: .semibold))
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .foregroundStyle(.white)
-                            .background(canSave ? Theme.purple : Theme.purple.opacity(0.4))
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                        .disabled(!canSave)
-
                         Spacer(minLength: 32)
                     }
                     .padding(20)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle("Edit Profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .foregroundStyle(Theme.sub)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        Task { await save() }
+                    } label: {
+                        if saving {
+                            ProgressView().scaleEffect(0.8)
+                        } else {
+                            Text("Save")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(canSave ? Theme.purple : Theme.sub)
+                        }
+                    }
+                    .disabled(!canSave)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                    .foregroundStyle(Theme.purple)
                 }
             }
             .fullScreenCover(item: Binding(

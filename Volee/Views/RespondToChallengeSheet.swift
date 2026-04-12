@@ -23,6 +23,7 @@ struct RespondToChallengeSheet: View {
     @State private var customMessage = ""
     @State private var counterDate = Date().addingTimeInterval(86400) // tomorrow
     @State private var counterMessage = ""
+    @State private var counterLocation = ""
     @State private var isSubmitting = false
     @State private var submitError: String? = nil
 
@@ -144,6 +145,7 @@ struct RespondToChallengeSheet: View {
                 }
                 .padding(20)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Respond")
             .navigationBarTitleDisplayMode(.inline)
@@ -255,6 +257,23 @@ struct RespondToChallengeSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
+                Text("PROPOSE A NEW LOCATION (OPTIONAL)")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+
+                TextField("e.g. Riverside Tennis Club, Court 3", text: $counterLocation)
+                    .font(.system(size: 15))
+                    .padding(12)
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                    )
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
                 Text("ADD A NOTE")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.sub)
@@ -286,9 +305,9 @@ struct RespondToChallengeSheet: View {
 
     private func modeColor(_ m: ResponseMode) -> Color {
         switch m {
-        case .accept:  return Theme.purple
-        case .decline: return Color.red.opacity(0.85)
-        case .counter: return Theme.gold
+        case .accept:  return Color(red: 0.20, green: 0.65, blue: 0.35)   // Muted green
+        case .decline: return Color(red: 0.78, green: 0.25, blue: 0.25)   // Muted red
+        case .counter: return Color(red: 0.88, green: 0.52, blue: 0.15)   // Orange
         }
     }
 
@@ -331,10 +350,12 @@ struct RespondToChallengeSheet: View {
 
                 case .counter:
                     let msg = counterMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let loc = counterLocation.trimmingCharacters(in: .whitespacesAndNewlines)
                     try await repo.counterOfferChallenge(
                         id: challenge.id,
                         newDate: counterDate,
-                        message: msg.isEmpty ? nil : msg
+                        message: msg.isEmpty ? nil : msg,
+                        location: loc.isEmpty ? nil : loc
                     )
                     notificationManager.show(icon: "calendar.badge.clock",
                                              title: "Counter Offer Sent",

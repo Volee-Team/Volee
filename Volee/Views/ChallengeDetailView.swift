@@ -351,6 +351,17 @@ struct ChallengeDetailView: View {
                             }
                         }
 
+                        if let loc = challenge.counter_offer_location, !loc.isEmpty {
+                            HStack(spacing: 6) {
+                                Image(systemName: "mappin.circle.fill")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.gold)
+                                Text(loc)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Theme.text.opacity(0.85))
+                            }
+                        }
+
                         if let msg = challenge.counter_offer_message, !msg.isEmpty {
                             Text(msg)
                                 .font(.system(size: 14))
@@ -661,8 +672,9 @@ private struct StatusBadgeLarge: View {
 
     private func labelFor(_ s: String) -> String {
         switch s {
-        case "score_pending": return "Score Pending"
-        default: return s.capitalized
+        case "score_pending":   return "Score Pending"
+        case "counter_offered": return "Counter"
+        default: return s.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
 

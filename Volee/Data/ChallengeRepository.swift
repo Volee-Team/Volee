@@ -37,6 +37,7 @@ struct ChallengeRepository {
         let status: String
         let counter_offer_date: Date
         let counter_offer_message: String?
+        let counter_offer_location: String?
     }
 
     private struct AcceptCounterUpdate: Encodable, Sendable {
@@ -207,11 +208,12 @@ struct ChallengeRepository {
 
     /// Sends a counter offer — updates the challenge status to "counter_offered"
     /// and sets the proposed new date and optional message.
-    func counterOfferChallenge(id: UUID, newDate: Date, message: String?) async throws {
+    func counterOfferChallenge(id: UUID, newDate: Date, message: String?, location: String? = nil) async throws {
         let payload = CounterOfferUpdate(
             status: "counter_offered",
             counter_offer_date: newDate,
-            counter_offer_message: message
+            counter_offer_message: message,
+            counter_offer_location: location
         )
         try await supabase
             .from("challenges")

@@ -84,6 +84,7 @@ struct LadderView: View {
 
     // City browsing — nil = my home city
     @State private var browseCity: String? = nil
+    @State private var browseTier: Int? = nil   // nil = all tiers when browsing
     @State private var showCityBrowser = false
     @State private var cityBrowserQuery = ""
     @State private var showMyProfile = false
@@ -208,11 +209,19 @@ struct LadderView: View {
         var cityFiltered = players.filter {
             Self.normalizeCity($0.city ?? "").lowercased() == normActive
         }
-        if filterByTier, let myTier = myProfile?.tier, myTier > 0 {
-            cityFiltered = cityFiltered.filter { $0.tier == myTier || $0.id == myProfile?.id }
-        }
-        if filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
-            cityFiltered = cityFiltered.filter { $0.age_range == myAge || $0.id == myProfile?.id }
+        if isBrowsingOtherCity {
+            // When browsing another city use the explicitly chosen browseTier (nil = all tiers)
+            if let bt = browseTier {
+                cityFiltered = cityFiltered.filter { $0.tier == bt }
+            }
+        } else {
+            // Home city: apply tier + age group filters
+            if filterByTier, let myTier = myProfile?.tier, myTier > 0 {
+                cityFiltered = cityFiltered.filter { $0.tier == myTier || $0.id == myProfile?.id }
+            }
+            if filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
+                cityFiltered = cityFiltered.filter { $0.age_range == myAge || $0.id == myProfile?.id }
+            }
         }
         let sorted = cityFiltered.sorted { $0.rating > $1.rating }
         // Center the view around my rating if browsing home city
@@ -324,6 +333,7 @@ struct LadderView: View {
                 allCities: allCities,
                 myCity: myCity,
                 browseCity: $browseCity,
+                browseTier: $browseTier,
                 searchQuery: $cityBrowserQuery
             )
         }
@@ -1123,8 +1133,11 @@ private struct CityBrowserSheet: View {
     let allCities: [String]
     let myCity: String
     @Binding var browseCity: String?
+    @Binding var browseTier: Int?
     @Binding var searchQuery: String
     @Environment(\.dismiss) private var dismiss
+
+    private let allTiers = Array(1...6)
 
     private var otherCities: [String] {
         let filtered = allCities.filter { $0.lowercased() != myCity.lowercased() }
@@ -1135,6 +1148,7 @@ private struct CityBrowserSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // Search bar
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(Theme.sub)
@@ -1155,6 +1169,53 @@ private struct CityBrowserSheet: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
+
+                // Tier selector
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        // "All Tiers" chip
+                        Button {
+                            browseTier = nil
+                        } label: {
+                            Text("All Tiers")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(browseTier == nil ? .white : Theme.sub)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(browseTier == nil ? Theme.purple : Theme.card)
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(
+                                    browseTier == nil ? Color.clear : Theme.gold.opacity(0.35),
+                                    lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(allTiers, id: \.self) { tier in
+                            let tierColor = TierMeta.color(for: tier)
+                            Button {
+                                browseTier = browseTier == tier ? nil : tier
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: TierMeta.icon(for: tier))
+                                        .font(.system(size: 11))
+                                    Text("T\(tier) \(TierMeta.name(for: tier))")
+                                        .font(.system(size: 13, weight: .semibold))
+                                }
+                                .foregroundStyle(browseTier == tier ? .white : tierColor)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(browseTier == tier ? tierColor : tierColor.opacity(0.10))
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(
+                                    browseTier == tier ? Color.clear : tierColor.opacity(0.35),
+                                    lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 8)
+                }
 
                 List {
                     if !myCity.isEmpty && searchQuery.isEmpty {

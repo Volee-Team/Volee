@@ -368,6 +368,8 @@ struct LadderView: View {
                 }
                 Spacer()
                 Button {
+                    // Default tier to my tier when first opening
+                    if browseTier == nil { browseTier = myProfile?.tier }
                     showCityBrowser = true
                 } label: {
                     HStack(spacing: 3) {
@@ -1170,52 +1172,56 @@ private struct CityBrowserSheet: View {
                 .padding(.top, 12)
                 .padding(.bottom, 8)
 
-                // Tier selector
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        // "All Tiers" chip
+                // Tier dropdown
+                HStack {
+                    Text("Tier")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+
+                    Menu {
                         Button {
                             browseTier = nil
                         } label: {
-                            Text("All Tiers")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(browseTier == nil ? .white : Theme.sub)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 7)
-                                .background(browseTier == nil ? Theme.purple : Theme.card)
-                                .clipShape(Capsule())
-                                .overlay(Capsule().stroke(
-                                    browseTier == nil ? Color.clear : Theme.gold.opacity(0.35),
-                                    lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-
-                        ForEach(allTiers, id: \.self) { tier in
-                            let tierColor = TierMeta.color(for: tier)
-                            Button {
-                                browseTier = browseTier == tier ? nil : tier
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: TierMeta.icon(for: tier))
-                                        .font(.system(size: 11))
-                                    Text("T\(tier) \(TierMeta.name(for: tier))")
-                                        .font(.system(size: 13, weight: .semibold))
-                                }
-                                .foregroundStyle(browseTier == tier ? .white : tierColor)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .background(browseTier == tier ? tierColor : tierColor.opacity(0.10))
-                                .clipShape(Capsule())
-                                .overlay(Capsule().stroke(
-                                    browseTier == tier ? Color.clear : tierColor.opacity(0.35),
-                                    lineWidth: 1))
+                            if browseTier == nil {
+                                Label("All Tiers", systemImage: "checkmark")
+                            } else {
+                                Text("All Tiers")
                             }
-                            .buttonStyle(.plain)
                         }
+                        Divider()
+                        ForEach(allTiers, id: \.self) { tier in
+                            Button {
+                                browseTier = tier
+                            } label: {
+                                if browseTier == tier {
+                                    Label("T\(tier) · \(TierMeta.name(for: tier))", systemImage: "checkmark")
+                                } else {
+                                    Text("T\(tier) · \(TierMeta.name(for: tier))")
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            let tc = browseTier.map { TierMeta.color(for: $0) } ?? Theme.purple
+                            Text(browseTier.map { "T\($0) · \(TierMeta.name(for: $0))" } ?? "All Tiers")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(tc)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(tc)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background((browseTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10)
+                            .stroke((browseTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.3), lineWidth: 1))
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 8)
+
+                    Spacer()
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
 
                 List {
                     if !myCity.isEmpty && searchQuery.isEmpty {

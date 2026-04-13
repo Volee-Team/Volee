@@ -157,4 +157,12 @@ final class InAppNotificationManager: ObservableObject {
     func notifyTierPromotion(newTierName: String) {
         show(icon: "crown.fill", title: "Tier Promotion!", message: "You've advanced to \(newTierName)!", color: Theme.gold)
     }
+
+    // MARK: - App Icon Badge
+
+    func updateBadge(count: Int) {
+        UNUserNotificationCenter.current().setBadgeCount(max(0, count)) { error in
+            if let error { print("[Badge] setBadgeCount error: \(error)") }
+        }
+    }
 }

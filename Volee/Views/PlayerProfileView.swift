@@ -22,6 +22,8 @@ struct PlayerProfileView: View {
     @State private var showConversation = false
     @State private var showEditProfile = false
 
+    @EnvironmentObject private var notificationManager: InAppNotificationManager
+
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
     private let friendshipRepo = FriendshipRepository()
@@ -513,6 +515,11 @@ struct PlayerProfileView: View {
         do {
             try await friendshipRepo.sendFriendRequest(fromUser: uid, toUser: playerId)
             friendship = try? await friendshipRepo.fetchFriendship(userId: uid, otherId: playerId)
+            let name = profile?.display_name ?? "them"
+            notificationManager.show(icon: "person.badge.plus.fill",
+                                     title: "Friend Request Sent",
+                                     message: "Sent a request to \(name).",
+                                     color: Theme.purple)
         } catch {
             print("Send friend request error: \(error)")
         }
@@ -524,6 +531,11 @@ struct PlayerProfileView: View {
         do {
             try await friendshipRepo.acceptFriendRequest(id: f.id)
             friendship = try? await friendshipRepo.fetchFriendship(userId: auth.userId!, otherId: playerId)
+            let name = profile?.display_name ?? "them"
+            notificationManager.show(icon: "person.2.fill",
+                                     title: "Now Friends!",
+                                     message: "You and \(name) are now connected.",
+                                     color: Color(red: 0.20, green: 0.65, blue: 0.35))
         } catch {
             print("Accept friend error: \(error)")
         }

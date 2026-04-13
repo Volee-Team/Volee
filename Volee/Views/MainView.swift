@@ -14,6 +14,7 @@ struct MainView: View {
     @State private var selectedTab = 0
     @State private var pendingBadgeCount = 0
     @State private var unreadMessageCount = 0
+    @State private var previousUnreadCount = 0
     @State private var playerDisplayName = ""
 
     @StateObject private var notificationManager = InAppNotificationManager.shared
@@ -119,7 +120,15 @@ struct MainView: View {
             let counterOffersToMe = challenges.filter { $0.isCounterOffered && $0.from_user == uid }.count
             pendingBadgeCount = pendingReceived + scoreToConfirm + counterOffersToMe
 
-            unreadMessageCount = (try? await messageFetch) ?? 0
+            let newUnread = (try? await messageFetch) ?? 0
+            if newUnread > previousUnreadCount && previousUnreadCount >= 0 {
+                notificationManager.show(icon: "bubble.left.fill", title: "New Message",
+                    message: "You have \(newUnread) unread message\(newUnread == 1 ? "" : "s")",
+                    color: Theme.purple)
+            }
+            previousUnreadCount = newUnread
+            unreadMessageCount = newUnread
+            notificationManager.updateBadge(count: pendingBadgeCount + newUnread)
         } catch {
             print("Badge count error: \(error)")
         }

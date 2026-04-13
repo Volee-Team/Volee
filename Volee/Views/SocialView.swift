@@ -498,6 +498,10 @@ struct SocialView: View {
     private func sendFriendRequest(to player: NearbyPlayer) {
         guard let uid = auth.userId else { return }
         friendRequestsSent.insert(player.id)
+        notificationManager.show(icon: "person.badge.plus.fill",
+                                 title: "Friend Request Sent",
+                                 message: "Sent a request to \(player.display_name).",
+                                 color: Theme.purple)
         Task {
             do {
                 try await friendshipRepo.sendFriendRequest(fromUser: uid, toUser: player.id)

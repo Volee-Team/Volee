@@ -33,6 +33,9 @@ final class AuthViewModel: ObservableObject {
             session = try? await supabase.auth.session
             errorMessage = nil
             if let uid = userId {
+                // User already consented in SignUpConsentSheet — mark agreed so
+                // ContentView won't show PrivacyConsentView again for this account.
+                UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
                 InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
             }
             print("Signed up. Session:", session as Any)

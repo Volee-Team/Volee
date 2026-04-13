@@ -74,6 +74,14 @@ struct ChallengesView: View {
         challenges.filter { $0.isCompleted || $0.isDeclined || $0.isScorePending }
     }
 
+    private var openBadgeCount: Int {
+        openChallenges.filter { $0.from_user != userId }.count
+    }
+
+    private var scorePendingBadgeCount: Int {
+        pastChallenges.filter { $0.isScorePending && $0.proposed_by != userId }.count
+    }
+
     private func sortedFilteredOpen(_ list: [Challenge]) -> [Challenge] {
         var result = list
         // Filter by V-rating window
@@ -106,10 +114,10 @@ struct ChallengesView: View {
                         return c.to_user == uid || (c.isCounterOffered && c.from_user == uid)
                     }.count
                     ForEach(Array([
-                        ("Open", 0),
+                        ("Open", openBadgeCount),
                         ("Pending", receivedPendingCount),
-                        ("Accepted", 0),
-                        ("Past", 0)
+                        ("Accepted", acceptedChallenges.count),
+                        ("Past", scorePendingBadgeCount)
                     ].enumerated()), id: \.offset) { index, item in
                         let (label, count) = item
                         Button {
@@ -265,7 +273,7 @@ struct ChallengesView: View {
             OpenChallengeRespondSheet(
                 challenge: challenge,
                 posterName: profiles[challenge.from_user] ?? "Player",
-                onAccept: { Task { await acceptOpen(challenge) } }
+                onAccept: { await acceptOpen(challenge) }
             )
         }
         .toast($toast)
@@ -1329,7 +1337,7 @@ private struct OpenChallengeCard: View {
 struct OpenChallengeRespondSheet: View {
     let challenge: Challenge
     let posterName: String
-    let onAccept: () -> Void
+    let onAccept: () async -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var isAccepting = false
@@ -1425,8 +1433,11 @@ struct OpenChallengeRespondSheet: View {
                     // Accept button
                     Button {
                         isAccepting = true
-                        onAccept()
-                        dismiss()
+                        Task {
+                            await onAccept()
+                            isAccepting = false
+                            dismiss()
+                        }
                     } label: {
                         HStack(spacing: 8) {
                             if isAccepting {

@@ -57,7 +57,7 @@ struct SendChallengeView: View {
                             Text(player.display_name)
                                 .font(.title2.bold())
                                 .foregroundStyle(Theme.text)
-                            Text(String(format: "%.1f mi away", player.distance_miles))
+                            Text(vagueDistance(player.distance_miles))
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.sub)
                         }

@@ -209,19 +209,12 @@ struct LadderView: View {
         var cityFiltered = players.filter {
             Self.normalizeCity($0.city ?? "").lowercased() == normActive
         }
-        if isBrowsingOtherCity {
-            // When browsing another city use the explicitly chosen browseTier (nil = all tiers)
-            if let bt = browseTier {
-                cityFiltered = cityFiltered.filter { $0.tier == bt }
-            }
-        } else {
-            // Home city: apply tier + age group filters
-            if filterByTier, let myTier = myProfile?.tier, myTier > 0 {
-                cityFiltered = cityFiltered.filter { $0.tier == myTier || $0.id == myProfile?.id }
-            }
-            if filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
-                cityFiltered = cityFiltered.filter { $0.age_range == myAge || $0.id == myProfile?.id }
-            }
+        // Tier filter — browseTier is the single source of truth (set from dropdown or info chip)
+        if let bt = browseTier {
+            cityFiltered = cityFiltered.filter { $0.tier == bt || $0.id == myProfile?.id }
+        }
+        if !isBrowsingOtherCity, filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
+            cityFiltered = cityFiltered.filter { $0.age_range == myAge || $0.id == myProfile?.id }
         }
         let sorted = cityFiltered.sorted { $0.rating > $1.rating }
         // Center the view around my rating if browsing home city
@@ -320,7 +313,11 @@ struct LadderView: View {
                 }
             }
         }
-        .task { await loadPlayers() }
+        .task {
+            await loadPlayers()
+            // Default tier filter to my tier on first load
+            if browseTier == nil { browseTier = myProfile?.tier }
+        }
         .onChange(of: sportFilter) { _, _ in Task { await loadPlayers() } }
         .onChange(of: searchQuery) { _, newValue in performSearch(newValue) }
         .sheet(item: $challengeTarget) { player in
@@ -408,18 +405,20 @@ struct LadderView: View {
                     color: Theme.purple
                 )
 
-                // Tier + tier filter toggle
-                if tier > 0 {
-                    Button {
-                        withAnimation(.spring(duration: 0.2)) { filterByTier.toggle() }
-                    } label: {
-                        LadderInfoChip(
-                            icon: filterByTier ? TierMeta.icon(for: tier) : "person.3.fill",
-                            text: filterByTier ? "T\(tier) \(TierMeta.name(for: tier))" : "All Tiers",
-                            color: filterByTier ? tierColor : Theme.sub
-                        )
-                    }
-                    .buttonStyle(.plain)
+                // Current tier filter (display only — change via city browser dropdown)
+                if let bt = browseTier {
+                    let btColor = TierMeta.color(for: bt)
+                    LadderInfoChip(
+                        icon: TierMeta.icon(for: bt),
+                        text: "T\(bt) \(TierMeta.name(for: bt))",
+                        color: btColor
+                    )
+                } else if tier > 0 {
+                    LadderInfoChip(
+                        icon: "person.3.fill",
+                        text: "All Tiers",
+                        color: Theme.sub
+                    )
                 }
 
                 // Age group filter chip (only if profile has an age range set)

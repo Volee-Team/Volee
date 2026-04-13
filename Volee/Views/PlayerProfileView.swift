@@ -477,9 +477,32 @@ struct PlayerProfileView: View {
     private func loadData() async {
         do {
             let p = try await profileRepo.fetchMyProfile(userId: playerId)
-            let m = try await matchRepo.fetchMyMatches(userId: playerId)
+            var allMatches = try await matchRepo.fetchMyMatches(userId: playerId)
 
-            let oppIds = Set(m.map { $0.p1 == playerId ? $0.p2 : $0.p1 })
+            // If no match rows in DB, synthesize from completed challenges
+            if allMatches.isEmpty {
+                let challengeRepo = ChallengeRepository()
+                let myChallenges = try await challengeRepo.fetchMyChallenges(userId: playerId)
+                for c in myChallenges where c.isCompleted && c.proposed_winner != nil {
+                    guard let winner = c.proposed_winner else { continue }
+                    let opponent = (c.from_user == playerId ? c.to_user : c.from_user) ?? c.from_user
+                    allMatches.append(Match(
+                        id: c.id, sport: c.sport,
+                        p1: c.from_user, p2: opponent,
+                        winner: winner,
+                        reported_by: c.proposed_by ?? winner,
+                        status: "confirmed",
+                        score: c.proposed_score,
+                        played_at: c.scheduled_for ?? c.created_at,
+                        challenge_id: c.id, created_at: c.created_at,
+                        p1_rank_before: nil, p1_rank_after: nil,
+                        p2_rank_before: nil, p2_rank_after: nil,
+                        is_ranked: nil
+                    ))
+                }
+            }
+
+            let oppIds = Set(allMatches.map { $0.p1 == playerId ? $0.p2 : $0.p1 })
             let profiles = try await profileRepo.fetchProfiles(ids: Array(oppIds))
 
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
@@ -491,7 +514,7 @@ struct PlayerProfileView: View {
                     : cityRanked.firstIndex(where: { $0.id == playerId }).map { $0 + 1 }
 
             profile = p
-            matches = m
+            matches = allMatches
             opponentNames = profiles.mapValues { $0.display_name }
             ladderPosition = pos
         } catch {

@@ -13,7 +13,7 @@ struct SettingsView: View {
     @EnvironmentObject var subscriptionManager: SubscriptionManager
 
     // Notification preferences
-    @AppStorage("notifyNearbyMatches") private var notifyNearbyMatches = false
+    @AppStorage("notifyNearbyMatches") private var notifyNearbyMatches = true
     @AppStorage("notifyRangeMiles") private var notifyRangeMiles = 20.0
     @AppStorage("notifyFriendRequests") private var notifyFriendRequests = true
     @AppStorage("notifyDirectMessages") private var notifyDirectMessages = true

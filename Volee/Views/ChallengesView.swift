@@ -108,7 +108,7 @@ struct ChallengesView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 // Tab bar with badge counts
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
                     let receivedPendingCount = pendingChallenges.filter { c in
                         guard let uid = userId else { return false }
                         return c.to_user == uid || (c.isCounterOffered && c.from_user == uid)

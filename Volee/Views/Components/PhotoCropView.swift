@@ -70,7 +70,9 @@ struct PhotoCropView: View {
                     .padding(.trailing, 20)
                 }
                 .frame(height: 48)
-                .padding(.top, 50)
+                .padding(.top, UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }
+                    .first?.windows.first?.safeAreaInsets.top ?? 50)
                 .zIndex(1)
 
                 Spacer()

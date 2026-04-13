@@ -95,7 +95,7 @@ private struct ConversationRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            AvatarView(url: conversation.partner_avatar_url, size: 44)
+            AvatarView(url: conversation.partner_avatar_url, size: 44, name: conversation.partner_name)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack {

@@ -39,9 +39,9 @@ struct SendChallengeView: View {
     private let repo = ChallengeRepository()
 
     enum BallsOption: String, CaseIterable {
-        case illBring   = "I'll bring balls"
-        case bringOwn   = "Bring your own"
-        case provided   = "Balls provided at court"
+        case illBring   = "I'll bring"
+        case bringOwn   = "Bring own"
+        case provided   = "At court"
     }
 
     var body: some View {

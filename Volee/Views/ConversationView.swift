@@ -101,7 +101,7 @@ struct ConversationView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink(destination: PlayerProfileView(playerId: partnerId, auth: auth),
                                isActive: $navigateToProfile) {
-                    AvatarView(url: partnerAvatarUrl, size: 28)
+                    AvatarView(url: partnerAvatarUrl, size: 28, name: partnerName)
                 }
             }
         }

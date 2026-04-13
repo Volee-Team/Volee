@@ -45,7 +45,7 @@ struct SocialView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 // Tab bar with badge on Requests
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
                     ForEach(Array([
                         ("Players", 0),
                         ("Friends", 0),
@@ -638,7 +638,7 @@ private struct FriendRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            AvatarView(url: profile.avatar_url, size: 44)
+            AvatarView(url: profile.avatar_url, size: 44, name: profile.display_name)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(profile.display_name)
@@ -707,7 +707,7 @@ private struct FriendRequestRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
-                AvatarView(url: profile.avatar_url, size: 44)
+                AvatarView(url: profile.avatar_url, size: 44, name: profile.display_name)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(profile.display_name)
@@ -797,7 +797,7 @@ private struct SearchResultRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            AvatarView(url: profile.avatar_url, size: 44)
+            AvatarView(url: profile.avatar_url, size: 44, name: profile.display_name)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {

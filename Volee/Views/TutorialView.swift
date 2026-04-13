@@ -376,10 +376,10 @@ private struct TutorialRatingPage: View {
     var body: some View {
         TutorialPageShell(
             title: "Ranking & Seasons",
-            subtitle: "Your ranking reflects your true skill. Beat stronger players to climb faster. Seasons run 4 months, then the ladder resets — your position is all that matters."
+            subtitle: "Win matches to climb the ladder. Tiers group players by skill — beat players above you to rise faster. Seasons run 4 months, then the ladder soft-resets."
         ) {
             VStack(spacing: 12) {
-                // Rating card
+                // Rank / tier / record card
                 HStack(spacing: 0) {
                     MockStatCol(value: "#4", label: "RANK", color: Theme.gold)
                     Rectangle().fill(Theme.gold.opacity(0.4)).frame(width: 1, height: 50)
@@ -392,15 +392,19 @@ private struct TutorialRatingPage: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.3), lineWidth: 1))
 
-                // Mini rating change rows
-                ForEach(0..<2) { i in
+                // Tier breakdown mini-rows
+                ForEach([("Tier 5 · Elite", Theme.gold), ("Tier 3 · Solid", Theme.purple), ("Tier 1 · Rising", Theme.sub)], id: \.0) { label, color in
                     HStack(spacing: 10) {
-                        Image(systemName: i == 0 ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
-                            .foregroundStyle(i == 0 ? Color.green : Color.red)
-                        Text(i == 0 ? "Beat Tier 4 player → climbed 3 spots" : "Lost to Tier 2 player → dropped 2 spots")
+                        Circle()
+                            .fill(color.opacity(0.18))
+                            .frame(width: 10, height: 10)
+                        Text(label)
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                         Spacer()
+                        Image(systemName: "chevron.up")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(color)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -448,9 +452,6 @@ private struct MockLadderRow: View {
                     .clipShape(Capsule())
             }
             Spacer()
-            Text("V\(rating)")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(highlighted ? Theme.gold : Theme.sub)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

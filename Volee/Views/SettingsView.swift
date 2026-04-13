@@ -360,7 +360,12 @@ struct SettingsView: View {
             feedbackText = ""
             withAnimation { feedbackSubmitted = true }
         } catch {
-            feedbackError = "Couldn't send feedback. Please try again."
+            let msg = error.localizedDescription.lowercased()
+            if msg.contains("relation") || msg.contains("does not exist") || msg.contains("42p01") {
+                feedbackError = "Feedback table not set up yet — run the SQL migration in Supabase and try again."
+            } else {
+                feedbackError = "Couldn't send feedback. Please try again."
+            }
             print("Feedback error: \(error)")
         }
         feedbackSubmitting = false

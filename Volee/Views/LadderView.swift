@@ -96,6 +96,7 @@ struct LadderView: View {
 
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
     @State private var filterByAgeGroup = false
+    @State private var filterByTier = true   // default: show only my tier
 
     private let repo = ProfileRepository()
     private var userId: UUID? { auth.userId }
@@ -206,6 +207,9 @@ struct LadderView: View {
         let normActive = Self.normalizeCity(activeCity).lowercased()
         var cityFiltered = players.filter {
             Self.normalizeCity($0.city ?? "").lowercased() == normActive
+        }
+        if filterByTier, let myTier = myProfile?.tier, myTier > 0 {
+            cityFiltered = cityFiltered.filter { $0.tier == myTier || $0.id == myProfile?.id }
         }
         if filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
             cityFiltered = cityFiltered.filter { $0.age_range == myAge || $0.id == myProfile?.id }
@@ -392,13 +396,18 @@ struct LadderView: View {
                     color: Theme.purple
                 )
 
-                // Tier
+                // Tier + tier filter toggle
                 if tier > 0 {
-                    LadderInfoChip(
-                        icon: TierMeta.icon(for: tier),
-                        text: "T\(tier) \(TierMeta.name(for: tier))",
-                        color: tierColor
-                    )
+                    Button {
+                        withAnimation(.spring(duration: 0.2)) { filterByTier.toggle() }
+                    } label: {
+                        LadderInfoChip(
+                            icon: filterByTier ? TierMeta.icon(for: tier) : "person.3.fill",
+                            text: filterByTier ? "T\(tier) \(TierMeta.name(for: tier))" : "All Tiers",
+                            color: filterByTier ? tierColor : Theme.sub
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 // Age group filter chip (only if profile has an age range set)

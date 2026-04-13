@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Combine
 
 struct MainView: View {
     @ObservedObject var auth: AuthViewModel
@@ -104,8 +105,17 @@ struct MainView: View {
         .task {
             while !Task.isCancelled {
                 await refreshBadges()
-                try? await Task.sleep(for: .seconds(30))
+                try? await Task.sleep(for: .seconds(10))
             }
+        }
+        // Also refresh immediately when app comes back to foreground
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            Task { await refreshBadges() }
+        }
+        // Tap anywhere outside a text field to dismiss keyboard
+        .onTapGesture {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                            to: nil, from: nil, for: nil)
         }
     }
 

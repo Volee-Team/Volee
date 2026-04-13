@@ -105,32 +105,18 @@ struct PlayerProfileView: View {
                             if isMe {
                                 HStack(spacing: 8) {
                                     if let tier = profile.tier {
-                                        Text("Tier \(tier)")
+                                        let tierColor = TierMeta.color(for: tier)
+                                        Text("Tier \(tier) · \(TierMeta.name(for: tier))")
                                             .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(Theme.purple)
+                                            .foregroundStyle(tierColor)
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 5)
-                                            .background(Theme.purple.opacity(0.10))
+                                            .background(tierColor.opacity(0.12))
                                             .clipShape(Capsule())
                                     }
                                 }
                                 .padding(.top, 2)
 
-                                Button { showEditProfile = true } label: {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "pencil")
-                                            .font(.system(size: 11, weight: .semibold))
-                                        Text("Edit Profile")
-                                            .font(.system(size: 12, weight: .semibold))
-                                    }
-                                    .foregroundStyle(Theme.purple)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(Theme.purple.opacity(0.10))
-                                    .clipShape(Capsule())
-                                    .overlay(Capsule().stroke(Theme.purple.opacity(0.2), lineWidth: 1))
-                                }
-                                .padding(.top, 2)
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -262,12 +248,21 @@ struct PlayerProfileView: View {
         .toolbar {
             if isMe {
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        SettingsView(auth: auth)
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Theme.purple)
+                    HStack(spacing: 14) {
+                        // Edit profile — circular pencil icon
+                        Button { showEditProfile = true } label: {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Theme.purple)
+                        }
+                        // Settings — gear icon
+                        NavigationLink {
+                            SettingsView(auth: auth)
+                        } label: {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Theme.purple)
+                        }
                     }
                 }
             }

@@ -62,7 +62,7 @@ struct RespondToChallengeSheet: View {
 
                     // Header
                     VStack(spacing: 6) {
-                        Text("Respond to \(opponentName)")
+                        Text(challenge.isCounterOffered ? "\(opponentName) countered your challenge" : "Respond to \(opponentName)")
                             .font(.system(size: 20, weight: .bold))
                             .foregroundStyle(Theme.text)
                         Text(challenge.sport.capitalized + " challenge")
@@ -71,6 +71,56 @@ struct RespondToChallengeSheet: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
+
+                    // Counter offer details card — shown when responding to a counter
+                    if challenge.isCounterOffered {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("THEIR PROPOSAL")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Theme.sub)
+                                .tracking(1.2)
+
+                            if let counterDate = challenge.counter_offer_date {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "calendar")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.gold)
+                                    Text(counterDate, style: .date)
+                                        .font(.system(size: 14, weight: .medium))
+                                    Text(counterDate, style: .time)
+                                        .font(.system(size: 14, weight: .medium))
+                                }
+                                .foregroundStyle(Theme.text)
+                            }
+
+                            if let loc = challenge.counter_offer_location, !loc.isEmpty {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "mappin.circle.fill")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.gold)
+                                    Text(loc)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(Theme.text)
+                                }
+                            }
+
+                            if let msg = challenge.counter_offer_message, !msg.isEmpty {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: "bubble.left.fill")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.gold)
+                                    Text(msg)
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(Theme.text)
+                                }
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.gold.opacity(0.07))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+                    }
 
                     // Mode picker
                     HStack(spacing: 0) {

@@ -14,7 +14,9 @@ struct MainView: View {
     @State private var selectedTab = 0
     @State private var pendingBadgeCount = 0
     @State private var unreadMessageCount = 0
+    @State private var friendRequestCount = 0
     @State private var previousUnreadCount = 0
+    @State private var previousPendingCount = -1
     @State private var playerDisplayName = ""
 
     @StateObject private var notificationManager = InAppNotificationManager.shared
@@ -22,6 +24,7 @@ struct MainView: View {
     private let challengeRepo = ChallengeRepository()
     private let messageRepo = MessageRepository()
     private let profileRepo = ProfileRepository()
+    private let friendshipRepo = FriendshipRepository()
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -40,7 +43,7 @@ struct MainView: View {
 
             SocialView(auth: auth)
                 .tabItem { Label("Social", systemImage: "person.2.fill") }
-                .badge(unreadMessageCount > 0 ? unreadMessageCount : 0)
+                .badge((unreadMessageCount + friendRequestCount) > 0 ? (unreadMessageCount + friendRequestCount) : 0)
                 .tag(3)
         }
         .tint(Theme.purple)
@@ -110,6 +113,7 @@ struct MainView: View {
         do {
             async let challengesFetch = challengeRepo.fetchMyChallenges(userId: uid)
             async let messageFetch = messageRepo.fetchUnreadCount(userId: uid)
+            async let friendsFetch = friendshipRepo.fetchPendingRequests(userId: uid)
 
             let challenges = try await challengesFetch
             // Received pending challenges I haven't responded to
@@ -118,17 +122,37 @@ struct MainView: View {
             let scoreToConfirm = challenges.filter { $0.isScorePending && $0.proposed_by != uid }.count
             // Counter-offers sent back at me that I need to respond to (I was the original challenger)
             let counterOffersToMe = challenges.filter { $0.isCounterOffered && $0.from_user == uid }.count
-            pendingBadgeCount = pendingReceived + scoreToConfirm + counterOffersToMe
+            let newPending = pendingReceived + scoreToConfirm + counterOffersToMe
+            pendingBadgeCount = newPending
+
+            // Schedule local notification for new challenges (so it shows in notification center)
+            if newPending > previousPendingCount && previousPendingCount >= 0 {
+                notificationManager.scheduleLocalNotification(
+                    title: "New Activity",
+                    body: "You have \(newPending) action\(newPending == 1 ? "" : "s") waiting in Challenges.",
+                    identifier: "challenges_badge"
+                )
+            }
+            previousPendingCount = newPending
 
             let newUnread = (try? await messageFetch) ?? 0
             if newUnread > previousUnreadCount && previousUnreadCount >= 0 {
                 notificationManager.show(icon: "bubble.left.fill", title: "New Message",
                     message: "You have \(newUnread) unread message\(newUnread == 1 ? "" : "s")",
                     color: Theme.purple)
+                notificationManager.scheduleLocalNotification(
+                    title: "New Message",
+                    body: "You have \(newUnread) unread message\(newUnread == 1 ? "" : "s") in Volee.",
+                    identifier: "unread_messages"
+                )
             }
             previousUnreadCount = newUnread
             unreadMessageCount = newUnread
-            notificationManager.updateBadge(count: pendingBadgeCount + newUnread)
+
+            let pendingFriendRequests = (try? await friendsFetch)?.count ?? 0
+            friendRequestCount = pendingFriendRequests
+
+            notificationManager.updateBadge(count: pendingBadgeCount + newUnread + pendingFriendRequests)
         } catch {
             print("Badge count error: \(error)")
         }

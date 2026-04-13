@@ -706,20 +706,27 @@ private struct FriendRequestRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
-                AvatarView(url: profile.avatar_url, size: 44, name: profile.display_name)
+            NavigationLink(value: profile.id) {
+                HStack(spacing: 14) {
+                    AvatarView(url: profile.avatar_url, size: 44, name: profile.display_name)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(profile.display_name)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                    Text("Wants to be your friend")
-                        .font(.system(size: 13, weight: .medium))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(profile.display_name)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text("Wants to be your friend")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.sub)
+                    }
+
+                    Spacer()
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.sub)
                 }
-
-                Spacer()
             }
+            .buttonStyle(.plain)
 
             HStack(spacing: 10) {
                 Button(action: onAccept) {

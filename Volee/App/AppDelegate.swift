@@ -25,7 +25,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .sound, .badge])
+        // .list adds the notification to Notification Centre even while the app is foreground
+        completionHandler([.banner, .sound, .badge, .list])
     }
 
     func userNotificationCenter(

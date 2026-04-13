@@ -130,7 +130,66 @@ struct LadderView: View {
         return players.first { $0.id == uid }
     }
 
-    private var myCity: String { myProfile?.city ?? "" }
+    // MARK: - City Normalization
+
+    /// Normalizes raw city strings from user profiles into canonical city names.
+    /// Handles: "Atlanta GA", "atlanta US", "atlanta EEUU", "downtown ATL", "EAV Atl",
+    /// "Atlantic Station Atlanta", "Charlotte, NC", etc.
+    static func normalizeCity(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespaces)
+        guard !s.isEmpty else { return s }
+
+        // 1. Tokenize and check each word against known abbreviations
+        let abbrev: [String: String] = [
+            "atl": "Atlanta", "nyc": "New York", "la": "Los Angeles",
+            "sf": "San Francisco", "dc": "Washington", "chi": "Chicago",
+            "mia": "Miami", "bos": "Boston", "dfw": "Dallas",
+            "phx": "Phoenix", "clt": "Charlotte", "hou": "Houston",
+            "sea": "Seattle", "den": "Denver", "det": "Detroit",
+            "phl": "Philadelphia", "stl": "St. Louis", "pdx": "Portland",
+            "las": "Las Vegas", "slc": "Salt Lake City", "msp": "Minneapolis",
+        ]
+        let tokens = s.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+        for tok in tokens {
+            if let expanded = abbrev[tok] { return expanded }
+        }
+
+        // 2. Strip country names
+        for country in [" united states", " eeuu", " ee.uu", " eua", " usa", " us"] {
+            if s.lowercased().hasSuffix(country) {
+                s = String(s.dropLast(country.count)).trimmingCharacters(in: .whitespaces)
+            }
+        }
+
+        // 3. Strip trailing ", XX" or " XX" state code
+        if let range = s.range(of: #",?\s+[A-Za-z]{2}$"#, options: .regularExpression) {
+            s = String(s[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+        }
+
+        // 4. If string contains a known full city name, return that city
+        let knownCities = [
+            "Atlanta", "Charlotte", "New York", "Los Angeles", "Chicago",
+            "Miami", "Houston", "Dallas", "Austin", "Seattle", "Denver",
+            "Boston", "Nashville", "Orlando", "Phoenix", "San Francisco",
+            "Philadelphia", "Detroit", "Minneapolis", "Portland", "Raleigh",
+            "Tampa", "Baltimore", "Louisville", "Memphis", "Richmond",
+            "Indianapolis", "Columbus", "San Antonio", "San Diego", "Jacksonville",
+        ]
+        for city in knownCities {
+            if s.range(of: city, options: [.caseInsensitive, .diacriticInsensitive]) != nil {
+                return city
+            }
+        }
+
+        // 5. Title-case fallback
+        return s.components(separatedBy: " ")
+            .map { $0.isEmpty ? "" : $0.prefix(1).uppercased() + $0.dropFirst().lowercased() }
+            .joined(separator: " ")
+    }
+
+    private var myCity: String { Self.normalizeCity(myProfile?.city ?? "") }
 
     /// The city currently being displayed (home city or browsed city)
     private var activeCity: String { browseCity ?? myCity }
@@ -144,7 +203,10 @@ struct LadderView: View {
     /// Players in the active city, sorted by V-rating, capped at 100
     private var ladderPlayers: [Profile] {
         guard !activeCity.isEmpty else { return [] }
-        var cityFiltered = players.filter { ($0.city ?? "").lowercased() == activeCity.lowercased() }
+        let normActive = Self.normalizeCity(activeCity).lowercased()
+        var cityFiltered = players.filter {
+            Self.normalizeCity($0.city ?? "").lowercased() == normActive
+        }
         if filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
             cityFiltered = cityFiltered.filter { $0.age_range == myAge || $0.id == myProfile?.id }
         }
@@ -161,14 +223,19 @@ struct LadderView: View {
 
     private var myRankInCity: Int? {
         guard let uid = userId else { return nil }
+        let normMyCity = Self.normalizeCity(myCity).lowercased()
         let cityAll = players
-            .filter { ($0.city ?? "").lowercased() == myCity.lowercased() }
+            .filter { Self.normalizeCity($0.city ?? "").lowercased() == normMyCity }
             .sorted { $0.rating > $1.rating }
         return cityAll.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
     }
 
     private var allCities: [String] {
-        let cities = players.compactMap { $0.city }.filter { !$0.isEmpty }
+        let cities = players
+            .compactMap { $0.city }
+            .filter { !$0.isEmpty }
+            .map { Self.normalizeCity($0) }
+            .filter { !$0.isEmpty }
         return Array(Set(cities)).sorted()
     }
 
@@ -264,7 +331,8 @@ struct LadderView: View {
         let me = myProfile
         let tier = me?.tier ?? 0
         let tierColor = TierMeta.color(for: tier)
-        let cityCount = players.filter { ($0.city ?? "").lowercased() == myCity.lowercased() }.count
+        let normMyCity = Self.normalizeCity(myCity).lowercased()
+        let cityCount = players.filter { Self.normalizeCity($0.city ?? "").lowercased() == normMyCity }.count
 
         return VStack(spacing: 10) {
             // Row 1: city + browse button
@@ -417,8 +485,9 @@ struct LadderView: View {
     @ViewBuilder
     private func rankListNew(_ list: [Profile]) -> some View {
         // Rank = position in the full city-sorted list (not just the 100-slice)
+        let normActive = Self.normalizeCity(activeCity).lowercased()
         let cityAll = players
-            .filter { ($0.city ?? "").lowercased() == activeCity.lowercased() }
+            .filter { Self.normalizeCity($0.city ?? "").lowercased() == normActive }
             .sorted { $0.rating > $1.rating }
         VStack(spacing: 5) {
             ForEach(list) { player in
@@ -532,7 +601,8 @@ struct LadderView: View {
         // Filter locally from the already-loaded ladder players for instant results
         // This also restricts results to ladder participants only
         let lq = q.lowercased()
-        let cityPlayers = players.filter { ($0.city ?? "").lowercased() == activeCity.lowercased() }
+        let normActive2 = Self.normalizeCity(activeCity).lowercased()
+        let cityPlayers = players.filter { Self.normalizeCity($0.city ?? "").lowercased() == normActive2 }
         let localResults = cityPlayers.filter {
             $0.display_name.lowercased().contains(lq) ||
             ($0.city ?? "").lowercased().contains(lq)

@@ -725,6 +725,7 @@ private struct FriendRequestRow: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.sub)
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 

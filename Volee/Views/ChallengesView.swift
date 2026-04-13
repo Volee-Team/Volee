@@ -7,6 +7,17 @@
 
 import SwiftUI
 
+// MARK: - Balls Helper
+
+private func formatBalls(_ raw: String, challengerName: String) -> String {
+    switch raw {
+    case "I'll bring": return "\(challengerName) will bring balls"
+    case "Bring own":  return "Bring your own balls"
+    case "At court":   return "Balls provided at court"
+    default:           return raw
+    }
+}
+
 struct ChallengesView: View {
     @ObservedObject var auth: AuthViewModel
     @EnvironmentObject private var notificationManager: InAppNotificationManager
@@ -84,7 +95,7 @@ struct ChallengesView: View {
 
     private func sortedFilteredOpen(_ list: [Challenge]) -> [Challenge] {
         var result = list
-        // Filter by V-rating window
+        // Filter by rating window
         if let window = openRatingWindow, let myRating = myProfile?.rating {
             result = result.filter {
                 let posterRating = posterProfiles[$0.from_user]?.rating ?? myRating
@@ -729,15 +740,15 @@ struct ChallengesView: View {
                 }
             }
 
-            // Also cache full profiles for open challenge posters (needed for V-rating display/filtering)
+            // Also cache full profiles for open challenge posters
             for id in openPosterIds where posterProfiles[id] == nil {
                 if let profile = try? await profileRepo.fetchMyProfile(userId: id) {
                     posterProfiles[id] = profile
                 }
             }
 
-            let completedChallenges = challenges.filter { $0.isCompleted }
-            for c in completedChallenges where matches[c.id] == nil {
+            let challengesNeedingMatch = challenges.filter { $0.isCompleted || $0.isScorePending }
+            for c in challengesNeedingMatch where matches[c.id] == nil {
                 if let match = try? await matchRepo.fetchMatchByChallengeId(c.id) {
                     matches[c.id] = match
                 }
@@ -1281,7 +1292,7 @@ private struct OpenChallengeCard: View {
                     if let balls = challenge.balls_provided, !balls.isEmpty {
                         HStack(spacing: 4) {
                             Image(systemName: "circle.fill").font(.system(size: 9))
-                            Text(balls)
+                            Text(formatBalls(balls, challengerName: posterName))
                         }
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.sub)
@@ -1390,7 +1401,7 @@ struct OpenChallengeRespondSheet: View {
 
                     // Balls
                     if let balls = challenge.balls_provided, !balls.isEmpty {
-                        DetailRow2(icon: "circle.fill", label: "Balls", value: balls)
+                        DetailRow2(icon: "circle.fill", label: "Balls", value: formatBalls(balls, challengerName: posterName))
                     }
 
                     // Court info

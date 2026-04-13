@@ -166,7 +166,7 @@ struct PlayerProfileView: View {
                                     Image(systemName: "trophy.fill")
                                         .font(.system(size: 14))
                                         .foregroundStyle(Theme.gold)
-                                    Text("\(ordinal(pos)) on the Ladder")
+                                    Text("#\(pos) in \(LadderView.normalizeCity(profile?.city ?? "Local")) Ladder")
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundStyle(Theme.text)
                                 }
@@ -488,7 +488,12 @@ struct PlayerProfileView: View {
             let profiles = try await profileRepo.fetchProfiles(ids: Array(oppIds))
 
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
-            let pos = ranked.firstIndex(where: { $0.id == playerId }).map { $0 + 1 }
+            let playerCity = LadderView.normalizeCity(p?.city ?? "").lowercased()
+            let cityRanked = ranked.filter {
+                LadderView.normalizeCity($0.city ?? "").lowercased() == playerCity
+            }
+            let pos = playerCity.isEmpty ? ranked.firstIndex(where: { $0.id == playerId }).map { $0 + 1 }
+                    : cityRanked.firstIndex(where: { $0.id == playerId }).map { $0 + 1 }
 
             profile = p
             matches = m

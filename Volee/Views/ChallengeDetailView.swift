@@ -8,6 +8,17 @@
 import SwiftUI
 import MapKit
 
+// MARK: - Balls Helper
+
+private func formatBalls(_ raw: String, challengerName: String) -> String {
+    switch raw {
+    case "I'll bring": return "\(challengerName) will bring balls"
+    case "Bring own":  return "Bring your own balls"
+    case "At court":   return "Balls provided at court"
+    default:           return raw
+    }
+}
+
 struct ChallengeDetailView: View {
     let challenge: Challenge
     let opponentName: String
@@ -222,7 +233,8 @@ struct ChallengeDetailView: View {
                                 DetailRow(icon: "dollarsign.circle", label: "Guest Fee", value: guestFee)
                             }
                             if let balls = challenge.balls_provided, !balls.isEmpty {
-                                DetailRow(icon: "circle.fill", label: "Balls", value: balls)
+                                let challengerName = isReceived ? opponentName : "You"
+                                DetailRow(icon: "circle.fill", label: "Balls", value: formatBalls(balls, challengerName: challengerName))
                             }
                             if let court = challenge.court_info, !court.isEmpty {
                                 DetailRow(icon: "building.2", label: "Court", value: court)

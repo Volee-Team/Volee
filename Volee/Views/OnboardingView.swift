@@ -891,8 +891,8 @@ private struct LadderOrientationStep: View {
                 VStack(spacing: 10) {
                     OrientationCard(
                         icon: "chart.line.uptrend.xyaxis",
-                        title: "V-Rating",
-                        detail: "Your Volee Score (\(result.vRating)) moves up when you win and down when you lose. Challenge players in your city to climb."
+                        title: "Your Ranking",
+                        detail: "Your ranking moves up when you win and down when you lose. Challenge players in your city to climb the ladder."
                     )
                     OrientationCard(
                         icon: "mappin.circle.fill",

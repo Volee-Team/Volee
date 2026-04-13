@@ -200,7 +200,7 @@ struct LadderView: View {
         return browse.lowercased() != myCity.lowercased()
     }
 
-    /// Players in the active city, sorted by V-rating, capped at 100
+    /// Players in the active city, sorted by ranking, capped at 100
     private var ladderPlayers: [Profile] {
         guard !activeCity.isEmpty else { return [] }
         let normActive = Self.normalizeCity(activeCity).lowercased()

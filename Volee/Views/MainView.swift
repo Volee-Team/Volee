@@ -17,6 +17,7 @@ struct MainView: View {
     @State private var friendRequestCount = 0
     @State private var previousUnreadCount = 0
     @State private var previousPendingCount = -1
+    @State private var previousAcceptedCount = -1
     @State private var playerDisplayName = ""
 
     @StateObject private var notificationManager = InAppNotificationManager.shared
@@ -134,6 +135,19 @@ struct MainView: View {
                 )
             }
             previousPendingCount = newPending
+
+            // Detect newly accepted challenges (I sent, they accepted)
+            let newlyAccepted = challenges.filter { $0.isAccepted && $0.from_user == uid }.count
+            if newlyAccepted > previousAcceptedCount && previousAcceptedCount >= 0 {
+                notificationManager.show(icon: "checkmark.circle.fill", title: "Challenge Accepted!",
+                    message: "Your challenge has been accepted. Check your schedule.",
+                    color: .green)
+                notificationManager.scheduleLocalNotification(
+                    title: "Challenge Accepted!",
+                    body: "Your challenge has been accepted. Check your schedule.",
+                    identifier: "challenge_accepted_\(newlyAccepted)")
+            }
+            previousAcceptedCount = newlyAccepted
 
             let newUnread = (try? await messageFetch) ?? 0
             if newUnread > previousUnreadCount && previousUnreadCount >= 0 {

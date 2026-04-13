@@ -69,4 +69,5 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
 extension Notification.Name {
     static let didReceiveAPNSToken = Notification.Name("didReceiveAPNSToken")
+    static let messagesRead = Notification.Name("messagesRead")
 }

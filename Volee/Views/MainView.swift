@@ -19,6 +19,7 @@ struct MainView: View {
     @State private var previousUnreadCount = 0
     @State private var previousPendingCount = -1
     @State private var previousAcceptedCount = -1
+    @State private var previousAcceptedFriendsCount = -1
     @State private var playerDisplayName = ""
 
     @StateObject private var notificationManager = InAppNotificationManager.shared
@@ -112,6 +113,10 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
             Task { await refreshBadges() }
         }
+        // Refresh badges immediately when messages are marked as read
+        .onReceive(NotificationCenter.default.publisher(for: .messagesRead)) { _ in
+            Task { await refreshBadges() }
+        }
         // Tap anywhere outside a text field to dismiss keyboard
         .onTapGesture {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
@@ -125,6 +130,7 @@ struct MainView: View {
             async let challengesFetch = challengeRepo.fetchMyChallenges(userId: uid)
             async let messageFetch = messageRepo.fetchUnreadCount(userId: uid)
             async let friendsFetch = friendshipRepo.fetchPendingRequests(userId: uid)
+            async let acceptedFriendsFetch = friendshipRepo.fetchAcceptedFriends(userId: uid)
 
             let challenges = try await challengesFetch
             // Received pending challenges I haven't responded to
@@ -175,6 +181,19 @@ struct MainView: View {
 
             let pendingFriendRequests = (try? await friendsFetch)?.count ?? 0
             friendRequestCount = pendingFriendRequests
+
+            // Detect newly accepted friend requests (I sent a request, they accepted)
+            let acceptedFriendsCount = (try? await acceptedFriendsFetch)?.count ?? 0
+            if acceptedFriendsCount > previousAcceptedFriendsCount && previousAcceptedFriendsCount >= 0 {
+                notificationManager.show(icon: "person.2.fill", title: "Friend Request Accepted!",
+                    message: "Someone accepted your friend request.",
+                    color: Color(red: 0.20, green: 0.65, blue: 0.35))
+                notificationManager.scheduleLocalNotification(
+                    title: "Friend Request Accepted!",
+                    body: "Someone accepted your friend request on Volee.",
+                    identifier: "friend_accepted_\(acceptedFriendsCount)")
+            }
+            previousAcceptedFriendsCount = acceptedFriendsCount
 
             notificationManager.updateBadge(count: pendingBadgeCount + newUnread + pendingFriendRequests)
         } catch {

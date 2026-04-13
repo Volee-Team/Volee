@@ -13,6 +13,7 @@ struct HomeView: View {
 
     @State private var profile: Profile?
     @State private var matches: [Match] = []
+    @State private var matchOpponentNames: [UUID: String] = [:]
     @State private var ladderPosition: Int?
     @State private var challenges: [Challenge] = []
     @State private var challengeProfiles: [UUID: String] = [:]
@@ -75,26 +76,8 @@ struct HomeView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
 
-                            // MARK: Stats Row
-                            HStack(spacing: 0) {
-                                HomeStatColumn(value: "\(wins)", label: "WINS")
-                                HomeGoldDivider()
-                                HomeStatColumn(value: "\(losses)", label: "LOSSES")
-                                HomeGoldDivider()
-                                HomeStatColumn(value: streakText, label: "STREAK")
-                                HomeGoldDivider()
-                                HomeStatColumn(value: ladderPosition.map { ordinal($0) } ?? "--", label: "RANK")
-                            }
-                            .padding(.vertical, 14)
-                            .background(Theme.card)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
-                            )
-
-                            // MARK: Ladder / Season / Tier Info
-                            homeInfoCard(profile: profile)
+                            // MARK: Combined Season Card
+                            combinedSeasonCard(profile: profile)
 
                             // MARK: Error
                             if let err = loadError {
@@ -107,6 +90,19 @@ struct HomeView: View {
                             let actionCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count
                             if actionCount > 0 {
                                 actionRequiredSection
+                            }
+
+                            // MARK: Recent Ranked Results
+                            if !recentRankedResults.isEmpty {
+                                SectionHeader(title: "Recent Results")
+
+                                ForEach(recentRankedResults) { match in
+                                    HomeMatchResultRow(
+                                        match: match,
+                                        myUserId: auth.userId,
+                                        opponentName: matchOpponentName(for: match)
+                                    )
+                                }
                             }
 
                             // Gold divider
@@ -480,16 +476,21 @@ struct HomeView: View {
         max(0, Calendar.current.dateComponents([.day], from: Date(), to: seasonEndDate).day ?? 0)
     }
 
-    // MARK: - Info Card
+    // MARK: - Combined Season Card
 
     @ViewBuilder
-    private func homeInfoCard(profile: Profile) -> some View {
+    private func combinedSeasonCard(profile: Profile) -> some View {
         let tier = profile.tier ?? 0
         let tierColor = tierColorFor(tier)
 
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
+            // Header: Season + Tier + City
             HStack(spacing: 0) {
-                // Tier
+                HomeInfoChip(
+                    icon: "calendar.badge.clock",
+                    text: "Season \(currentSeasonNumber) · \(daysUntilReset)d left",
+                    color: Theme.purple
+                )
                 if tier > 0 {
                     HomeInfoChip(
                         icon: tierIconFor(tier),
@@ -497,12 +498,6 @@ struct HomeView: View {
                         color: tierColor
                     )
                 }
-                // Season
-                HomeInfoChip(
-                    icon: "calendar.badge.clock",
-                    text: "Season \(currentSeasonNumber) · \(daysUntilReset)d left",
-                    color: Theme.purple
-                )
                 Spacer()
             }
 
@@ -517,15 +512,38 @@ struct HomeView: View {
                     if let pos = ladderPosition {
                         Text("·")
                             .foregroundStyle(Theme.sub.opacity(0.5))
-                        Text("#\(pos) on local ladder")
+                        Text("#\(pos) in \(tier > 0 ? "\(tierNameFor(tier)) " : "")Ladder")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.sub)
                     }
                     Spacer()
                 }
             }
+
+            Rectangle()
+                .fill(Theme.gold.opacity(0.35))
+                .frame(height: 1)
+
+            // Season label
+            Text("Season \(currentSeasonNumber) Ranked Record")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .textCase(.uppercase)
+                .tracking(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            // Stats row
+            HStack(spacing: 0) {
+                HomeStatColumn(value: "\(wins)", label: "WINS")
+                HomeGoldDivider()
+                HomeStatColumn(value: "\(losses)", label: "LOSSES")
+                HomeGoldDivider()
+                HomeStatColumn(value: streakText, label: "STREAK")
+                HomeGoldDivider()
+                HomeStatColumn(value: ladderPosition.map { ordinal($0) } ?? "--", label: "RANK")
+            }
         }
-        .padding(12)
+        .padding(14)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
@@ -569,19 +587,45 @@ struct HomeView: View {
 
     // MARK: - Computed Properties
 
+    /// Start of the current season (for filtering ranked stats)
+    private var seasonStartDate: Date {
+        let cal = Calendar.current
+        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
+        let monthsElapsed = cal.dateComponents([.month], from: start, to: Date()).month ?? 0
+        let currentSeason = monthsElapsed / 4
+        return cal.date(byAdding: .month, value: currentSeason * 4, to: start)!
+    }
+
+    /// Only ranked matches played in the current season
+    private var seasonRankedMatches: [Match] {
+        matches.filter { match in
+            let isRanked = match.is_ranked != false
+            let inSeason = (match.played_at ?? match.created_at ?? .distantPast) >= seasonStartDate
+            return isRanked && inSeason
+        }
+    }
+
+    /// Recent completed ranked matches (for "Recent Results" section)
+    private var recentRankedResults: [Match] {
+        seasonRankedMatches
+            .sorted { ($0.played_at ?? .distantPast) > ($1.played_at ?? .distantPast) }
+            .prefix(5)
+            .map { $0 }
+    }
+
     private var wins: Int {
         guard let uid = auth.userId else { return 0 }
-        return matches.filter { $0.winner == uid }.count
+        return seasonRankedMatches.filter { $0.winner == uid }.count
     }
 
     private var losses: Int {
         guard let uid = auth.userId else { return 0 }
-        return matches.filter { $0.winner != uid }.count
+        return seasonRankedMatches.filter { $0.winner != uid }.count
     }
 
     private var streakText: String {
-        guard let uid = auth.userId, !matches.isEmpty else { return "--" }
-        let sorted = matches.sorted { ($0.played_at ?? .distantPast) > ($1.played_at ?? .distantPast) }
+        guard let uid = auth.userId, !seasonRankedMatches.isEmpty else { return "--" }
+        let sorted = seasonRankedMatches.sorted { ($0.played_at ?? .distantPast) > ($1.played_at ?? .distantPast) }
         guard let first = sorted.first else { return "--" }
         let isWin = first.winner == uid
         var count = 0
@@ -593,6 +637,12 @@ struct HomeView: View {
             }
         }
         return count > 0 ? "\(isWin ? "W" : "L")\(count)" : "--"
+    }
+
+    private func matchOpponentName(for match: Match) -> String {
+        guard let uid = auth.userId else { return "Player" }
+        let oppId = match.p1 == uid ? match.p2 : match.p1
+        return matchOpponentNames[oppId] ?? challengeProfiles[oppId] ?? "Player"
     }
 
     private func challengeOpponentName(for challenge: Challenge) -> String {
@@ -702,12 +752,16 @@ struct HomeView: View {
             let oc = try await openTask
 
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
-            // City-based rank — filter to same city, sort by rating
+            // Tier-specific rank — filter to same city AND same tier
             let myCity = p?.city ?? ""
-            let cityRanked = ranked
-                .filter { ($0.city ?? "").lowercased() == myCity.lowercased() && !myCity.isEmpty }
+            let myTier = p?.tier
+            let tierRanked = ranked
+                .filter {
+                    ($0.city ?? "").lowercased() == myCity.lowercased() && !myCity.isEmpty
+                    && (myTier == nil || $0.tier == myTier)
+                }
                 .sorted { $0.rating > $1.rating }
-            let pos = cityRanked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
+            let pos = tierRanked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
 
             // Load names for challenge opponents + open challenge posters
             let directIds = Set(c.compactMap { ch -> UUID? in
@@ -717,6 +771,14 @@ struct HomeView: View {
             for id in directIds.union(openIds) where challengeProfiles[id] == nil {
                 if let prof = try? await profileRepo.fetchMyProfile(userId: id) {
                     challengeProfiles[id] = prof.display_name
+                }
+            }
+
+            // Load names for match opponents (for Recent Results)
+            let matchOppIds = Set(m.map { $0.p1 == uid ? $0.p2 : $0.p1 })
+            for id in matchOppIds where matchOpponentNames[id] == nil && challengeProfiles[id] == nil {
+                if let prof = try? await profileRepo.fetchMyProfile(userId: id) {
+                    matchOpponentNames[id] = prof.display_name
                 }
             }
 
@@ -783,6 +845,96 @@ private struct ActionRequiredRow: View {
             RoundedRectangle(cornerRadius: 12)
                 .stroke(color.opacity(0.2), lineWidth: 1)
         )
+    }
+}
+
+// MARK: - Home Match Result Row
+
+private struct HomeMatchResultRow: View {
+    let match: Match
+    let myUserId: UUID?
+    let opponentName: String
+
+    private var isWin: Bool { match.winner == myUserId }
+
+    private var rankChange: (before: Int, after: Int)? {
+        guard let uid = myUserId else { return nil }
+        if uid == match.p1, let before = match.p1_rank_before, let after = match.p1_rank_after {
+            return (before, after)
+        } else if uid == match.p2, let before = match.p2_rank_before, let after = match.p2_rank_after {
+            return (before, after)
+        }
+        return nil
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(isWin ? "W" : "L")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(isWin ? .green : .red)
+                .frame(width: 28, height: 28)
+                .background((isWin ? Color.green : Color.red).opacity(0.12))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("vs \(opponentName)")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.text)
+
+                HStack(spacing: 6) {
+                    if let score = match.score, !score.isEmpty {
+                        Text(score)
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    if let date = match.played_at {
+                        Text(date, format: .dateTime.month(.abbreviated).day())
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                    }
+                }
+            }
+
+            Spacer()
+
+            // Ladder position change
+            if let rc = rankChange {
+                let improved = rc.after < rc.before
+                let changed = rc.after != rc.before
+                HStack(spacing: 4) {
+                    if changed {
+                        Image(systemName: improved ? "arrow.up" : "arrow.down")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    Text(ordinal(rc.before) + " → " + ordinal(rc.after))
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .foregroundStyle(improved ? .green : changed ? .red : Theme.sub)
+                .background((improved ? Color.green : changed ? Color.red : Theme.sub).opacity(0.12))
+                .clipShape(Capsule())
+            }
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+        )
+    }
+
+    private func ordinal(_ n: Int) -> String {
+        let ones = n % 10
+        let tens = (n / 10) % 10
+        let suffix: String
+        if tens == 1 { suffix = "th" }
+        else if ones == 1 { suffix = "st" }
+        else if ones == 2 { suffix = "nd" }
+        else if ones == 3 { suffix = "rd" }
+        else { suffix = "th" }
+        return "\(n)\(suffix)"
     }
 }
 

@@ -422,19 +422,44 @@ struct ChallengeDetailView: View {
                     .padding(.top, 8)
                 }
 
-                // Report Result button for accepted challenges
+                // Accepted challenge actions
                 if challenge.isAccepted {
-                    Button(action: { showReportSheet = true }) {
-                        HStack {
-                            Image(systemName: "flag.checkered")
-                            Text("Report Result")
+                    VStack(spacing: 10) {
+                        Button(action: { showReportSheet = true }) {
+                            HStack {
+                                Image(systemName: "flag.checkered")
+                                Text("Report Result")
+                            }
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Theme.purple)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Theme.purple)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+
+                        if let uid = myUserId, let a = auth {
+                            NavigationLink {
+                                ConversationView(
+                                    myUserId: uid,
+                                    partnerId: opponentId,
+                                    partnerName: opponentName,
+                                    partnerAvatarUrl: nil,
+                                    auth: a
+                                )
+                            } label: {
+                                HStack {
+                                    Image(systemName: "bubble.left.fill")
+                                    Text("Message \(opponentName)")
+                                }
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.purple)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Theme.purple.opacity(0.10))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                            }
+                        }
                     }
                     .padding(.top, 8)
                 }
@@ -515,6 +540,11 @@ struct ChallengeDetailView: View {
         .background(Theme.bg)
         .navigationTitle("Challenge Details")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(for: UUID.self) { playerId in
+            if let a = auth {
+                PlayerProfileView(playerId: playerId, auth: a)
+            }
+        }
         .task {
             if challenge.isCompleted {
                 matchResult = try? await matchRepo.fetchMatchByChallengeId(challenge.id)

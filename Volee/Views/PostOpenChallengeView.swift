@@ -363,17 +363,36 @@ struct PostOpenChallengeView: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Theme.sub)
                             .tracking(1)
-                        Picker("Balls", selection: $ballsOption) {
+                        VStack(spacing: 6) {
                             ForEach(BallsOption.allCases, id: \.self) { opt in
-                                Text(opt.rawValue).tag(opt)
+                                Button {
+                                    withAnimation(.spring(duration: 0.2)) { ballsOption = opt }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "circle.fill")
+                                            .font(.system(size: 8))
+                                            .foregroundStyle(ballsOption == opt ? .white : Theme.purple)
+                                        Text(opt.rawValue)
+                                            .font(.system(size: 14, weight: .semibold))
+                                        Spacer()
+                                        if ballsOption == opt {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 12, weight: .bold))
+                                        }
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .foregroundStyle(ballsOption == opt ? .white : Theme.text)
+                                    .background(ballsOption == opt ? Theme.purple : Theme.bg)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8)
+                                            .stroke(ballsOption == opt ? Theme.purple : Theme.sub.opacity(0.2), lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
-                        .pickerStyle(.menu)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        .background(Theme.bg)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
 
                     VStack(alignment: .leading, spacing: 4) {

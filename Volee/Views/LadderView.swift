@@ -202,23 +202,26 @@ struct LadderView: View {
         return browse.lowercased() != myCity.lowercased()
     }
 
-    /// Players in the active city, sorted by ranking, capped at 100
+    /// Players in the active city for the selected tier, sorted by rating.
+    /// Each tier is a completely separate ladder numbered 1 through N.
+    /// If browsing a tier you're not in, you won't appear.
     private var ladderPlayers: [Profile] {
         guard !activeCity.isEmpty else { return [] }
         let normActive = Self.normalizeCity(activeCity).lowercased()
         var cityFiltered = players.filter {
             Self.normalizeCity($0.city ?? "").lowercased() == normActive
         }
-        // Tier filter — browseTier is the single source of truth (set from dropdown or info chip)
+        // Tier filter — each tier is its own independent ladder
         if let bt = browseTier {
-            cityFiltered = cityFiltered.filter { $0.tier == bt || $0.id == myProfile?.id }
+            cityFiltered = cityFiltered.filter { $0.tier == bt }
         }
-        if !isBrowsingOtherCity, filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
-            cityFiltered = cityFiltered.filter { $0.age_range == myAge || $0.id == myProfile?.id }
+        if filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
+            cityFiltered = cityFiltered.filter { $0.age_range == myAge }
         }
         let sorted = cityFiltered.sorted { $0.rating > $1.rating }
-        // Center the view around my rating if browsing home city
-        if !isBrowsingOtherCity, let me = myProfile {
+        // Center around my position if I'm in this tier in my home city
+        let imInThisTier = sorted.contains(where: { $0.id == myProfile?.id })
+        if !isBrowsingOtherCity, imInThisTier, let me = myProfile {
             let myIdx = sorted.firstIndex(where: { $0.id == me.id }) ?? 0
             let start = max(0, myIdx - 50)
             let end = min(sorted.count, start + 100)
@@ -227,13 +230,18 @@ struct LadderView: View {
         return Array(sorted.prefix(100))
     }
 
+    /// Rank within the current tier ladder (not across all tiers)
     private var myRankInCity: Int? {
         guard let uid = userId else { return nil }
         let normMyCity = Self.normalizeCity(myCity).lowercased()
-        let cityAll = players
+        var cityAll = players
             .filter { Self.normalizeCity($0.city ?? "").lowercased() == normMyCity }
-            .sorted { $0.rating > $1.rating }
-        return cityAll.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
+        // Each tier has its own independent ranking
+        if let bt = browseTier {
+            cityAll = cityAll.filter { $0.tier == bt }
+        }
+        let sorted = cityAll.sorted { $0.rating > $1.rating }
+        return sorted.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
     }
 
     private var allCities: [String] {
@@ -343,7 +351,14 @@ struct LadderView: View {
         let tier = me?.tier ?? 0
         let tierColor = TierMeta.color(for: tier)
         let normMyCity = Self.normalizeCity(myCity).lowercased()
-        let cityCount = players.filter { Self.normalizeCity($0.city ?? "").lowercased() == normMyCity }.count
+        // Count players in the current tier ladder (not across all tiers)
+        let tierFilteredCount: Int = {
+            var cityPlayers = players.filter { Self.normalizeCity($0.city ?? "").lowercased() == normMyCity }
+            if let bt = browseTier {
+                cityPlayers = cityPlayers.filter { $0.tier == bt }
+            }
+            return cityPlayers.count
+        }()
 
         return VStack(spacing: 10) {
             // Row 1: city + browse button
@@ -387,11 +402,11 @@ struct LadderView: View {
 
             // Row 2: rank · season · tier — all in one line
             HStack(spacing: 0) {
-                // Rank
-                if !isBrowsingOtherCity, let rank = myRankInCity, cityCount > 0 {
+                // Rank (within tier)
+                if !isBrowsingOtherCity, let rank = myRankInCity, tierFilteredCount > 0 {
                     LadderInfoChip(
                         icon: "list.number",
-                        text: "#\(rank) of \(cityCount)",
+                        text: "#\(rank) of \(tierFilteredCount)",
                         color: Theme.purple
                     )
                 } else if !isBrowsingOtherCity {
@@ -500,18 +515,26 @@ struct LadderView: View {
         }
     }
 
+    /// Full tier-filtered sorted list (used for rank calculation in rankListNew)
+    private var tierSortedPlayers: [Profile] {
+        let normActive = Self.normalizeCity(activeCity).lowercased()
+        var tierAll = players
+            .filter { Self.normalizeCity($0.city ?? "").lowercased() == normActive }
+        if let bt = browseTier {
+            tierAll = tierAll.filter { $0.tier == bt }
+        }
+        return tierAll.sorted { $0.rating > $1.rating }
+    }
+
     // MARK: - Shared Player List
 
     @ViewBuilder
     private func rankListNew(_ list: [Profile]) -> some View {
-        // Rank = position in the full city-sorted list (not just the 100-slice)
-        let normActive = Self.normalizeCity(activeCity).lowercased()
-        let cityAll = players
-            .filter { Self.normalizeCity($0.city ?? "").lowercased() == normActive }
-            .sorted { $0.rating > $1.rating }
+        // Rank = position within the tier-filtered city list (each tier is independent)
+        let sortedAll = tierSortedPlayers
         VStack(spacing: 5) {
             ForEach(list) { player in
-                let rank = (cityAll.firstIndex(where: { $0.id == player.id }) ?? 0) + 1
+                let rank = (sortedAll.firstIndex(where: { $0.id == player.id }) ?? 0) + 1
                 let eligible = canChallenge(player: player)
                 NavigationLink(value: player.id) {
                     LadderRow(

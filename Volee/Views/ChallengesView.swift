@@ -1194,8 +1194,8 @@ private struct OpenChallengeCard: View {
                     .clipShape(Capsule())
                 }
 
-                if challenge.is_ranked == false {
-                    Text("Casual")
+                if challenge.is_ranked == false && challenge.matchFormatEnum != .unstructured {
+                    Text("Unranked")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.sub)
                         .padding(.horizontal, 8)

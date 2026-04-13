@@ -120,6 +120,8 @@ struct ConversationView: View {
             messages = try await messageRepo.fetchConversation(userId: myUserId, otherId: partnerId)
             // Mark messages as read
             try? await messageRepo.markConversationAsRead(userId: myUserId, fromUser: partnerId)
+            // Notify MainView to refresh badges immediately
+            NotificationCenter.default.post(name: .messagesRead, object: nil)
         } catch {
             print("Load messages error: \(error)")
         }

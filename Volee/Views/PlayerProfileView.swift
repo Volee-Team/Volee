@@ -148,11 +148,13 @@ struct PlayerProfileView: View {
                                 .frame(height: 1)
 
                             if let pos = ladderPosition {
+                                let tierLabel = profile.tier.map { "T\($0) \(TierMeta.name(for: $0))" } ?? ""
+                                let cityLabel = LadderView.normalizeCity(profile.city ?? "Local")
                                 HStack(spacing: 6) {
                                     Image(systemName: "trophy.fill")
                                         .font(.system(size: 14))
                                         .foregroundStyle(Theme.gold)
-                                    Text("#\(pos) in \(LadderView.normalizeCity(profile.city ?? "Local")) Ladder")
+                                    Text("#\(pos) in \(cityLabel) \(tierLabel) Ladder")
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundStyle(Theme.text)
                                 }
@@ -507,11 +509,14 @@ struct PlayerProfileView: View {
 
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
             let playerCity = LadderView.normalizeCity(p?.city ?? "").lowercased()
-            let cityRanked = ranked.filter {
+            let playerTier = p?.tier
+            // Tier-specific ladder: only rank against players in the same tier
+            let tierRanked = ranked.filter {
                 LadderView.normalizeCity($0.city ?? "").lowercased() == playerCity
+                && (playerTier == nil || $0.tier == playerTier)
             }
-            let pos = playerCity.isEmpty ? ranked.firstIndex(where: { $0.id == playerId }).map { $0 + 1 }
-                    : cityRanked.firstIndex(where: { $0.id == playerId }).map { $0 + 1 }
+            let pos = playerCity.isEmpty ? nil
+                    : tierRanked.firstIndex(where: { $0.id == playerId }).map { $0 + 1 }
 
             profile = p
             matches = allMatches

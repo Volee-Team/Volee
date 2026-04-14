@@ -110,7 +110,9 @@ final class InAppNotificationManager: ObservableObject {
 
         UNUserNotificationCenter.current().add(request) { error in
             if let error {
+                #if DEBUG
                 print("Local notification error: \(error)")
+                #endif
             }
         }
     }
@@ -162,7 +164,9 @@ final class InAppNotificationManager: ObservableObject {
 
     func updateBadge(count: Int) {
         UNUserNotificationCenter.current().setBadgeCount(max(0, count)) { error in
+            #if DEBUG
             if let error { print("[Badge] setBadgeCount error: \(error)") }
+            #endif
         }
     }
 }

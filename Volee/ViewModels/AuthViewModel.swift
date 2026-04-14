@@ -38,7 +38,9 @@ final class AuthViewModel: ObservableObject {
                 UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
                 InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
             }
+            #if DEBUG
             print("Signed up. Session:", session as Any)
+            #endif
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -56,12 +58,15 @@ final class AuthViewModel: ObservableObject {
             if let uid = userId {
                 InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
             }
+            #if DEBUG
             print("Signed in. Session:", session as Any)
+            #endif
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
+    #if DEBUG
     func quickTestSignUp() async {
         let random = Int.random(in: 10000...99999)
         let testEmail = "test\(random)@volee.test"
@@ -77,6 +82,7 @@ final class AuthViewModel: ObservableObject {
             errorMessage = error.localizedDescription
         }
     }
+    #endif
 
     func signOut() async {
         do {

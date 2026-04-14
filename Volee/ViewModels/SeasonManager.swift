@@ -76,9 +76,13 @@ final class SeasonManager: ObservableObject {
             currentSeasonNumber = now
             seasonEndDate = Self.computeSeasonEndDate()
             didJustReset = true
+            #if DEBUG
             print("[Season] Season \(now) started — ladder reset complete.")
+            #endif
         } catch {
+            #if DEBUG
             print("[Season] Reset RPC failed: \(error.localizedDescription)")
+            #endif
         }
     }
 

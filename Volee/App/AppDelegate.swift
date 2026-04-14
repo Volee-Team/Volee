@@ -63,7 +63,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication,
         didFailToRegisterForRemoteNotificationsWithError error: Error
     ) {
+        #if DEBUG
         print("[APNs] Failed to register for remote notifications: \(error.localizedDescription)")
+        #endif
     }
 }
 

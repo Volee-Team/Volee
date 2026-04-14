@@ -60,6 +60,8 @@ extension LocationManager: CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        #if DEBUG
         print("LocationManager error:", error.localizedDescription)
+        #endif
     }
 }

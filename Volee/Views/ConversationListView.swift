@@ -83,7 +83,9 @@ struct ConversationListView: View {
             loadError = nil
         } catch {
             loadError = error.localizedDescription
+            #if DEBUG
             print("Load conversations error: \(error)")
+            #endif
         }
     }
 }

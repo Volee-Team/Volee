@@ -189,18 +189,19 @@ func skillLevelLabel(for rating: Int) -> String {
 
 struct OnboardingView: View {
     @ObservedObject var auth: AuthViewModel
-    /// Called with (tier, vRating, ageRange) when onboarding is complete
-    var onComplete: (Int, Int, String) -> Void
+    /// Called with (tier, vRating, ageRange, gender) when onboarding is complete
+    var onComplete: (Int, Int, String, String) -> Void
 
     @State private var step = 0
 
     // Answers
-    @State private var ballType: BallType         = .orange
-    @State private var playIntent: PlayIntent      = .recreational
-    @State private var yearsPlaying: Int           = 0
+    @State private var ballType: BallType              = .orange
+    @State private var playIntent: PlayIntent           = .recreational
+    @State private var yearsPlaying: Int                = 0
     @State private var tournaments: TournamentFrequency = .never
+    @State private var genderLeague: String             = "Boys"
 
-    private let totalSteps = 4
+    private let totalSteps = 5
 
     var result: TierResult {
         calculateTier(ball: ballType, intent: playIntent, years: yearsPlaying, tournaments: tournaments)
@@ -216,11 +217,12 @@ struct OnboardingView: View {
             case 2: PlayIntentStep(selection: $playIntent, onNext: { step = 3 }, onBack: { step = 1 })
             case 3: YearsStep(years: $yearsPlaying, onNext: { step = 4 }, onBack: { step = 2 })
             case 4: TournamentStep(selection: $tournaments, onNext: { step = 5 }, onBack: { step = 3 })
-            case 5: TierResultStep(result: result) { finalVRating in
-                onComplete(result.tier, finalVRating, "")
+            case 5: GenderStep(selection: $genderLeague, onNext: { step = 6 }, onBack: { step = 4 })
+            case 6: TierResultStep(result: result) { finalVRating in
+                onComplete(result.tier, finalVRating, "", genderLeague)
             }
                 .overlay(alignment: .topLeading) {
-                    BackChevron { step = 4 }
+                    BackChevron { step = 5 }
                         .padding(.leading, 16)
                         .padding(.top, 8)
                 }
@@ -277,7 +279,7 @@ private struct BallTypeStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 1, total: 4, title: "What ball do you currently play with?", onBack: onBack)
+            OnboardingHeader(step: 1, total: 5, title: "What ball do you currently play with?", onBack: onBack)
 
             Spacer()
 
@@ -423,7 +425,7 @@ private struct PlayIntentStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 2, total: 4, title: "What is your primary goal on Volee?", onBack: onBack)
+            OnboardingHeader(step: 2, total: 5, title: "What is your primary goal on Volee?", onBack: onBack)
 
             Spacer()
 
@@ -499,7 +501,7 @@ private struct YearsStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 3, total: 4, title: "How many years have you been playing consistently?", onBack: onBack)
+            OnboardingHeader(step: 3, total: 5, title: "How many years have you been playing consistently?", onBack: onBack)
 
             Spacer()
 
@@ -548,7 +550,7 @@ private struct TournamentStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 4, total: 4, title: "How often do you play organized, competitive matches?", onBack: onBack)
+            OnboardingHeader(step: 4, total: 5, title: "How often do you play organized, competitive matches?", onBack: onBack)
 
             Spacer()
 
@@ -598,6 +600,82 @@ private struct FrequencyCard: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(isSelected ? Theme.gold : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .animation(.spring(duration: 0.25), value: isSelected)
+    }
+}
+
+// MARK: - Step 5: Gender (Boys / Girls league)
+
+private struct GenderStep: View {
+    @Binding var selection: String
+    var onNext: () -> Void
+    var onBack: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            OnboardingHeader(step: 5, total: 5, title: "Which league do you play in?", onBack: onBack)
+
+            Spacer()
+
+            VStack(spacing: 14) {
+                ForEach(["Boys", "Girls"], id: \.self) { option in
+                    GenderCard(label: option, icon: option == "Boys" ? "figure.tennis" : "figure.tennis",
+                               isSelected: selection == option) {
+                        selection = option
+                    }
+                }
+
+                Text("This helps us match you with players in the right league.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.text.opacity(0.75))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+            }
+            .padding(.horizontal)
+
+            Spacer()
+
+            NextButton(action: onNext)
+                .padding(.horizontal)
+                .padding(.bottom, 40)
+        }
+    }
+}
+
+private struct GenderCard: View {
+    let label: String
+    let icon: String
+    let isSelected: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 16) {
+                Image(systemName: label == "Boys" ? "person.fill" : "person.fill.and.arrow.left.and.arrow.right")
+                    .font(.system(size: 26))
+                    .foregroundStyle(isSelected ? .white : Theme.purple)
+                    .frame(width: 40)
+
+                Text("\(label) League")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(isSelected ? .white : Theme.text)
+
+                Spacer()
+
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(.white)
+                    .opacity(isSelected ? 1 : 0)
+            }
+            .padding(16)
+            .background(isSelected ? Theme.purple : Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
         .buttonStyle(.plain)

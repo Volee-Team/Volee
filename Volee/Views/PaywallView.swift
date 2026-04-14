@@ -72,13 +72,22 @@ struct PaywallView: View {
 
                     // Price card
                     VStack(spacing: 16) {
-                        // Price
-                        HStack(alignment: .lastTextBaseline, spacing: 4) {
-                            Text("$59.99")
-                                .font(.system(size: 42, weight: .bold))
-                                .foregroundStyle(Theme.text)
-                            Text("/ month")
-                                .font(.system(size: 16, weight: .medium))
+                        // Price — strikethrough normal price, FREE badge for beta
+                        VStack(spacing: 4) {
+                            HStack(alignment: .center, spacing: 6) {
+                                Text("$59.99/mo")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                                    .strikethrough(true, color: Theme.sub)
+                                Text("normally")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.sub)
+                            }
+                            Text("FREE")
+                                .font(.system(size: 48, weight: .heavy))
+                                .foregroundStyle(Theme.gold)
+                            Text("during beta")
+                                .font(.system(size: 14, weight: .medium))
                                 .foregroundStyle(Theme.sub)
                         }
 

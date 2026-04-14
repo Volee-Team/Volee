@@ -14,6 +14,7 @@ struct ProfileSetupView: View {
     let tier: Int
     let vRating: Int
     let ageRange: String
+    let gender: String
     var onSaved: () -> Void
 
     @State private var displayName = ""
@@ -281,6 +282,7 @@ struct ProfileSetupView: View {
                 vRating: vRating,
                 utr: utrValue,
                 ageRange: ageRange.isEmpty ? nil : ageRange,
+                gender: gender.isEmpty ? nil : gender,
                 city: cityValue.isEmpty ? nil : cityValue,
                 parentName: trim(parentName),
                 favoriteShot: trim(favoriteShot),

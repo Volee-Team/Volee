@@ -189,6 +189,19 @@ struct ChallengeRepository {
 
     // MARK: - Actions
 
+    /// Directly updates `scheduled_for` without changing the challenge status.
+    /// Used when the original sender wants to adjust their pending challenge time.
+    func rescheduleChallenge(id: UUID, newDate: Date) async throws {
+        struct RescheduleUpdate: Encodable, Sendable {
+            let scheduled_for: Date
+        }
+        try await supabase
+            .from("challenges")
+            .update(RescheduleUpdate(scheduled_for: newDate))
+            .eq("id", value: id.uuidString)
+            .execute()
+    }
+
     func acceptChallenge(id: UUID) async throws {
         try await supabase
             .from("challenges")

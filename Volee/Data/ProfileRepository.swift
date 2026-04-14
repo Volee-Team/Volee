@@ -24,6 +24,7 @@ struct ProfileUpsert: Encodable {
     let known_for: String?
     let biggest_moment: String?
     let outside_tennis: String?
+    let gender: String?    // "Boys" or "Girls" league
 }
 
 struct ProfileRepository {
@@ -76,6 +77,7 @@ struct ProfileRepository {
         vRating: Int = 100,
         utr: Double? = nil,
         ageRange: String? = nil,
+        gender: String? = nil,
         city: String? = nil,
         parentName: String? = nil,
         favoriteShot: String? = nil,
@@ -100,7 +102,8 @@ struct ProfileRepository {
             favorite_shot: favoriteShot,
             known_for: knownFor,
             biggest_moment: biggestMoment,
-            outside_tennis: outsideTennis
+            outside_tennis: outsideTennis,
+            gender: gender.flatMap { $0.isEmpty ? nil : $0 }
         )
 
         try await supabase

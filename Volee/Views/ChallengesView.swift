@@ -403,26 +403,61 @@ struct ChallengesView: View {
                         )
                     }
                 } else {
-                    NavigationLink {
-                        ChallengeDetailView(
-                            challenge: c,
-                            opponentName: opponentName(for: c),
-                            isReceived: false,
-                            myUserId: userId,
-                            auth: auth,
-                            onAccept: {},
-                            onDecline: {},
-                            onCancel: { Task { await cancel(c) } },
-                            onReported: { Task { await loadChallenges() } }
+                    VStack(spacing: 0) {
+                        NavigationLink {
+                            ChallengeDetailView(
+                                challenge: c,
+                                opponentName: opponentName(for: c),
+                                isReceived: false,
+                                myUserId: userId,
+                                auth: auth,
+                                onAccept: {},
+                                onDecline: {},
+                                onCancel: { Task { await cancel(c) } },
+                                onReported: { Task { await loadChallenges() } }
+                            )
+                        } label: {
+                            ChallengeRow(
+                                challenge: c,
+                                opponentName: opponentName(for: c),
+                                isReceived: false
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        // Hint button — brings sender into the detail view to edit/cancel
+                        NavigationLink {
+                            ChallengeDetailView(
+                                challenge: c,
+                                opponentName: opponentName(for: c),
+                                isReceived: false,
+                                myUserId: userId,
+                                auth: auth,
+                                onAccept: {},
+                                onDecline: {},
+                                onCancel: { Task { await cancel(c) } },
+                                onReported: { Task { await loadChallenges() } }
+                            )
+                        } label: {
+                            Text("View / Edit Details →")
+                                .font(.system(size: 13, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .foregroundStyle(Theme.purple)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 14)
+                        .padding(.top, -4)
+                        .background(
+                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
+                                .fill(Theme.purple.opacity(0.06))
                         )
-                    } label: {
-                        ChallengeRow(
-                            challenge: c,
-                            opponentName: opponentName(for: c),
-                            isReceived: false
+                        .overlay(
+                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
+                                .stroke(Theme.purple.opacity(0.25), lineWidth: 1)
                         )
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }

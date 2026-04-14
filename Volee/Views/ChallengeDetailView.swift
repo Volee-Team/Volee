@@ -765,11 +765,21 @@ struct ChallengeDetailView: View {
     private func sendTimeChange() async {
         isSendingTimeChange = true
         do {
-            try await challengeRepo.counterOfferChallenge(
-                id: challenge.id,
-                newDate: timeChangeDate,
-                message: timeChangeNote.isEmpty ? nil : timeChangeNote
-            )
+            if !isReceived && challenge.isPending {
+                // Sender adjusting their own pending challenge — just move the date
+                // directly; no status change, no counter-offer sent to self.
+                try await challengeRepo.rescheduleChallenge(
+                    id: challenge.id,
+                    newDate: timeChangeDate
+                )
+            } else {
+                // Accepted challenge or receiver suggesting a new time — counter-offer
+                try await challengeRepo.counterOfferChallenge(
+                    id: challenge.id,
+                    newDate: timeChangeDate,
+                    message: timeChangeNote.isEmpty ? nil : timeChangeNote
+                )
+            }
             showTimeChangeSheet = false
             onReported?()
         } catch {

@@ -54,7 +54,13 @@ struct MainView: View {
         .notificationBannerOverlay()
         .onAppear {
             if let uid = auth.userId {
-                hasSeenTutorial = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
+                let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
+                hasSeenTutorial = seen
+                if !seen {
+                    // Save immediately so an app crash during the tutorial doesn't
+                    // cause it to show again on the next launch.
+                    UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
+                }
                 Task {
                     if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
                         playerDisplayName = profile.display_name
@@ -67,7 +73,11 @@ struct MainView: View {
             // Re-check tutorial + display name on every sign-in so returning users
             // are never shown the tutorial again
             guard let uid else { return }
-            hasSeenTutorial = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
+            let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
+            hasSeenTutorial = seen
+            if !seen {
+                UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
+            }
             Task {
                 if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
                     playerDisplayName = profile.display_name

@@ -22,6 +22,7 @@ struct ContentView: View {
     @State private var pendingTier: Int = 1
     @State private var pendingVRating: Int = 100
     @State private var pendingAgeRange: String = ""
+    @State private var pendingGender: String = ""
 
     private let repo = ProfileRepository()
 
@@ -46,15 +47,16 @@ struct ContentView: View {
                 if hasProfile == nil || checking {
                     ProgressView("Checking profile…")
                 } else if needsProfileSetup {
-                    ProfileSetupView(auth: auth, tier: pendingTier, vRating: pendingVRating, ageRange: pendingAgeRange) {
+                    ProfileSetupView(auth: auth, tier: pendingTier, vRating: pendingVRating, ageRange: pendingAgeRange, gender: pendingGender) {
                         needsProfileSetup = false
                         hasProfile = true
                     }
                 } else if hasProfile == false {
-                    OnboardingView(auth: auth) { tier, vRating, ageRange in
+                    OnboardingView(auth: auth) { tier, vRating, ageRange, gender in
                         pendingTier = tier
                         pendingVRating = vRating
                         pendingAgeRange = ageRange
+                        pendingGender = gender
                         needsProfileSetup = true
                     }
                 } else {

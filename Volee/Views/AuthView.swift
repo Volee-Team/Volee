@@ -147,18 +147,18 @@ struct AuthView: View {
                     .padding(.horizontal, 24)
 
                     // MARK: Quick Test Account
-                    Button {
-                        Task { await auth.quickTestSignUp() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "hammer.fill")
-                                .font(.system(size: 12))
-                            Text("Create Test Account")
-                                .font(.system(size: 13, weight: .semibold))
-                        }
-                        .foregroundStyle(.white.opacity(0.45))
-                        .padding(.top, 20)
-                    }
+//                    Button {
+//                        Task { await auth.quickTestSignUp() }
+//                    } label: {
+//                        HStack(spacing: 6) {
+//                            Image(systemName: "hammer.fill")
+//                                .font(.system(size: 12))
+//                            Text("Create Test Account")
+//                                .font(.system(size: 13, weight: .semibold))
+//                        }
+//                        .foregroundStyle(.white.opacity(0.45))
+//                        .padding(.top, 20)
+//                    }
 
                     Spacer().frame(height: 40)
                 }

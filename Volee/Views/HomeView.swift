@@ -182,7 +182,7 @@ struct HomeView: View {
                                 .padding(.vertical, 32)
                             } else {
                                 if !accepted.isEmpty {
-                                    HomeChallengeSection(title: "Accepted")
+                                    HomeChallengeSection(title: "Upcoming")
                                     ForEach(accepted) { c in
                                         NavigationLink {
                                             ChallengeDetailView(
@@ -751,7 +751,9 @@ struct HomeView: View {
             loadError = nil
         } catch {
             loadError = error.localizedDescription
+            #if DEBUG
             print("HomeView load error: \(error)")
+            #endif
         }
         loading = false
     }
@@ -1218,6 +1220,15 @@ private struct HomeChallengeRow: View {
                 HStack(spacing: 4) {
                     Image(systemName: "calendar")
                         .font(.system(size: 11))
+                    if challenge.isAccepted && date > Date() {
+                        Image(systemName: "clock")
+                            .font(.system(size: 11))
+                        Text(relativeTime(to: date))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.purple)
+                        Text("·")
+                            .foregroundStyle(Theme.sub)
+                    }
                     Text(date, style: .date)
                     Text("at")
                     Text(date, style: .time)
@@ -1270,6 +1281,24 @@ private struct HomeChallengeRow: View {
                 .stroke(challenge.isCounterOffered
                         ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.35), lineWidth: 1)
         )
+    }
+
+    private func relativeTime(to date: Date) -> String {
+        let now = Date()
+        let seconds = date.timeIntervalSince(now)
+        guard seconds > 0 else { return "now" }
+
+        let minutes = Int(seconds) / 60
+        let hours = minutes / 60
+        let days = hours / 24
+
+        if days > 0 {
+            return days == 1 ? "in 1 day" : "in \(days) days"
+        } else if hours > 0 {
+            return hours == 1 ? "in 1 hour" : "in \(hours) hours"
+        } else {
+            return minutes <= 1 ? "in 1 min" : "in \(minutes) min"
+        }
     }
 }
 

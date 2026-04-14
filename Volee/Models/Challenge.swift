@@ -31,10 +31,10 @@ enum MatchFormat: String, CaseIterable, Codable {
     }
     var detail: String {
         switch self {
-        case .bestOf3: return "First to 2 sets, tiebreak at 6-6. Full V-Rating weight."
-        case .proSet:  return "One set to 8 games, win by 2. V-Rating at 80%."
-        case .fast4:   return "3 sets to 4 games, no-ad scoring. V-Rating at 70%."
-        case .unstructured: return "No format required. Does not affect V-Rating."
+        case .bestOf3: return "First to 2 sets, tiebreak at 6-6. Full ranking weight."
+        case .proSet:  return "One set to 8 games, win by 2. Ranking at 80%."
+        case .fast4:   return "3 sets to 4 games, no-ad scoring. Ranking at 70%."
+        case .unstructured: return "No format required. Does not affect ranking."
         }
     }
     var estimatedTime: String {
@@ -62,7 +62,7 @@ enum MatchFormat: String, CaseIterable, Codable {
         }
     }
 
-    /// Whether this format counts toward V-Rating
+    /// Whether this format counts toward ranking
     var isRanked: Bool {
         self != .unstructured
     }

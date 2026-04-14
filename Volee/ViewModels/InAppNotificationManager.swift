@@ -147,8 +147,8 @@ final class InAppNotificationManager: ObservableObject {
         let delta = newRating - oldRating
         let sign = delta >= 0 ? "+" : ""
         let message = delta >= 0
-            ? "V-Rating \(sign)\(delta) → \(newRating)"
-            : "V-Rating \(sign)\(delta) → \(newRating)"
+            ? "Rating \(sign)\(delta) → \(newRating)"
+            : "Rating \(sign)\(delta) → \(newRating)"
         let color: Color = delta >= 0 ? .green : .red
         show(icon: delta >= 0 ? "arrow.up.circle.fill" : "arrow.down.circle.fill",
              title: delta >= 0 ? "Rating Up!" : "Rating Down",

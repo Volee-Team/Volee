@@ -30,6 +30,11 @@ struct RespondToChallengeSheet: View {
     @State private var isSubmitting = false
     @State private var submitError: String? = nil
 
+    // Notification reminders
+    @State private var remindDayBefore = true
+    @State private var remindMorningOf = true
+    @State private var remind1HourBefore = false
+
     enum ResponseMode: String, CaseIterable {
         case accept  = "Accept"
         case decline = "Decline"
@@ -158,6 +163,11 @@ struct RespondToChallengeSheet: View {
                             presets: acceptPresets,
                             customPlaceholder: "Something else..."
                         )
+
+                        // Match reminder preferences
+                        if challenge.scheduled_for != nil {
+                            reminderSection
+                        }
                     case .decline:
                         presetSection(
                             title: "Let them know why",
@@ -283,6 +293,48 @@ struct RespondToChallengeSheet: View {
                 }
             }
         }
+    }
+
+    // MARK: - Reminder Section
+
+    private var reminderSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("MATCH REMINDERS")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .tracking(1.2)
+
+            VStack(spacing: 0) {
+                reminderToggle("Day before", icon: "calendar.badge.clock", isOn: $remindDayBefore)
+                Divider().padding(.leading, 44)
+                reminderToggle("Morning of match", icon: "sun.horizon.fill", isOn: $remindMorningOf)
+                Divider().padding(.leading, 44)
+                reminderToggle("1 hour before", icon: "clock.fill", isOn: $remind1HourBefore)
+            }
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+            )
+        }
+    }
+
+    private func reminderToggle(_ label: String, icon: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.purple)
+                    .frame(width: 24)
+                Text(label)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.text)
+            }
+        }
+        .tint(Theme.purple)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     // MARK: - Counter Section
@@ -424,8 +476,9 @@ struct RespondToChallengeSheet: View {
                         body: autoBody
                     )
 
-                    // Schedule a local notification 5 min after the match time
+                    // Schedule selected match reminders + score entry reminder
                     if let scheduledFor = challenge.scheduled_for {
+                        scheduleMatchReminders(matchDate: scheduledFor)
                         scheduleScoreEntryReminder(matchDate: scheduledFor)
                     }
 
@@ -462,10 +515,69 @@ struct RespondToChallengeSheet: View {
                 onResponded()
                 dismiss()
             } catch {
+                #if DEBUG
                 print("RespondToChallengeSheet error:", error)
+                #endif
                 submitError = error.localizedDescription
             }
             isSubmitting = false
+        }
+    }
+
+    // MARK: - Match Reminders
+
+    private func scheduleMatchReminders(matchDate: Date) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+
+            var reminders: [(id: String, date: Date, title: String, body: String)] = []
+
+            if remindDayBefore {
+                let dayBefore = Calendar.current.date(byAdding: .day, value: -1, to: matchDate)!
+                let morning = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: dayBefore)!
+                reminders.append((
+                    id: "reminder_day_\(challenge.id.uuidString)",
+                    date: morning,
+                    title: "Match Tomorrow",
+                    body: "Your match against \(opponentName) is tomorrow. Get ready!"
+                ))
+            }
+
+            if remindMorningOf {
+                let morningOf = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: matchDate)!
+                reminders.append((
+                    id: "reminder_morning_\(challenge.id.uuidString)",
+                    date: morningOf,
+                    title: "Match Day!",
+                    body: "You're playing \(opponentName) today. Good luck! 🎾"
+                ))
+            }
+
+            if remind1HourBefore {
+                let hourBefore = matchDate.addingTimeInterval(-3600)
+                reminders.append((
+                    id: "reminder_hour_\(challenge.id.uuidString)",
+                    date: hourBefore,
+                    title: "Match in 1 Hour",
+                    body: "Your match against \(opponentName) starts in an hour."
+                ))
+            }
+
+            for reminder in reminders where reminder.date > Date() {
+                let content = UNMutableNotificationContent()
+                content.title = reminder.title
+                content.body = reminder.body
+                content.sound = .default
+
+                let comps = Calendar.current.dateComponents(
+                    [.year, .month, .day, .hour, .minute],
+                    from: reminder.date
+                )
+                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                let request = UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger)
+                center.add(request)
+            }
         }
     }
 
@@ -495,7 +607,9 @@ struct RespondToChallengeSheet: View {
             let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
 
             center.add(request) { error in
+                #if DEBUG
                 if let error { print("[Notification] Score reminder scheduling failed: \(error)") }
+                #endif
             }
         }
     }

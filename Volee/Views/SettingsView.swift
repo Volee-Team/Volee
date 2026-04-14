@@ -366,7 +366,9 @@ struct SettingsView: View {
             } else {
                 feedbackError = "Couldn't send feedback. Please try again."
             }
+            #if DEBUG
             print("Feedback error: \(error)")
+            #endif
         }
         feedbackSubmitting = false
     }

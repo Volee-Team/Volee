@@ -197,7 +197,9 @@ struct MainView: View {
 
             notificationManager.updateBadge(count: pendingBadgeCount + newUnread + pendingFriendRequests)
         } catch {
+            #if DEBUG
             print("Badge count error: \(error)")
+            #endif
         }
     }
 }

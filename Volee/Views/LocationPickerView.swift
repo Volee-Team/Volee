@@ -7,6 +7,7 @@
 
 import SwiftUI
 import MapKit
+import Combine
 
 struct SelectedLocation: Equatable {
     let name: String
@@ -19,16 +20,53 @@ struct SelectedLocation: Equatable {
     }
 }
 
+// MARK: - Autocomplete Search Delegate
+
+private class LocationSearchDelegate: NSObject, MKLocalSearchCompleterDelegate {
+    var onResults: ([MKLocalSearchCompletion]) -> Void = { _ in }
+
+    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        onResults(completer.results)
+    }
+
+    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
+        // Silently ignore — results just won't update
+    }
+}
+
+private class LocationSearchCompleter: ObservableObject {
+    @Published var completions: [MKLocalSearchCompletion] = []
+
+    private let completer = MKLocalSearchCompleter()
+    private let delegate = LocationSearchDelegate()
+
+    init() {
+        completer.delegate = delegate
+        completer.resultTypes = [.pointOfInterest, .address]
+        delegate.onResults = { [weak self] results in
+            DispatchQueue.main.async { self?.completions = results }
+        }
+    }
+
+    func update(query: String) {
+        if query.isEmpty {
+            DispatchQueue.main.async { self.completions = [] }
+        } else {
+            completer.queryFragment = query
+        }
+    }
+}
+
 struct LocationPickerView: View {
     @Binding var selectedLocation: SelectedLocation?
     @Environment(\.dismiss) private var dismiss
 
     @State private var searchText = ""
-    @State private var results: [MKMapItem] = []
+    @StateObject private var searchCompleter = LocationSearchCompleter()
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var pickedCoordinate: CLLocationCoordinate2D?
     @State private var pickedName: String?
-    @State private var isSearching = false
+    @State private var isResolving = false
 
     var body: some View {
         NavigationStack {
@@ -51,28 +89,40 @@ struct LocationPickerView: View {
                             .foregroundStyle(Theme.sub)
                         TextField("Search for a place…", text: $searchText)
                             .textFieldStyle(.plain)
-                            .onSubmit { Task { await search() } }
+                            .autocorrectionDisabled()
+                        if isResolving {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else if !searchText.isEmpty {
+                            Button { searchText = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(Theme.sub)
+                            }
+                        }
                     }
                     .padding(12)
                     .background(.ultraThinMaterial)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .padding(.horizontal)
                     .padding(.top, 8)
+                    .onChange(of: searchText) { _, newValue in
+                        searchCompleter.update(query: newValue)
+                    }
 
-                    // Search results
-                    if !results.isEmpty {
+                    // Autocomplete results
+                    if !searchCompleter.completions.isEmpty && pickedCoordinate == nil {
                         ScrollView {
                             VStack(spacing: 0) {
-                                ForEach(results, id: \.self) { item in
+                                ForEach(searchCompleter.completions, id: \.self) { completion in
                                     Button {
-                                        selectMapItem(item)
+                                        Task { await selectCompletion(completion) }
                                     } label: {
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text(item.name ?? "Unknown")
+                                            Text(completion.title)
                                                 .font(.system(size: 15, weight: .medium))
                                                 .foregroundStyle(Theme.text)
-                                            if let address = item.placemark.title {
-                                                Text(address)
+                                            if !completion.subtitle.isEmpty {
+                                                Text(completion.subtitle)
                                                     .font(.system(size: 12))
                                                     .foregroundStyle(Theme.sub)
                                                     .lineLimit(1)
@@ -86,7 +136,7 @@ struct LocationPickerView: View {
                                 }
                             }
                         }
-                        .frame(maxHeight: 240)
+                        .frame(maxHeight: 280)
                         .background(.ultraThinMaterial)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .padding(.horizontal)
@@ -128,34 +178,28 @@ struct LocationPickerView: View {
         }
     }
 
-    private func selectMapItem(_ item: MKMapItem) {
-        let coord = item.placemark.coordinate
-        pickedCoordinate = coord
-        pickedName = item.name
-        results = []
-        searchText = item.name ?? ""
-        cameraPosition = .region(MKCoordinateRegion(
-            center: coord,
-            latitudinalMeters: 2000,
-            longitudinalMeters: 2000
-        ))
-    }
+    private func selectCompletion(_ completion: MKLocalSearchCompletion) async {
+        isResolving = true
+        defer { isResolving = false }
 
-    private func search() async {
-        guard !searchText.isEmpty else { return }
-        isSearching = true
-        defer { isSearching = false }
-
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = searchText
-        request.resultTypes = .pointOfInterest
-
+        let request = MKLocalSearch.Request(completion: completion)
         do {
             let search = MKLocalSearch(request: request)
             let response = try await search.start()
-            results = response.mapItems
+            if let item = response.mapItems.first {
+                let coord = item.placemark.coordinate
+                pickedCoordinate = coord
+                pickedName = item.name ?? completion.title
+                searchText = item.name ?? completion.title
+                searchCompleter.completions = []
+                cameraPosition = .region(MKCoordinateRegion(
+                    center: coord,
+                    latitudinalMeters: 2000,
+                    longitudinalMeters: 2000
+                ))
+            }
         } catch {
-            results = []
+            // Fall back — do nothing, user can try again
         }
     }
 }

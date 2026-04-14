@@ -146,12 +146,12 @@ struct ProfileRepository {
     /// Human-readable tier name matching LadderView's TierMeta.
     static func tierName(for tier: Int) -> String {
         switch tier {
-        case 6: return "Legend"
-        case 5: return "Champion"
-        case 4: return "Elite"
-        case 3: return "Competitor"
-        case 2: return "Contender"
-        default: return "Challenger"
+        case 6: return "Yellow Competitive"
+        case 5: return "Yellow Recreational"
+        case 4: return "Green Competitive"
+        case 3: return "Green Recreational"
+        case 2: return "Orange Competitive"
+        default: return "Orange Recreational"
         }
     }
 }

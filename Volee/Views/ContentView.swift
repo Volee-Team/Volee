@@ -116,7 +116,9 @@ struct ContentView: View {
         } catch {
             hasProfile = false
             checkError = error.localizedDescription
+            #if DEBUG
             print("fetchMyProfile error:", error.localizedDescription)
+            #endif
         }
     }
 }

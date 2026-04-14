@@ -13,23 +13,23 @@ import SwiftUI
 enum TierMeta {
     static func name(for tier: Int) -> String {
         switch tier {
-        case 6: return "Legend"
-        case 5: return "Champion"
-        case 4: return "Elite"
-        case 3: return "Competitor"
-        case 2: return "Contender"
-        default: return "Challenger"
+        case 6: return "Yellow Competitive"
+        case 5: return "Yellow Recreational"
+        case 4: return "Green Competitive"
+        case 3: return "Green Recreational"
+        case 2: return "Orange Competitive"
+        default: return "Orange Recreational"
         }
     }
 
     static func color(for tier: Int) -> Color {
         switch tier {
-        case 6: return Color(red: 0.96, green: 0.77, blue: 0.19)   // Gold
-        case 5: return Color(red: 0.47, green: 0.24, blue: 0.80)   // Purple
-        case 4: return Color(red: 0.22, green: 0.56, blue: 0.95)   // Blue
-        case 3: return Color(red: 0.18, green: 0.72, blue: 0.56)   // Teal
-        case 2: return Color(red: 0.97, green: 0.55, blue: 0.20)   // Orange
-        default: return Color(red: 0.58, green: 0.58, blue: 0.62)  // Gray
+        case 6: return Color(red: 0.80, green: 0.70, blue: 0.10)   // Yellow
+        case 5: return Color(red: 0.80, green: 0.70, blue: 0.10)   // Yellow
+        case 4: return Color(red: 0.30, green: 0.68, blue: 0.34)   // Green
+        case 3: return Color(red: 0.30, green: 0.68, blue: 0.34)   // Green
+        case 2: return Color(red: 0.90, green: 0.52, blue: 0.22)   // Orange
+        default: return Color(red: 0.90, green: 0.52, blue: 0.22)  // Orange
         }
     }
 

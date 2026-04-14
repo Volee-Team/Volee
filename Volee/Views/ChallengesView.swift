@@ -127,7 +127,7 @@ struct ChallengesView: View {
                     ForEach(Array([
                         ("Open", openBadgeCount),
                         ("Pending", receivedPendingCount),
-                        ("Accepted", acceptedChallenges.count),
+                        ("Upcoming", acceptedChallenges.count),
                         ("Past", scorePendingBadgeCount)
                     ].enumerated()), id: \.offset) { index, item in
                         let (label, count) = item

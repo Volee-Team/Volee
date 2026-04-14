@@ -123,7 +123,9 @@ struct ConversationView: View {
             // Notify MainView to refresh badges immediately
             NotificationCenter.default.post(name: .messagesRead, object: nil)
         } catch {
+            #if DEBUG
             print("Load messages error: \(error)")
+            #endif
         }
     }
 
@@ -139,7 +141,9 @@ struct ConversationView: View {
             await loadMessages()
         } catch {
             sendError = "Failed to send. Try again."
+            #if DEBUG
             print("Send message error: \(error)")
+            #endif
         }
         isSending = false
     }

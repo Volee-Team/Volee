@@ -44,7 +44,9 @@ final class SubscriptionManager: ObservableObject {
             let products = try await Product.products(for: [Self.monthlyProductID])
             product = products.first
         } catch {
+            #if DEBUG
             print("Failed to load products: \(error)")
+            #endif
         }
     }
 

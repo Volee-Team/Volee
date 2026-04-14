@@ -512,7 +512,9 @@ struct PlayerProfileView: View {
             opponentNames = profiles.mapValues { $0.display_name }
             ladderPosition = pos
         } catch {
+            #if DEBUG
             print("PlayerProfileView load error: \(error)")
+            #endif
         }
         loading = false
 
@@ -538,7 +540,9 @@ struct PlayerProfileView: View {
                                      message: "Sent a request to \(name).",
                                      color: Theme.purple)
         } catch {
+            #if DEBUG
             print("Send friend request error: \(error)")
+            #endif
         }
         friendshipLoading = false
     }
@@ -554,7 +558,9 @@ struct PlayerProfileView: View {
                                      message: "You and \(name) are now connected.",
                                      color: Color(red: 0.20, green: 0.65, blue: 0.35))
         } catch {
+            #if DEBUG
             print("Accept friend error: \(error)")
+            #endif
         }
         friendshipLoading = false
     }
@@ -565,7 +571,9 @@ struct PlayerProfileView: View {
             try await friendshipRepo.declineFriendRequest(id: f.id)
             friendship = nil
         } catch {
+            #if DEBUG
             print("Decline friend error: \(error)")
+            #endif
         }
         friendshipLoading = false
     }
@@ -576,7 +584,9 @@ struct PlayerProfileView: View {
             try await friendshipRepo.removeFriend(id: f.id)
             friendship = nil
         } catch {
+            #if DEBUG
             print("Remove friend error: \(error)")
+            #endif
         }
         friendshipLoading = false
     }

@@ -146,6 +146,7 @@ struct AuthView: View {
                     .shadow(color: .black.opacity(0.08), radius: 16, y: 8)
                     .padding(.horizontal, 24)
 
+                    #if DEBUG
                     // MARK: Quick Test Account
                     Button {
                         Task { await auth.quickTestSignUp() }
@@ -159,6 +160,7 @@ struct AuthView: View {
                         .foregroundStyle(.white.opacity(0.45))
                         .padding(.top, 20)
                     }
+                    #endif
 
                     Spacer().frame(height: 40)
                 }

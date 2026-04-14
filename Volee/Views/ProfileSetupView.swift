@@ -247,7 +247,9 @@ struct ProfileSetupView: View {
                         guard let data = cropped.jpegData(compressionQuality: 0.85) else { return }
                         avatarUrl = try await imageRepo.uploadAvatar(userId: uid, imageData: data)
                     } catch {
+                        #if DEBUG
                         print("ProfileSetupView crop upload error:", error)
+                        #endif
                         uploadError = error.localizedDescription
                     }
                 }

@@ -180,7 +180,9 @@ struct SocialView: View {
                     searchResults = try await profileRepo.searchPlayers(query: newValue)
                 } catch {
                     if !Task.isCancelled {
+                        #if DEBUG
                         print("Search error: \(error)")
+                        #endif
                     }
                 }
             }
@@ -448,7 +450,9 @@ struct SocialView: View {
 
             unreadMessageCount = try await messageRepo.fetchUnreadCount(userId: uid)
         } catch {
+            #if DEBUG
             print("SocialView load error: \(error)")
+            #endif
         }
     }
 
@@ -466,7 +470,9 @@ struct SocialView: View {
                 nearestPlayer = nil
             }
         } catch {
+            #if DEBUG
             print("Nearby load error: \(error)")
+            #endif
         }
     }
 
@@ -482,7 +488,9 @@ struct SocialView: View {
             )
             await loadData()
         } catch {
+            #if DEBUG
             print("Accept request error: \(error)")
+            #endif
         }
     }
 
@@ -491,7 +499,9 @@ struct SocialView: View {
             try await friendshipRepo.declineFriendRequest(id: f.id)
             await loadData()
         } catch {
+            #if DEBUG
             print("Decline request error: \(error)")
+            #endif
         }
     }
 
@@ -508,7 +518,9 @@ struct SocialView: View {
             } catch {
                 // Revert optimistic update on failure
                 friendRequestsSent.remove(player.id)
+                #if DEBUG
                 print("Send friend request error: \(error)")
+                #endif
             }
         }
     }

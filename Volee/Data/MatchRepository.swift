@@ -39,7 +39,9 @@ struct MatchRepository {
                 .execute()
             return  // success — done
         } catch {
+            #if DEBUG
             print("⚠️ report_match_result RPC unavailable, using direct fallback: \(error)")
+            #endif
         }
 
         // Fallback: fetch the challenge, insert a match row directly, mark challenge completed.

@@ -106,7 +106,7 @@ struct MainView: View {
         .task {
             while !Task.isCancelled {
                 await refreshBadges()
-                try? await Task.sleep(for: .seconds(10))
+                try? await Task.sleep(for: .seconds(30))
             }
         }
         // Also refresh immediately when app comes back to foreground

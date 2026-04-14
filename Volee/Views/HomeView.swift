@@ -481,7 +481,7 @@ struct HomeView: View {
     @ViewBuilder
     private func combinedSeasonCard(profile: Profile) -> some View {
         let tier = profile.tier ?? 0
-        let tierColor = tierColorFor(tier)
+        let tierColor = TierMeta.color(for: tier)
 
         VStack(spacing: 12) {
             // Header: Season + Tier + City
@@ -493,8 +493,8 @@ struct HomeView: View {
                 )
                 if tier > 0 {
                     HomeInfoChip(
-                        icon: tierIconFor(tier),
-                        text: "T\(tier) · \(tierNameFor(tier))",
+                        icon: TierMeta.icon(for: tier),
+                        text: "T\(tier) · \(TierMeta.name(for: tier))",
                         color: tierColor
                     )
                 }
@@ -512,7 +512,7 @@ struct HomeView: View {
                     if let pos = ladderPosition {
                         Text("·")
                             .foregroundStyle(Theme.sub.opacity(0.5))
-                        Text("#\(pos) in \(tier > 0 ? "\(tierNameFor(tier)) " : "")Ladder")
+                        Text("#\(pos) in \(tier > 0 ? "\(TierMeta.name(for: tier)) " : "")Ladder")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.sub)
                     }
@@ -552,38 +552,6 @@ struct HomeView: View {
         )
     }
 
-    private func tierNameFor(_ tier: Int) -> String {
-        switch tier {
-        case 6: return "Legend"
-        case 5: return "Champion"
-        case 4: return "Elite"
-        case 3: return "Competitor"
-        case 2: return "Contender"
-        default: return "Challenger"
-        }
-    }
-
-    private func tierColorFor(_ tier: Int) -> Color {
-        switch tier {
-        case 6: return Color(red: 0.96, green: 0.77, blue: 0.19)
-        case 5: return Color(red: 0.47, green: 0.24, blue: 0.80)
-        case 4: return Color(red: 0.22, green: 0.56, blue: 0.95)
-        case 3: return Color(red: 0.18, green: 0.72, blue: 0.56)
-        case 2: return Color(red: 0.97, green: 0.55, blue: 0.20)
-        default: return Color(red: 0.58, green: 0.58, blue: 0.62)
-        }
-    }
-
-    private func tierIconFor(_ tier: Int) -> String {
-        switch tier {
-        case 6: return "crown.fill"
-        case 5: return "star.fill"
-        case 4: return "bolt.fill"
-        case 3: return "flame.fill"
-        case 2: return "arrow.up.circle.fill"
-        default: return "circle.fill"
-        }
-    }
 
     // MARK: - Computed Properties
 
@@ -662,16 +630,6 @@ struct HomeView: View {
         return f.string(from: date)
     }
 
-    private func ordinal(_ n: Int) -> String {
-        let ones = n % 10; let tens = (n / 10) % 10
-        let suffix: String
-        if tens == 1 { suffix = "th" }
-        else if ones == 1 { suffix = "st" }
-        else if ones == 2 { suffix = "nd" }
-        else if ones == 3 { suffix = "rd" }
-        else { suffix = "th" }
-        return "\(n)\(suffix)"
-    }
 
     // MARK: - Challenge Actions
 
@@ -763,22 +721,24 @@ struct HomeView: View {
                 .sorted { $0.rating > $1.rating }
             let pos = tierRanked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
 
-            // Load names for challenge opponents + open challenge posters
+            // Batch-load opponent names for challenges + matches in one query
             let directIds = Set(c.compactMap { ch -> UUID? in
                 ch.from_user == uid ? ch.to_user : ch.from_user
             })
             let openIds = Set(oc.map { $0.from_user })
-            for id in directIds.union(openIds) where challengeProfiles[id] == nil {
-                if let prof = try? await profileRepo.fetchMyProfile(userId: id) {
-                    challengeProfiles[id] = prof.display_name
-                }
-            }
-
-            // Load names for match opponents (for Recent Results)
             let matchOppIds = Set(m.map { $0.p1 == uid ? $0.p2 : $0.p1 })
-            for id in matchOppIds where matchOpponentNames[id] == nil && challengeProfiles[id] == nil {
-                if let prof = try? await profileRepo.fetchMyProfile(userId: id) {
-                    matchOpponentNames[id] = prof.display_name
+            let allNeededIds = directIds.union(openIds).union(matchOppIds)
+                .subtracting(Set(challengeProfiles.keys))
+                .subtracting(Set(matchOpponentNames.keys))
+            if !allNeededIds.isEmpty {
+                let profiles = try await profileRepo.fetchProfiles(ids: Array(allNeededIds))
+                for (id, prof) in profiles {
+                    if directIds.contains(id) || openIds.contains(id) {
+                        challengeProfiles[id] = prof.display_name
+                    }
+                    if matchOppIds.contains(id) {
+                        matchOpponentNames[id] = prof.display_name
+                    }
                 }
             }
 
@@ -925,17 +885,6 @@ private struct HomeMatchResultRow: View {
         )
     }
 
-    private func ordinal(_ n: Int) -> String {
-        let ones = n % 10
-        let tens = (n / 10) % 10
-        let suffix: String
-        if tens == 1 { suffix = "th" }
-        else if ones == 1 { suffix = "st" }
-        else if ones == 2 { suffix = "nd" }
-        else if ones == 3 { suffix = "rd" }
-        else { suffix = "th" }
-        return "\(n)\(suffix)"
-    }
 }
 
 // MARK: - Score Confirmation Sheet

@@ -173,7 +173,30 @@ struct ChallengesView: View {
                         ProgressView("Loading challenges…")
                             .foregroundStyle(Theme.sub)
                     } else if selectedTab == 0 {
-                        openTabContent
+                        VStack(spacing: 0) {
+                            // Pinned post button
+                            Button {
+                                postChallengeCity = myProfile?.city ?? ""
+                                showPostOpenChallenge = true
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "megaphone.fill")
+                                        .font(.system(size: 16))
+                                    Text("Post Open Challenge")
+                                        .font(.system(size: 16, weight: .semibold))
+                                }
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Theme.gold)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.top, 8)
+                            .padding(.bottom, 4)
+
+                            openTabContent
+                        }
                     } else if selectedTab == 1 && pendingChallenges.isEmpty && loadError == nil {
                         emptyState(icon: "bolt.slash", message: "No pending challenges")
                     } else if selectedTab == 2 && acceptedChallenges.isEmpty && loadError == nil {
@@ -208,6 +231,7 @@ struct ChallengesView: View {
             }
             .background(Theme.bg)
             .navigationTitle("Challenges")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
             }
@@ -517,25 +541,6 @@ struct ChallengesView: View {
     private var openTabContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                // Post button
-                Button {
-                    postChallengeCity = myProfile?.city ?? ""
-                    showPostOpenChallenge = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "megaphone.fill")
-                            .font(.system(size: 16))
-                        Text("Post Open Challenge")
-                            .font(.system(size: 16, weight: .semibold))
-                    }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Theme.gold)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                }
-                .padding(.bottom, 4)
-
                 // My open challenges
                 let myOpen = openChallenges.filter { $0.from_user == userId }
                 let othersOpen = sortedFilteredOpen(openChallenges.filter { $0.from_user != userId })

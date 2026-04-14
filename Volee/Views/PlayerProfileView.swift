@@ -481,27 +481,28 @@ struct PlayerProfileView: View {
             let p = try await profileRepo.fetchMyProfile(userId: playerId)
             var allMatches = try await matchRepo.fetchMyMatches(userId: playerId)
 
-            // If no match rows in DB, synthesize from completed challenges
-            if allMatches.isEmpty {
-                let challengeRepo = ChallengeRepository()
-                let myChallenges = try await challengeRepo.fetchMyChallenges(userId: playerId)
-                for c in myChallenges where c.isCompleted && c.proposed_winner != nil {
-                    guard let winner = c.proposed_winner else { continue }
-                    let opponent = (c.from_user == playerId ? c.to_user : c.from_user) ?? c.from_user
-                    allMatches.append(Match(
-                        id: c.id, sport: c.sport,
-                        p1: c.from_user, p2: opponent,
-                        winner: winner,
-                        reported_by: c.proposed_by ?? winner,
-                        status: "confirmed",
-                        score: c.proposed_score,
-                        played_at: c.scheduled_for ?? c.created_at,
-                        challenge_id: c.id, created_at: c.created_at,
-                        p1_rank_before: nil, p1_rank_after: nil,
-                        p2_rank_before: nil, p2_rank_after: nil,
-                        is_ranked: nil
-                    ))
-                }
+            // Always merge completed challenges that don't have a match row yet
+            let challengeRepo = ChallengeRepository()
+            let myChallenges = try await challengeRepo.fetchMyChallenges(userId: playerId)
+            let existingChallengeIds = Set(allMatches.compactMap { $0.challenge_id })
+            for c in myChallenges where (c.isCompleted || c.isScorePending) && c.proposed_winner != nil {
+                guard let winner = c.proposed_winner else { continue }
+                // Skip if a match row already exists for this challenge
+                if existingChallengeIds.contains(c.id) { continue }
+                let opponent = (c.from_user == playerId ? c.to_user : c.from_user) ?? c.from_user
+                allMatches.append(Match(
+                    id: c.id, sport: c.sport,
+                    p1: c.from_user, p2: opponent,
+                    winner: winner,
+                    reported_by: c.proposed_by ?? winner,
+                    status: "confirmed",
+                    score: c.proposed_score,
+                    played_at: c.scheduled_for ?? c.created_at,
+                    challenge_id: c.id, created_at: c.created_at,
+                    p1_rank_before: nil, p1_rank_after: nil,
+                    p2_rank_before: nil, p2_rank_after: nil,
+                    is_ranked: nil
+                ))
             }
 
             let oppIds = Set(allMatches.map { $0.p1 == playerId ? $0.p2 : $0.p1 })
@@ -662,10 +663,28 @@ private struct ProfileMatchRow: View {
 
             Spacer()
 
-            if let score = match.score, !score.isEmpty {
-                Text(score)
-                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(Theme.text)
+            VStack(alignment: .trailing, spacing: 4) {
+                if let score = match.score, !score.isEmpty {
+                    Text(score)
+                        .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.text)
+                }
+
+                if let rankChange = myRankChange {
+                    HStack(spacing: 3) {
+                        if rankChange.after != rankChange.before {
+                            Image(systemName: rankChange.after < rankChange.before ? "arrow.up" : "arrow.down")
+                                .font(.system(size: 9, weight: .bold))
+                        }
+                        Text(ordinal(rankChange.before) + " → " + ordinal(rankChange.after))
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(rankChange.after < rankChange.before ? .green : rankChange.after > rankChange.before ? .red : Theme.sub)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background((rankChange.after < rankChange.before ? Color.green : rankChange.after > rankChange.before ? Color.red : Theme.sub).opacity(0.12))
+                    .clipShape(Capsule())
+                }
             }
         }
         .padding(12)
@@ -675,5 +694,26 @@ private struct ProfileMatchRow: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
         )
+    }
+
+    private var myRankChange: (before: Int, after: Int)? {
+        if playerId == match.p1, let before = match.p1_rank_before, let after = match.p1_rank_after {
+            return (before, after)
+        } else if playerId == match.p2, let before = match.p2_rank_before, let after = match.p2_rank_after {
+            return (before, after)
+        }
+        return nil
+    }
+
+    private func ordinal(_ n: Int) -> String {
+        let ones = n % 10
+        let tens = (n / 10) % 10
+        let suffix: String
+        if tens == 1        { suffix = "th" }
+        else if ones == 1   { suffix = "st" }
+        else if ones == 2   { suffix = "nd" }
+        else if ones == 3   { suffix = "rd" }
+        else                { suffix = "th" }
+        return "\(n)\(suffix)"
     }
 }

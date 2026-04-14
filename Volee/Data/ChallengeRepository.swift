@@ -277,4 +277,34 @@ struct ChallengeRepository {
             .eq("id", value: challengeId.uuidString)
             .execute()
     }
+
+    // MARK: - No-Show Reporting
+
+    /// Records a no-show: marks the challenge as cancelled and increments
+    /// the opponent's no_show_count. Players with 3+ no-shows are flagged.
+    /// SQL: ALTER TABLE profiles ADD COLUMN IF NOT EXISTS no_show_count integer NOT NULL DEFAULT 0;
+    func reportNoShow(challengeId: UUID) async throws {
+        struct NoShowUpdate: Encodable, Sendable { let status: String }
+        // Mark challenge as cancelled (no-show)
+        try await supabase
+            .from("challenges")
+            .update(NoShowUpdate(status: "no_show"))
+            .eq("id", value: challengeId.uuidString)
+            .execute()
+
+        // Increment no_show_count on the opponent's profile via RPC if available,
+        // or directly if the column exists.
+        // SQL: CREATE OR REPLACE FUNCTION increment_no_show(p_challenge_id uuid)
+        //      RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
+        //      DECLARE opp_id uuid;
+        //      BEGIN
+        //        SELECT CASE WHEN from_user = auth.uid() THEN to_user ELSE from_user END
+        //          INTO opp_id FROM challenges WHERE id = p_challenge_id;
+        //        UPDATE profiles SET no_show_count = COALESCE(no_show_count,0)+1 WHERE id = opp_id;
+        //      END; $$;
+        struct RPCParams: Encodable, Sendable { let p_challenge_id: String }
+        try? await supabase
+            .rpc("increment_no_show", params: RPCParams(p_challenge_id: challengeId.uuidString))
+            .execute()
+    }
 }

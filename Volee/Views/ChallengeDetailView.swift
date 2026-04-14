@@ -40,10 +40,20 @@ struct ChallengeDetailView: View {
     @State private var showReportSheet = false
     @State private var showRespondSheet = false
     @State private var showConfirmSheet = false
+    @State private var showTimeChangeSheet = false
+    @State private var showNoShowAlert = false
     @State private var matchResult: Match?
+    @State private var timeChangeDate = Date().addingTimeInterval(86400)
+    @State private var timeChangeNote = ""
+    @State private var isSendingTimeChange = false
 
     private let matchRepo = MatchRepository()
     private let challengeRepo = ChallengeRepository()
+
+    private var isPastScheduledTime: Bool {
+        guard let scheduled = challenge.scheduled_for else { return false }
+        return scheduled < Date()
+    }
 
     private var opponentId: UUID {
         challenge.from_user == myUserId ? (challenge.to_user ?? challenge.from_user) : challenge.from_user
@@ -328,16 +338,25 @@ struct ChallengeDetailView: View {
 
                 // Action buttons for received pending challenges
                 if isReceived && challenge.isPending {
-                    Button(action: { showRespondSheet = true }) {
-                        Text("Respond to Challenge")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(Theme.purple)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                    VStack(spacing: 10) {
+                        Button(action: { showRespondSheet = true }) {
+                            Text("Respond to Challenge")
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Theme.purple)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                        pendingActionRow
                     }
                     .padding(.top, 8)
+                }
+
+                // Suggest new time + message for sender on pending challenges
+                if !isReceived && challenge.isPending {
+                    pendingActionRow
+                        .padding(.top, 8)
                 }
 
                 // Counter offer details + respond for either side
@@ -438,6 +457,20 @@ struct ChallengeDetailView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
 
+                        // Suggest new time for accepted matches
+                        Button(action: { showTimeChangeSheet = true }) {
+                            HStack {
+                                Image(systemName: "calendar.badge.clock")
+                                Text("Suggest New Time")
+                            }
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.gold)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Theme.gold.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+
                         if let uid = myUserId, let a = auth {
                             NavigationLink {
                                 ConversationView(
@@ -457,6 +490,22 @@ struct ChallengeDetailView: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
                                 .background(Theme.purple.opacity(0.10))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                            }
+                        }
+
+                        // Report no-show (only after scheduled time has passed)
+                        if isPastScheduledTime {
+                            Button(action: { showNoShowAlert = true }) {
+                                HStack {
+                                    Image(systemName: "person.fill.xmark")
+                                    Text("Report No-Show")
+                                }
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Color.red.opacity(0.08))
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
                         }
@@ -546,6 +595,17 @@ struct ChallengeDetailView: View {
                 matchResult = try? await matchRepo.fetchMatchByChallengeId(challenge.id)
             }
         }
+        .alert("Report No-Show", isPresented: $showNoShowAlert) {
+            Button("Report", role: .destructive) {
+                Task { await reportNoShow() }
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("\(opponentName) didn't show up? Reporting a no-show will be recorded. Repeated no-shows may lead to suspension.")
+        }
+        .sheet(isPresented: $showTimeChangeSheet) {
+            timeChangeSheet
+        }
         .sheet(isPresented: $showReportSheet) {
             if let uid = myUserId {
                 ReportMatchView(
@@ -589,6 +649,147 @@ struct ChallengeDetailView: View {
         (challenge.balls_provided != nil && !(challenge.balls_provided?.isEmpty ?? true)) ||
         (challenge.court_info != nil && !(challenge.court_info?.isEmpty ?? true)) ||
         (challenge.advice != nil && !(challenge.advice?.isEmpty ?? true))
+    }
+
+    // Shared action row for pending challenges: message + suggest new time
+    @ViewBuilder
+    private var pendingActionRow: some View {
+        HStack(spacing: 10) {
+            // Message button
+            if let uid = myUserId, let a = auth {
+                NavigationLink {
+                    ConversationView(
+                        myUserId: uid,
+                        partnerId: opponentId,
+                        partnerName: opponentName,
+                        partnerAvatarUrl: nil,
+                        auth: a
+                    )
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bubble.left.fill")
+                            .font(.system(size: 14))
+                        Text("Message")
+                            .font(.system(size: 14, weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.purple)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Theme.purple.opacity(0.10))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+            }
+
+            // Suggest new time button
+            Button(action: { showTimeChangeSheet = true }) {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(.system(size: 14))
+                    Text("Change Time")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(Theme.gold)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Theme.gold.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+    }
+
+    // Sheet for suggesting a new time (uses counter-offer mechanism)
+    private var timeChangeSheet: some View {
+        NavigationStack {
+            VStack(spacing: 24) {
+                VStack(spacing: 6) {
+                    Text("Suggest a New Time")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                    Text("Your opponent will be notified and can accept or propose another time.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.sub)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(.top, 8)
+
+                DatePicker(
+                    "New Date & Time",
+                    selection: $timeChangeDate,
+                    in: Date()...,
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+                .datePickerStyle(.graphical)
+                .padding(.horizontal, 4)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Note (optional)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                    TextField("e.g. Had a conflict come up…", text: $timeChangeNote, axis: .vertical)
+                        .lineLimit(2...4)
+                        .padding(12)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+
+                Button {
+                    Task { await sendTimeChange() }
+                } label: {
+                    if isSendingTimeChange {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text("Send Time Request")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background(Theme.gold)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .disabled(isSendingTimeChange)
+
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showTimeChangeSheet = false }
+                }
+            }
+        }
+    }
+
+    private func sendTimeChange() async {
+        isSendingTimeChange = true
+        do {
+            try await challengeRepo.counterOfferChallenge(
+                id: challenge.id,
+                newDate: timeChangeDate,
+                message: timeChangeNote.isEmpty ? nil : timeChangeNote
+            )
+            showTimeChangeSheet = false
+            onReported?()
+        } catch {
+            #if DEBUG
+            print("Time change error: \(error)")
+            #endif
+        }
+        isSendingTimeChange = false
+    }
+
+    private func reportNoShow() async {
+        do {
+            try await challengeRepo.reportNoShow(challengeId: challenge.id)
+            onReported?()
+            dismiss()
+        } catch {
+            #if DEBUG
+            print("No-show report error: \(error)")
+            #endif
+        }
     }
 
     private func myRankChange(match: Match, userId: UUID) -> (before: Int, after: Int)? {

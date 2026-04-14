@@ -27,6 +27,12 @@ struct Profile: Codable, Identifiable {
     let known_for: String?        // "On the court I'm known for…"
     let biggest_moment: String?   // "My biggest match moment was…"
     let outside_tennis: String?   // "When I'm not playing tennis, I…"
+
+    // Gender — "Boys" or "Girls" — used for gender-separated ladder views
+    let gender: String?
+
+    // No-show tracking — incremented each time a player is reported for not showing up
+    let no_show_count: Int?
 }
 
 // MARK: - SQL migrations
@@ -38,3 +44,5 @@ struct Profile: Codable, Identifiable {
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS known_for text;
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS biggest_moment text;
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS outside_tennis text;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS gender text;            -- 'Boys' or 'Girls'
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS no_show_count integer NOT NULL DEFAULT 0;

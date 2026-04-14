@@ -21,7 +21,9 @@ struct SendChallengeView: View {
     @State private var includeSchedule = false
     @State private var scheduledDate = Date().addingTimeInterval(86400) // tomorrow
     @State private var selectedLocation: SelectedLocation?
-    @State private var showLocationPicker = false
+    @State private var locationText = ""
+    @State private var locationLat: Double? = nil
+    @State private var locationLng: Double? = nil
     @State private var isSending = false
     @State private var sendError: String?
 
@@ -160,9 +162,6 @@ struct SendChallengeView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
-            .sheet(isPresented: $showLocationPicker) {
-                LocationPickerView(selectedLocation: $selectedLocation)
-            }
         }
     }
 
@@ -256,26 +255,18 @@ struct SendChallengeView: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.sub)
 
-            if let loc = selectedLocation {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(loc.name)
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Theme.text)
-                        Text(String(format: "%.4f, %.4f", loc.coordinate.latitude, loc.coordinate.longitude))
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Theme.sub)
-                    }
-                    Spacer()
-                    Button {
-                        selectedLocation = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(Theme.sub)
-                    }
-                }
+            InlineLocationSearch(
+                placeholder: "Search for a club or court…",
+                text: $locationText
+            ) { name, lat, lng in
+                locationText = name
+                locationLat = lat
+                locationLng = lng
+                selectedLocation = SelectedLocation(name: name, coordinate: .init(latitude: lat, longitude: lng))
+            }
 
-                // Mini map preview
+            // Map preview after selection
+            if let loc = selectedLocation {
                 Map(position: .constant(.region(MKCoordinateRegion(
                     center: loc.coordinate,
                     latitudinalMeters: 1500,
@@ -284,24 +275,9 @@ struct SendChallengeView: View {
                     Marker(loc.name, coordinate: loc.coordinate)
                         .tint(Theme.purple)
                 }
-                .frame(height: 140)
+                .frame(height: 120)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .allowsHitTesting(false)
-            }
-
-            Button {
-                showLocationPicker = true
-            } label: {
-                HStack {
-                    Image(systemName: "map")
-                    Text(selectedLocation == nil ? "Choose on Map" : "Change Location")
-                }
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.purple)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(Theme.purple.opacity(0.10))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
         .padding()
@@ -417,9 +393,9 @@ struct SendChallengeView: View {
                 sport: sport,
                 message: message.isEmpty ? nil : message,
                 scheduledFor: includeSchedule ? scheduledDate : nil,
-                locationName: selectedLocation?.name,
-                locationLat: selectedLocation?.coordinate.latitude,
-                locationLng: selectedLocation?.coordinate.longitude,
+                locationName: locationText.isEmpty ? nil : locationText,
+                locationLat: locationLat ?? selectedLocation?.coordinate.latitude,
+                locationLng: locationLng ?? selectedLocation?.coordinate.longitude,
                 matchFormat: matchFormat,
                 guestFee: guestFee.isEmpty ? nil : guestFee,
                 ballsProvided: ballsOption.rawValue,

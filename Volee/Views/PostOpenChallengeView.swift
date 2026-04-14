@@ -23,7 +23,6 @@ struct PostOpenChallengeView: View {
     @State private var locationType: LocationType = .city
     @State private var cityName: String
     @State private var selectedLocation: SelectedLocation?
-    @State private var showLocationPicker = false
 
     // Extras
     @State private var guestFee = ""
@@ -180,9 +179,6 @@ struct PostOpenChallengeView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
-            .sheet(isPresented: $showLocationPicker) {
-                LocationPickerView(selectedLocation: $selectedLocation)
-            }
         }
     }
 
@@ -287,23 +283,17 @@ struct PostOpenChallengeView: View {
                 CityPickerButton(label: "", city: $cityName, placeholder: "Select a city…")
 
             case .specific:
-                if let loc = selectedLocation {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(loc.name)
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Theme.text)
-                            Text(String(format: "%.4f, %.4f", loc.coordinate.latitude, loc.coordinate.longitude))
-                                .font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(Theme.sub)
-                        }
-                        Spacer()
-                        Button { selectedLocation = nil } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(Theme.sub)
-                        }
-                    }
+                InlineLocationSearch(
+                    placeholder: "Search for a club or court…",
+                    text: Binding(
+                        get: { selectedLocation?.name ?? "" },
+                        set: { _ in }
+                    )
+                ) { name, lat, lng in
+                    selectedLocation = SelectedLocation(name: name, coordinate: .init(latitude: lat, longitude: lng))
+                }
 
+                if let loc = selectedLocation {
                     Map(position: .constant(.region(MKCoordinateRegion(
                         center: loc.coordinate,
                         latitudinalMeters: 1500,
@@ -315,21 +305,6 @@ struct PostOpenChallengeView: View {
                     .frame(height: 120)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .allowsHitTesting(false)
-                }
-
-                Button {
-                    showLocationPicker = true
-                } label: {
-                    HStack {
-                        Image(systemName: "map")
-                        Text(selectedLocation == nil ? "Choose on Map" : "Change Location")
-                    }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.purple)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(Theme.purple.opacity(0.10))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
             }
         }

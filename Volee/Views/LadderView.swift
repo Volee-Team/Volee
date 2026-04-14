@@ -55,9 +55,9 @@ enum TierMeta {
         }
         let offset = rating - tierMin
         let tierRange = (rating >= 600) ? 100 : 100
-        if offset < tierRange / 3 { return "Lower" }
+        if offset < tierRange / 3 { return "Low" }
         if offset < (tierRange * 2) / 3 { return "Mid" }
-        return "Upper"
+        return "High"
     }
 
     /// Full display like "Upper Tier 5" or "Mid Tier 3"
@@ -98,6 +98,7 @@ struct LadderView: View {
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
     @State private var filterByAgeGroup = false
     @State private var filterByTier = true   // default: show only my tier
+    @State private var genderFilter: String? = nil  // nil = all, "Boys" / "Girls"
 
     private let repo = ProfileRepository()
     private var userId: UUID? { auth.userId }
@@ -217,6 +218,9 @@ struct LadderView: View {
         }
         if filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
             cityFiltered = cityFiltered.filter { $0.age_range == myAge }
+        }
+        if let gf = genderFilter {
+            cityFiltered = cityFiltered.filter { ($0.gender ?? "").lowercased() == gf.lowercased() }
         }
         let sorted = cityFiltered.sorted { $0.rating > $1.rating }
         // Center around my position if I'm in this tier in my home city
@@ -448,6 +452,25 @@ struct LadderView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                }
+
+                // Boys / Girls filter
+                Menu {
+                    Button { withAnimation { genderFilter = nil } } label: {
+                        Label("All Players", systemImage: genderFilter == nil ? "checkmark" : "person.3")
+                    }
+                    Button { withAnimation { genderFilter = "Boys" } } label: {
+                        Label("Boys", systemImage: genderFilter == "Boys" ? "checkmark" : "person")
+                    }
+                    Button { withAnimation { genderFilter = "Girls" } } label: {
+                        Label("Girls", systemImage: genderFilter == "Girls" ? "checkmark" : "person")
+                    }
+                } label: {
+                    LadderInfoChip(
+                        icon: "person.2.wave.2",
+                        text: genderFilter ?? "All",
+                        color: genderFilter != nil ? Theme.purple : Theme.sub
+                    )
                 }
 
                 Spacer()

@@ -11,14 +11,7 @@ struct PaywallView: View {
     @EnvironmentObject var subscriptionManager: SubscriptionManager
     @ObservedObject var auth: AuthViewModel
 
-    // ── Update these with Tara's real handles ──
-    private let venmoHandle = "@Tara-Volee"       // ← change this
-    private let zelleContact = "tara@volee.app"   // ← change this (phone or email)
-    // ───────────────────────────────────────────
-
     @State private var showConfirm = false
-    @State private var copiedVenmo = false
-    @State private var copiedZelle = false
 
     private let perks: [(icon: String, text: String)] = [
         ("bolt.fill",                  "Challenge players in your city"),
@@ -77,66 +70,49 @@ struct PaywallView: View {
                     .padding(.horizontal, 22)
                     .padding(.bottom, 24)
 
-                    // Price + payment instructions
-                    VStack(spacing: 20) {
-
+                    // Price card
+                    VStack(spacing: 16) {
                         // Price
-                        VStack(spacing: 4) {
-                            HStack(alignment: .lastTextBaseline, spacing: 4) {
-                                Text("$29.99")
-                                    .font(.system(size: 42, weight: .bold))
-                                    .foregroundStyle(Theme.text)
-                                Text("/ month")
-                                    .font(.system(size: 16, weight: .medium))
-                                    .foregroundStyle(Theme.sub)
-                            }
-                            Text("Beta pricing. Cancel anytime by messaging Tara.")
-                                .font(.system(size: 12))
+                        HStack(alignment: .lastTextBaseline, spacing: 4) {
+                            Text("$59.99")
+                                .font(.system(size: 42, weight: .bold))
+                                .foregroundStyle(Theme.text)
+                            Text("/ month")
+                                .font(.system(size: 16, weight: .medium))
                                 .foregroundStyle(Theme.sub)
                         }
 
                         Divider().opacity(0.4)
 
-                        // Instructions
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("HOW TO GET ACCESS")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(Theme.sub)
-                                .tracking(1.2)
+                        // Beta free access message
+                        VStack(spacing: 10) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "star.fill")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Theme.gold)
+                                Text("Free for Beta Testers")
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundStyle(Theme.text)
+                            }
 
-                            Text("Send $29.99 to Tara via Venmo or Zelle, then tap \"I've Paid\" below. She'll confirm and you're in.")
+                            Text("For beta testers, access is completely free. Thank you for helping us improve the app!")
                                 .font(.system(size: 14))
                                 .foregroundStyle(Theme.text.opacity(0.85))
+                                .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                        // Venmo row
-                        paymentRow(
-                            icon: "v.circle.fill",
-                            label: "Venmo",
-                            value: venmoHandle,
-                            copied: $copiedVenmo
-                        ) {
-                            UIPasteboard.general.string = venmoHandle
-                            withAnimation { copiedVenmo = true }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                                withAnimation { copiedVenmo = false }
+                            HStack(spacing: 8) {
+                                Image(systemName: "tag.fill")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.purple)
+                                Text("Beta testers will receive a special **50% discount** when Volee officially launches.")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.sub)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                        }
-
-                        // Zelle row
-                        paymentRow(
-                            icon: "z.circle.fill",
-                            label: "Zelle",
-                            value: zelleContact,
-                            copied: $copiedZelle
-                        ) {
-                            UIPasteboard.general.string = zelleContact
-                            withAnimation { copiedZelle = true }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                                withAnimation { copiedZelle = false }
-                            }
+                            .padding(12)
+                            .background(Theme.purple.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
                     }
                     .padding(20)
@@ -145,11 +121,11 @@ struct PaywallView: View {
                     .padding(.horizontal, 22)
                     .padding(.bottom, 20)
 
-                    // I've Paid button
+                    // Get Access button
                     Button {
                         showConfirm = true
                     } label: {
-                        Text("I've Paid. Let Me In")
+                        Text("Get Free Beta Access")
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
@@ -159,12 +135,7 @@ struct PaywallView: View {
                             .shadow(color: Theme.headerBg.opacity(0.4), radius: 10, y: 4)
                     }
                     .padding(.horizontal, 22)
-                    .padding(.bottom, 12)
-
-                    Text("Tara may reach out to verify your payment.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.45))
-                        .padding(.bottom, 16)
+                    .padding(.bottom, 16)
 
                     // Sign out
                     Button {
@@ -178,53 +149,13 @@ struct PaywallView: View {
                 }
             }
         }
-        .alert("Payment Sent?", isPresented: $showConfirm) {
+        .alert("Join the Beta?", isPresented: $showConfirm) {
             Button("Yes, let me in") {
                 subscriptionManager.grantBetaAccess()
             }
             Button("Cancel", role: .cancel) { }
         } message: {
-            Text("Make sure you've sent $29.99 to Tara before continuing. Your access may be revoked if payment isn't received.")
+            Text("Welcome to the Volee beta! As a thank-you for helping us improve the app, access is free and you'll receive a 50% discount at launch.")
         }
-    }
-
-    private func paymentRow(
-        icon: String,
-        label: String,
-        value: String,
-        copied: Binding<Bool>,
-        onCopy: @escaping () -> Void
-    ) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 22))
-                .foregroundStyle(Theme.purple)
-                .frame(width: 32)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Theme.sub)
-                    .tracking(0.8)
-                Text(value)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-            }
-
-            Spacer()
-
-            Button(action: onCopy) {
-                Text(copied.wrappedValue ? "Copied!" : "Copy")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(copied.wrappedValue ? Theme.gold : Theme.purple)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(copied.wrappedValue ? Theme.gold.opacity(0.12) : Theme.purple.opacity(0.10))
-                    .clipShape(Capsule())
-            }
-        }
-        .padding(14)
-        .background(Theme.bg)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }

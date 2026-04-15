@@ -420,11 +420,11 @@ struct ChallengesView: View {
                             ChallengeRow(
                                 challenge: c,
                                 opponentName: opponentName(for: c),
-                                isReceived: false
+                                isReceived: false,
+                                hasFooter: true
                             )
                         }
                         .buttonStyle(.plain)
-                        .clipShape(UnevenRoundedRectangle(cornerRadii: .init(topLeading: 16, bottomLeading: 0, bottomTrailing: 0, topTrailing: 16)))
 
                         // Hint button — brings sender into the detail view to edit/cancel
                         NavigationLink {
@@ -996,6 +996,8 @@ private struct ChallengeRow: View {
     var onRespond: (() -> Void)? = nil
     var onAcceptCounter: (() -> Void)? = nil
     var onDeclineCounter: (() -> Void)? = nil
+    /// When true, bottom corners are squared off to connect to a footer button below
+    var hasFooter: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1132,13 +1134,19 @@ private struct ChallengeRow: View {
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(challenge.isCounterOffered ? Theme.gold.opacity(0.06) : Theme.card)
+            UnevenRoundedRectangle(
+                topLeadingRadius: 16, bottomLeadingRadius: hasFooter ? 0 : 16,
+                bottomTrailingRadius: hasFooter ? 0 : 16, topTrailingRadius: 16, style: .continuous
+            )
+            .fill(challenge.isCounterOffered ? Theme.gold.opacity(0.06) : Theme.card)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(challenge.isCounterOffered
-                        ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.35), lineWidth: 1)
+            UnevenRoundedRectangle(
+                topLeadingRadius: 16, bottomLeadingRadius: hasFooter ? 0 : 16,
+                bottomTrailingRadius: hasFooter ? 0 : 16, topTrailingRadius: 16, style: .continuous
+            )
+            .stroke(challenge.isCounterOffered
+                    ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.35), lineWidth: 1)
         )
     }
 }

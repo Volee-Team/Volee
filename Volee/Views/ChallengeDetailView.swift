@@ -367,11 +367,9 @@ struct ChallengeDetailView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.triangle.2.circlepath")
                                 .foregroundStyle(Theme.gold)
-                            Text("Counter offer from \(opponentName)")
+                            Text("New time requested")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(Theme.text)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
                         }
 
                         HStack(spacing: 8) {
@@ -460,18 +458,20 @@ struct ChallengeDetailView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
                         } else {
-                            // Match hasn't happened yet — show countdown instead
+                            // Match hasn't happened yet — show when score entry unlocks
                             HStack(spacing: 8) {
                                 Image(systemName: "clock")
                                     .foregroundStyle(Theme.sub)
                                 if let scheduled = challenge.scheduled_for {
-                                    Text("Available after \(scheduled, style: .relative)")
+                                    Text("Enter score after \(scheduled.formatted(date: .abbreviated, time: .shortened))")
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(Theme.sub)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
+                            .padding(.horizontal, 12)
                             .background(Theme.card)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                             .overlay(RoundedRectangle(cornerRadius: 14)
@@ -751,6 +751,8 @@ struct ChallengeDetailView: View {
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.sub)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
                 }
                 .padding(.top, 8)
 
@@ -815,15 +817,15 @@ struct ChallengeDetailView: View {
     private func sendTimeChange() async {
         isSendingTimeChange = true
         do {
-            if challenge.isAccepted || (!isReceived && challenge.isPending) {
-                // Accepted match or sender's own pending challenge — just move the date directly.
-                // No counter-offer flow; avoids "counter from self" display bug.
+            if !isReceived && challenge.isPending {
+                // Sender updating their own still-pending challenge — direct reschedule only
                 try await challengeRepo.rescheduleChallenge(
                     id: challenge.id,
                     newDate: timeChangeDate
                 )
             } else {
-                // Receiver of pending challenge proposing a different time → counter-offer
+                // Accepted challenge OR receiver of pending → counter-offer so opponent sees
+                // the request and must accept before the time is changed
                 try await challengeRepo.counterOfferChallenge(
                     id: challenge.id,
                     newDate: timeChangeDate,
@@ -854,25 +856,28 @@ struct ChallengeDetailView: View {
     }
 
     private func scheduleMatchReminder(for date: Date) {
-        let reminderDate = date.addingTimeInterval(-3600) // 1 hour before
-        guard reminderDate > Date() else {
-            // Less than 1 hour away — remind now
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+            let reminderDate = date.addingTimeInterval(-3600) // 1 hour before
             let content = UNMutableNotificationContent()
-            content.title = "Match Today!"
-            content.body = "Your match vs \(opponentName) is coming up soon."
             content.sound = .default
-            let req = UNNotificationRequest(identifier: "match_reminder_\(challenge.id)", content: content,
-                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false))
-            UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
-            return
+            let trigger: UNNotificationTrigger
+            if reminderDate <= Date() {
+                // Match is less than 1 hour away — fire in 5 seconds
+                content.title = "Match Today!"
+                content.body = "Your match vs \(self.opponentName) is coming up soon."
+                trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
+            } else {
+                content.title = "Match Reminder"
+                content.body = "Your match vs \(self.opponentName) starts in 1 hour."
+                trigger = UNCalendarNotificationTrigger(
+                    dateMatching: Calendar.current.dateComponents([.year,.month,.day,.hour,.minute], from: reminderDate),
+                    repeats: false
+                )
+            }
+            let req = UNNotificationRequest(identifier: "match_reminder_\(self.challenge.id)", content: content, trigger: trigger)
+            UNUserNotificationCenter.current().add(req) { _ in }
         }
-        let content = UNMutableNotificationContent()
-        content.title = "Match Reminder"
-        content.body = "Your match vs \(opponentName) starts in 1 hour."
-        content.sound = .default
-        let trigger = UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year,.month,.day,.hour,.minute], from: reminderDate), repeats: false)
-        let req = UNNotificationRequest(identifier: "match_reminder_\(challenge.id)", content: content, trigger: trigger)
-        UNUserNotificationCenter.current().add(req) { _ in }
     }
 
     private func myRankChange(match: Match, userId: UUID) -> (before: Int, after: Int)? {

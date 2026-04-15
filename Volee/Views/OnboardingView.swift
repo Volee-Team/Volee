@@ -654,11 +654,6 @@ private struct GenderCard: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 16) {
-                Image(systemName: label == "Boys" ? "figure.run" : "figure.yoga")
-                    .font(.system(size: 26))
-                    .foregroundStyle(isSelected ? .white : Theme.purple)
-                    .frame(width: 40)
-
                 Text("\(label) League")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(isSelected ? .white : Theme.text)

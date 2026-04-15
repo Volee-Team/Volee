@@ -467,15 +467,6 @@ struct RespondToChallengeSheet: View {
 
                     // Auto-message the challenger
                     let note = selectedPreset ?? customMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let autoBody = note.isEmpty
-                        ? "Game on! 🎾 Challenge accepted — see you on the court!"
-                        : "Challenge accepted! 🎾 \(note)"
-                    try? await messageRepo.sendMessage(
-                        fromUser: myUserId,
-                        toUser: challenge.from_user,
-                        body: autoBody
-                    )
-
                     // Schedule selected match reminders + score entry reminder
                     if let scheduledFor = challenge.scheduled_for {
                         scheduleMatchReminders(matchDate: scheduledFor)

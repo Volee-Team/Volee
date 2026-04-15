@@ -498,15 +498,22 @@ struct RespondToChallengeSheet: View {
             do {
                 switch mode {
                 case .accept:
-                    try await repo.acceptChallenge(id: challenge.id)
+                    if challenge.isCounterOffered, let counterDate = challenge.counter_offer_date {
+                        // Accept the counter offer — moves counter_offer_date into scheduled_for
+                        try await repo.acceptCounterOffer(id: challenge.id, counterDate: counterDate)
+                        scheduleMatchReminders(matchDate: counterDate)
+                        scheduleScoreEntryReminder(matchDate: counterDate)
+                    } else {
+                        try await repo.acceptChallenge(id: challenge.id)
+                        // Schedule selected match reminders + score entry reminder
+                        if let scheduledFor = challenge.scheduled_for {
+                            scheduleMatchReminders(matchDate: scheduledFor)
+                            scheduleScoreEntryReminder(matchDate: scheduledFor)
+                        }
+                    }
 
                     // Auto-message the challenger
                     let note = selectedPreset ?? customMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-                    // Schedule selected match reminders + score entry reminder
-                    if let scheduledFor = challenge.scheduled_for {
-                        scheduleMatchReminders(matchDate: scheduledFor)
-                        scheduleScoreEntryReminder(matchDate: scheduledFor)
-                    }
 
                     notificationManager.show(icon: "checkmark.circle.fill",
                                              title: "Challenge Accepted",

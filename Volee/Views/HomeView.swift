@@ -396,16 +396,29 @@ struct HomeView: View {
     private var actionRequiredPending: some View {
         ForEach(pendingReceived) { c in
             let name = challengeOpponentName(for: c)
-            let sub = c.sport.capitalized + (c.matchFormatEnum.map { " · " + $0.shortName } ?? "")
-            ActionRequiredRow(
-                icon: "bolt.fill",
-                color: Theme.purple,
-                title: "\(name) challenged you",
-                subtitle: sub,
-                actionLabel: "Respond"
-            ) {
-                respondTarget = c
+            NavigationLink {
+                ChallengeDetailView(
+                    challenge: c,
+                    opponentName: name,
+                    isReceived: true,
+                    myUserId: auth.userId,
+                    auth: auth,
+                    onAccept: { Task { await loadData() } },
+                    onDecline: { Task { await loadData() } },
+                    onReported: { Task { await loadData() } },
+                    onRespond: { respondTarget = c }
+                )
+            } label: {
+                let sub = c.sport.capitalized + (c.matchFormatEnum.map { " · " + $0.shortName } ?? "")
+                ActionRequiredRowLabel(
+                    icon: "bolt.fill",
+                    color: Theme.purple,
+                    title: "\(name) challenged you",
+                    subtitle: sub,
+                    actionLabel: "View"
+                )
             }
+            .buttonStyle(.plain)
         }
     }
 
@@ -430,16 +443,29 @@ struct HomeView: View {
     private var actionRequiredCounters: some View {
         ForEach(counterOffersToMe) { c in
             let name = challengeOpponentName(for: c)
-            let sub = c.counter_offer_date.map { formatted($0) } ?? (c.counter_offer_message ?? "Counter offer received")
-            ActionRequiredRow(
-                icon: "calendar.badge.clock",
-                color: Theme.gold,
-                title: "\(name) proposed a new time",
-                subtitle: sub,
-                actionLabel: "Respond"
-            ) {
-                respondTarget = c
+            NavigationLink {
+                ChallengeDetailView(
+                    challenge: c,
+                    opponentName: name,
+                    isReceived: c.to_user == auth.userId,
+                    myUserId: auth.userId,
+                    auth: auth,
+                    onAccept: { Task { await loadData() } },
+                    onDecline: { Task { await loadData() } },
+                    onReported: { Task { await loadData() } },
+                    onRespond: { respondTarget = c }
+                )
+            } label: {
+                let sub = c.counter_offer_date.map { formatted($0) } ?? (c.counter_offer_message ?? "Counter offer received")
+                ActionRequiredRowLabel(
+                    icon: "calendar.badge.clock",
+                    color: Theme.gold,
+                    title: "\(name) proposed a new time",
+                    subtitle: sub,
+                    actionLabel: "View"
+                )
             }
+            .buttonStyle(.plain)
         }
     }
 
@@ -809,6 +835,53 @@ private struct ActionRequiredRow: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+        }
+        .padding(10)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(color.opacity(0.2), lineWidth: 1)
+        )
+    }
+}
+
+// MARK: - Action Required Row Label (for NavigationLink)
+
+private struct ActionRequiredRowLabel: View {
+    let icon: String
+    let color: Color
+    let title: String
+    let subtitle: String
+    let actionLabel: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16))
+                .foregroundStyle(color)
+                .frame(width: 32, height: 32)
+                .background(color.opacity(0.12))
+                .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+            }
+
+            Spacer()
+
+            Text(actionLabel)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(color)
+                .clipShape(Capsule())
         }
         .padding(10)
         .background(Theme.card)

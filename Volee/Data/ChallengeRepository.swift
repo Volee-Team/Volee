@@ -260,15 +260,40 @@ struct ChallengeRepository {
     }
 
     /// Accept a counter offer via SECURITY DEFINER RPC (bypasses RLS so either participant can accept).
-    /// SQL: accept_counter_challenge function — see SQL provided in chat.
+    /// Falls back to direct update if the RPC hasn't been deployed yet.
     func acceptCounterOffer(id: UUID, counterDate: Date) async throws {
         struct AcceptCounterParams: Encodable, Sendable {
             let p_challenge_id: String
         }
-        let params = AcceptCounterParams(p_challenge_id: id.uuidString)
-        try await supabase
-            .rpc("accept_counter_challenge", params: params)
-            .execute()
+        do {
+            let params = AcceptCounterParams(p_challenge_id: id.uuidString)
+            try await supabase
+                .rpc("accept_counter_challenge", params: params)
+                .execute()
+        } catch {
+            // Fallback: direct update — moves counter_offer_date into scheduled_for
+            #if DEBUG
+            print("accept_counter_challenge RPC unavailable, using direct fallback: \(error)")
+            #endif
+            struct AcceptCounterUpdate: Encodable, Sendable {
+                let status: String
+                let scheduled_for: Date
+                let counter_offer_date: String?  // clear the counter fields
+                let counter_offer_message: String?
+                let counter_offer_location: String?
+            }
+            try await supabase
+                .from("challenges")
+                .update(AcceptCounterUpdate(
+                    status: "accepted",
+                    scheduled_for: counterDate,
+                    counter_offer_date: nil,
+                    counter_offer_message: nil,
+                    counter_offer_location: nil
+                ))
+                .eq("id", value: id.uuidString)
+                .execute()
+        }
     }
 
     // MARK: - Score Confirmation

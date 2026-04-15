@@ -163,7 +163,9 @@ ALTER TABLE challenges ADD CONSTRAINT challenges_status_check
 
 ## 8. report_match_result Function (REQUIRED for scores + ratings)
 
-Paste the entire block below. This is the V-Rating engine.
+Paste the entire block below. This updates ratings and stores **ladder positions** (1st, 2nd…) in the match record.
+
+Ranking rule: beat someone above you → your rating = their rating + 1. Beat someone below → +3. Loser unchanged.
 
 ```sql
 CREATE OR REPLACE FUNCTION report_match_result(
@@ -173,19 +175,19 @@ CREATE OR REPLACE FUNCTION report_match_result(
 )
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE
-    v_challenge       challenges%ROWTYPE;
-    v_winner_profile  profiles%ROWTYPE;
-    v_loser_id        UUID;
-    v_loser_profile   profiles%ROWTYPE;
-    v_k               FLOAT;
-    v_expected        FLOAT;
-    v_is_decisive     BOOLEAN := FALSE;
-    v_close_loss      BOOLEAN := FALSE;
-    v_skill_gain      FLOAT;
-    v_xp_win          INT;
-    v_xp_lose         INT;
+    v_challenge         challenges%ROWTYPE;
+    v_winner_profile    profiles%ROWTYPE;
+    v_loser_id          UUID;
+    v_loser_profile     profiles%ROWTYPE;
     v_new_winner_rating INT;
     v_new_loser_rating  INT;
+    v_p1_pos_before     INT;
+    v_p2_pos_before     INT;
+    v_p1_pos_after      INT;
+    v_p2_pos_after      INT;
+    v_ladder_city       TEXT;
+    v_ladder_tier       INT;
+    v_ladder_gender     TEXT;
 BEGIN
     SELECT * INTO v_challenge FROM challenges WHERE id = p_challenge_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'Challenge not found: %', p_challenge_id; END IF;
@@ -197,44 +199,36 @@ BEGIN
                        ELSE v_challenge.from_user END;
     SELECT * INTO v_loser_profile FROM profiles WHERE id = v_loser_id;
 
-    -- K factor by format
-    v_k := CASE v_challenge.match_format
-        WHEN 'best_of_3' THEN 32
-        WHEN 'pro_set'   THEN 26
-        WHEN 'fast4'     THEN 22
-        ELSE 0
-    END;
+    -- Use winner's city/tier/gender for the ladder context
+    v_ladder_city   := LOWER(COALESCE(v_winner_profile.city, ''));
+    v_ladder_tier   := COALESCE(v_winner_profile.tier, 1);
+    v_ladder_gender := COALESCE(v_winner_profile.gender, '');
 
-    -- Decisive win: 2-0 in best_of_3 (exactly 1 comma in score string)
-    IF v_challenge.match_format = 'best_of_3' AND p_score IS NOT NULL THEN
-        IF (length(p_score) - length(replace(p_score, ',', ''))) = 1 THEN
-            v_is_decisive := TRUE;
-        END IF;
+    -- Compute BEFORE ladder positions (position = count of players with higher rating + 1)
+    SELECT COUNT(*) + 1 INTO v_p1_pos_before
+    FROM profiles
+    WHERE LOWER(COALESCE(city,'')) = v_ladder_city
+      AND COALESCE(tier,1) = v_ladder_tier
+      AND COALESCE(gender,'') = v_ladder_gender
+      AND rating > (SELECT rating FROM profiles WHERE id = v_challenge.from_user);
+
+    SELECT COUNT(*) + 1 INTO v_p2_pos_before
+    FROM profiles
+    WHERE LOWER(COALESCE(city,'')) = v_ladder_city
+      AND COALESCE(tier,1) = v_ladder_tier
+      AND COALESCE(gender,'') = v_ladder_gender
+      AND rating > (SELECT rating FROM profiles WHERE id = v_challenge.to_user);
+
+    -- Simple ranking rule:
+    --   Beat someone ranked above you  → your new rating = their rating + 1
+    --   Beat someone ranked below you  → you gain +3 (activity bonus)
+    --   Loser: no change
+    IF COALESCE(v_winner_profile.rating, 100) <= COALESCE(v_loser_profile.rating, 100) THEN
+        v_new_winner_rating := LEAST(700, COALESCE(v_loser_profile.rating, 100) + 1);
+    ELSE
+        v_new_winner_rating := LEAST(700, COALESCE(v_winner_profile.rating, 100) + 3);
     END IF;
-
-    -- Close loss: 3 sets in fast4 (2+ commas)
-    IF v_challenge.match_format = 'fast4' AND p_score IS NOT NULL THEN
-        IF (length(p_score) - length(replace(p_score, ',', ''))) >= 2 THEN
-            v_close_loss := TRUE;
-        END IF;
-    END IF;
-
-    -- Elo expected score
-    v_expected := 1.0 / (1.0 + power(10.0,
-        (COALESCE(v_loser_profile.rating, 300)::FLOAT
-         - COALESCE(v_winner_profile.rating, 300)::FLOAT) / 400.0));
-
-    v_skill_gain := GREATEST(v_k * (1.0 - v_expected), 0);
-    IF v_is_decisive THEN v_skill_gain := v_skill_gain * 1.1; END IF;
-
-    -- Activity points
-    v_xp_win  := CASE WHEN v_challenge.match_format = 'unstructured' THEN 2 ELSE 3 END;
-    v_xp_lose := CASE WHEN v_close_loss THEN 3 ELSE 2 END;
-
-    v_new_winner_rating := LEAST(700,
-        COALESCE(v_winner_profile.rating, 100) + ROUND(v_skill_gain)::INT + v_xp_win);
-    v_new_loser_rating  := LEAST(700,
-        COALESCE(v_loser_profile.rating, 100) + v_xp_lose);
+    v_new_loser_rating := COALESCE(v_loser_profile.rating, 100);  -- loser unchanged
 
     UPDATE profiles
     SET rating = v_new_winner_rating,
@@ -247,16 +241,20 @@ BEGIN
             ELSE 6 END
     WHERE id = p_winner_id;
 
-    UPDATE profiles
-    SET rating = v_new_loser_rating,
-        tier   = CASE
-            WHEN v_new_loser_rating < 200 THEN 1
-            WHEN v_new_loser_rating < 300 THEN 2
-            WHEN v_new_loser_rating < 400 THEN 3
-            WHEN v_new_loser_rating < 500 THEN 4
-            WHEN v_new_loser_rating < 600 THEN 5
-            ELSE 6 END
-    WHERE id = v_loser_id;
+    -- Compute AFTER ladder positions (after the rating update)
+    SELECT COUNT(*) + 1 INTO v_p1_pos_after
+    FROM profiles
+    WHERE LOWER(COALESCE(city,'')) = v_ladder_city
+      AND COALESCE(tier,1) = v_ladder_tier
+      AND COALESCE(gender,'') = v_ladder_gender
+      AND rating > (SELECT rating FROM profiles WHERE id = v_challenge.from_user);
+
+    SELECT COUNT(*) + 1 INTO v_p2_pos_after
+    FROM profiles
+    WHERE LOWER(COALESCE(city,'')) = v_ladder_city
+      AND COALESCE(tier,1) = v_ladder_tier
+      AND COALESCE(gender,'') = v_ladder_gender
+      AND rating > (SELECT rating FROM profiles WHERE id = v_challenge.to_user);
 
     UPDATE challenges
     SET status          = 'completed',
@@ -264,6 +262,7 @@ BEGIN
         proposed_winner = p_winner_id
     WHERE id = p_challenge_id;
 
+    -- p1 = from_user, p2 = to_user. Rank fields store LADDER POSITIONS (1st, 2nd…).
     INSERT INTO matches (
         challenge_id, p1, p2, winner, score, played_at,
         p1_rank_before, p1_rank_after,
@@ -271,15 +270,13 @@ BEGIN
         sport
     ) VALUES (
         p_challenge_id,
-        CASE WHEN v_challenge.from_user = p_winner_id THEN p_winner_id ELSE v_loser_id END,
-        CASE WHEN v_challenge.from_user = p_winner_id THEN v_loser_id  ELSE p_winner_id END,
+        v_challenge.from_user,
+        v_challenge.to_user,
         p_winner_id,
         p_score,
         NOW(),
-        COALESCE(v_winner_profile.rating, 100),
-        v_new_winner_rating,
-        COALESCE(v_loser_profile.rating, 100),
-        v_new_loser_rating,
+        v_p1_pos_before, v_p1_pos_after,
+        v_p2_pos_before, v_p2_pos_after,
         COALESCE(v_challenge.sport, 'tennis')
     );
 END;
@@ -423,6 +420,38 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION counter_challenge(UUID, TIMESTAMPTZ, TEXT, TEXT) TO authenticated;
+```
+
+---
+
+## 12. accept_counter_challenge Function (REQUIRED — accepting counter offers)
+
+When a player accepts a counter offer, this moves the counter_offer_date into scheduled_for
+and resets the challenge status to 'accepted'.
+
+```sql
+CREATE OR REPLACE FUNCTION accept_counter_challenge(
+    p_challenge_id UUID
+)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+    UPDATE challenges
+    SET status                 = 'accepted',
+        scheduled_for          = counter_offer_date,
+        counter_offer_date     = NULL,
+        counter_offer_message  = NULL,
+        counter_offer_location = NULL
+    WHERE id = p_challenge_id
+      AND status = 'counter_offered'
+      AND (from_user = auth.uid() OR to_user = auth.uid());
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Challenge not found, not counter_offered, or you are not a participant';
+    END IF;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION accept_counter_challenge(UUID) TO authenticated;
 ```
 
 ---

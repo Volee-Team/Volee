@@ -38,6 +38,7 @@ struct HomeView: View {
 
     private var currentChallenges: [Challenge] {
         challenges.filter { $0.isPending || $0.isAccepted || $0.isCounterOffered || $0.isScorePending }
+        // isCancelled is intentionally excluded — those go to cancelledByOpponent action items
     }
 
     // Pending received challenges that need a response
@@ -60,6 +61,14 @@ struct HomeView: View {
             c.isAccepted
             && c.scheduled_for != nil
             && c.scheduled_for!.addingTimeInterval(10 * 60) < Date()
+        }
+    }
+
+    // Matches that the opponent cancelled — I need to be aware
+    private var cancelledByOpponent: [Challenge] {
+        guard let uid = auth.userId else { return [] }
+        return challenges.filter { c in
+            c.isCancelled && c.cancelled_by != uid
         }
     }
 
@@ -90,7 +99,7 @@ struct HomeView: View {
                             }
 
                             // MARK: Action Required
-                            let actionCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count
+                            let actionCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count + cancelledByOpponent.count
                             if actionCount > 0 {
                                 actionRequiredSection
                             }
@@ -275,9 +284,10 @@ struct HomeView: View {
 
     @ViewBuilder
     private var actionRequiredSection: some View {
-        let totalCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count
+        let totalCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count + cancelledByOpponent.count
         VStack(alignment: .leading, spacing: 10) {
             actionRequiredHeader(count: totalCount)
+            actionRequiredCancelled
             actionRequiredScoreEntry
             actionRequiredPending
             actionRequiredConfirmations
@@ -311,6 +321,21 @@ struct HomeView: View {
                 .padding(.vertical, 3)
                 .background(Theme.purple)
                 .clipShape(Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private var actionRequiredCancelled: some View {
+        ForEach(cancelledByOpponent) { c in
+            ActionRequiredRow(
+                icon: "xmark.circle.fill",
+                color: .red,
+                title: "\(challengeOpponentName(for: c)) cancelled the match",
+                subtitle: c.scheduled_for.map { "Was scheduled \(formatted($0))" } ?? "Match cancelled",
+                actionLabel: "Dismiss"
+            ) {
+                Task { await dismissCancelled(c) }
+            }
         }
     }
 
@@ -611,8 +636,17 @@ struct HomeView: View {
     }
 
     private func cancel(_ challenge: Challenge) async {
+        guard let uid = auth.userId else { return }
         do {
-            try await challengeRepo.cancelChallenge(id: challenge.id)
+            try await challengeRepo.cancelChallenge(id: challenge.id, cancelledBy: uid)
+            await loadData()
+        } catch { loadError = error.localizedDescription }
+    }
+
+    /// Opponent dismissed the cancellation notice — delete the row so it stops showing
+    private func dismissCancelled(_ challenge: Challenge) async {
+        do {
+            try await challengeRepo.deleteChallenge(id: challenge.id)
             await loadData()
         } catch { loadError = error.localizedDescription }
     }

@@ -104,12 +104,16 @@ struct Challenge: Codable, Identifiable {
     let proposed_winner: UUID?
     let proposed_by: UUID?
 
+    // Cancellation tracking
+    let cancelled_by: UUID?
+
     var isPending: Bool        { status == "pending" }
     var isAccepted: Bool       { status == "accepted" }
     var isDeclined: Bool       { status == "declined" }
     var isCompleted: Bool      { status == "completed" }
     var isCounterOffered: Bool { status == "counter_offered" }
     var isScorePending: Bool   { status == "score_pending" }
+    var isCancelled: Bool      { status == "cancelled" }
     var hasLocation: Bool      { location_lat != nil && location_lng != nil }
     /// True for challenges posted to the open board.
     /// Handles both migrated rows (challenge_type = "open") and
@@ -126,6 +130,7 @@ struct Challenge: Codable, Identifiable {
 }
 
 // SQL migrations:
+// ALTER TABLE challenges ADD COLUMN IF NOT EXISTS cancelled_by uuid;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS counter_offer_date timestamptz;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS counter_offer_message text;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS counter_offer_location text;

@@ -218,10 +218,23 @@ struct ChallengeRepository {
             .execute()
     }
 
-    func cancelChallenge(id: UUID) async throws {
+    /// Hard-deletes a challenge row (used to dismiss a cancellation notice after reading it)
+    func deleteChallenge(id: UUID) async throws {
         try await supabase
             .from("challenges")
             .delete()
+            .eq("id", value: id.uuidString)
+            .execute()
+    }
+
+    func cancelChallenge(id: UUID, cancelledBy: UUID) async throws {
+        struct CancelUpdate: Encodable, Sendable {
+            let status: String
+            let cancelled_by: String
+        }
+        try await supabase
+            .from("challenges")
+            .update(CancelUpdate(status: "cancelled", cancelled_by: cancelledBy.uuidString))
             .eq("id", value: id.uuidString)
             .execute()
     }

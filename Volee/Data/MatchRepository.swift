@@ -88,24 +88,20 @@ struct MatchRepository {
 
         if let winRow = ratingRows.first(where: { $0.id == winner }),
            let loseRow = ratingRows.first(where: { $0.id == loser }) {
-            let kFactor: Double = {
-                switch info.match_format {
-                case "best_of_3": return 32
-                case "pro_set":   return 26
-                case "fast4":     return 22
-                default:          return 32  // default to full weight
-                }
-            }()
-            let expected = 1.0 / (1.0 + pow(10.0, Double(loseRow.rating - winRow.rating) / 400.0))
-            let skillGain = max(Int((kFactor * (1.0 - expected)).rounded()), 0)
-            let newWR = min(700, winRow.rating + skillGain + 3)
-            let newLR = min(700, loseRow.rating + 2)
+            // Simple ranking rule: beating someone above you puts you one point above them.
+            // Beating someone below you gives a small activity bonus.
+            let newWR: Int
+            if winRow.rating <= loseRow.rating {
+                // Beat someone ranked above — jump one above them
+                newWR = min(700, loseRow.rating + 1)
+            } else {
+                // Already ranked higher — small activity bonus
+                newWR = min(700, winRow.rating + 3)
+            }
+            // Loser keeps their rating (no deduction) — just update winner
             try? await supabase.from("profiles")
                 .update(RatingPatch(rating: newWR, tier: tierFromRating(newWR)))
                 .eq("id", value: winner.uuidString).execute()
-            try? await supabase.from("profiles")
-                .update(RatingPatch(rating: newLR, tier: tierFromRating(newLR)))
-                .eq("id", value: loser.uuidString).execute()
         }
 
         struct MatchFallbackInsert: Encodable, Sendable {

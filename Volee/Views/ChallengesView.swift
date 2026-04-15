@@ -880,8 +880,9 @@ struct ChallengesView: View {
     }
 
     private func cancel(_ challenge: Challenge) async {
+        guard let uid = userId else { return }
         do {
-            try await repo.cancelChallenge(id: challenge.id)
+            try await repo.cancelChallenge(id: challenge.id, cancelledBy: uid)
             await loadChallenges()
             await MainActor.run {
                 withAnimation { toast = ToastData(icon: "xmark.circle.fill", message: "Challenge cancelled.", color: Theme.sub) }

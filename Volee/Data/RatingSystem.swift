@@ -7,8 +7,19 @@
 
 /*
  ═══════════════════════════════════════════════════════════════════════
-  V-RATING MODEL
-  Final score = Skill_Value + Effort_Value  (floor 100, cap 700)
+  SUPABASE MIGRATIONS NEEDED — run these in the Supabase SQL editor:
+
+  1. Add cancelled_by column (for cancel notifications):
+     ALTER TABLE challenges ADD COLUMN IF NOT EXISTS cancelled_by uuid;
+
+  2. Re-run CREATE OR REPLACE FUNCTION report_match_result below
+     (simplified ranking: beat someone above you → jump one above them)
+
+ ═══════════════════════════════════════════════════════════════════════
+  RANKING RULE (simple)
+  Beat someone ranked above you  → winner.rating = loser.rating + 1
+  Beat someone ranked below you  → winner.rating += 3 (activity bonus)
+  Loser: rating unchanged
  ═══════════════════════════════════════════════════════════════════════
 
   EFFORT — Growth XP, awarded after EVERY match:
@@ -56,17 +67,10 @@
  )
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
  DECLARE
-     v_challenge       challenges%ROWTYPE;
-     v_winner_profile  profiles%ROWTYPE;
-     v_loser_id        UUID;
-     v_loser_profile   profiles%ROWTYPE;
-     v_k               FLOAT;
-     v_expected        FLOAT;
-     v_is_decisive     BOOLEAN := FALSE;
-     v_close_loss      BOOLEAN := FALSE;
-     v_skill_gain      FLOAT;
-     v_xp_win          INT;
-     v_xp_lose         INT;
+     v_challenge         challenges%ROWTYPE;
+     v_winner_profile    profiles%ROWTYPE;
+     v_loser_id          UUID;
+     v_loser_profile     profiles%ROWTYPE;
      v_new_winner_rating INT;
      v_new_loser_rating  INT;
  BEGIN
@@ -80,44 +84,16 @@
                         ELSE v_challenge.from_user END;
      SELECT * INTO v_loser_profile FROM profiles WHERE id = v_loser_id;
 
-     -- K factor
-     v_k := CASE v_challenge.match_format
-         WHEN 'best_of_3' THEN 32
-         WHEN 'pro_set'   THEN 26
-         WHEN 'fast4'     THEN 22
-         ELSE 0
-     END;
-
-     -- Decisive win: exactly 2 sets (1 comma in score string for best_of_3)
-     IF v_challenge.match_format = 'best_of_3' AND p_score IS NOT NULL THEN
-         IF (length(p_score) - length(replace(p_score, ',', ''))) = 1 THEN
-             v_is_decisive := TRUE;
-         END IF;
+     -- Simple ranking rule:
+     --   Beat someone ranked above you  → your new rating = their rating + 1
+     --   Beat someone ranked below you  → you gain +3 (activity bonus)
+     --   Loser: no change
+     IF COALESCE(v_winner_profile.rating, 100) <= COALESCE(v_loser_profile.rating, 100) THEN
+         v_new_winner_rating := LEAST(700, COALESCE(v_loser_profile.rating, 100) + 1);
+     ELSE
+         v_new_winner_rating := LEAST(700, COALESCE(v_winner_profile.rating, 100) + 3);
      END IF;
-
-     -- Close loss: 3 sets played in fast4 (2+ commas)
-     IF v_challenge.match_format = 'fast4' AND p_score IS NOT NULL THEN
-         IF (length(p_score) - length(replace(p_score, ',', ''))) >= 2 THEN
-             v_close_loss := TRUE;
-         END IF;
-     END IF;
-
-     -- Elo expected score
-     v_expected := 1.0 / (1.0 + power(10.0,
-         (COALESCE(v_loser_profile.rating, 300)::FLOAT
-          - COALESCE(v_winner_profile.rating, 300)::FLOAT) / 400.0));
-
-     v_skill_gain := GREATEST(v_k * (1.0 - v_expected), 0);
-     IF v_is_decisive THEN v_skill_gain := v_skill_gain * 1.1; END IF;
-
-     -- Growth XP
-     v_xp_win  := CASE WHEN v_challenge.match_format = 'unstructured' THEN 2 ELSE 3 END;
-     v_xp_lose := CASE WHEN v_close_loss THEN 3 ELSE 2 END;
-
-     v_new_winner_rating := LEAST(700,
-         COALESCE(v_winner_profile.rating, 100) + ROUND(v_skill_gain)::INT + v_xp_win);
-     v_new_loser_rating  := LEAST(700,
-         COALESCE(v_loser_profile.rating, 100) + v_xp_lose);
+     v_new_loser_rating := COALESCE(v_loser_profile.rating, 100);  -- loser unchanged
 
      -- Helper: tier from rating
      -- 1=100-199, 2=200-299, 3=300-399, 4=400-499, 5=500-599, 6=600+
@@ -132,17 +108,7 @@
              WHEN v_new_winner_rating < 600 THEN 5
              ELSE 6 END
      WHERE id = p_winner_id;
-
-     UPDATE profiles
-     SET rating = v_new_loser_rating,
-         tier   = CASE
-             WHEN v_new_loser_rating < 200 THEN 1
-             WHEN v_new_loser_rating < 300 THEN 2
-             WHEN v_new_loser_rating < 400 THEN 3
-             WHEN v_new_loser_rating < 500 THEN 4
-             WHEN v_new_loser_rating < 600 THEN 5
-             ELSE 6 END
-     WHERE id = v_loser_id;
+     -- Loser rating unchanged — no UPDATE needed
 
      UPDATE challenges
      SET status          = 'completed',

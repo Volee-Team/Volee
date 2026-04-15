@@ -87,7 +87,7 @@ struct LocationPickerView: View {
                     HStack {
                         Image(systemName: "magnifyingglass")
                             .foregroundStyle(Theme.sub)
-                        TextField("Search for a place…", text: $searchText)
+                        TextField("Search for a court, club, or city…", text: $searchText)
                             .textFieldStyle(.plain)
                             .autocorrectionDisabled()
                         if isResolving {

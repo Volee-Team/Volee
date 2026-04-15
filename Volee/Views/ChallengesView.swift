@@ -120,10 +120,7 @@ struct ChallengesView: View {
             VStack(spacing: 0) {
                 // Tab bar with badge counts
                 HStack(spacing: 8) {
-                    let receivedPendingCount = pendingChallenges.filter { c in
-                        guard let uid = userId else { return false }
-                        return c.to_user == uid || (c.isCounterOffered && c.from_user == uid)
-                    }.count
+                    let receivedPendingCount = pendingChallenges.filter { isReceivedChallenge($0) }.count
                     ForEach(Array([
                         ("Open", openBadgeCount),
                         ("Pending", receivedPendingCount),
@@ -442,7 +439,8 @@ struct ChallengesView: View {
                         } label: {
                             Text("View / Edit Details →")
                                 .font(.system(size: 13, weight: .semibold))
-                                .frame(maxWidth: .infinity)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .multilineTextAlignment(.center)
                                 .padding(.vertical, 9)
                                 .foregroundStyle(Theme.purple)
                         }
@@ -715,8 +713,12 @@ struct ChallengesView: View {
 
     /// A challenge is "received" if we are to_user
     private func isReceivedChallenge(_ c: Challenge) -> Bool {
-        if c.to_user == userId { return true }
-        return false
+        // For counter offers: the counter is FROM the to_user TO the from_user,
+        // so the from_user is the one who "received" the counter.
+        if c.isCounterOffered {
+            return c.from_user == userId
+        }
+        return c.to_user == userId
     }
 
     private func emptyState(icon: String, message: String) -> some View {

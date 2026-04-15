@@ -711,13 +711,15 @@ struct HomeView: View {
             let oc = try await openTask
 
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
-            // Tier-specific rank — filter to same city AND same tier
+            // Tier + gender specific rank — filter to same city, tier, AND gender
             let myCity = p?.city ?? ""
             let myTier = p?.tier
+            let myGender = p?.gender
             let tierRanked = ranked
                 .filter {
                     ($0.city ?? "").lowercased() == myCity.lowercased() && !myCity.isEmpty
                     && (myTier == nil || $0.tier == myTier)
+                    && (myGender == nil || ($0.gender ?? "") == (myGender ?? ""))
                 }
                 .sorted { $0.rating > $1.rating }
             let pos = tierRanked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }

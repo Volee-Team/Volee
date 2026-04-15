@@ -1244,30 +1244,7 @@ private struct CityBrowserSheet: View {
                             .stroke((browseTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.3), lineWidth: 1))
                     }
 
-                    // Gender filter (Boys / Girls — no "All" since ladders are separate)
-                    Menu {
-                        Button { withAnimation { genderFilter = "Boys" } } label: {
-                            Label("Boys League", systemImage: genderFilter == "Boys" ? "checkmark" : "circle")
-                        }
-                        Button { withAnimation { genderFilter = "Girls" } } label: {
-                            Label("Girls League", systemImage: genderFilter == "Girls" ? "checkmark" : "circle")
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(genderFilter ?? "Select League")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.purple)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Theme.purple)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Theme.purple.opacity(0.10))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10)
-                            .stroke(Theme.purple.opacity(0.3), lineWidth: 1))
-                    }
+                    // Gender filter removed — ladders are filtered automatically by user's gender
 
                     Spacer()
                 }

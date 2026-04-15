@@ -499,10 +499,12 @@ struct PlayerProfileView: View {
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
             let playerCity = LadderView.normalizeCity(p?.city ?? "").lowercased()
             let playerTier = p?.tier
-            // Tier-specific ladder: only rank against players in the same tier
+            let playerGender = p?.gender
+            // Tier + gender specific ladder: rank only against same tier AND same gender
             let tierRanked = ranked.filter {
                 LadderView.normalizeCity($0.city ?? "").lowercased() == playerCity
                 && (playerTier == nil || $0.tier == playerTier)
+                && (playerGender == nil || ($0.gender ?? "") == (playerGender ?? ""))
             }
             let pos = playerCity.isEmpty ? nil
                     : tierRanked.firstIndex(where: { $0.id == playerId }).map { $0 + 1 }

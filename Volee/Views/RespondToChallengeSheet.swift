@@ -33,7 +33,7 @@ struct RespondToChallengeSheet: View {
     // Notification reminders
     @State private var remindDayBefore = true
     @State private var remindMorningOf = true
-    @State private var remind1HourBefore = false
+    @State private var remindHoursBefore: Double = 1  // slider: 0 = off, 1-12 hours
 
     enum ResponseMode: String, CaseIterable {
         case accept  = "Accept"
@@ -305,12 +305,47 @@ struct RespondToChallengeSheet: View {
                 .tracking(1.2)
 
             VStack(spacing: 0) {
-                reminderToggle("Day before", icon: "calendar.badge.clock", isOn: $remindDayBefore)
+                reminderToggle("Day before (9 AM)", icon: "calendar.badge.clock", isOn: $remindDayBefore)
                 Divider().padding(.leading, 44)
-                reminderToggle("Morning of match", icon: "sun.horizon.fill", isOn: $remindMorningOf)
-                Divider().padding(.leading, 44)
-                reminderToggle("1 hour before", icon: "clock.fill", isOn: $remind1HourBefore)
+                reminderToggle("Morning of match (9 AM)", icon: "sun.horizon.fill", isOn: $remindMorningOf)
             }
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+            )
+
+            // Hours-before slider
+            VStack(spacing: 8) {
+                HStack {
+                    Image(systemName: "clock.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.purple)
+                        .frame(width: 24)
+                    Text(remindHoursBefore > 0
+                         ? "\(Int(remindHoursBefore)) hour\(Int(remindHoursBefore) == 1 ? "" : "s") before"
+                         : "No reminder before match")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.text)
+                    Spacer()
+                }
+
+                Slider(value: $remindHoursBefore, in: 0...12, step: 1)
+                    .tint(Theme.purple)
+
+                HStack {
+                    Text("Off")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub)
+                    Spacer()
+                    Text("12h")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
             .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(
@@ -545,13 +580,14 @@ struct RespondToChallengeSheet: View {
                 ))
             }
 
-            if remind1HourBefore {
-                let hourBefore = matchDate.addingTimeInterval(-3600)
+            let hours = Int(remindHoursBefore)
+            if hours > 0 {
+                let beforeDate = matchDate.addingTimeInterval(-Double(hours) * 3600)
                 reminders.append((
-                    id: "reminder_hour_\(challenge.id.uuidString)",
-                    date: hourBefore,
-                    title: "Match in 1 Hour",
-                    body: "Your match against \(opponentName) starts in an hour."
+                    id: "reminder_hours_\(challenge.id.uuidString)",
+                    date: beforeDate,
+                    title: hours == 1 ? "Match in 1 Hour" : "Match in \(hours) Hours",
+                    body: "Your match against \(opponentName) starts in \(hours) hour\(hours == 1 ? "" : "s")."
                 ))
             }
 

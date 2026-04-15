@@ -28,6 +28,7 @@ struct EditProfileView: View {
     @State private var imageToCrop: UIImage? = nil
     @State private var uploadingAvatar = false
     @State private var uploadError: String?
+    @State private var gender: String
     @State private var saving = false
     @State private var saveError: String?
 
@@ -43,6 +44,7 @@ struct EditProfileView: View {
         _city           = State(initialValue: currentProfile.city ?? "")
         _utrText        = State(initialValue: currentProfile.utr.map { String(format: "%.1f", $0) } ?? "")
         _avatarUrl      = State(initialValue: currentProfile.avatar_url)
+        _gender         = State(initialValue: currentProfile.gender ?? "")
         _parentName     = State(initialValue: currentProfile.parent_name ?? "")
         _favoriteShot   = State(initialValue: currentProfile.favorite_shot ?? "")
         _knownFor       = State(initialValue: currentProfile.known_for ?? "")
@@ -109,6 +111,34 @@ struct EditProfileView: View {
                             EditProfileField(label: "NAME", placeholder: "Display name", text: $displayName)
 
                             CityPickerButton(label: "CITY", city: $city)
+
+                            // Gender / League
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("LEAGUE")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                                    .tracking(1.2)
+                                HStack(spacing: 8) {
+                                    ForEach(["Boys", "Girls"], id: \.self) { option in
+                                        Button {
+                                            withAnimation(.spring(duration: 0.2)) { gender = option }
+                                        } label: {
+                                            Text(option)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 12)
+                                                .foregroundStyle(gender == option ? .white : Theme.text)
+                                                .background(gender == option ? Theme.purple : Theme.card)
+                                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 10)
+                                                        .stroke(gender == option ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: 1)
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
 
                             // UTR
                             VStack(alignment: .leading, spacing: 6) {
@@ -246,6 +276,7 @@ struct EditProfileView: View {
                 vRating: currentProfile.rating,
                 utr: utrValue,
                 ageRange: currentProfile.age_range,
+                gender: gender.isEmpty ? nil : gender,
                 city: cityValue.isEmpty ? nil : cityValue,
                 parentName: trim(parentName),
                 favoriteShot: trim(favoriteShot),

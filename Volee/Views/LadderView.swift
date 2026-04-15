@@ -245,6 +245,10 @@ struct LadderView: View {
         if let bt = browseTier {
             cityAll = cityAll.filter { $0.tier == bt }
         }
+        // Gender filter — must match the ladder view's gender filter
+        if let gf = genderFilter {
+            cityAll = cityAll.filter { ($0.gender ?? "").lowercased() == gf.lowercased() }
+        }
         let sorted = cityAll.sorted { $0.rating > $1.rating }
         return sorted.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
     }
@@ -532,23 +536,12 @@ struct LadderView: View {
         }
     }
 
-    /// Full tier-filtered sorted list (used for rank calculation in rankListNew)
-    private var tierSortedPlayers: [Profile] {
-        let normActive = Self.normalizeCity(activeCity).lowercased()
-        var tierAll = players
-            .filter { Self.normalizeCity($0.city ?? "").lowercased() == normActive }
-        if let bt = browseTier {
-            tierAll = tierAll.filter { $0.tier == bt }
-        }
-        return tierAll.sorted { $0.rating > $1.rating }
-    }
-
     // MARK: - Shared Player List
 
     @ViewBuilder
     private func rankListNew(_ list: [Profile]) -> some View {
-        // Rank = position within the tier-filtered city list (each tier is independent)
-        let sortedAll = tierSortedPlayers
+        // Rank = position within the gender-filtered list (each gender ladder is independent)
+        let sortedAll = list.sorted { $0.rating > $1.rating }
         VStack(spacing: 5) {
             ForEach(list) { player in
                 let rank = (sortedAll.firstIndex(where: { $0.id == player.id }) ?? 0) + 1
@@ -1254,10 +1247,10 @@ private struct CityBrowserSheet: View {
                     // Gender filter (Boys / Girls — no "All" since ladders are separate)
                     Menu {
                         Button { withAnimation { genderFilter = "Boys" } } label: {
-                            Label("Boys League", systemImage: genderFilter == "Boys" ? "checkmark" : "figure.run")
+                            Label("Boys League", systemImage: genderFilter == "Boys" ? "checkmark" : "circle")
                         }
                         Button { withAnimation { genderFilter = "Girls" } } label: {
-                            Label("Girls League", systemImage: genderFilter == "Girls" ? "checkmark" : "figure.yoga")
+                            Label("Girls League", systemImage: genderFilter == "Girls" ? "checkmark" : "circle")
                         }
                     } label: {
                         HStack(spacing: 6) {

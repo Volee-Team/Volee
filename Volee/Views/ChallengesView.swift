@@ -448,8 +448,8 @@ struct ChallengesView: View {
                         }
                         .buttonStyle(.plain)
                         .padding(.horizontal, 14)
-                        .padding(.bottom, 14)
-                        .padding(.top, -4)
+                        .padding(.bottom, 10)
+                        .padding(.top, 4)
                         .background(
                             UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
                                 .fill(Theme.purple.opacity(0.06))

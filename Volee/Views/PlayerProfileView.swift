@@ -671,18 +671,22 @@ private struct ProfileMatchRow: View {
                 }
 
                 if let rankChange = myRankChange {
+                    let improved = rankChange.after < rankChange.before
+                    let changed = rankChange.after != rankChange.before
                     HStack(spacing: 3) {
-                        if rankChange.after != rankChange.before {
-                            Image(systemName: rankChange.after < rankChange.before ? "arrow.up" : "arrow.down")
+                        Image(systemName: "list.number")
+                            .font(.system(size: 9, weight: .bold))
+                        if changed {
+                            Image(systemName: improved ? "arrow.up" : "arrow.down")
                                 .font(.system(size: 9, weight: .bold))
                         }
                         Text(ordinal(rankChange.before) + " → " + ordinal(rankChange.after))
                             .font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundStyle(rankChange.after < rankChange.before ? .green : rankChange.after > rankChange.before ? .red : Theme.sub)
+                    .foregroundStyle(improved ? .green : changed ? .red : Theme.sub)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background((rankChange.after < rankChange.before ? Color.green : rankChange.after > rankChange.before ? Color.red : Theme.sub).opacity(0.12))
+                    .background((improved ? Color.green : changed ? Color.red : Theme.sub).opacity(0.12))
                     .clipShape(Capsule())
                 }
             }

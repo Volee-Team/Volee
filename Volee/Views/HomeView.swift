@@ -872,6 +872,8 @@ private struct HomeMatchResultRow: View {
                 let improved = rc.after < rc.before
                 let changed = rc.after != rc.before
                 HStack(spacing: 4) {
+                    Image(systemName: "list.number")
+                        .font(.system(size: 9, weight: .bold))
                     if changed {
                         Image(systemName: improved ? "arrow.up" : "arrow.down")
                             .font(.system(size: 10, weight: .bold))

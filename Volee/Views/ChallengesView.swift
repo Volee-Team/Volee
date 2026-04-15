@@ -944,71 +944,71 @@ private struct CompletedChallengeRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Top row: opponent name + win/loss badge
+        VStack(alignment: .leading, spacing: 8) {
+            // Row 1: Opponent name + Ranked/Unranked badge
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(opponentName)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                    }
-
-                    // Score + result
-                    HStack(spacing: 6) {
-                        Text(isWin ? "Won" : "Lost")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(isWin ? .green : .red)
-
-                        if let match, let score = match.score, !score.isEmpty {
-                            Text(score)
-                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(Theme.sub)
-                        } else if let score = challenge.proposed_score, !score.isEmpty {
-                            Text(score)
-                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(Theme.sub)
-                        }
-                    }
+                HStack(spacing: 4) {
+                    Text("Opponent:")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                    Text(opponentName)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
                 }
 
                 Spacer()
-
-                // Ladder position change or ranked/unranked badge
-                if let rankChange = myRankChange {
-                    RankChangeBadge(before: rankChange.before, after: rankChange.after)
-                } else if !isRanked {
-                    Text("Unranked")
-                        .font(.system(size: 11, weight: .semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .foregroundStyle(Theme.gold)
-                        .background(Theme.gold.opacity(0.12))
-                        .clipShape(Capsule())
-                }
-            }
-
-            // Bottom row: date + ranked/unranked tag
-            HStack(spacing: 8) {
-                if let date = match?.played_at ?? challenge.scheduled_for {
-                    HStack(spacing: 4) {
-                        Image(systemName: "calendar")
-                            .font(.system(size: 11))
-                        Text(date, style: .date)
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.sub)
-                }
 
                 if isRanked {
                     Text("Ranked")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.purple)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Theme.purple.opacity(0.12))
+                        .clipShape(Capsule())
                 } else {
                     Text("Unranked")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.gold)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Theme.gold.opacity(0.12))
+                        .clipShape(Capsule())
                 }
+            }
+
+            // Row 2: Won/Lost + Score
+            HStack(spacing: 8) {
+                Text(isWin ? "Won" : "Lost")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(isWin ? .green : .red)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background((isWin ? Color.green : Color.red).opacity(0.12))
+                    .clipShape(Capsule())
+
+                let score = match?.score ?? challenge.proposed_score
+                if let score, !score.isEmpty {
+                    Text(score)
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.sub)
+                }
+            }
+
+            // Row 3: Date
+            if let date = match?.played_at ?? challenge.scheduled_for {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 11))
+                    Text(date, style: .date)
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.sub)
+            }
+
+            // Row 4: Ladder position change (only if ranked and data available)
+            if isRanked, let rankChange = myRankChange {
+                LadderPositionBadge(before: rankChange.before, after: rankChange.after)
             }
         }
         .padding(14)
@@ -1033,9 +1033,9 @@ private struct CompletedChallengeRow: View {
     }
 }
 
-// MARK: - Rank Change Badge
+// MARK: - Ladder Position Badge
 
-private struct RankChangeBadge: View {
+private struct LadderPositionBadge: View {
     let before: Int
     let after: Int
 
@@ -1043,7 +1043,11 @@ private struct RankChangeBadge: View {
     private var changed: Bool  { after != before }
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 5) {
+            Image(systemName: "list.number")
+                .font(.system(size: 10, weight: .bold))
+            Text("Ladder:")
+                .font(.system(size: 11, weight: .medium))
             if changed {
                 Image(systemName: improved ? "arrow.up" : "arrow.down")
                     .font(.system(size: 10, weight: .bold))
@@ -1057,8 +1061,8 @@ private struct RankChangeBadge: View {
         .background((improved ? Color.green : changed ? Color.red : Theme.sub).opacity(0.12))
         .clipShape(Capsule())
     }
-
 }
+
 
 // MARK: - Challenge Row
 

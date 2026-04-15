@@ -259,14 +259,15 @@ struct ChallengeRepository {
             .execute()
     }
 
-    /// The original challenger accepts the counter offer (updates status to accepted
-    /// and moves the counter_offer_date into scheduled_for).
+    /// Accept a counter offer via SECURITY DEFINER RPC (bypasses RLS so either participant can accept).
+    /// SQL: accept_counter_challenge function — see SQL provided in chat.
     func acceptCounterOffer(id: UUID, counterDate: Date) async throws {
-        let payload = AcceptCounterUpdate(status: "accepted", scheduled_for: counterDate)
+        struct AcceptCounterParams: Encodable, Sendable {
+            let p_challenge_id: String
+        }
+        let params = AcceptCounterParams(p_challenge_id: id.uuidString)
         try await supabase
-            .from("challenges")
-            .update(payload)
-            .eq("id", value: id.uuidString)
+            .rpc("accept_counter_challenge", params: params)
             .execute()
     }
 

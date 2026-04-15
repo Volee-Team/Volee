@@ -87,6 +87,7 @@ struct Challenge: Codable, Identifiable {
     let counter_offer_date: Date?
     let counter_offer_message: String?
     let counter_offer_location: String?
+    let counter_offer_by: UUID?       // who sent the most recent counter offer
     let match_format: String?
     let challenge_type: String?
     let range_miles: Double?

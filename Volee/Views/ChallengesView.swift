@@ -362,8 +362,8 @@ struct ChallengesView: View {
             challengeSection("Sent")
             ForEach(sent) { c in
                 if c.isCounterOffered {
-                    // Counter-offered: show respond button so original challenger
-                    // can accept, decline, OR counter-counter
+                    // You sent this counter offer — show the challenge info with a
+                    // "Waiting for response" label. No respond button since it's your counter.
                     VStack(spacing: 0) {
                         NavigationLink {
                             ChallengeDetailView(
@@ -375,8 +375,7 @@ struct ChallengesView: View {
                                 onAccept: {},
                                 onDecline: {},
                                 onCancel: { Task { await cancel(c) } },
-                                onReported: { Task { await loadChallenges() } },
-                                onAcceptCounter: { Task { await acceptCounter(c) } }
+                                onReported: { Task { await loadChallenges() } }
                             )
                         } label: {
                             ChallengeRow(
@@ -387,21 +386,17 @@ struct ChallengesView: View {
                         }
                         .buttonStyle(.plain)
 
-                        // Respond button — opens full RespondToChallengeSheet
-                        // so they can accept the time, decline, or counter-counter
-                        Button {
-                            respondTarget = c
-                        } label: {
-                            Text("Respond to Counter")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .foregroundStyle(.white)
-                                .background(Theme.gold)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                        // Waiting label — not a button; opponent needs to respond
+                        HStack(spacing: 6) {
+                            Image(systemName: "clock")
+                                .font(.system(size: 12))
+                            Text("Waiting for \(opponentName(for: c)) to respond to your counter")
+                                .font(.system(size: 13, weight: .medium))
                         }
+                        .foregroundStyle(Theme.gold)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
                         .padding(.horizontal, 14)
-                        .padding(.bottom, 14)
                         .padding(.top, -4)
                         .background(
                             UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
@@ -751,11 +746,12 @@ struct ChallengesView: View {
 
     // MARK: - Helpers
 
-    /// A challenge is "received" if we are to_user
+    /// A challenge is "received" if we are to_user.
+    /// For counter offers, the "receiver" is whoever did NOT send the counter.
     private func isReceivedChallenge(_ c: Challenge) -> Bool {
-        // For counter offers: the counter is FROM the to_user TO the from_user,
-        // so the from_user is the one who "received" the counter.
         if c.isCounterOffered {
+            if let by = c.counter_offer_by { return by != userId }
+            // Legacy fallback: assume to_user sent the counter, so from_user received it.
             return c.from_user == userId
         }
         return c.to_user == userId

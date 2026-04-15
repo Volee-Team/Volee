@@ -46,12 +46,14 @@ struct HomeView: View {
         challenges.filter { $0.isPending && $0.to_user == auth.userId }
     }
 
-    // Counter-offered challenges where I need to respond (either I sent it and they countered,
-    // or they sent it and I need to respond to a time change they proposed)
+    // Counter-offered challenges where I need to respond — only shown to the person who did NOT send the counter.
     private var counterOffersToMe: [Challenge] {
         guard let uid = auth.userId else { return [] }
         return challenges.filter { c in
-            c.isCounterOffered && (c.from_user == uid || c.to_user == uid)
+            guard c.isCounterOffered else { return false }
+            // Use counter_offer_by if available; fall back to: from_user received the (first) counter
+            if let by = c.counter_offer_by { return by != uid }
+            return c.from_user == uid
         }
     }
 

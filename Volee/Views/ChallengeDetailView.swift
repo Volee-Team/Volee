@@ -51,6 +51,7 @@ struct ChallengeDetailView: View {
     @State private var timeChangeLocationLng: Double? = nil
     @State private var isSendingTimeChange = false
     @State private var showTimeChangedToast = false
+    @State private var reminderScheduled = false
 
     private let matchRepo = MatchRepository()
     private let challengeRepo = ChallengeRepository()
@@ -505,18 +506,21 @@ struct ChallengeDetailView: View {
 
                         // Match reminder
                         if let scheduled = challenge.scheduled_for, scheduled > Date() {
-                            Button(action: { scheduleMatchReminder(for: scheduled) }) {
+                            Button(action: {
+                                scheduleMatchReminder(for: scheduled)
+                            }) {
                                 HStack {
-                                    Image(systemName: "bell.badge")
-                                    Text("Set Match Reminder")
+                                    Image(systemName: reminderScheduled ? "bell.badge.fill" : "bell.badge")
+                                    Text(reminderScheduled ? "Reminder Set!" : "Set Match Reminder")
                                 }
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.purple)
+                                .foregroundStyle(reminderScheduled ? .green : Theme.purple)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
-                                .background(Theme.purple.opacity(0.08))
+                                .background(reminderScheduled ? Color.green.opacity(0.08) : Theme.purple.opacity(0.08))
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
+                            .disabled(reminderScheduled)
                         }
 
                         if let uid = myUserId, let a = auth {
@@ -918,7 +922,11 @@ struct ChallengeDetailView: View {
                 )
             }
             let req = UNNotificationRequest(identifier: "match_reminder_\(self.challenge.id)", content: content, trigger: trigger)
-            UNUserNotificationCenter.current().add(req) { _ in }
+            UNUserNotificationCenter.current().add(req) { _ in
+                DispatchQueue.main.async {
+                    withAnimation { self.reminderScheduled = true }
+                }
+            }
         }
     }
 

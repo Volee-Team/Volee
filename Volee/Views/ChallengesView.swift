@@ -932,53 +932,83 @@ private struct CompletedChallengeRow: View {
     let match: Match?
     let myUserId: UUID?
 
+    private var isWin: Bool {
+        guard let match else {
+            return challenge.proposed_winner == myUserId
+        }
+        return match.winner == myUserId
+    }
+
+    private var isRanked: Bool {
+        match?.is_ranked != false
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            // Top row: opponent name + win/loss badge
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(opponentName)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Theme.text)
+                    HStack(spacing: 8) {
+                        Text(opponentName)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                    }
 
-                    if let match, let score = match.score {
-                        HStack(spacing: 6) {
-                            if match.winner == myUserId {
-                                Text("Won")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(.green)
-                            } else {
-                                Text("Lost")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(.red)
-                            }
+                    // Score + result
+                    HStack(spacing: 6) {
+                        Text(isWin ? "Won" : "Lost")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(isWin ? .green : .red)
+
+                        if let match, let score = match.score, !score.isEmpty {
                             Text(score)
-                                .font(.system(size: 13, weight: .medium))
+                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(Theme.sub)
+                        } else if let score = challenge.proposed_score, !score.isEmpty {
+                            Text(score)
+                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(Theme.sub)
                         }
-                    } else if let format = challenge.matchFormatEnum {
-                        Text(format.shortName)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.sub)
                     }
                 }
 
                 Spacer()
 
+                // Ladder position change or ranked/unranked badge
                 if let rankChange = myRankChange {
                     RankChangeBadge(before: rankChange.before, after: rankChange.after)
-                } else {
-                    StatusBadge(status: challenge.status)
+                } else if !isRanked {
+                    Text("Unranked")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .foregroundStyle(Theme.gold)
+                        .background(Theme.gold.opacity(0.12))
+                        .clipShape(Capsule())
                 }
             }
 
-            if let date = match?.played_at ?? challenge.scheduled_for {
-                HStack(spacing: 4) {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 11))
-                    Text(date, style: .date)
+            // Bottom row: date + ranked/unranked tag
+            HStack(spacing: 8) {
+                if let date = match?.played_at ?? challenge.scheduled_for {
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 11))
+                        Text(date, style: .date)
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.sub)
                 }
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.sub)
+
+                if isRanked {
+                    Text("Ranked")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.purple)
+                } else {
+                    Text("Unranked")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.gold)
+                }
             }
         }
         .padding(14)

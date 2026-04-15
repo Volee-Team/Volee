@@ -643,12 +643,21 @@ struct HomeView: View {
         } catch { loadError = error.localizedDescription }
     }
 
-    /// Opponent dismissed the cancellation notice — delete the row so it stops showing
+    /// Dismiss a cancellation notice — mark as declined so it leaves the action items.
+    /// Uses update (not delete) to avoid RLS issues on rows the user doesn't own.
     private func dismissCancelled(_ challenge: Challenge) async {
         do {
-            try await challengeRepo.deleteChallenge(id: challenge.id)
+            try await challengeRepo.declineChallenge(id: challenge.id)
             await loadData()
-        } catch { loadError = error.localizedDescription }
+        } catch {
+            // Fallback: try hard-delete if decline also fails
+            do {
+                try await challengeRepo.deleteChallenge(id: challenge.id)
+                await loadData()
+            } catch {
+                loadError = error.localizedDescription
+            }
+        }
     }
 
     private func acceptCounter(_ challenge: Challenge) async {

@@ -70,8 +70,9 @@ struct MatchRepository {
             : info.from_user
         let sport = info.sport ?? "tennis"
 
-        // Elo-style rating update (same formula as report_match_result RPC)
-        struct RatingRow: Decodable, Sendable { let id: UUID; let rating: Int }
+        struct LadderProfile: Decodable, Sendable {
+            let id: UUID; let rating: Int; let city: String?; let tier: Int?; let gender: String?
+        }
         struct RatingPatch: Encodable, Sendable { let rating: Int; let tier: Int }
 
         func tierFromRating(_ r: Int) -> Int {
@@ -79,30 +80,60 @@ struct MatchRepository {
             if r < 500 { return 4 }; if r < 600 { return 5 }; return 6
         }
 
-        let ratingRows: [RatingRow] = (try? await supabase
+        // Fetch both players' full profiles for ladder position computation
+        let ladderProfiles: [LadderProfile] = (try? await supabase
             .from("profiles")
-            .select("id,rating")
+            .select("id,rating,city,tier,gender")
             .in("id", values: [winner.uuidString, loser.uuidString])
             .execute()
             .value) ?? []
 
-        if let winRow = ratingRows.first(where: { $0.id == winner }),
-           let loseRow = ratingRows.first(where: { $0.id == loser }) {
-            // Simple ranking rule: beating someone above you puts you one point above them.
-            // Beating someone below you gives a small activity bonus.
-            let newWR: Int
-            if winRow.rating <= loseRow.rating {
-                // Beat someone ranked above — jump one above them
-                newWR = min(700, loseRow.rating + 1)
+        let winProfile = ladderProfiles.first(where: { $0.id == winner })
+        let loseProfile = ladderProfiles.first(where: { $0.id == loser })
+
+        // Helper: compute ladder position for a player among all same-ladder profiles
+        func ladderPosition(for playerId: UUID, allProfiles: [LadderProfile], city: String, tier: Int, gender: String) -> Int? {
+            let ladder = allProfiles
+                .filter { ($0.city ?? "").lowercased() == city && ($0.tier ?? 1) == tier && ($0.gender ?? "") == gender }
+                .sorted { $0.rating > $1.rating }
+            guard let idx = ladder.firstIndex(where: { $0.id == playerId }) else { return nil }
+            return idx + 1
+        }
+
+        // Fetch ALL profiles in the same ladder to compute positions
+        let ladderCity = (winProfile?.city ?? "").lowercased()
+        let ladderTier = winProfile?.tier ?? 1
+        let ladderGender = winProfile?.gender ?? ""
+        let allProfiles: [LadderProfile] = (try? await supabase
+            .from("profiles")
+            .select("id,rating,city,tier,gender")
+            .execute()
+            .value) ?? []
+
+        // Compute BEFORE positions
+        let p1PosBefore = ladderPosition(for: info.from_user, allProfiles: allProfiles, city: ladderCity, tier: ladderTier, gender: ladderGender)
+        let p2PosBefore = ladderPosition(for: info.to_user ?? loser, allProfiles: allProfiles, city: ladderCity, tier: ladderTier, gender: ladderGender)
+
+        // Update winner's rating
+        var newWR: Int? = nil
+        if let winProfile, let loseProfile {
+            if winProfile.rating <= loseProfile.rating {
+                newWR = min(700, loseProfile.rating + 1)
             } else {
-                // Already ranked higher — small activity bonus
-                newWR = min(700, winRow.rating + 3)
+                newWR = min(700, winProfile.rating + 3)
             }
-            // Loser keeps their rating (no deduction) — just update winner
             try? await supabase.from("profiles")
-                .update(RatingPatch(rating: newWR, tier: tierFromRating(newWR)))
+                .update(RatingPatch(rating: newWR!, tier: tierFromRating(newWR!)))
                 .eq("id", value: winner.uuidString).execute()
         }
+
+        // Compute AFTER positions (with updated rating)
+        var afterProfiles = allProfiles
+        if let newWR, let idx = afterProfiles.firstIndex(where: { $0.id == winner }) {
+            afterProfiles[idx] = LadderProfile(id: winner, rating: newWR, city: winProfile?.city, tier: tierFromRating(newWR), gender: winProfile?.gender)
+        }
+        let p1PosAfter = ladderPosition(for: info.from_user, allProfiles: afterProfiles, city: ladderCity, tier: ladderTier, gender: ladderGender)
+        let p2PosAfter = ladderPosition(for: info.to_user ?? loser, allProfiles: afterProfiles, city: ladderCity, tier: ladderTier, gender: ladderGender)
 
         struct MatchFallbackInsert: Encodable, Sendable {
             let challenge_id: String
@@ -114,6 +145,10 @@ struct MatchRepository {
             let score: String
             let sport: String
             let played_at: Date
+            let p1_rank_before: Int?
+            let p1_rank_after: Int?
+            let p2_rank_before: Int?
+            let p2_rank_after: Int?
         }
 
         // ignore duplicate-insert errors (challenge may already have a match row)
@@ -122,13 +157,17 @@ struct MatchRepository {
             .insert(MatchFallbackInsert(
                 challenge_id: challengeId.uuidString,
                 p1:           info.from_user.uuidString,
-                p2:           loser.uuidString,
+                p2:           (info.to_user ?? loser).uuidString,
                 winner:       winner.uuidString,
                 reported_by:  winner.uuidString,
                 status:       "confirmed",
                 score:        score,
                 sport:        sport,
-                played_at:    Date()
+                played_at:    Date(),
+                p1_rank_before: p1PosBefore,
+                p1_rank_after:  p1PosAfter,
+                p2_rank_before: p2PosBefore,
+                p2_rank_after:  p2PosAfter
             ))
             .execute()
 

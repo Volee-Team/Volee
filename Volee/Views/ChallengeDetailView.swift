@@ -46,6 +46,9 @@ struct ChallengeDetailView: View {
     @State private var matchResult: Match?
     @State private var timeChangeDate = Date().addingTimeInterval(86400)
     @State private var timeChangeNote = ""
+    @State private var timeChangeLocationText = ""
+    @State private var timeChangeLocationLat: Double? = nil
+    @State private var timeChangeLocationLng: Double? = nil
     @State private var isSendingTimeChange = false
     @State private var showTimeChangedToast = false
 
@@ -75,9 +78,14 @@ struct ChallengeDetailView: View {
                 VStack(spacing: 8) {
                     if auth != nil {
                         NavigationLink(value: opponentId) {
-                            Text(opponentName)
-                                .font(.system(size: 28, weight: .bold))
-                                .foregroundStyle(Theme.text)
+                            HStack(spacing: 4) {
+                                Text(opponentName)
+                                    .font(.system(size: 28, weight: .bold))
+                                    .foregroundStyle(Theme.text)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(Theme.purple.opacity(0.7))
+                            }
                         }
                     } else {
                         Text(opponentName)
@@ -424,13 +432,13 @@ struct ChallengeDetailView: View {
                     .padding(.top, 4)
                 }
 
-                // Cancel button for sender on pending challenges
-                if !isReceived && challenge.isPending, let onCancel {
+                // Cancel button — sender can cancel, receiver can also decline/cancel pending
+                if challenge.isPending, let onCancel {
                     Button(action: {
                         onCancel()
                         dismiss()
                     }) {
-                        Text("Cancel Challenge")
+                        Text(isReceived ? "Decline Challenge" : "Cancel Challenge")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(.red)
                             .frame(maxWidth: .infinity)
@@ -776,6 +784,20 @@ struct ChallengeDetailView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
 
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Location (optional)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                    InlineLocationSearch(
+                        placeholder: "Search for a court, club, or city",
+                        text: $timeChangeLocationText
+                    ) { name, lat, lng in
+                        timeChangeLocationText = name
+                        timeChangeLocationLat = lat
+                        timeChangeLocationLng = lng
+                    }
+                }
+
                 Button {
                     Task { await sendTimeChange() }
                 } label: {
@@ -829,7 +851,8 @@ struct ChallengeDetailView: View {
                 try await challengeRepo.counterOfferChallenge(
                     id: challenge.id,
                     newDate: timeChangeDate,
-                    message: timeChangeNote.isEmpty ? nil : timeChangeNote
+                    message: timeChangeNote.isEmpty ? nil : timeChangeNote,
+                    location: timeChangeLocationText.isEmpty ? nil : timeChangeLocationText
                 )
             }
             showTimeChangeSheet = false

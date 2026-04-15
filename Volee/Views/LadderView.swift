@@ -457,6 +457,22 @@ struct LadderView: View {
                     .buttonStyle(.plain)
                 }
 
+                // Gender filter chip — tap to switch between Boys / Girls ladders
+                if let gf = genderFilter {
+                    Button {
+                        withAnimation(.spring(duration: 0.2)) {
+                            genderFilter = (gf.lowercased() == "boys") ? "Girls" : "Boys"
+                        }
+                    } label: {
+                        LadderInfoChip(
+                            icon: "person.fill",
+                            text: gf.capitalized,
+                            color: Theme.purple
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 // Age group filter chip (only if profile has an age range set)
                 if let ageRange = myProfile?.age_range, !ageRange.isEmpty {
                     Button {
@@ -1244,7 +1260,42 @@ private struct CityBrowserSheet: View {
                             .stroke((browseTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.3), lineWidth: 1))
                     }
 
-                    // Gender filter removed — ladders are filtered automatically by user's gender
+                    // Gender filter
+                    Menu {
+                        Button {
+                            genderFilter = "Boys"
+                        } label: {
+                            if genderFilter?.lowercased() == "boys" {
+                                Label("Boys", systemImage: "checkmark")
+                            } else {
+                                Text("Boys")
+                            }
+                        }
+                        Button {
+                            genderFilter = "Girls"
+                        } label: {
+                            if genderFilter?.lowercased() == "girls" {
+                                Label("Girls", systemImage: "checkmark")
+                            } else {
+                                Text("Girls")
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(genderFilter?.capitalized ?? "All")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.purple)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.purple)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(Theme.purple.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10)
+                            .stroke(Theme.purple.opacity(0.3), lineWidth: 1))
+                    }
 
                     Spacer()
                 }

@@ -77,12 +77,24 @@ struct ChallengesView: View {
     }
 
     private var acceptedChallenges: [Challenge] {
-        challenges.filter { $0.isAccepted }
-            .sorted { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
+        challenges.filter { c in
+            guard c.isAccepted else { return false }
+            // Move to past tab 5 minutes after scheduled time
+            if let scheduledFor = c.scheduled_for {
+                return scheduledFor.addingTimeInterval(5 * 60) > Date()
+            }
+            return true
+        }
+        .sorted { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
     }
 
     private var pastChallenges: [Challenge] {
-        challenges.filter { $0.isCompleted || $0.isDeclined || $0.isScorePending }
+        let overdue = challenges.filter { c in
+            guard c.isAccepted, let scheduledFor = c.scheduled_for else { return false }
+            return scheduledFor.addingTimeInterval(5 * 60) <= Date()
+        }
+        let completed = challenges.filter { $0.isCompleted || $0.isDeclined || $0.isScorePending }
+        return (overdue + completed).sorted { ($0.scheduled_for ?? $0.created_at ?? .distantPast) > ($1.scheduled_for ?? $1.created_at ?? .distantPast) }
     }
 
     private var openBadgeCount: Int {
@@ -330,6 +342,7 @@ struct ChallengesView: View {
                         auth: auth,
                         onAccept: { Task { await accept(c) } },
                         onDecline: { Task { await decline(c) } },
+                        onCancel: { Task { await cancel(c) } },
                         onReported: { Task { await loadChallenges() } },
                         onRespond: { respondTarget = c }
                     )
@@ -493,9 +506,35 @@ struct ChallengesView: View {
 
     @ViewBuilder
     private var pastTabContent: some View {
+        let overdueAccepted = pastChallenges.filter { $0.isAccepted }
         let scorePendingList = pastChallenges.filter { $0.isScorePending }
         let completedList = pastChallenges.filter { $0.isCompleted }
         let declinedList = pastChallenges.filter { $0.isDeclined }
+
+        if !overdueAccepted.isEmpty {
+            challengeSection("Enter Score")
+            ForEach(overdueAccepted) { c in
+                NavigationLink {
+                    ChallengeDetailView(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        isReceived: c.to_user == userId,
+                        myUserId: userId,
+                        auth: auth,
+                        onAccept: {},
+                        onDecline: {},
+                        onReported: { Task { await loadChallenges() } }
+                    )
+                } label: {
+                    ChallengeRow(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        isReceived: c.to_user == userId
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
 
         if !scorePendingList.isEmpty {
             challengeSection("Awaiting Confirmation")

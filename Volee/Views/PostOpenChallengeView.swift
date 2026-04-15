@@ -23,6 +23,7 @@ struct PostOpenChallengeView: View {
     @State private var locationType: LocationType = .city
     @State private var cityName: String
     @State private var selectedLocation: SelectedLocation?
+    @State private var locationSearchText = ""  // local text for InlineLocationSearch
 
     // Extras
     @State private var guestFee = ""
@@ -285,12 +286,10 @@ struct PostOpenChallengeView: View {
             case .specific:
                 InlineLocationSearch(
                     placeholder: "Search for a club or court…",
-                    text: Binding(
-                        get: { selectedLocation?.name ?? "" },
-                        set: { _ in }
-                    )
+                    text: $locationSearchText
                 ) { name, lat, lng in
                     selectedLocation = SelectedLocation(name: name, coordinate: .init(latitude: lat, longitude: lng))
+                    locationSearchText = name
                 }
 
                 if let loc = selectedLocation {

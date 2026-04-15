@@ -45,10 +45,13 @@ struct HomeView: View {
         challenges.filter { $0.isPending && $0.to_user == auth.userId }
     }
 
-    // Counter-offers that I sent and the opponent countered back — I need to respond
+    // Counter-offered challenges where I need to respond (either I sent it and they countered,
+    // or they sent it and I need to respond to a time change they proposed)
     private var counterOffersToMe: [Challenge] {
         guard let uid = auth.userId else { return [] }
-        return challenges.filter { $0.isCounterOffered && $0.from_user == uid }
+        return challenges.filter { c in
+            c.isCounterOffered && (c.from_user == uid || c.to_user == uid)
+        }
     }
 
     // Accepted challenges whose scheduled time has passed (by at least 10 min) — score needs to be entered

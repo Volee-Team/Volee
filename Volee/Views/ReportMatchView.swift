@@ -68,11 +68,32 @@ struct ReportMatchView: View {
     private var isScoreValid: Bool {
         switch format {
         case .bestOf3, .fast4:
-            return !compiledScore.isEmpty && validateSetScores()
+            return !compiledScore.isEmpty && validateSetScores() && validateWinnerConsistency()
         case .proSet:
-            return !proMine.isEmpty && !proTheirs.isEmpty
+            guard !proMine.isEmpty && !proTheirs.isEmpty else { return false }
+            let m = Int(proMine) ?? 0
+            let t = Int(proTheirs) ?? 0
+            return iWon ? (m > t) : (t > m)
         case .unstructured:
             return true // score optional
+        }
+    }
+
+    /// Validates that the declared winner actually won more sets
+    private func validateWinnerConsistency() -> Bool {
+        let filledSets = setScores.filter { !$0.mine.isEmpty && !$0.theirs.isEmpty }
+        guard !filledSets.isEmpty else { return false }
+        var iWonSets = 0
+        var theyWonSets = 0
+        for s in filledSets {
+            let m = Int(s.mine) ?? 0
+            let t = Int(s.theirs) ?? 0
+            if m > t { iWonSets += 1 } else if t > m { theyWonSets += 1 }
+        }
+        if iWon {
+            return iWonSets > theyWonSets
+        } else {
+            return theyWonSets > iWonSets
         }
     }
 
@@ -90,6 +111,26 @@ struct ReportMatchView: View {
             if mv > maxGames || tv > maxGames { return false }
         }
         return true
+    }
+
+    /// Whether the entered scores actually match the declared winner
+    private var scoreMatchesWinner: Bool {
+        switch format {
+        case .bestOf3, .fast4:
+            let filledSets = setScores.filter { !$0.mine.isEmpty && !$0.theirs.isEmpty }
+            guard !filledSets.isEmpty else { return true } // no score entered yet, no conflict
+            var iWonSets = 0, theyWonSets = 0
+            for s in filledSets {
+                let m = Int(s.mine) ?? 0, t = Int(s.theirs) ?? 0
+                if m > t { iWonSets += 1 } else if t > m { theyWonSets += 1 }
+            }
+            return iWon ? (iWonSets > theyWonSets) : (theyWonSets > iWonSets)
+        case .proSet:
+            guard let m = Int(proMine), let t = Int(proTheirs) else { return true }
+            return iWon ? (m > t) : (t > m)
+        case .unstructured:
+            return true
+        }
     }
 
     // For bestOf3: show set 3 only if player1 won set1 and player2 won set2 (or vice versa)
@@ -161,6 +202,22 @@ struct ReportMatchView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.red)
                                 .multilineTextAlignment(.center)
+                        }
+
+                        // Score mismatch warning
+                        if !scoreMatchesWinner && compiledScore != "" {
+                            HStack(spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.orange)
+                                Text(iWon ? "Score doesn't match a win — check your sets." : "Score doesn't match a loss — check your sets.")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(.orange)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(.orange.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
 
                         // Submit

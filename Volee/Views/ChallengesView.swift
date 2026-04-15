@@ -489,6 +489,7 @@ struct ChallengesView: View {
                     auth: auth,
                     onAccept: {},
                     onDecline: {},
+                    onCancel: { Task { await cancel(c) } },
                     onReported: { Task { await loadChallenges() } }
                 )
             } label: {

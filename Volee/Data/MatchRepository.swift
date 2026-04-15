@@ -44,16 +44,17 @@ struct MatchRepository {
             #endif
         }
 
-        // Fallback: fetch the challenge, insert a match row directly, mark challenge completed.
-        // Ratings won't update until the SQL function is deployed — but the match IS recorded.
+        // Fallback: fetch the challenge, insert a match row directly, mark challenge completed,
+        // AND update ratings manually using a simple Elo calculation.
         struct ChallengeInfo: Decodable, Sendable {
             let from_user: UUID
             let to_user: UUID?
             let sport: String?
+            let match_format: String?
         }
         let infos: [ChallengeInfo] = try await supabase
             .from("challenges")
-            .select("from_user,to_user,sport")
+            .select("from_user,to_user,sport,match_format")
             .eq("id", value: challengeId.uuidString)
             .limit(1)
             .execute()
@@ -68,6 +69,44 @@ struct MatchRepository {
             ? (info.to_user ?? winner)
             : info.from_user
         let sport = info.sport ?? "tennis"
+
+        // Elo-style rating update (same formula as report_match_result RPC)
+        struct RatingRow: Decodable, Sendable { let id: UUID; let rating: Int }
+        struct RatingPatch: Encodable, Sendable { let rating: Int; let tier: Int }
+
+        func tierFromRating(_ r: Int) -> Int {
+            if r < 200 { return 1 }; if r < 300 { return 2 }; if r < 400 { return 3 }
+            if r < 500 { return 4 }; if r < 600 { return 5 }; return 6
+        }
+
+        let ratingRows: [RatingRow] = (try? await supabase
+            .from("profiles")
+            .select("id,rating")
+            .in("id", values: [winner.uuidString, loser.uuidString])
+            .execute()
+            .value) ?? []
+
+        if let winRow = ratingRows.first(where: { $0.id == winner }),
+           let loseRow = ratingRows.first(where: { $0.id == loser }) {
+            let kFactor: Double = {
+                switch info.match_format {
+                case "best_of_3": return 32
+                case "pro_set":   return 26
+                case "fast4":     return 22
+                default:          return 32  // default to full weight
+                }
+            }()
+            let expected = 1.0 / (1.0 + pow(10.0, Double(loseRow.rating - winRow.rating) / 400.0))
+            let skillGain = max(Int((kFactor * (1.0 - expected)).rounded()), 0)
+            let newWR = min(700, winRow.rating + skillGain + 3)
+            let newLR = min(700, loseRow.rating + 2)
+            try? await supabase.from("profiles")
+                .update(RatingPatch(rating: newWR, tier: tierFromRating(newWR)))
+                .eq("id", value: winner.uuidString).execute()
+            try? await supabase.from("profiles")
+                .update(RatingPatch(rating: newLR, tier: tierFromRating(newLR)))
+                .eq("id", value: loser.uuidString).execute()
+        }
 
         struct MatchFallbackInsert: Encodable, Sendable {
             let challenge_id: String

@@ -76,8 +76,10 @@ struct ChallengeDetailView: View {
 
                 // Header
                 VStack(spacing: 8) {
-                    if auth != nil {
-                        NavigationLink(value: opponentId) {
+                    if let a = auth {
+                        // Use destination-based NavigationLink so it works regardless of
+                        // whether a parent stack has navigationDestination registered
+                        NavigationLink(destination: PlayerProfileView(playerId: opponentId, auth: a)) {
                             HStack(spacing: 4) {
                                 Text(opponentName)
                                     .font(.system(size: 28, weight: .bold))
@@ -87,6 +89,7 @@ struct ChallengeDetailView: View {
                                     .foregroundStyle(Theme.purple.opacity(0.7))
                             }
                         }
+                        .buttonStyle(.plain)
                     } else {
                         Text(opponentName)
                             .font(.system(size: 28, weight: .bold))
@@ -552,6 +555,22 @@ struct ChallengeDetailView: View {
                                 .padding(.vertical, 14)
                                 .background(Color.red.opacity(0.08))
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
+                            }
+                        }
+
+                        // Cancel accepted match — either player can cancel
+                        if let onCancel {
+                            Button(action: {
+                                onCancel()
+                                dismiss()
+                            }) {
+                                Text("Cancel Match")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(.red)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 14)
+                                    .background(.red.opacity(0.08))
+                                    .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
                         }
                     }

@@ -95,35 +95,64 @@ struct HomeView: View {
                                 actionRequiredSection
                             }
 
-                            // MARK: Recent Ranked Results
-                            if !recentRankedResults.isEmpty {
-                                SectionHeader(title: "Recent Results")
+                            // MARK: Upcoming Matches (accepted, soonest first, max 3)
+                            let upcomingAccepted = currentChallenges
+                                .filter { c in
+                                    guard c.isAccepted else { return false }
+                                    if let t = c.scheduled_for { return t.addingTimeInterval(5 * 60) > Date() }
+                                    return true
+                                }
+                                .sorted { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
 
-                                ForEach(recentRankedResults) { match in
-                                    HomeMatchResultRow(
-                                        match: match,
-                                        myUserId: auth.userId,
-                                        opponentName: matchOpponentName(for: match)
-                                    )
+                            if !upcomingAccepted.isEmpty {
+                                HStack {
+                                    SectionHeader(title: "Upcoming Matches")
+                                    Spacer()
+                                    if upcomingAccepted.count > 3 {
+                                        Button { requestedTab = 2 } label: {
+                                            Text("See All (\(upcomingAccepted.count))")
+                                                .font(.system(size: 12, weight: .semibold))
+                                                .foregroundStyle(Theme.purple)
+                                        }
+                                    }
+                                }
+                                ForEach(upcomingAccepted.prefix(3)) { c in
+                                    NavigationLink {
+                                        ChallengeDetailView(
+                                            challenge: c,
+                                            opponentName: challengeOpponentName(for: c),
+                                            isReceived: c.to_user == auth.userId,
+                                            myUserId: auth.userId,
+                                            auth: auth,
+                                            onAccept: {},
+                                            onDecline: {},
+                                            onCancel: { Task { await cancel(c) } },
+                                            onReported: { Task { await loadData() } }
+                                        )
+                                    } label: {
+                                        HomeChallengeRow(
+                                            challenge: c,
+                                            opponentName: challengeOpponentName(for: c),
+                                            isReceived: c.to_user == auth.userId
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
 
-                            // Gold divider
-                            Rectangle()
-                                .fill(Theme.gold.opacity(0.45))
-                                .frame(height: 1)
-                                .padding(.vertical, 2)
-
-                            // MARK: Open Challenges (nearby, posted by others)
+                            // MARK: Open Challenges Nearby (max 3)
                             let othersOpen = openChallenges.filter { $0.from_user != auth.userId }
                             if !othersOpen.isEmpty {
+                                Rectangle()
+                                    .fill(Theme.gold.opacity(0.35))
+                                    .frame(height: 1)
+                                    .padding(.vertical, 2)
+
                                 HStack {
                                     SectionHeader(title: "Open Challenges Nearby")
                                     Spacer()
                                     if othersOpen.count > 3 {
-                                        Button {
-                                            requestedTab = 2
-                                        } label: {
+                                        Button { requestedTab = 2 } label: {
                                             Text("See All (\(othersOpen.count))")
                                                 .font(.system(size: 12, weight: .semibold))
                                                 .foregroundStyle(Theme.purple)
@@ -141,9 +170,7 @@ struct HomeView: View {
                                 }
 
                                 if othersOpen.count > 3 {
-                                    Button {
-                                        requestedTab = 2
-                                    } label: {
+                                    Button { requestedTab = 2 } label: {
                                         Text("See All \(othersOpen.count) Open Challenges →")
                                             .font(.system(size: 13, weight: .semibold))
                                             .foregroundStyle(Theme.purple)
@@ -153,114 +180,22 @@ struct HomeView: View {
                                             .clipShape(RoundedRectangle(cornerRadius: 10))
                                     }
                                 }
-
-                                // Gold divider
-                                Rectangle()
-                                    .fill(Theme.gold.opacity(0.45))
-                                    .frame(height: 1)
-                                    .padding(.vertical, 2)
                             }
 
-                            // MARK: Matches
-                            SectionHeader(title: "Matches")
+                            // MARK: Recent Results (max 3)
+                            if !recentRankedResults.isEmpty {
+                                Rectangle()
+                                    .fill(Theme.gold.opacity(0.35))
+                                    .frame(height: 1)
+                                    .padding(.vertical, 2)
 
-                            let accepted = currentChallenges
-                                .filter { $0.isAccepted }
-                                .sorted { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
-                            let received = currentChallenges
-                                .filter { !$0.isAccepted && !$0.isScorePending && $0.to_user == auth.userId }
-                            let sent = currentChallenges
-                                .filter { !$0.isAccepted && !$0.isScorePending && $0.from_user == auth.userId }
-
-                            if accepted.isEmpty && received.isEmpty && sent.isEmpty {
-                                VStack(spacing: 10) {
-                                    Image(systemName: "bolt.slash")
-                                        .font(.system(size: 32))
-                                        .foregroundStyle(Theme.sub.opacity(0.4))
-                                    Text("No active matches")
-                                        .font(.system(size: 14))
-                                        .foregroundStyle(Theme.sub.opacity(0.6))
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 32)
-                            } else {
-                                if !accepted.isEmpty {
-                                    HomeChallengeSection(title: "Upcoming")
-                                    ForEach(accepted) { c in
-                                        NavigationLink {
-                                            ChallengeDetailView(
-                                                challenge: c,
-                                                opponentName: challengeOpponentName(for: c),
-                                                isReceived: c.to_user == auth.userId,
-                                                myUserId: auth.userId,
-                                                auth: auth,
-                                                onAccept: {},
-                                                onDecline: {},
-                                                onReported: { Task { await loadData() } }
-                                            )
-                                        } label: {
-                                            HomeChallengeRow(
-                                                challenge: c,
-                                                opponentName: challengeOpponentName(for: c),
-                                                isReceived: c.to_user == auth.userId
-                                            )
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-
-                                if !received.isEmpty {
-                                    HomeChallengeSection(title: "Received")
-                                    ForEach(received) { c in
-                                        NavigationLink {
-                                            ChallengeDetailView(
-                                                challenge: c,
-                                                opponentName: challengeOpponentName(for: c),
-                                                isReceived: true,
-                                                myUserId: auth.userId,
-                                                auth: auth,
-                                                onAccept: { Task { await accept(c) } },
-                                                onDecline: { Task { await decline(c) } },
-                                                onReported: { Task { await loadData() } },
-                                                onRespond: { respondTarget = c }
-                                            )
-                                        } label: {
-                                            HomeChallengeRow(
-                                                challenge: c,
-                                                opponentName: challengeOpponentName(for: c),
-                                                isReceived: true,
-                                                onRespond: c.isPending ? { respondTarget = c } : nil
-                                            )
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-
-                                if !sent.isEmpty {
-                                    HomeChallengeSection(title: "Sent")
-                                    ForEach(sent) { c in
-                                        NavigationLink {
-                                            ChallengeDetailView(
-                                                challenge: c,
-                                                opponentName: challengeOpponentName(for: c),
-                                                isReceived: false,
-                                                myUserId: auth.userId,
-                                                auth: auth,
-                                                onAccept: {},
-                                                onDecline: {},
-                                                onCancel: { Task { await cancel(c) } },
-                                                onReported: { Task { await loadData() } },
-                                                onAcceptCounter: c.isCounterOffered ? { Task { await acceptCounter(c) } } : nil
-                                            )
-                                        } label: {
-                                            HomeChallengeRow(
-                                                challenge: c,
-                                                opponentName: challengeOpponentName(for: c),
-                                                isReceived: false
-                                            )
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
+                                SectionHeader(title: "Recent Results")
+                                ForEach(recentRankedResults.prefix(3)) { match in
+                                    HomeMatchResultRow(
+                                        match: match,
+                                        myUserId: auth.userId,
+                                        opponentName: matchOpponentName(for: match)
+                                    )
                                 }
                             }
 
@@ -394,13 +329,37 @@ struct HomeView: View {
                     onReported: { Task { await loadData() } }
                 )
             } label: {
-                ActionRequiredRow(
-                    icon: "pencil.line",
-                    color: .orange,
-                    title: "Time to enter your score!",
-                    subtitle: "Match vs \(challengeOpponentName(for: c)) should be done.",
-                    actionLabel: "Score"
-                ) {}
+                // Score entry rows get a bigger, urgent card
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(Color.orange)
+                            .frame(width: 40, height: 40)
+                        Image(systemName: "pencil.line")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("⚠️ Enter Your Score!")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                        Text("vs \(challengeOpponentName(for: c)) — match should be done")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    Spacer()
+                    Text("Enter Now")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.orange)
+                        .clipShape(Capsule())
+                }
+                .padding(12)
+                .background(Color.orange.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.orange.opacity(0.5), lineWidth: 1.5))
             }
             .buttonStyle(.plain)
         }

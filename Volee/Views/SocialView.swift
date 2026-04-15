@@ -33,6 +33,7 @@ struct SocialView: View {
     @State private var nearbyLoading = true
     @State private var hasLoadedNearby = false
     @State private var friendRequestsSent: Set<UUID> = []
+    @State private var alreadyFriendIds: Set<UUID> = []
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
 
     private let friendshipRepo = FriendshipRepository()
@@ -263,7 +264,8 @@ struct SocialView: View {
                                         NearbyPlayerCard(
                                             player: player,
                                             onAddFriend: { sendFriendRequest(to: player) },
-                                            friendRequestSent: friendRequestsSent.contains(player.id)
+                                            friendRequestSent: friendRequestsSent.contains(player.id),
+                                            isAlreadyFriend: alreadyFriendIds.contains(player.id)
                                         )
                                     }
                                     .buttonStyle(.plain)
@@ -276,7 +278,8 @@ struct SocialView: View {
                                 NearestPlayerCard(
                                     player: nearest,
                                     onAddFriend: { sendFriendRequest(to: nearest) },
-                                    friendRequestSent: friendRequestsSent.contains(nearest.id)
+                                    friendRequestSent: friendRequestsSent.contains(nearest.id),
+                                    isAlreadyFriend: alreadyFriendIds.contains(nearest.id)
                                 )
                             }
                             .buttonStyle(.plain)
@@ -428,6 +431,11 @@ struct SocialView: View {
             let profiles = try await profileRepo.fetchProfiles(ids: friendIds)
             friends = acceptedFriends
             friendProfiles = profiles
+            alreadyFriendIds = Set(friendIds)
+
+            // Persist sent requests across sessions — prevents spamming friend requests
+            let sentRequests = try await friendshipRepo.fetchSentPendingRequests(userId: uid)
+            friendRequestsSent = Set(sentRequests.map { $0.friend_id }).union(alreadyFriendIds)
 
             let pendingRequests = try await friendshipRepo.fetchPendingRequests(userId: uid)
             let requestorIds = pendingRequests.map { $0.user_id }
@@ -532,6 +540,7 @@ private struct NearbyPlayerCard: View {
     let player: NearbyPlayer
     let onAddFriend: () -> Void
     var friendRequestSent: Bool = false
+    var isAlreadyFriend: Bool = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -553,23 +562,25 @@ private struct NearbyPlayerCard: View {
 
             Spacer()
 
-            Button(action: onAddFriend) {
-                Text(friendRequestSent ? "Requested" : "Add Friend")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .foregroundStyle(friendRequestSent ? Theme.sub : .white)
-                    .background(friendRequestSent ? Theme.card : Theme.purple)
-                    .clipShape(Capsule())
-                    .overlay(
-                        Group {
-                            if friendRequestSent {
-                                Capsule().stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                            }
-                        }
-                    )
+            Button(action: isAlreadyFriend ? {} : onAddFriend) {
+                HStack(spacing: 4) {
+                    if isAlreadyFriend {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    Text(isAlreadyFriend ? "Friends" : friendRequestSent ? "Requested" : "Add Friend")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .foregroundStyle(isAlreadyFriend ? .green : friendRequestSent ? Theme.sub : .white)
+                .background(isAlreadyFriend ? Color.green.opacity(0.12) : friendRequestSent ? Theme.card : Theme.purple)
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule().stroke(isAlreadyFriend ? Color.green.opacity(0.4) : friendRequestSent ? Theme.sub.opacity(0.3) : Color.clear, lineWidth: 1)
+                )
             }
-            .disabled(friendRequestSent)
+            .disabled(friendRequestSent || isAlreadyFriend)
         }
         .padding(14)
         .background(Theme.card)
@@ -587,6 +598,7 @@ private struct NearestPlayerCard: View {
     let player: NearbyPlayer
     let onAddFriend: () -> Void
     var friendRequestSent: Bool = false
+    var isAlreadyFriend: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -615,21 +627,26 @@ private struct NearestPlayerCard: View {
                 Spacer()
             }
 
-            Button(action: onAddFriend) {
-                Text(friendRequestSent ? "Request Sent" : "Add Friend")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(friendRequestSent ? Theme.sub : .white)
-                    .background(friendRequestSent ? Theme.card : Theme.purple)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        Group {
-                            if friendRequestSent {
-                                RoundedRectangle(cornerRadius: 14).stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                            }
-                        }
+            Button(action: isAlreadyFriend ? {} : onAddFriend) {
+                HStack(spacing: 6) {
+                    if isAlreadyFriend {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 13, weight: .bold))
+                    }
+                    Text(isAlreadyFriend ? "Friends" : friendRequestSent ? "Request Sent" : "Add Friend")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .foregroundStyle(isAlreadyFriend ? .green : friendRequestSent ? Theme.sub : .white)
+                .background(isAlreadyFriend ? Color.green.opacity(0.12) : friendRequestSent ? Theme.card : Theme.purple)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14).stroke(
+                        isAlreadyFriend ? Color.green.opacity(0.4) : friendRequestSent ? Theme.sub.opacity(0.3) : Color.clear,
+                        lineWidth: 1
                     )
+                )
             }
             .disabled(friendRequestSent)
         }

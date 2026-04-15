@@ -82,6 +82,17 @@ struct FriendshipRepository {
             .value
     }
 
+    /// Requests I have sent that are still pending (prevents duplicate sends across sessions)
+    func fetchSentPendingRequests(userId: UUID) async throws -> [Friendship] {
+        return try await supabase
+            .from("friendships")
+            .select()
+            .eq("user_id", value: userId.uuidString)
+            .eq("status", value: "pending")
+            .execute()
+            .value
+    }
+
     func fetchAcceptedFriends(userId: UUID) async throws -> [Friendship] {
         return try await supabase
             .from("friendships")

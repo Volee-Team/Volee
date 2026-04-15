@@ -97,26 +97,27 @@ struct SendChallengeView: View {
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
-                        // Schedule
+                        // Schedule (required)
                         VStack(alignment: .leading, spacing: 8) {
-                            Toggle("Schedule a time", isOn: $includeSchedule)
-                                .tint(Theme.purple)
-
-                            if includeSchedule {
-                                DatePicker(
-                                    "When",
-                                    selection: $scheduledDate,
-                                    in: Date()...,
-                                    displayedComponents: [.date, .hourAndMinute]
-                                )
-                                .tint(Theme.purple)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
+                            HStack {
+                                Text("Match Time")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(Theme.sub)
+                                Text("*")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(.red)
                             }
+                            DatePicker(
+                                "When",
+                                selection: $scheduledDate,
+                                in: Date()...,
+                                displayedComponents: [.date, .hourAndMinute]
+                            )
+                            .tint(Theme.purple)
                         }
                         .padding()
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .animation(.easeInOut, value: includeSchedule)
 
                         // Location
                         locationSection
@@ -132,7 +133,20 @@ struct SendChallengeView: View {
                                 .multilineTextAlignment(.center)
                         }
 
+                        // Validation hint
+                        if locationText.isEmpty || scheduledDate <= Date() {
+                            HStack(spacing: 6) {
+                                Image(systemName: "info.circle")
+                                    .font(.system(size: 12))
+                                Text("A location and match time are required to send a challenge.")
+                                    .font(.system(size: 12))
+                            }
+                            .foregroundStyle(Theme.sub)
+                            .padding(.top, 2)
+                        }
+
                         // Send button
+                        let canSend = !locationText.isEmpty && scheduledDate > Date()
                         Button(action: { Task { await send() } }) {
                             HStack {
                                 if isSending {
@@ -145,10 +159,10 @@ struct SendChallengeView: View {
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(isSending ? Theme.purple.opacity(0.6) : Theme.purple)
+                            .background(canSend && !isSending ? Theme.purple : Theme.purple.opacity(0.35))
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
-                        .disabled(isSending)
+                        .disabled(isSending || !canSend)
                         .padding(.top, 4)
                     }
                     .padding()
@@ -392,7 +406,7 @@ struct SendChallengeView: View {
                 toUser: player.id,
                 sport: sport,
                 message: message.isEmpty ? nil : message,
-                scheduledFor: includeSchedule ? scheduledDate : nil,
+                scheduledFor: scheduledDate,
                 locationName: locationText.isEmpty ? nil : locationText,
                 locationLat: locationLat ?? selectedLocation?.coordinate.latitude,
                 locationLng: locationLng ?? selectedLocation?.coordinate.longitude,

@@ -47,7 +47,7 @@ enum MatchFormat: String, CaseIterable, Codable {
     }
     var icon: String {
         switch self {
-        case .bestOf3:      return "sportscourt"
+        case .bestOf3:      return "tennisball"
         case .proSet:       return "clock"
         case .fast4:        return "bolt"
         case .unstructured: return "figure.tennis"

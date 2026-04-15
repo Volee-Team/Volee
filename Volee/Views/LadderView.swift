@@ -98,7 +98,7 @@ struct LadderView: View {
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
     @State private var filterByAgeGroup = false
     @State private var filterByTier = true   // default: show only my tier
-    @State private var genderFilter: String? = nil  // nil = all, "Boys" / "Girls"
+    @State private var genderFilter: String? = nil  // "Boys" / "Girls" — defaults to user's own gender
     @State private var showTierInfoSheet = false
 
     private let repo = ProfileRepository()
@@ -330,6 +330,8 @@ struct LadderView: View {
             await loadPlayers()
             // Default tier filter to my tier on first load
             if browseTier == nil { browseTier = myProfile?.tier }
+            // Default gender filter to player's own gender (Boys/Girls ladders are separate)
+            if genderFilter == nil { genderFilter = myProfile?.gender }
         }
         .onChange(of: sportFilter) { _, _ in Task { await loadPlayers() } }
         .onChange(of: searchQuery) { _, newValue in performSearch(newValue) }
@@ -1249,11 +1251,8 @@ private struct CityBrowserSheet: View {
                             .stroke((browseTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.3), lineWidth: 1))
                     }
 
-                    // Gender filter
+                    // Gender filter (Boys / Girls — no "All" since ladders are separate)
                     Menu {
-                        Button { withAnimation { genderFilter = nil } } label: {
-                            Label("All Players", systemImage: genderFilter == nil ? "checkmark" : "person.3")
-                        }
                         Button { withAnimation { genderFilter = "Boys" } } label: {
                             Label("Boys League", systemImage: genderFilter == "Boys" ? "checkmark" : "figure.run")
                         }
@@ -1262,19 +1261,19 @@ private struct CityBrowserSheet: View {
                         }
                     } label: {
                         HStack(spacing: 6) {
-                            Text(genderFilter ?? "All Players")
+                            Text(genderFilter ?? "Select League")
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(genderFilter != nil ? Theme.purple : Theme.sub)
+                                .foregroundStyle(Theme.purple)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(genderFilter != nil ? Theme.purple : Theme.sub)
+                                .foregroundStyle(Theme.purple)
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background((genderFilter != nil ? Theme.purple : Theme.sub).opacity(0.10))
+                        .background(Theme.purple.opacity(0.10))
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10)
-                            .stroke((genderFilter != nil ? Theme.purple : Theme.sub).opacity(0.3), lineWidth: 1))
+                            .stroke(Theme.purple.opacity(0.3), lineWidth: 1))
                     }
 
                     Spacer()

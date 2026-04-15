@@ -494,9 +494,10 @@ struct HomeView: View {
                 if tier > 0 {
                     HomeInfoChip(
                         icon: TierMeta.icon(for: tier),
-                        text: "T\(tier) · \(TierMeta.name(for: tier))",
+                        text: "T\(tier)",
                         color: tierColor
                     )
+                        .lineLimit(1)
                 }
                 Spacer()
             }
@@ -512,7 +513,7 @@ struct HomeView: View {
                     if let pos = ladderPosition {
                         Text("·")
                             .foregroundStyle(Theme.sub.opacity(0.5))
-                        Text("#\(pos) in \(tier > 0 ? "\(TierMeta.name(for: tier)) " : "")Ladder")
+                        Text("Ladder #\(pos)")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.sub)
                     }

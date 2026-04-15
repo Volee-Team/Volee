@@ -100,6 +100,9 @@ final class InAppNotificationManager: ObservableObject {
     }
 
     func scheduleLocalNotification(title: String, body: String, identifier: String) {
+        // Never show a system push notification when the app is already in the foreground —
+        // the in-app banner (show()) is used instead.
+        guard UIApplication.shared.applicationState != .active else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body

@@ -99,6 +99,7 @@ struct LadderView: View {
     @State private var filterByAgeGroup = false
     @State private var filterByTier = true   // default: show only my tier
     @State private var genderFilter: String? = nil  // nil = all, "Boys" / "Girls"
+    @State private var showTierInfoSheet = false
 
     private let repo = ProfileRepository()
     private var userId: UUID? { auth.userId }
@@ -343,8 +344,12 @@ struct LadderView: View {
                 myCity: myCity,
                 browseCity: $browseCity,
                 browseTier: $browseTier,
-                searchQuery: $cityBrowserQuery
+                searchQuery: $cityBrowserQuery,
+                genderFilter: $genderFilter
             )
+        }
+        .sheet(isPresented: $showTierInfoSheet) {
+            TierInfoSheet(currentTier: browseTier ?? myProfile?.tier ?? 1)
         }
     }
 
@@ -424,20 +429,26 @@ struct LadderView: View {
                     color: Theme.purple
                 )
 
-                // Current tier filter (display only — change via city browser dropdown)
+                // Tier chip — tap to see tier info
                 if let bt = browseTier {
                     let btColor = TierMeta.color(for: bt)
-                    LadderInfoChip(
-                        icon: TierMeta.icon(for: bt),
-                        text: "T\(bt) \(TierMeta.name(for: bt))",
-                        color: btColor
-                    )
+                    Button { showTierInfoSheet = true } label: {
+                        LadderInfoChip(
+                            icon: TierMeta.icon(for: bt),
+                            text: "T\(bt)",
+                            color: btColor
+                        )
+                    }
+                    .buttonStyle(.plain)
                 } else if tier > 0 {
-                    LadderInfoChip(
-                        icon: "person.3.fill",
-                        text: "All Tiers",
-                        color: Theme.sub
-                    )
+                    Button { showTierInfoSheet = true } label: {
+                        LadderInfoChip(
+                            icon: "person.3.fill",
+                            text: "All",
+                            color: Theme.sub
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 // Age group filter chip (only if profile has an age range set)
@@ -452,25 +463,6 @@ struct LadderView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                }
-
-                // Boys / Girls filter
-                Menu {
-                    Button { withAnimation { genderFilter = nil } } label: {
-                        Label("All Players", systemImage: genderFilter == nil ? "checkmark" : "person.3")
-                    }
-                    Button { withAnimation { genderFilter = "Boys" } } label: {
-                        Label("Boys", systemImage: genderFilter == "Boys" ? "checkmark" : "person")
-                    }
-                    Button { withAnimation { genderFilter = "Girls" } } label: {
-                        Label("Girls", systemImage: genderFilter == "Girls" ? "checkmark" : "person")
-                    }
-                } label: {
-                    LadderInfoChip(
-                        icon: "person.2.wave.2",
-                        text: genderFilter ?? "All",
-                        color: genderFilter != nil ? Theme.purple : Theme.sub
-                    )
                 }
 
                 Spacer()
@@ -607,8 +599,12 @@ struct LadderView: View {
     /// Any player on the ladder can be challenged.
     /// Cross-city matches will be flagged as unranked in SendChallengeView.
     private func canChallenge(player: Profile) -> Bool {
-        guard myProfile != nil, player.id != userId else { return false }
-        return true
+        guard let myTier = myProfile?.tier, player.id != userId else { return false }
+        let playerTier = player.tier ?? 0
+        // Only allow challenges within same ball-type tier pair: (1,2), (3,4), (5,6)
+        let lo = min(myTier, playerTier)
+        let hi = max(myTier, playerTier)
+        return (lo == 1 && hi <= 2) || (lo == 3 && hi <= 4) || (lo == 5 && hi <= 6)
     }
 
     // MARK: - Search Results
@@ -1171,6 +1167,7 @@ private struct CityBrowserSheet: View {
     @Binding var browseCity: String?
     @Binding var browseTier: Int?
     @Binding var searchQuery: String
+    @Binding var genderFilter: String?
     @Environment(\.dismiss) private var dismiss
 
     private let allTiers = Array(1...6)
@@ -1252,6 +1249,34 @@ private struct CityBrowserSheet: View {
                             .stroke((browseTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.3), lineWidth: 1))
                     }
 
+                    // Gender filter
+                    Menu {
+                        Button { withAnimation { genderFilter = nil } } label: {
+                            Label("All Players", systemImage: genderFilter == nil ? "checkmark" : "person.3")
+                        }
+                        Button { withAnimation { genderFilter = "Boys" } } label: {
+                            Label("Boys League", systemImage: genderFilter == "Boys" ? "checkmark" : "figure.run")
+                        }
+                        Button { withAnimation { genderFilter = "Girls" } } label: {
+                            Label("Girls League", systemImage: genderFilter == "Girls" ? "checkmark" : "figure.yoga")
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(genderFilter ?? "All Players")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(genderFilter != nil ? Theme.purple : Theme.sub)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(genderFilter != nil ? Theme.purple : Theme.sub)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background((genderFilter != nil ? Theme.purple : Theme.sub).opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10)
+                            .stroke((genderFilter != nil ? Theme.purple : Theme.sub).opacity(0.3), lineWidth: 1))
+                    }
+
                     Spacer()
                 }
                 .padding(.horizontal, 18)
@@ -1320,6 +1345,83 @@ private struct CityBrowserSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Tier Info Sheet
+
+private struct TierInfoSheet: View {
+    let currentTier: Int
+    @Environment(\.dismiss) private var dismiss
+
+    private let tiers: [(tier: Int, name: String, ball: String, who: String, color: Color)] = [
+        (1, "Orange Recreational", "🟠", "Beginner, playing for fun", Color(red: 0.90, green: 0.52, blue: 0.22)),
+        (2, "Orange Competitive",  "🟠", "Beginner, tournament players", Color(red: 0.90, green: 0.52, blue: 0.22)),
+        (3, "Green Recreational",  "🟢", "Intermediate, playing for fun", Color(red: 0.30, green: 0.68, blue: 0.34)),
+        (4, "Green Competitive",   "🟢", "Intermediate, tournament players", Color(red: 0.30, green: 0.68, blue: 0.34)),
+        (5, "Yellow Recreational", "🎾", "Advanced, playing for fun", Color(red: 0.80, green: 0.70, blue: 0.10)),
+        (6, "Yellow Competitive",  "🎾", "Advanced, tournament players", Color(red: 0.80, green: 0.70, blue: 0.10)),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    Text("Challenge Eligibility")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Text("You can challenge players in your tier or the adjacent tier that shares the same ball type.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.sub)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    // Allowed pairs
+                    VStack(spacing: 8) {
+                        ForEach([[1,2],[3,4],[5,6]], id: \.first) { pair in
+                            let active = pair.contains(currentTier)
+                            let t1 = tiers.first(where: { $0.tier == pair[0] })!
+                            let t2 = tiers.first(where: { $0.tier == pair[1] })!
+                            HStack(spacing: 10) {
+                                Text(t1.ball)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("T\(pair[0]) \(t1.name) ↔ T\(pair[1]) \(t2.name)")
+                                        .font(.system(size: 13, weight: active ? .bold : .medium))
+                                        .foregroundStyle(active ? t1.color : Theme.text)
+                                    Text(t1.who)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(Theme.sub)
+                                }
+                                Spacer()
+                                if active {
+                                    Text("YOUR GROUP")
+                                        .font(.system(size: 9, weight: .heavy))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(t1.color)
+                                        .clipShape(Capsule())
+                                }
+                            }
+                            .padding(12)
+                            .background(active ? t1.color.opacity(0.10) : Theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12)
+                                .stroke(active ? t1.color.opacity(0.4) : Theme.gold.opacity(0.25), lineWidth: active ? 1.5 : 1))
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
                 }
             }
         }

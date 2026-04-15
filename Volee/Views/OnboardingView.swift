@@ -654,7 +654,7 @@ private struct GenderCard: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 16) {
-                Image(systemName: label == "Boys" ? "person.fill" : "person.fill.and.arrow.left.and.arrow.right")
+                Image(systemName: label == "Boys" ? "figure.run" : "figure.yoga")
                     .font(.system(size: 26))
                     .foregroundStyle(isSelected ? .white : Theme.purple)
                     .frame(width: 40)
@@ -832,6 +832,25 @@ private struct TierResultStep: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(result.ball.color.opacity(0.3), lineWidth: 1)
                 )
+
+                // Matchup eligibility callout
+                HStack(spacing: 10) {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundStyle(Theme.purple)
+                        .font(.system(size: 16))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Who can you challenge?")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                        Text("You can challenge players in your tier or the adjacent tier with the same ball type (e.g. T1 ↔ T2, T3 ↔ T4, T5 ↔ T6).")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(12)
+                .background(Theme.purple.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
 
                 // Sub-question: beginner / intermediate / advanced within tier
                 VStack(spacing: 12) {

@@ -32,7 +32,17 @@ final class CitySearchCompleter: ObservableObject {
 
     init() {
         searchDelegate.onUpdate = { [weak self] completions in
-            self?.results = completions
+            // Only keep city/town-level results — skip streets and specific addresses
+            let streetWords = ["Dr", "Ave", "St", "Blvd", "Rd", "Ln", "Ct", "Pl",
+                               "NW", "NE", "SW", "SE", "Hwy", "Way", "Pkwy", "Loop"]
+            self?.results = completions.filter { c in
+                let title = c.title
+                // Skip if the title starts with a digit (street address)
+                if let first = title.first, first.isNumber { return false }
+                // Skip if title contains a common street suffix word
+                if streetWords.contains(where: { title.range(of: "\\b\($0)\\b", options: [.regularExpression, .caseInsensitive]) != nil }) { return false }
+                return true
+            }
         }
         completer.delegate = searchDelegate
         completer.resultTypes = .address

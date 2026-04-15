@@ -7,6 +7,7 @@
 
 import SwiftUI
 import MapKit
+import UserNotifications
 
 // MARK: - Balls Helper
 
@@ -46,6 +47,7 @@ struct ChallengeDetailView: View {
     @State private var timeChangeDate = Date().addingTimeInterval(86400)
     @State private var timeChangeNote = ""
     @State private var isSendingTimeChange = false
+    @State private var showTimeChangedToast = false
 
     private let matchRepo = MatchRepository()
     private let challengeRepo = ChallengeRepository()
@@ -444,17 +446,36 @@ struct ChallengeDetailView: View {
                 // Accepted challenge actions
                 if challenge.isAccepted {
                     VStack(spacing: 10) {
-                        Button(action: { showReportSheet = true }) {
-                            HStack {
-                                Image(systemName: "flag.checkered")
-                                Text("Report Result")
+                        if isPastScheduledTime || challenge.scheduled_for == nil {
+                            Button(action: { showReportSheet = true }) {
+                                HStack {
+                                    Image(systemName: "flag.checkered")
+                                    Text("Report Result")
+                                }
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Theme.purple)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
-                            .font(.headline)
-                            .foregroundStyle(.white)
+                        } else {
+                            // Match hasn't happened yet — show countdown instead
+                            HStack(spacing: 8) {
+                                Image(systemName: "clock")
+                                    .foregroundStyle(Theme.sub)
+                                if let scheduled = challenge.scheduled_for {
+                                    Text("Available after \(scheduled, style: .relative)")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(Theme.sub)
+                                }
+                            }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(Theme.purple)
+                            .background(Theme.card)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14)
+                                .stroke(Theme.sub.opacity(0.2), lineWidth: 1))
                         }
 
                         // Suggest new time for accepted matches
@@ -469,6 +490,22 @@ struct ChallengeDetailView: View {
                             .padding(.vertical, 14)
                             .background(Theme.gold.opacity(0.10))
                             .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+
+                        // Match reminder
+                        if let scheduled = challenge.scheduled_for, scheduled > Date() {
+                            Button(action: { scheduleMatchReminder(for: scheduled) }) {
+                                HStack {
+                                    Image(systemName: "bell.badge")
+                                    Text("Set Match Reminder")
+                                }
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.purple)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Theme.purple.opacity(0.08))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                            }
                         }
 
                         if let uid = myUserId, let a = auth {
@@ -594,6 +631,11 @@ struct ChallengeDetailView: View {
             if challenge.isCompleted {
                 matchResult = try? await matchRepo.fetchMatchByChallengeId(challenge.id)
             }
+        }
+        .alert("Match Time Updated", isPresented: $showTimeChangedToast) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text("The match time has been updated. Your opponent will see the new time when they open the challenge.")
         }
         .alert("Report No-Show", isPresented: $showNoShowAlert) {
             Button("Report", role: .destructive) {
@@ -753,10 +795,18 @@ struct ChallengeDetailView: View {
             }
             .padding(.horizontal, 20)
             .background(Theme.bg.ignoresSafeArea())
+            .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { showTimeChangeSheet = false }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                        to: nil, from: nil, for: nil)
+                    }
                 }
             }
         }
@@ -765,15 +815,15 @@ struct ChallengeDetailView: View {
     private func sendTimeChange() async {
         isSendingTimeChange = true
         do {
-            if !isReceived && challenge.isPending {
-                // Sender adjusting their own pending challenge — just move the date
-                // directly; no status change, no counter-offer sent to self.
+            if challenge.isAccepted || (!isReceived && challenge.isPending) {
+                // Accepted match or sender's own pending challenge — just move the date directly.
+                // No counter-offer flow; avoids "counter from self" display bug.
                 try await challengeRepo.rescheduleChallenge(
                     id: challenge.id,
                     newDate: timeChangeDate
                 )
             } else {
-                // Accepted challenge or receiver suggesting a new time — counter-offer
+                // Receiver of pending challenge proposing a different time → counter-offer
                 try await challengeRepo.counterOfferChallenge(
                     id: challenge.id,
                     newDate: timeChangeDate,
@@ -781,6 +831,7 @@ struct ChallengeDetailView: View {
                 )
             }
             showTimeChangeSheet = false
+            showTimeChangedToast = true
             onReported?()
         } catch {
             #if DEBUG
@@ -800,6 +851,28 @@ struct ChallengeDetailView: View {
             print("No-show report error: \(error)")
             #endif
         }
+    }
+
+    private func scheduleMatchReminder(for date: Date) {
+        let reminderDate = date.addingTimeInterval(-3600) // 1 hour before
+        guard reminderDate > Date() else {
+            // Less than 1 hour away — remind now
+            let content = UNMutableNotificationContent()
+            content.title = "Match Today!"
+            content.body = "Your match vs \(opponentName) is coming up soon."
+            content.sound = .default
+            let req = UNNotificationRequest(identifier: "match_reminder_\(challenge.id)", content: content,
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false))
+            UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "Match Reminder"
+        content.body = "Your match vs \(opponentName) starts in 1 hour."
+        content.sound = .default
+        let trigger = UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.year,.month,.day,.hour,.minute], from: reminderDate), repeats: false)
+        let req = UNNotificationRequest(identifier: "match_reminder_\(challenge.id)", content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(req) { _ in }
     }
 
     private func myRankChange(match: Match, userId: UUID) -> (before: Int, after: Int)? {

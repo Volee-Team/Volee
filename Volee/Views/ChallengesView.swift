@@ -424,6 +424,7 @@ struct ChallengesView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .clipShape(UnevenRoundedRectangle(cornerRadii: .init(topLeading: 16, bottomLeading: 0, bottomTrailing: 0, topTrailing: 16)))
 
                         // Hint button — brings sender into the detail view to edit/cancel
                         NavigationLink {
@@ -1004,7 +1005,7 @@ private struct ChallengeRow: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Theme.text)
 
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         if let format = challenge.matchFormatEnum {
                             Text(format.shortName)
                                 .font(.system(size: 11, weight: .semibold))
@@ -1012,6 +1013,15 @@ private struct ChallengeRow: View {
                                 .padding(.vertical, 2)
                                 .foregroundStyle(Theme.purple)
                                 .background(Theme.purple.opacity(0.10))
+                                .clipShape(Capsule())
+                        }
+                        if challenge.is_ranked == false {
+                            Text("Unranked")
+                                .font(.system(size: 11, weight: .semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .foregroundStyle(Theme.gold)
+                                .background(Theme.gold.opacity(0.10))
                                 .clipShape(Capsule())
                         }
                     }

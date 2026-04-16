@@ -167,7 +167,10 @@ struct SendChallengeView: View {
                     }
                     .padding()
                 }
-                .scrollDismissesKeyboard(.interactively)
+                .scrollDismissesKeyboard(.immediately)
+            }
+            .onTapGesture {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             }
             .navigationTitle("Challenge")
             .navigationBarTitleDisplayMode(.inline)
@@ -265,9 +268,14 @@ struct SendChallengeView: View {
 
     private var locationSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Location")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Theme.sub)
+            HStack(spacing: 2) {
+                Text("Location")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.sub)
+                Text("*")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.red)
+            }
 
             InlineLocationSearch(
                 placeholder: "Search for a club or court…",

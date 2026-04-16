@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import MapKit
 import UserNotifications
 
 // MARK: - Balls Helper
@@ -318,6 +319,8 @@ struct ChallengesView: View {
             OpenChallengeRespondSheet(
                 challenge: challenge,
                 posterName: profiles[challenge.from_user] ?? "Player",
+                posterProfile: posterProfiles[challenge.from_user],
+                auth: auth,
                 onAccept: { await acceptOpen(challenge) }
             )
         }
@@ -1448,9 +1451,9 @@ private struct OpenChallengeCard: View {
                 if let onRespond {
                     Button(action: onRespond) {
                         HStack(spacing: 6) {
-                            Image(systemName: "bolt.fill")
+                            Image(systemName: "chevron.right.circle.fill")
                                 .font(.system(size: 13))
-                            Text("I'm In")
+                            Text("Details")
                         }
                         .font(.system(size: 14, weight: .semibold))
                         .frame(maxWidth: .infinity)
@@ -1479,6 +1482,8 @@ private struct OpenChallengeCard: View {
 struct OpenChallengeRespondSheet: View {
     let challenge: Challenge
     let posterName: String
+    let posterProfile: Profile?
+    let auth: AuthViewModel
     let onAccept: () async -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -1489,28 +1494,95 @@ struct OpenChallengeRespondSheet: View {
             ScrollView {
                 VStack(spacing: 20) {
 
-                    // Poster info header
-                    VStack(spacing: 6) {
-                        Image(systemName: "megaphone.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(Theme.gold)
-                        Text(posterName)
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(Theme.text)
-                        Text("is looking for a match")
-                            .font(.system(size: 15))
-                            .foregroundStyle(Theme.sub)
+                    // Poster info header — tappable to view profile
+                    NavigationLink(destination: PlayerProfileView(playerId: challenge.from_user, auth: auth)) {
+                        VStack(spacing: 8) {
+                            AvatarView(
+                                url: posterProfile?.avatar_url,
+                                size: 64,
+                                name: posterName
+                            )
+                            .overlay(Circle().stroke(Theme.gold.opacity(0.5), lineWidth: 2))
+
+                            HStack(spacing: 6) {
+                                Text(posterName)
+                                    .font(.system(size: 22, weight: .bold))
+                                    .foregroundStyle(Theme.text)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                            }
+                            Text("is looking for a match")
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.sub)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
+                    .buttonStyle(.plain)
 
                     // Match format
                     if let format = challenge.matchFormatEnum {
                         DetailRow2(icon: format.icon, label: "Format", value: "\(format.displayName) · \(format.estimatedTime)")
                     }
 
-                    // Location
-                    if let city = challenge.city, !city.isEmpty {
+                    // Location — map if lat/lng available, otherwise plain text
+                    if challenge.hasLocation, let lat = challenge.location_lat, let lng = challenge.location_lng {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if let name = challenge.location_name {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "mappin.circle.fill")
+                                        .foregroundStyle(Theme.purple)
+                                    Text(name)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(Theme.text)
+                                }
+                            } else if let city = challenge.city, !city.isEmpty {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "mappin.circle.fill")
+                                        .foregroundStyle(Theme.purple)
+                                    Text(city)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(Theme.text)
+                                }
+                            }
+
+                            let coord = CLLocationCoordinate2D(latitude: lat, longitude: lng)
+                            Map(position: .constant(.region(MKCoordinateRegion(
+                                center: coord,
+                                latitudinalMeters: 2000,
+                                longitudinalMeters: 2000
+                            )))) {
+                                Marker(challenge.location_name ?? "Location", coordinate: coord)
+                                    .tint(Theme.purple)
+                            }
+                            .frame(height: 180)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .allowsHitTesting(false)
+
+                            Button {
+                                let mapItem = MKMapItem(placemark: MKPlacemark(coordinate: coord))
+                                mapItem.name = challenge.location_name
+                                mapItem.openInMaps(launchOptions: [
+                                    MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
+                                ])
+                            } label: {
+                                HStack {
+                                    Image(systemName: "arrow.triangle.turn.up.right.circle")
+                                    Text("Open in Maps")
+                                }
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.purple)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Theme.purple.opacity(0.10))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+                        .padding(14)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    } else if let city = challenge.city, !city.isEmpty {
                         DetailRow2(icon: "mappin.circle.fill", label: "Location", value: city)
                     } else if let loc = challenge.location_name {
                         DetailRow2(icon: "mappin.circle.fill", label: "Location", value: loc)

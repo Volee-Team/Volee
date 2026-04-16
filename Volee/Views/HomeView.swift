@@ -266,6 +266,8 @@ struct HomeView: View {
                 OpenChallengeRespondSheet(
                     challenge: challenge,
                     posterName: challengeProfiles[challenge.from_user] ?? "Player",
+                    posterProfile: nil,
+                    auth: auth,
                     onAccept: { Task { await acceptOpen(challenge) } }
                 )
             }
@@ -1159,6 +1161,16 @@ struct ScoreConfirmationSheet: View {
                 score: score
             )
             notificationManager.notifyScoreConfirmed(score: score)
+
+            // Push notify the proposer that their score was confirmed
+            if let proposedBy = challenge.proposed_by {
+                try? await supabase.functions
+                    .invoke("send-push", options: .init(body: [
+                        "recipientUserId": proposedBy.uuidString,
+                        "title": "Score Confirmed!",
+                        "body": "Your match score was confirmed: \(score)"
+                    ] as [String: String]))
+            }
 
             // After RPC completes, check if our rating/tier changed and notify
             if let uid = myUserId,

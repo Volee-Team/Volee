@@ -264,7 +264,7 @@ BEGIN
 
     -- p1 = from_user, p2 = to_user. Rank fields store LADDER POSITIONS (1st, 2nd…).
     INSERT INTO matches (
-        challenge_id, p1, p2, winner, score, played_at,
+        challenge_id, p1, p2, winner, reported_by, score, played_at,
         p1_rank_before, p1_rank_after,
         p2_rank_before, p2_rank_after,
         sport
@@ -272,6 +272,7 @@ BEGIN
         p_challenge_id,
         v_challenge.from_user,
         v_challenge.to_user,
+        p_winner_id,
         p_winner_id,
         p_score,
         NOW(),
@@ -406,10 +407,11 @@ CREATE OR REPLACE FUNCTION counter_challenge(
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
 BEGIN
     UPDATE challenges
-    SET status                = 'counter_offered',
-        counter_offer_date    = p_new_date,
-        counter_offer_message = p_message,
-        counter_offer_location = p_location
+    SET status                 = 'counter_offered',
+        counter_offer_date     = p_new_date,
+        counter_offer_message  = p_message,
+        counter_offer_location = p_location,
+        counter_offer_by       = auth.uid()   -- tracks who sent the counter so the UI shows it correctly
     WHERE id = p_challenge_id
       AND (from_user = auth.uid() OR to_user = auth.uid());
 

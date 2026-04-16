@@ -52,6 +52,7 @@ struct ChallengeDetailView: View {
     @State private var isSendingTimeChange = false
     @State private var showTimeChangedToast = false
     @State private var reminderScheduled = false
+    @State private var showReminderSheet = false
 
     private let matchRepo = MatchRepository()
     private let challengeRepo = ChallengeRepository()
@@ -506,21 +507,33 @@ struct ChallengeDetailView: View {
 
                         // Match reminder
                         if let scheduled = challenge.scheduled_for, scheduled > Date() {
-                            Button(action: {
-                                scheduleMatchReminder(for: scheduled)
-                            }) {
+                            Button(action: { showReminderSheet = true }) {
                                 HStack {
                                     Image(systemName: reminderScheduled ? "bell.badge.fill" : "bell.badge")
                                     Text(reminderScheduled ? "Reminder Set!" : "Set Match Reminder")
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(reminderScheduled ? Color.green.opacity(0.5) : Theme.purple.opacity(0.5))
                                 }
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(reminderScheduled ? .green : Theme.purple)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
+                                .padding(.horizontal, 16)
                                 .background(reminderScheduled ? Color.green.opacity(0.08) : Theme.purple.opacity(0.08))
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
-                            .disabled(reminderScheduled)
+                            .sheet(isPresented: $showReminderSheet) {
+                                MatchReminderSheet(
+                                    matchDate: scheduled,
+                                    opponentName: opponentName,
+                                    challengeId: challenge.id,
+                                    onScheduled: {
+                                        withAnimation { reminderScheduled = true }
+                                    }
+                                )
+                            }
                         }
 
                         if let uid = myUserId, let a = auth {
@@ -901,34 +914,6 @@ struct ChallengeDetailView: View {
         }
     }
 
-    private func scheduleMatchReminder(for date: Date) {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            guard granted else { return }
-            let reminderDate = date.addingTimeInterval(-3600) // 1 hour before
-            let content = UNMutableNotificationContent()
-            content.sound = .default
-            let trigger: UNNotificationTrigger
-            if reminderDate <= Date() {
-                // Match is less than 1 hour away — fire in 5 seconds
-                content.title = "Match Today!"
-                content.body = "Your match vs \(self.opponentName) is coming up soon."
-                trigger = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
-            } else {
-                content.title = "Match Reminder"
-                content.body = "Your match vs \(self.opponentName) starts in 1 hour."
-                trigger = UNCalendarNotificationTrigger(
-                    dateMatching: Calendar.current.dateComponents([.year,.month,.day,.hour,.minute], from: reminderDate),
-                    repeats: false
-                )
-            }
-            let req = UNNotificationRequest(identifier: "match_reminder_\(self.challenge.id)", content: content, trigger: trigger)
-            UNUserNotificationCenter.current().add(req) { _ in
-                DispatchQueue.main.async {
-                    withAnimation { self.reminderScheduled = true }
-                }
-            }
-        }
-    }
 
     private func myRankChange(match: Match, userId: UUID) -> (before: Int, after: Int)? {
         if userId == match.p1, let before = match.p1_rank_before, let after = match.p1_rank_after {
@@ -937,6 +922,198 @@ struct ChallengeDetailView: View {
             return (before, after)
         }
         return nil
+    }
+}
+
+// MARK: - Ranking Row
+
+// MARK: - Match Reminder Sheet
+
+struct MatchReminderSheet: View {
+    let matchDate: Date
+    let opponentName: String
+    let challengeId: UUID
+    var onScheduled: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    struct ReminderOption: Identifiable {
+        let id = UUID()
+        let label: String
+        let offset: TimeInterval  // negative = before match
+        var icon: String
+    }
+
+    private let options: [ReminderOption] = [
+        ReminderOption(label: "15 minutes before",  offset: -15 * 60,        icon: "clock"),
+        ReminderOption(label: "30 minutes before",  offset: -30 * 60,        icon: "clock"),
+        ReminderOption(label: "1 hour before",      offset: -60 * 60,        icon: "clock.fill"),
+        ReminderOption(label: "2 hours before",     offset: -2 * 60 * 60,    icon: "clock.fill"),
+        ReminderOption(label: "1 day before",       offset: -24 * 60 * 60,   icon: "calendar"),
+    ]
+
+    @State private var selected: Set<UUID> = []
+    @State private var isScheduling = false
+    @State private var done = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 24) {
+
+                    // Match info header
+                    VStack(spacing: 6) {
+                        Image(systemName: "bell.badge.fill")
+                            .font(.system(size: 36))
+                            .foregroundStyle(Theme.purple)
+                        Text("vs \(opponentName)")
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                        Text(matchDate.formatted(date: .abbreviated, time: .shortened))
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+
+                    // Reminder options
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("REMIND ME")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1.2)
+                            .padding(.horizontal, 4)
+
+                        VStack(spacing: 0) {
+                            ForEach(options) { option in
+                                let fireDate = matchDate.addingTimeInterval(option.offset)
+                                let isFuture = fireDate > Date()
+                                let isSelected = selected.contains(option.id)
+
+                                Button {
+                                    if isFuture {
+                                        if isSelected { selected.remove(option.id) }
+                                        else          { selected.insert(option.id) }
+                                    }
+                                } label: {
+                                    HStack(spacing: 14) {
+                                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 22))
+                                            .foregroundStyle(isSelected ? Theme.purple : Theme.sub.opacity(0.4))
+
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(option.label)
+                                                .font(.system(size: 15, weight: .medium))
+                                                .foregroundStyle(isFuture ? Theme.text : Theme.sub)
+                                            if isFuture {
+                                                Text(fireDate.formatted(date: .abbreviated, time: .shortened))
+                                                    .font(.system(size: 12))
+                                                    .foregroundStyle(Theme.sub)
+                                            } else {
+                                                Text("Already passed")
+                                                    .font(.system(size: 12))
+                                                    .foregroundStyle(Theme.sub)
+                                            }
+                                        }
+
+                                        Spacer()
+                                    }
+                                    .padding(.vertical, 12)
+                                    .padding(.horizontal, 16)
+                                    .background(isSelected ? Theme.purple.opacity(0.07) : Color.clear)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!isFuture)
+
+                                if option.id != options.last?.id {
+                                    Divider().padding(.leading, 52)
+                                }
+                            }
+                        }
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+
+                    // Schedule button
+                    if done {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                            Text("Reminders scheduled!")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.green)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Color.green.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    } else {
+                        Button {
+                            scheduleReminders()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isScheduling {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Image(systemName: "bell.fill")
+                                    Text(selected.isEmpty ? "Select reminders above" : "Schedule \(selected.count) Reminder\(selected.count == 1 ? "" : "s")")
+                                }
+                            }
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(selected.isEmpty ? Theme.purple.opacity(0.35) : Theme.purple)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                        .disabled(selected.isEmpty || isScheduling)
+                    }
+
+                    Spacer(minLength: 20)
+                }
+                .padding(20)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle("Match Reminder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func scheduleReminders() {
+        isScheduling = true
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else {
+                DispatchQueue.main.async { isScheduling = false }
+                return
+            }
+            let selectedOptions = options.filter { selected.contains($0.id) }
+            let group = DispatchGroup()
+            for option in selectedOptions {
+                let fireDate = matchDate.addingTimeInterval(option.offset)
+                guard fireDate > Date() else { continue }
+                let content = UNMutableNotificationContent()
+                content.sound = .default
+                content.title = option.offset >= -30 * 60 ? "Match Starting Soon!" : "Match Reminder"
+                content.body = "Your match vs \(opponentName) — \(option.label)."
+                let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
+                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                let id = "match_reminder_\(challengeId)_\(Int(-option.offset))"
+                let req = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+                group.enter()
+                UNUserNotificationCenter.current().add(req) { _ in group.leave() }
+            }
+            group.notify(queue: .main) {
+                isScheduling = false
+                withAnimation { done = true }
+                onScheduled()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { dismiss() }
+            }
+        }
     }
 }
 

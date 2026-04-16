@@ -75,12 +75,21 @@ struct ChallengesView: View {
     private var userId: UUID? { auth.userId }
 
     private var pendingChallenges: [Challenge] {
-        challenges.filter { ($0.isPending || $0.isCounterOffered) && !$0.isOpenChallenge }
+        challenges.filter { c in
+            guard !c.isOpenChallenge else { return false }
+            if c.isPending { return true }
+            // Counter-offered challenges that have a scheduled_for belong in Upcoming,
+            // not Pending — they were already accepted and just have a time change request.
+            if c.isCounterOffered { return c.scheduled_for == nil }
+            return false
+        }
     }
 
     private var acceptedChallenges: [Challenge] {
         challenges.filter { c in
-            guard c.isAccepted else { return false }
+            // Include accepted challenges AND counter-offered challenges that still have
+            // a scheduled date (i.e. were previously accepted — time change in progress).
+            guard c.isAccepted || (c.isCounterOffered && c.scheduled_for != nil) else { return false }
             // Move to past tab 5 minutes after scheduled time
             if let scheduledFor = c.scheduled_for {
                 return scheduledFor.addingTimeInterval(5 * 60) > Date()
@@ -337,6 +346,8 @@ struct ChallengesView: View {
         if !received.isEmpty {
             challengeSection("Received")
             ForEach(received) { c in
+                let acceptCB: (() -> Void)? = c.isCounterOffered ? { Task { await acceptCounter(c) } } : nil
+                let declineCB: (() -> Void)? = c.isCounterOffered ? { Task { await declineCounter(c) } } : nil
                 NavigationLink {
                     ChallengeDetailView(
                         challenge: c,
@@ -348,14 +359,18 @@ struct ChallengesView: View {
                         onDecline: { Task { await decline(c) } },
                         onCancel: { Task { await cancel(c) } },
                         onReported: { Task { await loadChallenges() } },
-                        onRespond: { respondTarget = c }
+                        onRespond: { respondTarget = c },
+                        onAcceptCounter: acceptCB,
+                        onDeclineCounter: declineCB
                     )
                 } label: {
                     ChallengeRow(
                         challenge: c,
                         opponentName: opponentName(for: c),
                         isReceived: true,
-                        onRespond: { respondTarget = c }
+                        onRespond: { respondTarget = c },
+                        onAcceptCounter: acceptCB,
+                        onDeclineCounter: declineCB
                     )
                 }
                 .buttonStyle(.plain)
@@ -479,23 +494,32 @@ struct ChallengesView: View {
     @ViewBuilder
     private var acceptedTabContent: some View {
         ForEach(acceptedChallenges) { c in
+            let iReceived = c.to_user == userId
+            // Show accept/decline counter buttons to whoever did NOT send the time-change request
+            let iShouldRespondToCounter = c.isCounterOffered && c.counter_offer_by != userId
+            let acceptCB: (() -> Void)? = iShouldRespondToCounter ? { Task { await acceptCounter(c) } } : nil
+            let declineCB: (() -> Void)? = iShouldRespondToCounter ? { Task { await declineCounter(c) } } : nil
             NavigationLink {
                 ChallengeDetailView(
                     challenge: c,
                     opponentName: opponentName(for: c),
-                    isReceived: c.to_user == userId,
+                    isReceived: iReceived,
                     myUserId: userId,
                     auth: auth,
                     onAccept: {},
                     onDecline: {},
                     onCancel: { Task { await cancel(c) } },
-                    onReported: { Task { await loadChallenges() } }
+                    onReported: { Task { await loadChallenges() } },
+                    onAcceptCounter: acceptCB,
+                    onDeclineCounter: declineCB
                 )
             } label: {
                 ChallengeRow(
                     challenge: c,
                     opponentName: opponentName(for: c),
-                    isReceived: c.to_user == userId
+                    isReceived: iReceived,
+                    onAcceptCounter: acceptCB,
+                    onDeclineCounter: declineCB
                 )
             }
             .buttonStyle(.plain)
@@ -908,11 +932,23 @@ struct ChallengesView: View {
         do {
             try await repo.acceptCounterOffer(id: challenge.id, counterDate: date)
             await loadChallenges()
-            // Single notification — banner only
             notificationManager.show(icon: "checkmark.circle.fill",
                                      title: "New Time Confirmed",
                                      message: "Match with \(opponentName) is set.",
                                      color: Theme.purple)
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func declineCounter(_ challenge: Challenge) async {
+        do {
+            try await repo.declineCounterOffer(id: challenge.id)
+            await loadChallenges()
+            notificationManager.show(icon: "xmark.circle.fill",
+                                     title: "Time Change Declined",
+                                     message: "Keeping the original match time.",
+                                     color: Theme.sub)
         } catch {
             loadError = error.localizedDescription
         }
@@ -1185,8 +1221,8 @@ private struct ChallengeRow: View {
                 .buttonStyle(.plain)
             }
 
-            // Counter offer accept/decline for the original challenger
-            if !isReceived && challenge.isCounterOffered {
+            // Counter offer accept/decline — show to whoever received the counter (either player)
+            if challenge.isCounterOffered && (onAcceptCounter != nil || onDeclineCounter != nil) {
                 HStack(spacing: 10) {
                     if let onAcceptCounter {
                         Button(action: onAcceptCounter) {

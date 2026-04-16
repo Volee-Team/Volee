@@ -7,6 +7,8 @@
 
 import SwiftUI
 import UserNotifications
+import Supabase
+
 
 struct HomeView: View {
     @ObservedObject var auth: AuthViewModel

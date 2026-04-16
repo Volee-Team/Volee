@@ -5,6 +5,7 @@
 //
 
 import SwiftUI
+import Supabase
 
 struct ReportMatchView: View {
     let challenge: Challenge

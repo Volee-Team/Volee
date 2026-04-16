@@ -259,6 +259,28 @@ struct ChallengeRepository {
             .execute()
     }
 
+    /// Decline a counter offer — reverts the challenge back to "accepted" and clears the counter fields.
+    func declineCounterOffer(id: UUID) async throws {
+        struct DeclineCounterUpdate: Encodable, Sendable {
+            let status: String
+            let counter_offer_date: String?
+            let counter_offer_message: String?
+            let counter_offer_location: String?
+            let counter_offer_by: String?
+        }
+        try await supabase
+            .from("challenges")
+            .update(DeclineCounterUpdate(
+                status: "accepted",
+                counter_offer_date: nil,
+                counter_offer_message: nil,
+                counter_offer_location: nil,
+                counter_offer_by: nil
+            ))
+            .eq("id", value: id.uuidString)
+            .execute()
+    }
+
     /// Accept a counter offer via SECURITY DEFINER RPC (bypasses RLS so either participant can accept).
     /// Falls back to direct update if the RPC hasn't been deployed yet.
     func acceptCounterOffer(id: UUID, counterDate: Date) async throws {

@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UserNotifications
 
 // MARK: - Balls Helper
 
@@ -879,6 +880,16 @@ struct ChallengesView: View {
         guard let uid = userId else { return }
         do {
             try await repo.cancelChallenge(id: challenge.id, cancelledBy: uid)
+            // Remove all scheduled notifications for this challenge
+            let ids = [
+                "reminder_day_\(challenge.id.uuidString)",
+                "reminder_morning_\(challenge.id.uuidString)",
+                "reminder_hours_\(challenge.id.uuidString)",
+                "match_reminder_\(challenge.id)",
+                "score_reminder_\(challenge.id.uuidString)"
+            ]
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
             await loadChallenges()
             await MainActor.run {
                 withAnimation { toast = ToastData(icon: "xmark.circle.fill", message: "Challenge cancelled.", color: Theme.sub) }
@@ -1042,7 +1053,7 @@ private struct LadderPositionBadge: View {
         HStack(spacing: 5) {
             Image(systemName: "list.number")
                 .font(.system(size: 10, weight: .bold))
-            Text("Ladder:")
+            Text("League:")
                 .font(.system(size: 11, weight: .medium))
             if changed {
                 Image(systemName: improved ? "arrow.up" : "arrow.down")
@@ -1552,7 +1563,7 @@ struct OpenChallengeRespondSheet: View {
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle.fill")
                                 .foregroundStyle(Theme.sub)
-                            Text("This challenge won't affect your ladder ranking.")
+                            Text("This challenge won't affect your league ranking.")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.sub)
                         }
@@ -1709,7 +1720,7 @@ private struct MatchAlertConfigSheet: View {
 
                 if alertsEnabled {
                     Section("DISTANCE") {
-                        ForEach([(0.0, "Any distance"), (5.0, "Within 5 miles"), (10.0, "Within 10 miles"), (25.0, "Within 25 miles")], id: \.0) { (miles, label) in
+                        ForEach([(0.0, "Any distance"), (5.0, "Within 5 miles"), (15.0, "Within 15 miles"), (50.0, "Within 50 miles")], id: \.0) { (miles, label) in
                             Button { alertMiles = miles } label: {
                                 HStack {
                                     Text(label).foregroundStyle(Theme.text)

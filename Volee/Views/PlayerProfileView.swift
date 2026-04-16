@@ -21,6 +21,7 @@ struct PlayerProfileView: View {
     @State private var challengeTarget: NearbyPlayer?
     @State private var showConversation = false
     @State private var showEditProfile = false
+    @State private var hasActiveChallenge = false
 
     @EnvironmentObject private var notificationManager: InAppNotificationManager
 
@@ -154,7 +155,7 @@ struct PlayerProfileView: View {
                                     Image(systemName: "trophy.fill")
                                         .font(.system(size: 14))
                                         .foregroundStyle(Theme.gold)
-                                    Text("#\(pos) in \(cityLabel) \(tierLabel) Ladder")
+                                    Text("#\(pos) in \(cityLabel) \(tierLabel) League")
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundStyle(Theme.text)
                                 }
@@ -302,7 +303,9 @@ struct PlayerProfileView: View {
                         sport: profile.sport,
                         rating: profile.rating,
                         avatar_url: profile.avatar_url,
-                        distance_miles: 0
+                        distance_miles: 0,
+                        tier: profile.tier,
+                        gender: profile.gender
                     )
                 } label: {
                     HStack(spacing: 6) {
@@ -318,28 +321,30 @@ struct PlayerProfileView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
 
-                NavigationLink {
-                    if let uid = auth.userId {
-                        ConversationView(
-                            myUserId: uid,
-                            partnerId: playerId,
-                            partnerName: profile?.display_name ?? "Player",
-                            partnerAvatarUrl: profile?.avatar_url,
-                            auth: auth
-                        )
+                if canMessage {
+                    NavigationLink {
+                        if let uid = auth.userId {
+                            ConversationView(
+                                myUserId: uid,
+                                partnerId: playerId,
+                                partnerName: profile?.display_name ?? "Player",
+                                partnerAvatarUrl: profile?.avatar_url,
+                                auth: auth
+                            )
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "bubble.left.fill")
+                                .font(.system(size: 13))
+                            Text("Message")
+                        }
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .foregroundStyle(Theme.purple)
+                        .background(Theme.purple.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "bubble.left.fill")
-                            .font(.system(size: 13))
-                        Text("Message")
-                    }
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(Theme.purple)
-                    .background(Theme.purple.opacity(0.10))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
             }
 
@@ -441,6 +446,11 @@ struct PlayerProfileView: View {
         }
     }
 
+    /// Messaging allowed only for accepted friends or active match opponents
+    private var canMessage: Bool {
+        friendship?.status == "accepted" || hasActiveChallenge
+    }
+
     // MARK: - Helpers
 
     private var wins: Int {
@@ -520,11 +530,21 @@ struct PlayerProfileView: View {
         }
         loading = false
 
-        // Load friendship status
+        // Load friendship status & check for active challenges
         if !isMe, let uid = auth.userId {
             friendshipLoading = true
             friendship = try? await friendshipRepo.fetchFriendship(userId: uid, otherId: playerId)
             friendshipLoading = false
+
+            // Check if there's a scheduled/accepted challenge between these two players
+            let challengeRepo = ChallengeRepository()
+            if let myChallenges = try? await challengeRepo.fetchMyChallenges(userId: uid) {
+                hasActiveChallenge = myChallenges.contains { c in
+                    let isMatch = (c.from_user == playerId || c.to_user == playerId)
+                    let isActive = (c.status == "accepted" || c.status == "pending")
+                    return isMatch && isActive
+                }
+            }
         }
     }
 

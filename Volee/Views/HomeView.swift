@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UserNotifications
 
 struct HomeView: View {
     @ObservedObject var auth: AuthViewModel
@@ -528,7 +529,7 @@ struct HomeView: View {
                     if let pos = ladderPosition {
                         Text("·")
                             .foregroundStyle(Theme.sub.opacity(0.5))
-                        Text("Ladder #\(pos)")
+                        Text("League #\(pos)")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.sub)
                     }
@@ -541,7 +542,7 @@ struct HomeView: View {
                 .frame(height: 1)
 
             // Season label
-            Text("Season \(currentSeasonNumber) Ranked Record")
+            Text("Season \(currentSeasonNumber) League Position")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.sub)
                 .textCase(.uppercase)
@@ -667,6 +668,16 @@ struct HomeView: View {
         guard let uid = auth.userId else { return }
         do {
             try await challengeRepo.cancelChallenge(id: challenge.id, cancelledBy: uid)
+            // Remove all scheduled notifications for this challenge
+            let ids = [
+                "reminder_day_\(challenge.id.uuidString)",
+                "reminder_morning_\(challenge.id.uuidString)",
+                "reminder_hours_\(challenge.id.uuidString)",
+                "match_reminder_\(challenge.id)",
+                "score_reminder_\(challenge.id.uuidString)"
+            ]
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
             await loadData()
         } catch { loadError = error.localizedDescription }
     }
@@ -674,6 +685,16 @@ struct HomeView: View {
     /// Dismiss a cancellation notice — mark as declined so it leaves the action items.
     /// Uses update (not delete) to avoid RLS issues on rows the user doesn't own.
     private func dismissCancelled(_ challenge: Challenge) async {
+        // Clear any leftover notifications for this cancelled challenge
+        let ids = [
+            "reminder_day_\(challenge.id.uuidString)",
+            "reminder_morning_\(challenge.id.uuidString)",
+            "reminder_hours_\(challenge.id.uuidString)",
+            "match_reminder_\(challenge.id)",
+            "score_reminder_\(challenge.id.uuidString)"
+        ]
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
         do {
             try await challengeRepo.declineChallenge(id: challenge.id)
             await loadData()

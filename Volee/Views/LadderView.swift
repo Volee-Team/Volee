@@ -297,7 +297,7 @@ struct LadderView: View {
                 }
             }
             .background(Theme.bg)
-            .navigationTitle("Ladder")
+            .navigationTitle("League")
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
             }
@@ -509,7 +509,7 @@ struct LadderView: View {
                 Text("No city set")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("Add your city in your profile\nto see your local ladder.")
+                Text("Add your city in your profile\nto see your local league.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.sub)
                     .multilineTextAlignment(.center)
@@ -587,7 +587,9 @@ struct LadderView: View {
             sport: profile.sport,
             rating: profile.rating,
             avatar_url: profile.avatar_url,
-            distance_miles: 0
+            distance_miles: 0,
+            tier: profile.tier,
+            gender: profile.gender
         )
     }
 

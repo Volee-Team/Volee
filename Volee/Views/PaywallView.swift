@@ -15,7 +15,7 @@ struct PaywallView: View {
 
     private let perks: [(icon: String, text: String)] = [
         ("bolt.fill",                  "Challenge players in your city"),
-        ("list.number",                "Climb the ladder in your city"),
+        ("list.number",                "Climb the league in your city"),
         ("megaphone.fill",             "Post & accept open challenges"),
         ("chart.line.uptrend.xyaxis", "Track your wins and ranking"),
         ("bubble.left.fill",           "Message opponents directly"),

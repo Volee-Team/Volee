@@ -456,6 +456,92 @@ GRANT EXECUTE ON FUNCTION accept_counter_challenge(UUID) TO authenticated;
 
 ---
 
+## 13. Update `nearby_players` RPC to return tier and gender
+
+The app now filters nearby players by tier safety group (T1-T2, T3-T4, T5-T6).
+Update the `nearby_players` function to include `tier` and `gender` in its return type:
+
+```sql
+CREATE OR REPLACE FUNCTION nearby_players(user_lat double precision, user_lng double precision, radius_miles double precision DEFAULT 25)
+RETURNS TABLE(
+    id uuid,
+    display_name text,
+    sport text,
+    rating int,
+    avatar_url text,
+    distance_miles double precision,
+    tier int,
+    gender text
+) LANGUAGE sql STABLE SECURITY DEFINER AS $$
+    SELECT
+        p.id,
+        p.display_name,
+        p.sport,
+        p.rating,
+        p.avatar_url,
+        (
+            3959 * acos(
+                cos(radians(user_lat)) * cos(radians(l.lat))
+                * cos(radians(l.lng) - radians(user_lng))
+                + sin(radians(user_lat)) * sin(radians(l.lat))
+            )
+        ) AS distance_miles,
+        p.tier,
+        p.gender
+    FROM profiles p
+    JOIN user_locations l ON l.user_id = p.id
+    WHERE p.id != auth.uid()
+    AND (
+        3959 * acos(
+            cos(radians(user_lat)) * cos(radians(l.lat))
+            * cos(radians(l.lng) - radians(user_lng))
+            + sin(radians(user_lat)) * sin(radians(l.lat))
+        )
+    ) <= radius_miles
+    ORDER BY distance_miles
+    LIMIT 50;
+$$;
+```
+
+Also update `nearest_player` similarly:
+
+```sql
+CREATE OR REPLACE FUNCTION nearest_player(user_lat double precision, user_lng double precision)
+RETURNS TABLE(
+    id uuid,
+    display_name text,
+    sport text,
+    rating int,
+    avatar_url text,
+    distance_miles double precision,
+    tier int,
+    gender text
+) LANGUAGE sql STABLE SECURITY DEFINER AS $$
+    SELECT
+        p.id,
+        p.display_name,
+        p.sport,
+        p.rating,
+        p.avatar_url,
+        (
+            3959 * acos(
+                cos(radians(user_lat)) * cos(radians(l.lat))
+                * cos(radians(l.lng) - radians(user_lng))
+                + sin(radians(user_lat)) * sin(radians(l.lat))
+            )
+        ) AS distance_miles,
+        p.tier,
+        p.gender
+    FROM profiles p
+    JOIN user_locations l ON l.user_id = p.id
+    WHERE p.id != auth.uid()
+    ORDER BY distance_miles
+    LIMIT 1;
+$$;
+```
+
+---
+
 ## ⚠️ Note on open_challenges table
 
 The app no longer uses a separate `open_challenges` table.

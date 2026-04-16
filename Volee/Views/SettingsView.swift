@@ -152,7 +152,7 @@ struct SettingsView: View {
                     }
 
                     HStack(spacing: 10) {
-                        ForEach([5.0, 10.0, 20.0], id: \.self) { miles in
+                        ForEach([5.0, 15.0, 50.0], id: \.self) { miles in
                             Button {
                                 withAnimation(.spring(duration: 0.2)) { notifyRangeMiles = miles }
                             } label: {
@@ -297,7 +297,7 @@ struct SettingsView: View {
                     }
                     .disabled(feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting)
 
-                    Text("Focus areas: match flow, challenge acceptance, ladder display, onboarding, any crashes or bugs.")
+                    Text("Focus areas: match flow, challenge acceptance, league display, onboarding, any crashes or bugs.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.75))
                         .multilineTextAlignment(.center)

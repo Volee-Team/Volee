@@ -29,7 +29,7 @@ struct VoleeApp: App {
                         notificationManager.show(
                             icon: "arrow.counterclockwise.circle.fill",
                             title: "New Season Started!",
-                            message: "Season \(seasonManager.currentSeasonNumber) is live — all ratings have been reset. Climb the ladder!",
+                            message: "Season \(seasonManager.currentSeasonNumber) is live — all ratings have been reset. Climb the league!",
                             color: Theme.gold
                         )
                         seasonManager.didJustReset = false

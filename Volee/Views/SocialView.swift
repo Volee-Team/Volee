@@ -178,7 +178,13 @@ struct SocialView: View {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled else { return }
                 do {
-                    searchResults = try await profileRepo.searchPlayers(query: newValue)
+                    let all = try await profileRepo.searchPlayers(query: newValue)
+                    let myTier = myProfile?.tier ?? 0
+                    let myGroup = Self.tierGroup(for: myTier)
+                    searchResults = all.filter { p in
+                        guard let pTier = p.tier else { return true }
+                        return Self.tierGroup(for: pTier) == myGroup
+                    }
                 } catch {
                     if !Task.isCancelled {
                         #if DEBUG
@@ -464,6 +470,16 @@ struct SocialView: View {
         }
     }
 
+    /// Tier safety groups: T1-T2 (orange), T3-T4 (green), T5-T6 (yellow)
+    private static func tierGroup(for tier: Int) -> Int {
+        switch tier {
+        case 1, 2: return 1
+        case 3, 4: return 2
+        case 5, 6: return 3
+        default:   return 0
+        }
+    }
+
     private func loadNearby() async {
         guard let loc = locationManager.location else { return }
         let lat = loc.coordinate.latitude
@@ -471,8 +487,15 @@ struct SocialView: View {
         do {
             try await locationRepo.upsertLocation(lat: lat, lng: lng)
             let players = try await nearbyRepo.fetchNearby(lat: lat, lng: lng)
-            nearbyPlayers = players
-            if players.isEmpty {
+            // Filter to same tier safety group (T1-T2, T3-T4, T5-T6)
+            let myTier = myProfile?.tier ?? 0
+            let myGroup = Self.tierGroup(for: myTier)
+            let filtered = players.filter { player in
+                guard let pTier = player.tier else { return true }
+                return Self.tierGroup(for: pTier) == myGroup
+            }
+            nearbyPlayers = filtered
+            if filtered.isEmpty {
                 nearestPlayer = try await nearbyRepo.fetchNearest(lat: lat, lng: lng)
             } else {
                 nearestPlayer = nil

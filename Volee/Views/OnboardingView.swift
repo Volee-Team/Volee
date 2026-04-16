@@ -24,9 +24,9 @@ enum BallType: String, CaseIterable {
 
     var subtitle: String {
         switch self {
-        case .orange: return "Beginner – Intermediate"
-        case .green:  return "Intermediate – Advanced"
-        case .yellow: return "Advanced – Elite"
+        case .orange: return "Up to age 10"
+        case .green:  return "Ages 10–12"
+        case .yellow: return "Ages 12 and up"
         }
     }
 
@@ -46,13 +46,13 @@ enum BallType: String, CaseIterable {
         }
     }
 
-    /// Ladder name
-    var ladder: String { "\(rawValue) Ladder" }
+    /// League name
+    var league: String { "\(rawValue) League" }
 }
 
 enum PlayIntent: String, CaseIterable {
     case recreational = "Recreational"
-    case competitive  = "Competitive / Tournament"
+    case competitive  = "Competitive"
 
     var icon: String {
         switch self {
@@ -63,8 +63,8 @@ enum PlayIntent: String, CaseIterable {
 
     var detail: String {
         switch self {
-        case .recreational: return "I play for fun, fitness, and meeting new people."
-        case .competitive:  return "I compete to improve my ranking and play tournaments."
+        case .recreational: return "I play for fun, exercise, and enjoy meeting new players."
+        case .competitive:  return "I compete to improve my level and prepare for tournament play."
         }
     }
 }
@@ -218,7 +218,7 @@ struct OnboardingView: View {
             case 3: YearsStep(years: $yearsPlaying, onNext: { step = 4 }, onBack: { step = 2 })
             case 4: TournamentStep(selection: $tournaments, onNext: { step = 5 }, onBack: { step = 3 })
             case 5: GenderStep(selection: $genderLeague, onNext: { step = 6 }, onBack: { step = 4 })
-            case 6: TierResultStep(result: result) { finalVRating in
+            case 6: TierResultStep(result: result, yearsPlaying: yearsPlaying) { finalVRating in
                 onComplete(result.tier, finalVRating, "", genderLeague)
             }
                 .overlay(alignment: .topLeading) {
@@ -682,9 +682,13 @@ private struct GenderCard: View {
 
 private struct TierResultStep: View {
     let result: TierResult
+    let yearsPlaying: Int
     var onContinue: (Int) -> Void
 
     @State private var selectedLevel: SkillLevel = .intermediate
+
+    /// Orange Recreational (T1) skips the skill picker and auto-places by years of experience
+    private var isOrangeRec: Bool { result.tier == 1 }
 
     enum SkillLevel: String, CaseIterable {
         case beginner = "Beginner"
@@ -736,6 +740,11 @@ private struct TierResultStep: View {
 
     private var finalRating: Int {
         let base = Double((result.tier - 1) * 100 + 100)
+        if isOrangeRec {
+            // Auto-place by years: 0-1 → low, 2-3 → mid, 4+ → high
+            let fraction: Double = yearsPlaying <= 1 ? 0.15 : yearsPlaying <= 3 ? 0.50 : 0.85
+            return Int(base + 99.0 * fraction)
+        }
         return Int(base + 99.0 * selectedLevel.ratingFraction)
     }
 
@@ -847,7 +856,8 @@ private struct TierResultStep: View {
                 .background(Theme.purple.opacity(0.08))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
 
-                // Sub-question: beginner / intermediate / advanced within tier
+                // Sub-question: beginner / intermediate / advanced within tier (skip for orange rec)
+                if !isOrangeRec {
                 VStack(spacing: 12) {
                     Text("Within all \(result.tierName) players, where do you fall?")
                         .font(.system(size: 15, weight: .semibold))
@@ -891,7 +901,7 @@ private struct TierResultStep: View {
                         }
                     }
 
-                    Text("This sets your initial position on the ladder. It adjusts as you play.")
+                    Text("This sets your initial position on the league. It adjusts as you play.")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.sub)
                         .multilineTextAlignment(.center)
@@ -899,6 +909,7 @@ private struct TierResultStep: View {
                 .padding(16)
                 .background(Theme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                } // end if !isOrangeRec
 
                 // CTA
                 NextButton(label: "Looks good · Set up my profile") {
@@ -948,12 +959,12 @@ private struct LadderOrientationStep: View {
                         .font(.system(size: 44))
                         .foregroundStyle(Theme.gold)
 
-                    Text("Your Ladder")
+                    Text("Your League")
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Theme.text)
                         .multilineTextAlignment(.center)
 
-                    Text("Volee has 6 competitive ladders. Here's where you fit in.")
+                    Text("Volee has 6 competitive leagues. Here's where you fit in.")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.text.opacity(0.80))
                         .multilineTextAlignment(.center)
@@ -1005,7 +1016,7 @@ private struct LadderOrientationStep: View {
                     OrientationCard(
                         icon: "chart.line.uptrend.xyaxis",
                         title: "Your Ranking",
-                        detail: "Your ranking moves up when you win and down when you lose. Challenge players in your city to climb the ladder."
+                        detail: "Your ranking moves up when you win and down when you lose. Challenge players in your city to climb the league."
                     )
                     OrientationCard(
                         icon: "mappin.circle.fill",
@@ -1015,7 +1026,7 @@ private struct LadderOrientationStep: View {
                     OrientationCard(
                         icon: "calendar.badge.clock",
                         title: "Seasons",
-                        detail: "Ladders run in 4-month seasons. Rankings reset at the end. Your next starting point is based on where you finished."
+                        detail: "Leagues run in 4-month seasons. Rankings reset at the end. Your next starting point is based on where you finished."
                     )
                 }
                 .padding(.horizontal)

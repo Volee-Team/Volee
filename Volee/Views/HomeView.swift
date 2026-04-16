@@ -529,7 +529,7 @@ struct HomeView: View {
                     if let pos = ladderPosition {
                         Text("·")
                             .foregroundStyle(Theme.sub.opacity(0.5))
-                        Text("League #\(pos)")
+                        Text("Ladder #\(pos)")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.sub)
                     }
@@ -542,7 +542,7 @@ struct HomeView: View {
                 .frame(height: 1)
 
             // Season label
-            Text("Season \(currentSeasonNumber) League Position")
+            Text("Season \(currentSeasonNumber) Ladder Position")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.sub)
                 .textCase(.uppercase)

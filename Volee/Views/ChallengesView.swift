@@ -1053,7 +1053,7 @@ private struct LadderPositionBadge: View {
         HStack(spacing: 5) {
             Image(systemName: "list.number")
                 .font(.system(size: 10, weight: .bold))
-            Text("League:")
+            Text("Ladder:")
                 .font(.system(size: 11, weight: .medium))
             if changed {
                 Image(systemName: improved ? "arrow.up" : "arrow.down")
@@ -1563,7 +1563,7 @@ struct OpenChallengeRespondSheet: View {
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle.fill")
                                 .foregroundStyle(Theme.sub)
-                            Text("This challenge won't affect your league ranking.")
+                            Text("This challenge won't affect your ladder ranking.")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.sub)
                         }

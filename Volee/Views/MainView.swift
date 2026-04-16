@@ -36,7 +36,7 @@ struct MainView: View {
                 .tag(0)
 
             LadderView(auth: auth)
-                .tabItem { Label("League", systemImage: "list.number") }
+                .tabItem { Label("Ladder", systemImage: "list.number") }
                 .tag(1)
 
             ChallengesView(auth: auth)

@@ -155,7 +155,7 @@ struct PlayerProfileView: View {
                                     Image(systemName: "trophy.fill")
                                         .font(.system(size: 14))
                                         .foregroundStyle(Theme.gold)
-                                    Text("#\(pos) in \(cityLabel) \(tierLabel) League")
+                                    Text("#\(pos) in \(cityLabel) \(tierLabel) Ladder")
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundStyle(Theme.text)
                                 }

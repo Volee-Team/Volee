@@ -297,7 +297,7 @@ struct SettingsView: View {
                     }
                     .disabled(feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting)
 
-                    Text("Focus areas: match flow, challenge acceptance, league display, onboarding, any crashes or bugs.")
+                    Text("Focus areas: match flow, challenge acceptance, ladder display, onboarding, any crashes or bugs.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.75))
                         .multilineTextAlignment(.center)

@@ -124,7 +124,7 @@ private struct TutorialWelcomePage: View {
     var body: some View {
         TutorialPageShell(
             title: "Welcome to Volee",
-            subtitle: "Your tennis challenge app. Find players near you, challenge them to a match, and climb the city league."
+            subtitle: "Your tennis challenge app. Find players near you, challenge them to a match, and climb the city ladder."
         ) {
             ZStack {
                 // App icon-style card
@@ -162,7 +162,7 @@ private struct TutorialChallengePage: View {
     var body: some View {
         TutorialPageShell(
             title: "Send a Challenge",
-            subtitle: "Browse the League, tap any player, and hit Challenge. Pick a format, set a time, and send — they'll be notified instantly."
+            subtitle: "Browse the Ladder, tap any player, and hit Challenge. Pick a format, set a time, and send — they'll be notified instantly."
         ) {
             // Mini ladder + challenge card mock
             VStack(spacing: 8) {
@@ -239,8 +239,8 @@ private struct TutorialOpenChallengePage: View {
 private struct TutorialLadderPage: View {
     var body: some View {
         TutorialPageShell(
-            title: "The City League",
-            subtitle: "The League shows players at your skill level in your city. Win matches to climb. Tap 'Browse cities' to see other leagues."
+            title: "The City Ladder",
+            subtitle: "The Ladder shows players at your skill level in your city. Win matches to climb. Tap 'Browse cities' to see other ladders."
         ) {
             VStack(spacing: 0) {
                 // City header
@@ -376,7 +376,7 @@ private struct TutorialRatingPage: View {
     var body: some View {
         TutorialPageShell(
             title: "Ranking & Seasons",
-            subtitle: "Win matches to climb the league. Tiers group players by skill — beat players above you to rise faster. Seasons run 4 months, then the league soft-resets."
+            subtitle: "Win matches to climb the ladder. Tiers group players by skill — beat players above you to rise faster. Seasons run 4 months, then the ladder soft-resets."
         ) {
             VStack(spacing: 12) {
                 // Rank / tier / record card

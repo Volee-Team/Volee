@@ -30,6 +30,7 @@ enum BallType: String, CaseIterable {
         }
     }
 
+
     var ageRecommendation: String {
         switch self {
         case .orange: return "Recommended up to age 10"
@@ -46,8 +47,8 @@ enum BallType: String, CaseIterable {
         }
     }
 
-    /// League name
-    var league: String { "\(rawValue) League" }
+    /// Ladder name
+    var ladder: String { "\(rawValue) Ladder" }
 }
 
 enum PlayIntent: String, CaseIterable {
@@ -63,7 +64,7 @@ enum PlayIntent: String, CaseIterable {
 
     var detail: String {
         switch self {
-        case .recreational: return "I play for fun, exercise, and enjoy meeting new players."
+        case .recreational: return "I play to have fun, exercise, and meet new players."
         case .competitive:  return "I compete to improve my level and prepare for tournament play."
         }
     }
@@ -616,7 +617,7 @@ private struct GenderStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 5, total: 5, title: "Which league do you play in?", onBack: onBack)
+            OnboardingHeader(step: 5, total: 5, title: "Which ladder do you play in?", onBack: onBack)
 
             Spacer()
 
@@ -901,7 +902,7 @@ private struct TierResultStep: View {
                         }
                     }
 
-                    Text("This sets your initial position on the league. It adjusts as you play.")
+                    Text("This sets your initial position on the ladder. It adjusts as you play.")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.sub)
                         .multilineTextAlignment(.center)
@@ -959,12 +960,12 @@ private struct LadderOrientationStep: View {
                         .font(.system(size: 44))
                         .foregroundStyle(Theme.gold)
 
-                    Text("Your League")
+                    Text("Your Ladder")
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Theme.text)
                         .multilineTextAlignment(.center)
 
-                    Text("Volee has 6 competitive leagues. Here's where you fit in.")
+                    Text("Volee has 6 competitive ladders. Here's where you fit in.")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.text.opacity(0.80))
                         .multilineTextAlignment(.center)
@@ -1016,7 +1017,7 @@ private struct LadderOrientationStep: View {
                     OrientationCard(
                         icon: "chart.line.uptrend.xyaxis",
                         title: "Your Ranking",
-                        detail: "Your ranking moves up when you win and down when you lose. Challenge players in your city to climb the league."
+                        detail: "Your ranking moves up when you win and down when you lose. Challenge players in your city to climb the ladder."
                     )
                     OrientationCard(
                         icon: "mappin.circle.fill",
@@ -1026,7 +1027,7 @@ private struct LadderOrientationStep: View {
                     OrientationCard(
                         icon: "calendar.badge.clock",
                         title: "Seasons",
-                        detail: "Leagues run in 4-month seasons. Rankings reset at the end. Your next starting point is based on where you finished."
+                        detail: "Ladders run in 4-month seasons. Rankings reset at the end. Your next starting point is based on where you finished."
                     )
                 }
                 .padding(.horizontal)

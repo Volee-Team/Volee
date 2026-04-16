@@ -477,7 +477,7 @@ struct FormatInfoPopover: View {
                 ("equal.circle", "Tiebreak at 6-6"),
                 ("trophy", "First to win 2 sets wins the match"),
                 ("chart.line.uptrend.xyaxis", "Fully competitive — ranking points at full weight"),
-                ("sparkle", "Winner climbs the league. Loser earns activity points."),
+                ("sparkle", "Winner climbs the ladder. Loser earns activity points."),
                 ("clock", "About 90 minutes")
             ]
         case .proSet:
@@ -503,7 +503,7 @@ struct FormatInfoPopover: View {
                 ("figure.tennis", "No format or score tracking required"),
                 ("hand.wave", "Rally, drill, hit sets, or play casually"),
                 ("sparkle", "Still earns activity points toward your ranking floor"),
-                ("chart.line.uptrend.xyaxis", "Your league position stays the same"),
+                ("chart.line.uptrend.xyaxis", "Your ladder position stays the same"),
                 ("leaf", "Zero pressure. Great for working on your game."),
                 ("clock", "Any length")
             ]
@@ -542,7 +542,7 @@ struct FormatInfoPopover: View {
                     Image(systemName: "sparkle")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.purple)
-                    Text("Earns activity points. Your league position won't change.")
+                    Text("Earns activity points. Your ladder position won't change.")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.sub)
                 }

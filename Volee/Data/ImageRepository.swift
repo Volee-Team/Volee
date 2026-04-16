@@ -12,11 +12,15 @@ import Supabase
 struct ImageRepository {
 
     func uploadAvatar(userId: UUID, imageData: Data) async throws -> String {
-        // Normalize to JPEG — PhotosPicker may return HEIC, PNG, etc.
+        // Normalize to JPEG, resize to max 400x400, compress to 0.5
         let jpegData: Data
-        if let uiImage = UIImage(data: imageData),
-           let compressed = uiImage.jpegData(compressionQuality: 0.85) {
-            jpegData = compressed
+        if let uiImage = UIImage(data: imageData) {
+            let maxSize: CGFloat = 400
+            let scale = min(maxSize / uiImage.size.width, maxSize / uiImage.size.height, 1.0)
+            let newSize = CGSize(width: uiImage.size.width * scale, height: uiImage.size.height * scale)
+            let renderer = UIGraphicsImageRenderer(size: newSize)
+            let resized = renderer.image { _ in uiImage.draw(in: CGRect(origin: .zero, size: newSize)) }
+            jpegData = resized.jpegData(compressionQuality: 0.5) ?? imageData
         } else {
             jpegData = imageData
         }

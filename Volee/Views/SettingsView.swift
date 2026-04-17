@@ -152,7 +152,7 @@ struct SettingsView: View {
                     }
 
                     HStack(spacing: 10) {
-                        ForEach([5.0, 10.0, 20.0], id: \.self) { miles in
+                        ForEach([5.0, 15.0, 50.0], id: \.self) { miles in
                             Button {
                                 withAnimation(.spring(duration: 0.2)) { notifyRangeMiles = miles }
                             } label: {

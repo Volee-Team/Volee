@@ -17,7 +17,8 @@ struct ProfileSetupView: View {
     let gender: String
     var onSaved: () -> Void
 
-    @State private var displayName = ""
+    @State private var firstName = ""
+    @State private var lastName = ""
     @State private var bio = ""
     @State private var city = ""
     @State private var utrString = ""
@@ -38,7 +39,8 @@ struct ProfileSetupView: View {
     private let imageRepo = ImageRepository()
 
     private var canSave: Bool {
-        !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !firstName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !saving && !uploadingAvatar
     }
 
@@ -114,10 +116,11 @@ struct ProfileSetupView: View {
 
                 // MARK: Fields
                 VStack(spacing: 16) {
-                    SetupField(label: "YOUR NAME", placeholder: "Display name", text: $displayName)
+                    SetupField(label: "FIRST NAME", placeholder: "First name", text: $firstName)
+                    SetupField(label: "LAST NAME", placeholder: "Last name", text: $lastName)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        CityPickerButton(label: "HOME AREA", city: $city)
+                        CityPickerButton(label: "CITY / AREA", city: $city)
                         Text("Your permanent location for ranked matches. Matches in other cities are unranked.")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.sub.opacity(0.8))
@@ -272,9 +275,10 @@ struct ProfileSetupView: View {
                 let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
                 return t.isEmpty ? nil : t
             }
+            let displayName = "\(firstName.trimmingCharacters(in: .whitespacesAndNewlines)) \(lastName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1))."
             try await repo.upsertMyProfile(
                 userId: uid,
-                displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+                displayName: displayName,
                 sport: "tennis",
                 bio: trim(bio),
                 avatarUrl: avatarUrl,

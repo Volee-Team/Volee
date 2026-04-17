@@ -122,10 +122,10 @@ serve(async (req) => {
     return new Response("Method not allowed", { status: 405 });
   }
 
-  const KEY_ID      = Deno.env.get("APNS_KEY_ID")      ?? "";
-  const TEAM_ID     = Deno.env.get("APNS_TEAM_ID")     ?? "";
-  const BUNDLE_ID   = Deno.env.get("APNS_BUNDLE_ID")   ?? "";
-  const PRIVATE_KEY = Deno.env.get("APNS_PRIVATE_KEY") ?? "";
+  const KEY_ID      = Deno.env.get("APPLE_KEY_ID")   ?? "";
+  const TEAM_ID     = Deno.env.get("APPLE_TEAM_ID")  ?? "";
+  const BUNDLE_ID   = Deno.env.get("APPLE_BUNDLE_ID") ?? "";
+  const PRIVATE_KEY = Deno.env.get("APPLE_P8_KEY")   ?? "";
 
   if (!KEY_ID || !TEAM_ID || !BUNDLE_ID || !PRIVATE_KEY) {
     return new Response("Missing APNs environment variables", { status: 500 });

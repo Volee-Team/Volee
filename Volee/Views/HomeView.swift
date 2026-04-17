@@ -6,6 +6,9 @@
 //
 
 import SwiftUI
+import UserNotifications
+import Supabase
+
 
 struct HomeView: View {
     @ObservedObject var auth: AuthViewModel
@@ -265,6 +268,8 @@ struct HomeView: View {
                 OpenChallengeRespondSheet(
                     challenge: challenge,
                     posterName: challengeProfiles[challenge.from_user] ?? "Player",
+                    posterProfile: nil,
+                    auth: auth,
                     onAccept: { Task { await acceptOpen(challenge) } }
                 )
             }
@@ -541,7 +546,7 @@ struct HomeView: View {
                 .frame(height: 1)
 
             // Season label
-            Text("Season \(currentSeasonNumber) Ranked Record")
+            Text("Season \(currentSeasonNumber) Ladder Position")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.sub)
                 .textCase(.uppercase)
@@ -667,6 +672,16 @@ struct HomeView: View {
         guard let uid = auth.userId else { return }
         do {
             try await challengeRepo.cancelChallenge(id: challenge.id, cancelledBy: uid)
+            // Remove all scheduled notifications for this challenge
+            let ids = [
+                "reminder_day_\(challenge.id.uuidString)",
+                "reminder_morning_\(challenge.id.uuidString)",
+                "reminder_hours_\(challenge.id.uuidString)",
+                "match_reminder_\(challenge.id)",
+                "score_reminder_\(challenge.id.uuidString)"
+            ]
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
             await loadData()
         } catch { loadError = error.localizedDescription }
     }
@@ -674,6 +689,16 @@ struct HomeView: View {
     /// Dismiss a cancellation notice — mark as declined so it leaves the action items.
     /// Uses update (not delete) to avoid RLS issues on rows the user doesn't own.
     private func dismissCancelled(_ challenge: Challenge) async {
+        // Clear any leftover notifications for this cancelled challenge
+        let ids = [
+            "reminder_day_\(challenge.id.uuidString)",
+            "reminder_morning_\(challenge.id.uuidString)",
+            "reminder_hours_\(challenge.id.uuidString)",
+            "match_reminder_\(challenge.id)",
+            "score_reminder_\(challenge.id.uuidString)"
+        ]
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
         do {
             try await challengeRepo.declineChallenge(id: challenge.id)
             await loadData()
@@ -1138,6 +1163,16 @@ struct ScoreConfirmationSheet: View {
                 score: score
             )
             notificationManager.notifyScoreConfirmed(score: score)
+
+            // Push notify the proposer that their score was confirmed
+            if let proposedBy = challenge.proposed_by {
+                try? await supabase.functions
+                    .invoke("send-push", options: .init(body: [
+                        "recipientUserId": proposedBy.uuidString,
+                        "title": "Score Confirmed!",
+                        "body": "Your match score was confirmed: \(score)"
+                    ] as [String: String]))
+            }
 
             // After RPC completes, check if our rating/tier changed and notify
             if let uid = myUserId,

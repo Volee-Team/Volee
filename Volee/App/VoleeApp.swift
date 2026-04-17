@@ -12,6 +12,11 @@ import UserNotifications
 struct VoleeApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
+    init() {
+        // Increase URL cache to reduce repeated avatar downloads
+        URLCache.shared = URLCache(memoryCapacity: 50_000_000, diskCapacity: 200_000_000)
+    }
+
     @State private var locationManager = LocationManager()
     @StateObject private var notificationManager = InAppNotificationManager.shared
     @StateObject private var seasonManager = SeasonManager()

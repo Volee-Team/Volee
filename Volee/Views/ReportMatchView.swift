@@ -5,6 +5,7 @@
 //
 
 import SwiftUI
+import Supabase
 
 struct ReportMatchView: View {
     let challenge: Challenge
@@ -460,6 +461,15 @@ struct ReportMatchView: View {
                 proposedBy: myUserId
             )
             submitError = nil
+
+            // Notify opponent so they can confirm even if the app is closed
+            try? await supabase.functions
+                .invoke("send-push", options: .init(body: [
+                    "recipientUserId": opponentId.uuidString,
+                    "title": "Score to Confirm",
+                    "body": "\(opponentName) reported a score — confirm or dispute"
+                ] as [String: String]))
+
             onReported()
             dismiss()
         } catch {

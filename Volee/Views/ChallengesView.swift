@@ -6,6 +6,8 @@
 //
 
 import SwiftUI
+import MapKit
+import UserNotifications
 
 // MARK: - Balls Helper
 
@@ -73,12 +75,21 @@ struct ChallengesView: View {
     private var userId: UUID? { auth.userId }
 
     private var pendingChallenges: [Challenge] {
-        challenges.filter { ($0.isPending || $0.isCounterOffered) && !$0.isOpenChallenge }
+        challenges.filter { c in
+            guard !c.isOpenChallenge else { return false }
+            if c.isPending { return true }
+            // Counter-offered challenges that have a scheduled_for belong in Upcoming,
+            // not Pending — they were already accepted and just have a time change request.
+            if c.isCounterOffered { return c.scheduled_for == nil }
+            return false
+        }
     }
 
     private var acceptedChallenges: [Challenge] {
         challenges.filter { c in
-            guard c.isAccepted else { return false }
+            // Include accepted challenges AND counter-offered challenges that still have
+            // a scheduled date (i.e. were previously accepted — time change in progress).
+            guard c.isAccepted || (c.isCounterOffered && c.scheduled_for != nil) else { return false }
             // Move to past tab 5 minutes after scheduled time
             if let scheduledFor = c.scheduled_for {
                 return scheduledFor.addingTimeInterval(5 * 60) > Date()
@@ -317,6 +328,8 @@ struct ChallengesView: View {
             OpenChallengeRespondSheet(
                 challenge: challenge,
                 posterName: profiles[challenge.from_user] ?? "Player",
+                posterProfile: posterProfiles[challenge.from_user],
+                auth: auth,
                 onAccept: { await acceptOpen(challenge) }
             )
         }
@@ -333,6 +346,8 @@ struct ChallengesView: View {
         if !received.isEmpty {
             challengeSection("Received")
             ForEach(received) { c in
+                let acceptCB: (() -> Void)? = c.isCounterOffered ? { Task { await acceptCounter(c) } } : nil
+                let declineCB: (() -> Void)? = c.isCounterOffered ? { Task { await declineCounter(c) } } : nil
                 NavigationLink {
                     ChallengeDetailView(
                         challenge: c,
@@ -344,14 +359,18 @@ struct ChallengesView: View {
                         onDecline: { Task { await decline(c) } },
                         onCancel: { Task { await cancel(c) } },
                         onReported: { Task { await loadChallenges() } },
-                        onRespond: { respondTarget = c }
+                        onRespond: { respondTarget = c },
+                        onAcceptCounter: acceptCB,
+                        onDeclineCounter: declineCB
                     )
                 } label: {
                     ChallengeRow(
                         challenge: c,
                         opponentName: opponentName(for: c),
                         isReceived: true,
-                        onRespond: { respondTarget = c }
+                        onRespond: { respondTarget = c },
+                        onAcceptCounter: acceptCB,
+                        onDeclineCounter: declineCB
                     )
                 }
                 .buttonStyle(.plain)
@@ -475,23 +494,32 @@ struct ChallengesView: View {
     @ViewBuilder
     private var acceptedTabContent: some View {
         ForEach(acceptedChallenges) { c in
+            let iReceived = c.to_user == userId
+            // Show accept/decline counter buttons to whoever did NOT send the time-change request
+            let iShouldRespondToCounter = c.isCounterOffered && c.counter_offer_by != userId
+            let acceptCB: (() -> Void)? = iShouldRespondToCounter ? { Task { await acceptCounter(c) } } : nil
+            let declineCB: (() -> Void)? = iShouldRespondToCounter ? { Task { await declineCounter(c) } } : nil
             NavigationLink {
                 ChallengeDetailView(
                     challenge: c,
                     opponentName: opponentName(for: c),
-                    isReceived: c.to_user == userId,
+                    isReceived: iReceived,
                     myUserId: userId,
                     auth: auth,
                     onAccept: {},
                     onDecline: {},
                     onCancel: { Task { await cancel(c) } },
-                    onReported: { Task { await loadChallenges() } }
+                    onReported: { Task { await loadChallenges() } },
+                    onAcceptCounter: acceptCB,
+                    onDeclineCounter: declineCB
                 )
             } label: {
                 ChallengeRow(
                     challenge: c,
                     opponentName: opponentName(for: c),
-                    isReceived: c.to_user == userId
+                    isReceived: iReceived,
+                    onAcceptCounter: acceptCB,
+                    onDeclineCounter: declineCB
                 )
             }
             .buttonStyle(.plain)
@@ -879,6 +907,16 @@ struct ChallengesView: View {
         guard let uid = userId else { return }
         do {
             try await repo.cancelChallenge(id: challenge.id, cancelledBy: uid)
+            // Remove all scheduled notifications for this challenge
+            let ids = [
+                "reminder_day_\(challenge.id.uuidString)",
+                "reminder_morning_\(challenge.id.uuidString)",
+                "reminder_hours_\(challenge.id.uuidString)",
+                "match_reminder_\(challenge.id)",
+                "score_reminder_\(challenge.id.uuidString)"
+            ]
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
             await loadChallenges()
             await MainActor.run {
                 withAnimation { toast = ToastData(icon: "xmark.circle.fill", message: "Challenge cancelled.", color: Theme.sub) }
@@ -894,11 +932,23 @@ struct ChallengesView: View {
         do {
             try await repo.acceptCounterOffer(id: challenge.id, counterDate: date)
             await loadChallenges()
-            // Single notification — banner only
             notificationManager.show(icon: "checkmark.circle.fill",
                                      title: "New Time Confirmed",
                                      message: "Match with \(opponentName) is set.",
                                      color: Theme.purple)
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func declineCounter(_ challenge: Challenge) async {
+        do {
+            try await repo.declineCounterOffer(id: challenge.id)
+            await loadChallenges()
+            notificationManager.show(icon: "xmark.circle.fill",
+                                     title: "Time Change Declined",
+                                     message: "Keeping the original match time.",
+                                     color: Theme.sub)
         } catch {
             loadError = error.localizedDescription
         }
@@ -1171,8 +1221,8 @@ private struct ChallengeRow: View {
                 .buttonStyle(.plain)
             }
 
-            // Counter offer accept/decline for the original challenger
-            if !isReceived && challenge.isCounterOffered {
+            // Counter offer accept/decline — show to whoever received the counter (either player)
+            if challenge.isCounterOffered && (onAcceptCounter != nil || onDeclineCounter != nil) {
                 HStack(spacing: 10) {
                     if let onAcceptCounter {
                         Button(action: onAcceptCounter) {
@@ -1437,9 +1487,9 @@ private struct OpenChallengeCard: View {
                 if let onRespond {
                     Button(action: onRespond) {
                         HStack(spacing: 6) {
-                            Image(systemName: "bolt.fill")
+                            Image(systemName: "chevron.right.circle.fill")
                                 .font(.system(size: 13))
-                            Text("I'm In")
+                            Text("Details")
                         }
                         .font(.system(size: 14, weight: .semibold))
                         .frame(maxWidth: .infinity)
@@ -1468,6 +1518,8 @@ private struct OpenChallengeCard: View {
 struct OpenChallengeRespondSheet: View {
     let challenge: Challenge
     let posterName: String
+    let posterProfile: Profile?
+    let auth: AuthViewModel
     let onAccept: () async -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -1478,28 +1530,95 @@ struct OpenChallengeRespondSheet: View {
             ScrollView {
                 VStack(spacing: 20) {
 
-                    // Poster info header
-                    VStack(spacing: 6) {
-                        Image(systemName: "megaphone.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(Theme.gold)
-                        Text(posterName)
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(Theme.text)
-                        Text("is looking for a match")
-                            .font(.system(size: 15))
-                            .foregroundStyle(Theme.sub)
+                    // Poster info header — tappable to view profile
+                    NavigationLink(destination: PlayerProfileView(playerId: challenge.from_user, auth: auth)) {
+                        VStack(spacing: 8) {
+                            AvatarView(
+                                url: posterProfile?.avatar_url,
+                                size: 64,
+                                name: posterName
+                            )
+                            .overlay(Circle().stroke(Theme.gold.opacity(0.5), lineWidth: 2))
+
+                            HStack(spacing: 6) {
+                                Text(posterName)
+                                    .font(.system(size: 22, weight: .bold))
+                                    .foregroundStyle(Theme.text)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                            }
+                            Text("is looking for a match")
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.sub)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
+                    .buttonStyle(.plain)
 
                     // Match format
                     if let format = challenge.matchFormatEnum {
                         DetailRow2(icon: format.icon, label: "Format", value: "\(format.displayName) · \(format.estimatedTime)")
                     }
 
-                    // Location
-                    if let city = challenge.city, !city.isEmpty {
+                    // Location — map if lat/lng available, otherwise plain text
+                    if challenge.hasLocation, let lat = challenge.location_lat, let lng = challenge.location_lng {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if let name = challenge.location_name {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "mappin.circle.fill")
+                                        .foregroundStyle(Theme.purple)
+                                    Text(name)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(Theme.text)
+                                }
+                            } else if let city = challenge.city, !city.isEmpty {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "mappin.circle.fill")
+                                        .foregroundStyle(Theme.purple)
+                                    Text(city)
+                                        .font(.system(size: 15, weight: .medium))
+                                        .foregroundStyle(Theme.text)
+                                }
+                            }
+
+                            let coord = CLLocationCoordinate2D(latitude: lat, longitude: lng)
+                            Map(position: .constant(.region(MKCoordinateRegion(
+                                center: coord,
+                                latitudinalMeters: 2000,
+                                longitudinalMeters: 2000
+                            )))) {
+                                Marker(challenge.location_name ?? "Location", coordinate: coord)
+                                    .tint(Theme.purple)
+                            }
+                            .frame(height: 180)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .allowsHitTesting(false)
+
+                            Button {
+                                let mapItem = MKMapItem(placemark: MKPlacemark(coordinate: coord))
+                                mapItem.name = challenge.location_name
+                                mapItem.openInMaps(launchOptions: [
+                                    MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
+                                ])
+                            } label: {
+                                HStack {
+                                    Image(systemName: "arrow.triangle.turn.up.right.circle")
+                                    Text("Open in Maps")
+                                }
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.purple)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Theme.purple.opacity(0.10))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                            }
+                        }
+                        .padding(14)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    } else if let city = challenge.city, !city.isEmpty {
                         DetailRow2(icon: "mappin.circle.fill", label: "Location", value: city)
                     } else if let loc = challenge.location_name {
                         DetailRow2(icon: "mappin.circle.fill", label: "Location", value: loc)
@@ -1709,7 +1828,7 @@ private struct MatchAlertConfigSheet: View {
 
                 if alertsEnabled {
                     Section("DISTANCE") {
-                        ForEach([(0.0, "Any distance"), (5.0, "Within 5 miles"), (10.0, "Within 10 miles"), (25.0, "Within 25 miles")], id: \.0) { (miles, label) in
+                        ForEach([(0.0, "Any distance"), (5.0, "Within 5 miles"), (15.0, "Within 15 miles"), (50.0, "Within 50 miles")], id: \.0) { (miles, label) in
                             Button { alertMiles = miles } label: {
                                 HStack {
                                     Text(label).foregroundStyle(Theme.text)

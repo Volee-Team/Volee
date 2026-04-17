@@ -587,7 +587,9 @@ struct LadderView: View {
             sport: profile.sport,
             rating: profile.rating,
             avatar_url: profile.avatar_url,
-            distance_miles: 0
+            distance_miles: 0,
+            tier: profile.tier,
+            gender: profile.gender
         )
     }
 

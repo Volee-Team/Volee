@@ -97,16 +97,11 @@ struct SendChallengeView: View {
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
-                        // Schedule (required)
+                        // Schedule (optional)
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Match Time")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(Theme.sub)
-                                Text("*")
-                                    .font(.subheadline.weight(.bold))
-                                    .foregroundStyle(.red)
-                            }
+                            Text("Match Time")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Theme.sub)
                             DatePicker(
                                 "When",
                                 selection: $scheduledDate,
@@ -133,20 +128,8 @@ struct SendChallengeView: View {
                                 .multilineTextAlignment(.center)
                         }
 
-                        // Validation hint
-                        if locationText.isEmpty || scheduledDate <= Date() {
-                            HStack(spacing: 6) {
-                                Image(systemName: "info.circle")
-                                    .font(.system(size: 12))
-                                Text("A location and match time are required to send a challenge.")
-                                    .font(.system(size: 12))
-                            }
-                            .foregroundStyle(Theme.sub)
-                            .padding(.top, 2)
-                        }
-
                         // Send button
-                        let canSend = !locationText.isEmpty && scheduledDate > Date()
+                        let canSend = true
                         Button(action: { Task { await send() } }) {
                             HStack {
                                 if isSending {
@@ -268,14 +251,9 @@ struct SendChallengeView: View {
 
     private var locationSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 2) {
-                Text("Location")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.sub)
-                Text("*")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.red)
-            }
+            Text("Location")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.sub)
 
             InlineLocationSearch(
                 placeholder: "Search for a club or court…",
@@ -414,7 +392,7 @@ struct SendChallengeView: View {
                 toUser: player.id,
                 sport: sport,
                 message: message.isEmpty ? nil : message,
-                scheduledFor: scheduledDate,
+                scheduledFor: scheduledDate > Date() ? scheduledDate : nil,
                 locationName: locationText.isEmpty ? nil : locationText,
                 locationLat: locationLat ?? selectedLocation?.coordinate.latitude,
                 locationLng: locationLng ?? selectedLocation?.coordinate.longitude,

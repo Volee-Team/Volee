@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7C9B5A632F92B38500378594 /* Kingfisher in Frameworks */ = {isa = PBXBuildFile; productRef = 7C9B5A622F92B38500378594 /* Kingfisher */; };
 		7CA2A5772F46C81300171B45 /* Auth in Frameworks */ = {isa = PBXBuildFile; productRef = 7CA2A5762F46C81300171B45 /* Auth */; };
 		7CA2A5792F46C81300171B45 /* PostgREST in Frameworks */ = {isa = PBXBuildFile; productRef = 7CA2A5782F46C81300171B45 /* PostgREST */; };
 		7CA2A57E2F46C92900171B45 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 7CA2A57D2F46C92900171B45 /* Supabase */; };
@@ -29,6 +30,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7C9B5A632F92B38500378594 /* Kingfisher in Frameworks */,
 				7CA2A5792F46C81300171B45 /* PostgREST in Frameworks */,
 				7CA2A5772F46C81300171B45 /* Auth in Frameworks */,
 				7CA2A57E2F46C92900171B45 /* Supabase in Frameworks */,
@@ -77,6 +79,7 @@
 				7CA2A5762F46C81300171B45 /* Auth */,
 				7CA2A5782F46C81300171B45 /* PostgREST */,
 				7CA2A57D2F46C92900171B45 /* Supabase */,
+				7C9B5A622F92B38500378594 /* Kingfisher */,
 			);
 			productName = Volee;
 			productReference = 7CA2A5652F46A47600171B45 /* Volee.app */;
@@ -108,6 +111,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				7CA2A5752F46C81300171B45 /* XCRemoteSwiftPackageReference "supabase-swift" */,
+				7C9B5A612F92B38500378594 /* XCRemoteSwiftPackageReference "Kingfisher" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 7CA2A5662F46A47600171B45 /* Products */;
@@ -349,6 +353,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		7C9B5A612F92B38500378594 /* XCRemoteSwiftPackageReference "Kingfisher" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/onevcat/Kingfisher";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 8.8.1;
+			};
+		};
 		7CA2A5752F46C81300171B45 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/supabase/supabase-swift";
@@ -360,6 +372,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		7C9B5A622F92B38500378594 /* Kingfisher */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C9B5A612F92B38500378594 /* XCRemoteSwiftPackageReference "Kingfisher" */;
+			productName = Kingfisher;
+		};
 		7CA2A5762F46C81300171B45 /* Auth */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 7CA2A5752F46C81300171B45 /* XCRemoteSwiftPackageReference "supabase-swift" */;

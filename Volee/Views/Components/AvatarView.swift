@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import Kingfisher
 
 struct AvatarView: View {
     let url: String?
@@ -15,27 +16,20 @@ struct AvatarView: View {
 
     var body: some View {
         if let url, let imageURL = URL(string: url) {
-            AsyncImage(url: imageURL) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFill()
-                case .failure:
-                    placeholder
-                case .empty:
+            KFImage(imageURL)
+                .resizable()
+                .placeholder {
                     ZStack {
                         Circle().fill(Theme.purple.opacity(0.12))
                         ProgressView()
                             .scaleEffect(size < 40 ? 0.6 : 1.0)
                     }
-                    .frame(width: size, height: size)
-                @unknown default:
-                    placeholder
                 }
-            }
-            .frame(width: size, height: size)
-            .clipShape(Circle())
+                .onFailure { _ in }
+                .cancelOnDisappear(true)
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(Circle())
         } else {
             placeholder
         }

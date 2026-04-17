@@ -33,7 +33,7 @@ struct ImageRepository {
                 path: path,
                 file: jpegData,
                 options: FileOptions(
-                    cacheControl: "3600",
+                    cacheControl: "31536000",
                     contentType: "image/jpeg",
                     upsert: true
                 )
@@ -43,8 +43,10 @@ struct ImageRepository {
             .from("avatars")
             .getPublicURL(path: path)
 
-        // Append timestamp so AsyncImage always reloads the fresh photo
-        return publicURL.absoluteString + "?t=\(Int(Date().timeIntervalSince1970))"
+        // Append a version token so the CDN serves the fresh photo after an update
+        // while still caching indefinitely for the same version
+        let version = Int(Date().timeIntervalSince1970)
+        return publicURL.absoluteString + "?v=\(version)"
     }
 
     func getAvatarURL(userId: UUID) -> String {

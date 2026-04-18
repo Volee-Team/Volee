@@ -112,9 +112,9 @@ struct EditProfileView: View {
 
                             CityPickerButton(label: "CITY", city: $city)
 
-                            // Gender / League
+                            // Gender / Ladder
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("LEAGUE")
+                                Text("LADDER")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Theme.sub)
                                     .tracking(1.2)

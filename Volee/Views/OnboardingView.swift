@@ -205,7 +205,7 @@ struct OnboardingView: View {
     @State private var yearsPlaying: Int                = 0
     @State private var tournaments: TournamentFrequency = .never
     @State private var matchExperience: MatchExperience = .some
-    @State private var genderLeague: String             = "Boys"
+    @State private var genderLadder: String             = "Boys"
 
     private let totalSteps = 6
 
@@ -224,9 +224,9 @@ struct OnboardingView: View {
             case 3: YearsStep(years: $yearsPlaying, onNext: { step = 4 }, onBack: { step = 2 })
             case 4: TournamentStep(selection: $tournaments, onNext: { step = 5 }, onBack: { step = 3 })
             case 5: MatchExperienceStep(selection: $matchExperience, onNext: { step = 6 }, onBack: { step = 4 })
-            case 6: GenderStep(selection: $genderLeague, onNext: { step = 7 }, onBack: { step = 5 })
+            case 6: GenderStep(selection: $genderLadder, onNext: { step = 7 }, onBack: { step = 5 })
             case 7: TierResultStep(result: result, yearsPlaying: yearsPlaying, matchExperience: matchExperience) { finalVRating in
-                onComplete(result.tier, finalVRating, "", genderLeague)
+                onComplete(result.tier, finalVRating, "", genderLadder)
             }
                 .overlay(alignment: .topLeading) {
                     BackChevron { step = 6 }
@@ -565,7 +565,7 @@ private struct TournamentStep: View {
                     }
                 }
 
-                Text("Tournaments, school matches, league play, etc.")
+                Text("Tournaments, school matches, ladder play, etc.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.8))
                     .multilineTextAlignment(.center)
@@ -691,7 +691,7 @@ private struct MatchExperienceCard: View {
     }
 }
 
-// MARK: - Step 6: Gender (Boys / Girls league)
+// MARK: - Step 6: Gender (Boys / Girls ladder)
 
 private struct GenderStep: View {
     @Binding var selection: String
@@ -712,7 +712,7 @@ private struct GenderStep: View {
                     }
                 }
 
-                Text("This helps us match you with players in the right league.")
+                Text("This helps us match you with players in the right ladder.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.75))
                     .multilineTextAlignment(.center)
@@ -738,7 +738,7 @@ private struct GenderCard: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 16) {
-                Text("\(label) League")
+                Text("\(label) Ladder")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(isSelected ? .white : Theme.text)
 

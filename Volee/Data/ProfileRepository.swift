@@ -24,7 +24,7 @@ struct ProfileUpsert: Encodable {
     let known_for: String?
     let biggest_moment: String?
     let outside_tennis: String?
-    let gender: String?    // "Boys" or "Girls" league
+    let gender: String?    // "Boys" or "Girls" ladder
 }
 
 struct ProfileRepository {

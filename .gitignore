@@ -15,6 +15,10 @@ xcuserdata/
 # MCP config (contains API tokens — never commit)
 .mcp.json
 
+# Per-developer Xcode signing overrides (team ID + bundle ID).
+# Each dev keeps their own local copy — see Local.xcconfig.example.
+Local.xcconfig
+
 # Swift Package Manager
 .build/
 Packages/

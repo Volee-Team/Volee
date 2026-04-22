@@ -164,7 +164,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 
 ---
 
-## Known Bugs (as of 2026-04-18, most recent takes precedence)
+## Known Bugs (as of 2026-04-18, most recent takes precedence) (I think these are outdated)
 
 * Ladder position not updating correctly after a win — should be: beat someone above you → your rating = their rating + 1.
 * Set match reminder button on upcoming challenges does nothing (should open reminder scheduler with day-before/day-of/custom-hours options).
@@ -194,6 +194,14 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 * Xcode project: `Volee.xcodeproj`, scheme `Volee`.
 * Build target: **iPhone 17** simulator (`-destination 'platform=iOS Simulator,name=iPhone 17'`). iPhone 15 is not installed.
 * iOS deployment target: iOS 26.0. Use `@Observable`, `NavigationStack`, `.refreshable` freely.
+
+### First-time setup on a new machine
+
+1. Copy `Local.xcconfig.example` → `Local.xcconfig` (the latter is gitignored).
+2. Open `Local.xcconfig` and fill in your `DEVELOPMENT_TEAM` (Xcode → Settings → Accounts → your Apple ID → Team ID column) and `PRODUCT_BUNDLE_IDENTIFIER` (e.g. `com.your-name.volee`).
+3. Open the project in Xcode. Signing should pick up your team automatically; the values in `project.pbxproj` are overridden by your `Local.xcconfig`.
+
+This is why pulling someone else's commits no longer hijacks your bundle ID / team — every developer keeps their own xcconfig locally.
 
 ---
 

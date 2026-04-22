@@ -1,0 +1,12 @@
+// Copy this file to `Local.xcconfig` and fill in YOUR values.
+// `Local.xcconfig` is gitignored so you and other devs won't step on each
+// other's signing config every time you pull.
+//
+// Find your team ID:
+//   Xcode → Settings → Accounts → click your Apple ID → see "Team ID"
+//   OR Xcode → project → Signing & Capabilities → expand "Team" dropdown
+//
+// Bundle ID convention: com.<your-name>.volee  (e.g. com.John-Dsouza.volee)
+
+DEVELOPMENT_TEAM = YOUR_TEAM_ID_HERE
+PRODUCT_BUNDLE_IDENTIFIER = com.your-name.volee

@@ -1,10 +1,13 @@
 -- public.profiles
 -- Live schema as of 2026-04-22 (pulled via Supabase MCP)
 -- NOTE: No lat/lng here — coordinates live in player_locations.location (PostGIS geography)
+-- NOTE: `username` is citext UNIQUE — case-insensitive collision protection so
+--       "Alex" and "alex" can't coexist. Used by AuthView for username login.
 
 CREATE TABLE public.profiles (
     id                uuid PRIMARY KEY REFERENCES auth.users(id),
     display_name      text,
+    username          citext UNIQUE,
     sport             text CHECK (sport = ANY (ARRAY['pickleball', 'tennis'])),
     rating            integer DEFAULT 1000,
     bio               text,

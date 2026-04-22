@@ -368,6 +368,7 @@ struct RespondToChallengeSheet: View {
             }
         }
         .tint(Theme.purple)
+        .sensoryFeedback(.selection, trigger: isOn.wrappedValue)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }

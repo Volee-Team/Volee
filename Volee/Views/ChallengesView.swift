@@ -1821,6 +1821,7 @@ private struct MatchAlertConfigSheet: View {
                 Section {
                     Toggle("Match Alerts", isOn: $alertsEnabled)
                         .tint(Theme.purple)
+                        .sensoryFeedback(.selection, trigger: alertsEnabled)
                 } footer: {
                     Text("Get notified when new open challenges match your criteria.")
                         .font(.system(size: 12))

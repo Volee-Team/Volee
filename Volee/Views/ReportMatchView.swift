@@ -308,6 +308,7 @@ struct ReportMatchView: View {
                 Text("\(opponentName) Won").tag(false)
             }
             .pickerStyle(.segmented)
+            .sensoryFeedback(.selection, trigger: iWon)
         }
         .padding()
         .background(Theme.card)

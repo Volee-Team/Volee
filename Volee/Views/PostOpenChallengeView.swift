@@ -277,6 +277,7 @@ struct PostOpenChallengeView: View {
                 }
             }
             .pickerStyle(.segmented)
+            .sensoryFeedback(.selection, trigger: locationType)
 
             switch locationType {
             case .city:

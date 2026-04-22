@@ -50,6 +50,7 @@ struct MainView: View {
                 .tag(3)
         }
         .tint(Theme.purple)
+        .sensoryFeedback(.selection, trigger: selectedTab)
         .environmentObject(notificationManager)
         .notificationBannerOverlay()
         .onAppear {

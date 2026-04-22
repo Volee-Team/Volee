@@ -104,6 +104,7 @@ struct AuthView: View {
                             Text("Sign Up").tag(true)
                         }
                         .pickerStyle(.segmented)
+                        .sensoryFeedback(.selection, trigger: isSignUp)
 
                         // Email
                         VStack(alignment: .leading, spacing: 6) {

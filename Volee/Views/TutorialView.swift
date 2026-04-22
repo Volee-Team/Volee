@@ -46,6 +46,7 @@ struct TutorialView: View {
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .animation(.easeInOut, value: page)
+                .sensoryFeedback(.selection, trigger: page)
 
                 // Dots
                 HStack(spacing: 8) {

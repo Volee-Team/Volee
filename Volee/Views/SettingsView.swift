@@ -102,6 +102,7 @@ struct SettingsView: View {
                     }
                 ))
                 .tint(Theme.purple)
+                .sensoryFeedback(.selection, trigger: notifyNearbyMatches)
             }
 
             if notifyNearbyMatches {
@@ -154,6 +155,7 @@ struct SettingsView: View {
                 Spacer()
                 Toggle("", isOn: $notifyFriendRequests)
                     .tint(Theme.purple)
+                    .sensoryFeedback(.selection, trigger: notifyFriendRequests)
             }
 
             HStack(spacing: 12) {
@@ -167,6 +169,7 @@ struct SettingsView: View {
                 Spacer()
                 Toggle("", isOn: $notifyDirectMessages)
                     .tint(Theme.purple)
+                    .sensoryFeedback(.selection, trigger: notifyDirectMessages)
             }
 
             HStack(spacing: 12) {
@@ -180,6 +183,7 @@ struct SettingsView: View {
                 Spacer()
                 Toggle("", isOn: $notifyChallenges)
                     .tint(Theme.purple)
+                    .sensoryFeedback(.selection, trigger: notifyChallenges)
             }
 
             HStack(spacing: 12) {
@@ -193,6 +197,7 @@ struct SettingsView: View {
                 Spacer()
                 Toggle("", isOn: $notifyScores)
                     .tint(Theme.purple)
+                    .sensoryFeedback(.selection, trigger: notifyScores)
             }
         }
         .padding(12)

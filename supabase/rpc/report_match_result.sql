@@ -2,6 +2,13 @@
 -- Called when a player submits a match result.
 -- Updates winner rating/tier, records ladder positions before/after, inserts into matches.
 -- Rating rule: beat someone ranked above you → their rating + 1. Beat lower → +3. Loser unchanged. Cap 700.
+--
+-- IMPORTANT: each player's position is computed against THEIR own ladder
+-- (their city + tier + gender). Earlier versions used the winner's tier
+-- for both players, which produced bogus "1st → 2nd" labels when the
+-- players were actually somewhere else on a different ladder.
+-- AFTER positions also use the winner's NEW tier (in case rating crossed
+-- a threshold and bumped them up/down a ladder).
 
 CREATE OR REPLACE FUNCTION public.report_match_result(
     p_challenge_id uuid,
@@ -14,83 +21,80 @@ SET search_path TO 'public'
 SET row_security TO 'off'
 AS $function$
 DECLARE
-    v_challenge         challenges%ROWTYPE;
-    v_winner_profile    profiles%ROWTYPE;
-    v_loser_id          UUID;
-    v_loser_profile     profiles%ROWTYPE;
-    v_new_winner_rating INT;
-    v_p1_pos_before     INT;
-    v_p2_pos_before     INT;
-    v_p1_pos_after      INT;
-    v_p2_pos_after      INT;
-    v_ladder_city       TEXT;
-    v_ladder_tier       INT;
-    v_ladder_gender     TEXT;
+    v_challenge      challenges%ROWTYPE;
+    v_p1             profiles%ROWTYPE;
+    v_p2             profiles%ROWTYPE;
+    v_winner         profiles%ROWTYPE;
+    v_loser          profiles%ROWTYPE;
+    v_new_rating     INT;
+    v_new_tier       INT;
+    v_p1_pos_before  INT;
+    v_p2_pos_before  INT;
+    v_p1_pos_after   INT;
+    v_p2_pos_after   INT;
 BEGIN
     SELECT * INTO v_challenge FROM challenges WHERE id = p_challenge_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'Challenge not found: %', p_challenge_id; END IF;
 
-    SELECT * INTO v_winner_profile FROM profiles WHERE id = p_winner_id;
+    SELECT * INTO v_p1 FROM profiles WHERE id = v_challenge.from_user;
+    SELECT * INTO v_p2 FROM profiles WHERE id = v_challenge.to_user;
 
-    v_loser_id := CASE WHEN v_challenge.from_user = p_winner_id
-                       THEN v_challenge.to_user
-                       ELSE v_challenge.from_user END;
-    SELECT * INTO v_loser_profile FROM profiles WHERE id = v_loser_id;
+    -- BEFORE positions: each player counted against their OWN ladder
+    SELECT COUNT(*) + 1 INTO v_p1_pos_before FROM profiles
+     WHERE LOWER(COALESCE(city,''))   = LOWER(COALESCE(v_p1.city,''))
+       AND COALESCE(tier,1)           = COALESCE(v_p1.tier,1)
+       AND COALESCE(gender,'')        = COALESCE(v_p1.gender,'')
+       AND rating > COALESCE(v_p1.rating, 100);
 
-    v_ladder_city   := LOWER(COALESCE(v_winner_profile.city, ''));
-    v_ladder_tier   := COALESCE(v_winner_profile.tier, 1);
-    v_ladder_gender := COALESCE(v_winner_profile.gender, '');
+    SELECT COUNT(*) + 1 INTO v_p2_pos_before FROM profiles
+     WHERE LOWER(COALESCE(city,''))   = LOWER(COALESCE(v_p2.city,''))
+       AND COALESCE(tier,1)           = COALESCE(v_p2.tier,1)
+       AND COALESCE(gender,'')        = COALESCE(v_p2.gender,'')
+       AND rating > COALESCE(v_p2.rating, 100);
 
-    SELECT COUNT(*) + 1 INTO v_p1_pos_before
-    FROM profiles
-    WHERE LOWER(COALESCE(city,'')) = v_ladder_city
-      AND COALESCE(tier,1) = v_ladder_tier
-      AND COALESCE(gender,'') = v_ladder_gender
-      AND rating > (SELECT rating FROM profiles WHERE id = v_challenge.from_user);
-
-    SELECT COUNT(*) + 1 INTO v_p2_pos_before
-    FROM profiles
-    WHERE LOWER(COALESCE(city,'')) = v_ladder_city
-      AND COALESCE(tier,1) = v_ladder_tier
-      AND COALESCE(gender,'') = v_ladder_gender
-      AND rating > (SELECT rating FROM profiles WHERE id = v_challenge.to_user);
-
-    IF COALESCE(v_winner_profile.rating, 100) <= COALESCE(v_loser_profile.rating, 100) THEN
-        v_new_winner_rating := LEAST(700, COALESCE(v_loser_profile.rating, 100) + 1);
+    IF p_winner_id = v_p1.id THEN
+        v_winner := v_p1; v_loser := v_p2;
     ELSE
-        v_new_winner_rating := LEAST(700, COALESCE(v_winner_profile.rating, 100) + 3);
+        v_winner := v_p2; v_loser := v_p1;
     END IF;
 
-    UPDATE profiles
-    SET rating = v_new_winner_rating,
-        tier   = CASE
-            WHEN v_new_winner_rating < 200 THEN 1
-            WHEN v_new_winner_rating < 300 THEN 2
-            WHEN v_new_winner_rating < 400 THEN 3
-            WHEN v_new_winner_rating < 500 THEN 4
-            WHEN v_new_winner_rating < 600 THEN 5
-            ELSE 6 END
-    WHERE id = p_winner_id;
+    IF COALESCE(v_winner.rating, 100) <= COALESCE(v_loser.rating, 100) THEN
+        v_new_rating := LEAST(700, COALESCE(v_loser.rating, 100) + 1);
+    ELSE
+        v_new_rating := LEAST(700, COALESCE(v_winner.rating, 100) + 3);
+    END IF;
 
-    SELECT COUNT(*) + 1 INTO v_p1_pos_after
-    FROM profiles
-    WHERE LOWER(COALESCE(city,'')) = v_ladder_city
-      AND COALESCE(tier,1) = v_ladder_tier
-      AND COALESCE(gender,'') = v_ladder_gender
-      AND rating > (SELECT rating FROM profiles WHERE id = v_challenge.from_user);
+    v_new_tier := CASE
+        WHEN v_new_rating < 200 THEN 1
+        WHEN v_new_rating < 300 THEN 2
+        WHEN v_new_rating < 400 THEN 3
+        WHEN v_new_rating < 500 THEN 4
+        WHEN v_new_rating < 600 THEN 5
+        ELSE 6 END;
 
-    SELECT COUNT(*) + 1 INTO v_p2_pos_after
-    FROM profiles
-    WHERE LOWER(COALESCE(city,'')) = v_ladder_city
-      AND COALESCE(tier,1) = v_ladder_tier
-      AND COALESCE(gender,'') = v_ladder_gender
-      AND rating > (SELECT rating FROM profiles WHERE id = v_challenge.to_user);
+    UPDATE profiles SET rating = v_new_rating, tier = v_new_tier WHERE id = v_winner.id;
+
+    -- Mirror update into our local copy so AFTER counts use winner's new ladder.
+    v_winner.rating := v_new_rating;
+    v_winner.tier   := v_new_tier;
+    IF p_winner_id = v_p1.id THEN v_p1 := v_winner; ELSE v_p2 := v_winner; END IF;
+
+    -- AFTER positions: each player counted against their CURRENT ladder
+    SELECT COUNT(*) + 1 INTO v_p1_pos_after FROM profiles
+     WHERE LOWER(COALESCE(city,''))   = LOWER(COALESCE(v_p1.city,''))
+       AND COALESCE(tier,1)           = COALESCE(v_p1.tier,1)
+       AND COALESCE(gender,'')        = COALESCE(v_p1.gender,'')
+       AND rating > COALESCE(v_p1.rating, 100);
+
+    SELECT COUNT(*) + 1 INTO v_p2_pos_after FROM profiles
+     WHERE LOWER(COALESCE(city,''))   = LOWER(COALESCE(v_p2.city,''))
+       AND COALESCE(tier,1)           = COALESCE(v_p2.tier,1)
+       AND COALESCE(gender,'')        = COALESCE(v_p2.gender,'')
+       AND rating > COALESCE(v_p2.rating, 100);
 
     UPDATE challenges
-    SET status          = 'completed',
-        proposed_score  = p_score,
-        proposed_winner = p_winner_id
-    WHERE id = p_challenge_id;
+       SET status = 'completed', proposed_score = p_score, proposed_winner = p_winner_id
+     WHERE id = p_challenge_id;
 
     INSERT INTO matches (
         challenge_id, p1, p2, winner, reported_by, score, played_at,

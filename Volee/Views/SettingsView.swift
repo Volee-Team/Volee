@@ -7,6 +7,7 @@
 
 import SwiftUI
 import UserNotifications
+import Supabase
 
 struct SettingsView: View {
     @ObservedObject var auth: AuthViewModel
@@ -27,11 +28,21 @@ struct SettingsView: View {
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @State private var showNotificationDeniedAlert = false
 
+    // Username editor
+    @State private var currentUsername: String = ""
+    @State private var editingUsername: String = ""
+    @State private var usernameSaving = false
+    @State private var usernameError: String?
+    @State private var usernameSavedAt: Date?
+
     private let feedbackRepo = FeedbackRepository()
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+
+                // MARK: Account
+                accountSection
 
                 // MARK: Feedback
                 feedbackSection
@@ -51,10 +62,131 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .task { await checkNotificationStatus() }
+        .task { await loadUsername() }
         .alert("Notifications Disabled", isPresented: $showNotificationDeniedAlert) {
             Button("OK", role: .cancel) { }
         } message: {
             Text("Enable notifications in iOS Settings → Volee to get match alerts.")
+        }
+    }
+
+    // MARK: - Account Section
+
+    private var accountSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("ACCOUNT")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .tracking(1.2)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Username")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+
+                HStack(spacing: 8) {
+                    TextField("Pick a username", text: $editingUsername)
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(Theme.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                    Button {
+                        Task { await saveUsername() }
+                    } label: {
+                        if usernameSaving {
+                            ProgressView().tint(.white).frame(width: 64, height: 36)
+                        } else {
+                            Text("Save")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 64, height: 36)
+                        }
+                    }
+                    .background(canSaveUsername ? Theme.purple : Theme.purple.opacity(0.4))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .buttonStyle(.haptic(.medium))
+                    .disabled(!canSaveUsername)
+                }
+
+                if let err = usernameError {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                } else if usernameSavedAt != nil {
+                    Text("Saved")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.green)
+                } else {
+                    Text("Min 3 chars. Players use this to find you.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
+            }
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var canSaveUsername: Bool {
+        let trimmed = editingUsername.trimmingCharacters(in: .whitespaces)
+        return !usernameSaving
+            && trimmed.count >= 3
+            && trimmed.lowercased() != currentUsername.lowercased()
+    }
+
+    private func loadUsername() async {
+        guard let uid = auth.userId else { return }
+        struct Row: Decodable { let username: String? }
+        do {
+            let row: Row? = try await supabase
+                .from("profiles")
+                .select("username")
+                .eq("id", value: uid.uuidString)
+                .single()
+                .execute()
+                .value
+            currentUsername = row?.username ?? ""
+            editingUsername = currentUsername
+        } catch {
+            #if DEBUG
+            print("loadUsername error: \(error)")
+            #endif
+        }
+    }
+
+    private func saveUsername() async {
+        guard let uid = auth.userId else { return }
+        let trimmed = editingUsername.trimmingCharacters(in: .whitespaces)
+        usernameError = nil
+        usernameSavedAt = nil
+        usernameSaving = true
+        defer { usernameSaving = false }
+
+        // Pre-check availability so we surface a clear error instead of a
+        // raw unique-constraint violation from the UPDATE.
+        let available = await auth.usernameAvailable(trimmed)
+        if !available {
+            usernameError = "That username is taken."
+            return
+        }
+
+        do {
+            try await supabase
+                .from("profiles")
+                .update(["username": trimmed])
+                .eq("id", value: uid.uuidString)
+                .execute()
+            currentUsername = trimmed
+            usernameSavedAt = Date()
+            Haptics.notification(.success)
+        } catch {
+            usernameError = "Couldn't save: \(error.localizedDescription)"
         }
     }
 

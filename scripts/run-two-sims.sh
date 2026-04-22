@@ -3,15 +3,12 @@
 # play both sides of a challenge from the same Mac.
 #
 # Usage:
-#   ./scripts/run-two-sims.sh           # default pair (iPhone 17 + iPhone 17 Pro)
-#   ./scripts/run-two-sims.sh "iPhone 17" "iPhone 16e"
+#   ./scripts/run-two-sims.sh                       # default pair
+#   ./scripts/run-two-sims.sh "iPhone 17" "iPhone 17 Pro"
 #
-# What it does:
-#   1. Boots both named simulators.
-#   2. Builds Volee once (debug, simulator slice).
-#   3. Installs the .app on each.
-#   4. Launches Volee on each.
-#   5. Tiles them on screen (left/right halves) so you can see both at once.
+# Tip: if the second window doesn't appear, use Simulator's
+# "Window > <device name>" menu — both devices ARE booted, the OS
+# just sometimes doesn't auto-foreground the second window.
 
 set -euo pipefail
 
@@ -20,24 +17,53 @@ SIM_B="${2:-iPhone 17 Pro}"
 
 cd "$(dirname "$0")/.."
 
-# Read bundle ID from Local.xcconfig — keeps the script in sync with whoever
-# is running it (don't hardcode com.Alex-Epstein.volee).
-BUNDLE_ID=$(grep -E '^PRODUCT_BUNDLE_IDENTIFIER' Local.xcconfig 2>/dev/null \
-  | head -1 | sed -E 's/.*=[[:space:]]*//' || true)
+# --- Bundle id (from Local.xcconfig, falls back so John can run too) ---
+BUNDLE_ID=$(grep -E '^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER' Local.xcconfig 2>/dev/null \
+  | head -1 | sed -E 's/.*=[[:space:]]*//' | tr -d '"' || true)
 if [ -z "$BUNDLE_ID" ]; then
-  BUNDLE_ID="com.Alex-Epstein.volee"
-  echo "⚠️  No Local.xcconfig bundle id found — falling back to $BUNDLE_ID"
+  echo "❌ No PRODUCT_BUNDLE_IDENTIFIER in Local.xcconfig. Create it first."
+  exit 1
 fi
-echo "Bundle ID: $BUNDLE_ID"
+echo "→ Bundle id: $BUNDLE_ID"
 
-echo "→ Booting $SIM_A and $SIM_B (no-op if already booted)"
-xcrun simctl boot "$SIM_A" 2>/dev/null || true
-xcrun simctl boot "$SIM_B" 2>/dev/null || true
+# --- Pre-flight: verify both device names exist ---
+for SIM in "$SIM_A" "$SIM_B"; do
+  if ! xcrun simctl list devices available | grep -qE "^[[:space:]]*${SIM} \("; then
+    echo "❌ Simulator named '$SIM' not found. Available iPhones:"
+    xcrun simctl list devices available | grep -iE 'iphone' | sed 's/^/    /'
+    exit 1
+  fi
+done
+
+if [ "$SIM_A" = "$SIM_B" ]; then
+  echo "❌ Both sims are '$SIM_A' — pick two different devices."
+  exit 1
+fi
+
+# --- Quit Simulator first so it cleanly picks up both new boots ---
+echo "→ Quitting any running Simulator instance"
+osascript -e 'tell application "Simulator" to quit' >/dev/null 2>&1 || true
+sleep 1
+
+# --- Boot both, then BLOCK until each is fully ready ---
+for SIM in "$SIM_A" "$SIM_B"; do
+  echo "→ Booting $SIM"
+  # `boot` succeeds-but-warns if already booted; only fail on real errors.
+  xcrun simctl boot "$SIM" 2>&1 | grep -v 'state: Booted' || true
+done
+for SIM in "$SIM_A" "$SIM_B"; do
+  echo "→ Waiting for $SIM to finish booting"
+  xcrun simctl bootstatus "$SIM" -b
+done
+
+# --- Open Simulator.app — should now show one window per booted device ---
+echo "→ Opening Simulator.app"
 open -a Simulator
 
-echo "→ Building Volee for simulator (debug)"
+# --- Build once for the simulator slice ---
 DERIVED=/tmp/volee-twosim
 rm -rf "$DERIVED"
+echo "→ Building Volee (debug, sim slice) to $DERIVED — this takes a minute"
 xcodebuild \
   -scheme Volee \
   -destination "platform=iOS Simulator,name=$SIM_A" \
@@ -48,28 +74,25 @@ xcodebuild \
 
 APP_PATH=$(/usr/bin/find "$DERIVED/Build/Products" -name 'Volee.app' -type d | head -1)
 if [ -z "$APP_PATH" ]; then
-  echo "❌ Couldn't find built Volee.app — build may have failed."
+  echo "❌ Couldn't find built Volee.app — build may have failed silently."
+  echo "   Re-run without -quiet:  xcodebuild -scheme Volee -destination 'platform=iOS Simulator,name=$SIM_A' -derivedDataPath $DERIVED build"
   exit 1
 fi
-echo "App: $APP_PATH"
+echo "→ Built: $APP_PATH"
 
+# --- Install + launch on each ---
 for SIM in "$SIM_A" "$SIM_B"; do
   echo "→ Installing on $SIM"
   xcrun simctl install "$SIM" "$APP_PATH"
-  echo "→ Launching on $SIM"
+  echo "→ Launching $BUNDLE_ID on $SIM"
   xcrun simctl launch "$SIM" "$BUNDLE_ID" >/dev/null
 done
 
-# Tile windows: left half = SIM_A, right half = SIM_B.
-# AppleScript talks to Simulator.app's window manager.
+# --- Tile the windows: SIM_A on the left, SIM_B on the right ---
 sleep 1
-osascript <<EOF || true
-tell application "Simulator"
-  activate
-  set screenBounds to bounds of window of desktop
-end tell
+osascript <<'EOF' || true
 tell application "System Events" to tell process "Simulator"
-  set winList to windows
+  set winList to every window
   if (count of winList) ≥ 2 then
     set position of window 1 to {0, 25}
     set position of window 2 to {720, 25}
@@ -77,4 +100,10 @@ tell application "System Events" to tell process "Simulator"
 end tell
 EOF
 
-echo "✅ Both sims running. Sign in as a different account on each."
+# --- Final sanity report ---
+echo ""
+echo "✅ Done. Currently booted simulators:"
+xcrun simctl list devices booted | grep -iE 'iphone' | sed 's/^/    /'
+echo ""
+echo "If you only see one window, look in Simulator → Window menu — both"
+echo "devices ARE running, the OS just hides the second window sometimes."

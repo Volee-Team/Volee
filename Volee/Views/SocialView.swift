@@ -304,7 +304,7 @@ struct SocialView: View {
                     .padding(.horizontal, 18)
                     .padding(.top, 4)
                 }
-                .refreshable {
+                .refreshableNonCancelling {
                     hasLoadedNearby = false
                     if locationManager.location != nil {
                         hasLoadedNearby = true
@@ -378,7 +378,7 @@ struct SocialView: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
             }
-            .refreshable { await loadData() }
+            .refreshableNonCancelling { await loadData() }
         }
     }
 
@@ -412,7 +412,7 @@ struct SocialView: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
             }
-            .refreshable { await loadData() }
+            .refreshableNonCancelling { await loadData() }
         }
     }
 

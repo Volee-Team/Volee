@@ -242,7 +242,7 @@ struct ChallengesView: View {
                             .padding(.horizontal, 18)
                             .padding(.top, 8)
                         }
-                        .refreshable { await loadChallenges() }
+                        .refreshableNonCancelling { await loadChallenges() }
                     }
                 }
             }
@@ -763,7 +763,7 @@ struct ChallengesView: View {
             .padding(.horizontal, 18)
             .padding(.top, 8)
         }
-        .refreshable { await loadChallenges() }
+        .refreshableNonCancelling { await loadChallenges() }
     }
 
     // MARK: - Helpers

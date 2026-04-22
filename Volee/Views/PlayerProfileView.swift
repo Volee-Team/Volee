@@ -135,13 +135,12 @@ struct PlayerProfileView: View {
                             .padding(.vertical, 2)
 
                         // MARK: Stats Card
+                        // Wins / Losses only — no win rate (per CLAUDE.md).
                         VStack(spacing: 14) {
                             HStack(spacing: 0) {
                                 StatColumn(value: "\(wins)", label: "WINS")
                                 GoldDivider()
                                 StatColumn(value: "\(losses)", label: "LOSSES")
-                                GoldDivider()
-                                StatColumn(value: winRate, label: "WIN RATE")
                             }
 
                             Rectangle()
@@ -466,12 +465,6 @@ struct PlayerProfileView: View {
 
     private var losses: Int {
         matches.filter { $0.winner != playerId }.count
-    }
-
-    private var winRate: String {
-        let total = wins + losses
-        guard total > 0 else { return "--" }
-        return "\(Int(Double(wins) / Double(total) * 100))%"
     }
 
     private func opponentName(for match: Match) -> String {

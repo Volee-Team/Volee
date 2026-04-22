@@ -568,7 +568,7 @@ struct LadderView: View {
                     Spacer(minLength: 24)
                 }
             }
-            .refreshable { await loadPlayers() }
+            .refreshableNonCancelling { await loadPlayers() }
         }
     }
 

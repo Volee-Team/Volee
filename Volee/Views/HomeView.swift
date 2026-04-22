@@ -213,12 +213,57 @@ struct HomeView: View {
                                 }
                             }
 
+                            // MARK: Empty state
+                            // Nothing to do? Tell the user what this screen WILL show
+                            // so they don't think the app is broken.
+                            let nothingToShow = actionCount == 0
+                                && upcomingAccepted.isEmpty
+                                && othersOpen.isEmpty
+                                && recentRankedResults.isEmpty
+                            if nothingToShow {
+                                VStack(spacing: 12) {
+                                    Image(systemName: "tennisball.fill")
+                                        .font(.system(size: 32))
+                                        .foregroundStyle(Theme.purple.opacity(0.55))
+                                    Text("All quiet for now")
+                                        .font(.system(size: 17, weight: .semibold))
+                                        .foregroundStyle(Theme.text)
+                                    Text("Upcoming matches, requests, and recent results will show up here.")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.sub)
+                                        .multilineTextAlignment(.center)
+                                    Button { requestedTab = 2 } label: {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "megaphone.fill")
+                                                .font(.system(size: 12))
+                                            Text("Browse open challenges")
+                                                .font(.system(size: 13, weight: .semibold))
+                                        }
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 9)
+                                        .background(Theme.purple)
+                                        .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.haptic(.medium))
+                                    .padding(.top, 4)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 28)
+                                .padding(.horizontal, 16)
+                                .background(Theme.card)
+                                .clipShape(RoundedRectangle(cornerRadius: 16))
+                                .overlay(RoundedRectangle(cornerRadius: 16)
+                                    .stroke(Theme.gold.opacity(0.25), lineWidth: 1))
+                                .padding(.top, 8)
+                            }
+
                             Spacer(minLength: 24)
                         }
                         .padding(.horizontal, 18)
                         .padding(.top, 8)
                     }
-                    .refreshable { await loadData() }
+                    .refreshableNonCancelling { await loadData() }
                 } else {
                     VStack(spacing: 12) {
                         Text("Could not load profile")

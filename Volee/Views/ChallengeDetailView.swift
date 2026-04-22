@@ -427,17 +427,38 @@ struct ChallengeDetailView: View {
                     )
                     .padding(.top, 8)
 
-                    // Open full respond sheet so they can accept, decline, or counter-counter
-                    Button(action: { showRespondSheet = true }) {
-                        Text("Respond to Counter")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(Theme.gold)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                    // Show the respond button ONLY to the player who did NOT send the
+                    // counter — sender just needs to wait. Without this gate, the user
+                    // who suggested the time change saw a "Respond to Counter" button on
+                    // their own counter, which is nonsensical.
+                    let iSentTheCounter = (challenge.counter_offer_by == myUserId)
+                    if iSentTheCounter {
+                        HStack(spacing: 8) {
+                            Image(systemName: "clock")
+                                .font(.system(size: 13))
+                            Text("Waiting for \(opponentName) to respond to your counter")
+                                .font(.system(size: 13, weight: .medium))
+                        }
+                        .foregroundStyle(Theme.gold)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Theme.gold.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .padding(.top, 4)
+                    } else {
+                        // Open full respond sheet so they can accept, decline, or counter-counter
+                        Button(action: { showRespondSheet = true }) {
+                            Text("Respond to Counter")
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Theme.gold)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                        .buttonStyle(.haptic(.medium))
+                        .padding(.top, 4)
                     }
-                    .padding(.top, 4)
                 }
 
                 // Cancel button — sender can cancel, receiver can also decline/cancel pending

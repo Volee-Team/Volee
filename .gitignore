@@ -12,6 +12,9 @@ xcuserdata/
 # Claude Code worktrees
 .claude/worktrees/
 
+# MCP config (contains API tokens — never commit)
+.mcp.json
+
 # Swift Package Manager
 .build/
 Packages/

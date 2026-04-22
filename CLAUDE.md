@@ -8,8 +8,11 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 
 Always check `supabase/schema/`, `supabase/rpc/`, and `supabase/migrations/` before generating SQL or Swift fetch code. Never assume a table exists — read the schema.
 
-* **`public.profiles`** — user profiles. Coordinates live here as `lat` / `lng`. There is **NO** `user_locations` table.
-* **`public.challenges`** — all scheduled and open match data. Open matches are rows where `challenge_type = 'open'`. There is **NO** `open_challenges` table.
+* **`public.profiles`** — user profiles. No `lat`/`lng` columns here — coordinates are stored in `player_locations`.
+* **`public.player_locations`** — GPS coordinates per user. One row per user: `user_id` (FK → profiles), `location` (PostGIS `geography` point), `updated_at`. Written via `upsert_player_location` RPC. There is **NO** `user_locations` table — the real table is `player_locations`.
+* **`public.challenges`** — all scheduled and open match data. Open matches have `challenge_type = 'open'`. The legacy `open_challenges` table still exists in the DB but has 0 rows and is unused — all code writes to `challenges`.
+* **`challenges.status`** values: `pending`, `accepted`, `declined`, `completed`, `counter_offered`, `cancelled`, `score_pending`, `no_show`.
+* **`profiles.no_show_count`** — integer, default 0, incremented via `increment_no_show` RPC.
 * When asked to "deploy SQL," **paste it in the chat** so the user can run it manually. Do not write SQL into Swift source files. Save canonical copies under `supabase/rpc/<name>.sql` etc.
 
 ---

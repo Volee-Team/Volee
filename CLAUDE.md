@@ -13,7 +13,7 @@ Always check `supabase/schema/`, `supabase/rpc/`, and `supabase/migrations/` bef
 * **`public.challenges`** — all scheduled and open match data. Open matches have `challenge_type = 'open'`. The legacy `open_challenges` table still exists in the DB but has 0 rows and is unused — all code writes to `challenges`.
 * **`challenges.status`** values: `pending`, `accepted`, `declined`, `completed`, `counter_offered`, `cancelled`, `score_pending`, `no_show`.
 * **`profiles.no_show_count`** — integer, default 0, incremented via `increment_no_show` RPC.
-* When asked to "deploy SQL," **paste it in the chat** so the user can run it manually. Do not write SQL into Swift source files. Save canonical copies under `supabase/rpc/<name>.sql` etc.
+* **SQL is applied directly via `mcp__supabase__apply_migration`.** Never ask the user to run SQL manually. Never write SQL into Swift source files. Always save canonical copies under `supabase/rpc/<name>.sql` or `supabase/migrations/` after applying.
 
 ---
 

@@ -24,10 +24,6 @@ struct VoleeApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                // Global haptic feedback on every Button press in the app
-                // (toolbar Cancel/Done, NavigationLinks, menu items, alerts, etc.).
-                // Per-site overrides like .buttonStyle(.haptic(.medium)) still win.
-                .buttonStyle(.haptic)
                 .environment(locationManager)
                 .environmentObject(notificationManager)
                 .environmentObject(seasonManager)

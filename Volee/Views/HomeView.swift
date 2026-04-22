@@ -546,20 +546,18 @@ struct HomeView: View {
                 .frame(height: 1)
 
             // Season label
-            Text("Season \(currentSeasonNumber) Ladder Position")
+            Text("Season \(currentSeasonNumber) Ladder Record")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.sub)
                 .textCase(.uppercase)
                 .tracking(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Stats row
+            // Stats row — wins, losses, ladder rank only. No streak (per CLAUDE.md).
             HStack(spacing: 0) {
                 HomeStatColumn(value: "\(wins)", label: "WINS")
                 HomeGoldDivider()
                 HomeStatColumn(value: "\(losses)", label: "LOSSES")
-                HomeGoldDivider()
-                HomeStatColumn(value: streakText, label: "STREAK")
                 HomeGoldDivider()
                 HomeStatColumn(value: ladderPosition.map { ordinal($0) } ?? "--", label: "RANK")
             }
@@ -612,21 +610,6 @@ struct HomeView: View {
         return seasonRankedMatches.filter { $0.winner != uid }.count
     }
 
-    private var streakText: String {
-        guard let uid = auth.userId, !seasonRankedMatches.isEmpty else { return "--" }
-        let sorted = seasonRankedMatches.sorted { ($0.played_at ?? .distantPast) > ($1.played_at ?? .distantPast) }
-        guard let first = sorted.first else { return "--" }
-        let isWin = first.winner == uid
-        var count = 0
-        for match in sorted {
-            if (match.winner == uid) == isWin {
-                count += 1
-            } else {
-                break
-            }
-        }
-        return count > 0 ? "\(isWin ? "W" : "L")\(count)" : "--"
-    }
 
     private func matchOpponentName(for match: Match) -> String {
         guard let uid = auth.userId else { return "Player" }
@@ -1085,6 +1068,24 @@ struct ScoreConfirmationSheet: View {
                             .padding(.horizontal)
                     }
 
+                    // 24-hour auto-accept warning. Loud on purpose — a player
+                    // who ignores this loses their chance to dispute.
+                    HStack(spacing: 10) {
+                        Image(systemName: "clock.badge.exclamationmark")
+                            .font(.system(size: 18))
+                            .foregroundStyle(Theme.gold)
+                        Text("Auto-accepts in 24 hours if you don't respond.")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                    }
+                    .padding(12)
+                    .background(Theme.gold.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12)
+                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+                    .padding(.horizontal, 20)
+
                     VStack(spacing: 12) {
                         // Confirm button
                         Button(action: { Task { await confirm() } }) {
@@ -1103,6 +1104,7 @@ struct ScoreConfirmationSheet: View {
                             .background(isConfirming ? .green.opacity(0.6) : Color.green)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
+                        .buttonStyle(.haptic(.medium))
                         .disabled(isConfirming || isDisputing)
 
                         // Dispute button
@@ -1126,12 +1128,29 @@ struct ScoreConfirmationSheet: View {
                                     .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
                             )
                         }
+                        .buttonStyle(.haptic)
                         .disabled(isConfirming || isDisputing)
 
                         Text("Confirming updates both players' rankings. Disputing lets you re-enter the score.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)
+
+                        // UTR link — we can't push results to UTR via API, so
+                        // nudge the user to log it themselves as an unofficial match.
+                        Link(destination: URL(string: "https://app.utrsports.net")!) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.up.right.square")
+                                    .font(.system(size: 13))
+                                Text("Log this as an unofficial UTR match")
+                                    .font(.system(size: 13, weight: .semibold))
+                            }
+                            .foregroundStyle(Theme.purple)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Theme.purple.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
                     }
                     .padding(.horizontal, 20)
 
@@ -1142,7 +1161,7 @@ struct ScoreConfirmationSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    BackButton { dismiss() }
                 }
             }
         }

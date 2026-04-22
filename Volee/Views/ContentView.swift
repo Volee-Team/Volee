@@ -27,7 +27,12 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if auth.session == nil {
+            if !auth.bootstrapped {
+                // Splash while we look up the persisted Supabase session.
+                // Without this you'd see AuthView flash for ~200ms on launch
+                // before the existing session lands.
+                SplashView()
+            } else if auth.session == nil {
                 // Not logged in — show auth screen
                 AuthView(auth: auth)
             } else if !hasAgreedToTerms {

@@ -214,7 +214,7 @@ struct RespondToChallengeSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { dismiss() }
+                    BackButton { dismiss() }
                         .foregroundStyle(Theme.sub)
                 }
             }

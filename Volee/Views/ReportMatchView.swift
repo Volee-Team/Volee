@@ -242,7 +242,7 @@ struct ReportMatchView: View {
                         .disabled(isSubmitting || !isScoreValid)
                         .padding(.top, 4)
 
-                        Text("Your opponent will need to confirm the score before ratings are updated.")
+                        Text("Your opponent has 24 hours to confirm. After that the score is automatically accepted and ratings update.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)
@@ -256,7 +256,7 @@ struct ReportMatchView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    BackButton { dismiss() }
                 }
             }
         }

@@ -1,45 +1,81 @@
 import SwiftUI
+import UIKit
+
+// MARK: - Cached generators (warmed once, fired many times — kills the
+// 10–30ms cold-start penalty you'd otherwise eat on every tap).
+private enum HapticEngine {
+    static let light:  UIImpactFeedbackGenerator = make(.light)
+    static let medium: UIImpactFeedbackGenerator = make(.medium)
+    static let rigid:  UIImpactFeedbackGenerator = make(.rigid)
+    static let soft:   UIImpactFeedbackGenerator = make(.soft)
+    static let notification = UINotificationFeedbackGenerator()
+    static let selection    = UISelectionFeedbackGenerator()
+
+    private static func make(_ style: UIImpactFeedbackGenerator.FeedbackStyle) -> UIImpactFeedbackGenerator {
+        let g = UIImpactFeedbackGenerator(style: style)
+        g.prepare()
+        return g
+    }
+
+    static func generator(for style: UIImpactFeedbackGenerator.FeedbackStyle) -> UIImpactFeedbackGenerator {
+        switch style {
+        case .light:  return light
+        case .medium: return medium
+        case .rigid:  return rigid
+        case .soft:   return soft
+        case .heavy:  return medium
+        @unknown default: return light
+        }
+    }
+}
 
 // MARK: - Haptic Button Style
+//
+// Drop-in replacement for `.plain` that:
+//   1. Fires a pre-warmed haptic the instant the finger lands.
+//   2. Snaps the label down 3% so the user gets immediate visual proof
+//      the tap registered (this is what was making things feel laggy —
+//      .plain strips ALL feedback, so users wait for the action to
+//      run before they see anything).
+//   3. Fires the action on touch-up (default Button behavior).
 
-/// Drop-in replacement for `.buttonStyle(.haptic)` that fires a light impact
-/// haptic when the button is pressed. Use `.haptic` for standard taps and
-/// `.haptic(.medium)` / `.haptic(.rigid)` for heavier actions.
 struct HapticButtonStyle: ButtonStyle {
     var intensity: UIImpactFeedbackGenerator.FeedbackStyle = .light
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .opacity(configuration.isPressed ? 0.85 : 1.0)
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) { _, pressed in
                 if pressed {
-                    UIImpactFeedbackGenerator(style: intensity).impactOccurred()
+                    HapticEngine.generator(for: intensity).impactOccurred()
                 }
             }
     }
 }
 
 extension ButtonStyle where Self == HapticButtonStyle {
-    /// Light haptic — use everywhere `.plain` was used.
+    /// Light haptic + tiny press-down. Use anywhere you used to use `.plain`.
     static var haptic: HapticButtonStyle { HapticButtonStyle() }
-
-    /// Custom intensity — use `.medium` for primary CTAs, `.rigid` for destructive.
+    /// Custom intensity — `.medium` for primary CTAs, `.rigid` for destructive.
     static func haptic(_ intensity: UIImpactFeedbackGenerator.FeedbackStyle) -> HapticButtonStyle {
         HapticButtonStyle(intensity: intensity)
     }
 }
 
-// MARK: - Convenience
+// MARK: - Convenience for firing haptics from code (score confirmed, etc.)
 
 enum Haptics {
     static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
-        UIImpactFeedbackGenerator(style: style).impactOccurred()
+        HapticEngine.generator(for: style).impactOccurred()
     }
 
     static func notification(_ type: UINotificationFeedbackGenerator.FeedbackType) {
-        UINotificationFeedbackGenerator().notificationOccurred(type)
+        HapticEngine.notification.notificationOccurred(type)
     }
 
     static func selection() {
-        UISelectionFeedbackGenerator().selectionChanged()
+        HapticEngine.selection.selectionChanged()
     }
 }

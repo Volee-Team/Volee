@@ -494,8 +494,12 @@ struct SocialView: View {
                 guard let pTier = player.tier else { return true }
                 return Self.tierGroup(for: pTier) == myGroup
             }
-            nearbyPlayers = filtered
-            if filtered.isEmpty {
+            // Defensive dedupe by id — guards against any RPC quirk that
+            // produces the same player twice (was the "person showing up twice"
+            // bug). Preserves the soonest-by-distance ordering from the RPC.
+            var seen = Set<UUID>()
+            nearbyPlayers = filtered.filter { seen.insert($0.id).inserted }
+            if nearbyPlayers.isEmpty {
                 nearestPlayer = try await nearbyRepo.fetchNearest(lat: lat, lng: lng)
             } else {
                 nearestPlayer = nil

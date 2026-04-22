@@ -121,6 +121,9 @@ struct ChallengeDetailView: View {
                                     .font(.system(size: 12))
                                     .foregroundStyle(Theme.sub)
                             }
+                            Text("Auto-accepts in 24 hours if \(opponentName) doesn't respond.")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Theme.sub)
                         }
                         Spacer()
                     }
@@ -858,7 +861,7 @@ struct ChallengeDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { showTimeChangeSheet = false }
+                    BackButton { showTimeChangeSheet = false }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()

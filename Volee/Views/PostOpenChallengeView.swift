@@ -176,7 +176,7 @@ struct PostOpenChallengeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    BackButton { dismiss() }
                 }
             }
         }

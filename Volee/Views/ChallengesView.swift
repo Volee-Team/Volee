@@ -30,7 +30,7 @@ struct ChallengesView: View {
     @State private var profiles: [UUID: String] = [:]
     @State private var isLoading = false
     @State private var loadError: String?
-    @State private var selectedTab = 0  // Default to Open tab
+    @State private var selectedTab = 0  // 0=Upcoming, 1=Open, 2=Past
 
     // My profile (for avatar in toolbar)
     @State private var myProfile: Profile?
@@ -132,16 +132,15 @@ struct ChallengesView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Tab bar with badge counts
+                // Tab bar with badge counts.
+                // Upcoming is the combined Pending+Accepted tab — pendingChallenges
+                // drive the red badge because they're the ones that need action.
                 HStack(spacing: 8) {
-                    // Show all pending matches (both sent and received) so the sender
-                    // also sees a badge until the recipient accepts or declines.
                     let totalPendingCount = pendingChallenges.count
                     ForEach(Array([
-                        ("Open", openBadgeCount),
-                        ("Pending", totalPendingCount),
-                        ("Upcoming", acceptedChallenges.count),
-                        ("Past", scorePendingBadgeCount)
+                        ("Upcoming", totalPendingCount),
+                        ("Open",     openBadgeCount),
+                        ("Past",     scorePendingBadgeCount)
                     ].enumerated()), id: \.offset) { index, item in
                         let (label, count) = item
                         Button {
@@ -185,9 +184,9 @@ struct ChallengesView: View {
                     if isLoading && challenges.isEmpty {
                         ProgressView("Loading challenges…")
                             .foregroundStyle(Theme.sub)
-                    } else if selectedTab == 0 {
+                    } else if selectedTab == 1 {
+                        // Open tab — pinned "Post Open Challenge" button at top
                         VStack(spacing: 0) {
-                            // Pinned post button
                             Button {
                                 postChallengeCity = myProfile?.city ?? ""
                                 showPostOpenChallenge = true
@@ -204,17 +203,16 @@ struct ChallengesView: View {
                                 .background(Theme.gold)
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
+                            .buttonStyle(.haptic(.medium))
                             .padding(.horizontal, 18)
                             .padding(.top, 8)
                             .padding(.bottom, 4)
 
                             openTabContent
                         }
-                    } else if selectedTab == 1 && pendingChallenges.isEmpty && loadError == nil {
-                        emptyState(icon: "bolt.slash", message: "No pending challenges")
-                    } else if selectedTab == 2 && acceptedChallenges.isEmpty && loadError == nil {
-                        emptyState(icon: "checkmark.circle", message: "No accepted challenges")
-                    } else if selectedTab == 3 && pastChallenges.isEmpty && loadError == nil {
+                    } else if selectedTab == 0 && pendingChallenges.isEmpty && acceptedChallenges.isEmpty && loadError == nil {
+                        emptyState(icon: "calendar", message: "No upcoming matches")
+                    } else if selectedTab == 2 && pastChallenges.isEmpty && loadError == nil {
                         emptyState(icon: "clock", message: "No past challenges yet")
                     } else {
                         ScrollView {
@@ -227,9 +225,15 @@ struct ChallengesView: View {
                                 }
 
                                 switch selectedTab {
-                                case 1: pendingTabContent
-                                case 2: acceptedTabContent
-                                case 3: pastTabContent
+                                case 0:
+                                    // Combined: pending (needs response) above accepted (locked in)
+                                    if !pendingChallenges.isEmpty {
+                                        pendingTabContent
+                                    }
+                                    if !acceptedChallenges.isEmpty {
+                                        acceptedTabContent
+                                    }
+                                case 2: pastTabContent
                                 default: EmptyView()
                                 }
 
@@ -486,6 +490,11 @@ struct ChallengesView: View {
 
     @ViewBuilder
     private var acceptedTabContent: some View {
+        // Header only shown when pending exists too — keeps the single-bucket
+        // case clean (no redundant "Confirmed" label sitting alone at top).
+        if !pendingChallenges.isEmpty {
+            challengeSection("Confirmed")
+        }
         ForEach(acceptedChallenges) { c in
             let iReceived = c.to_user == userId
             NavigationLink {
@@ -1720,7 +1729,7 @@ struct OpenChallengeRespondSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { dismiss() }
+                    BackButton { dismiss() }
                         .foregroundStyle(Theme.sub)
                 }
             }

@@ -106,7 +106,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 
 * No streak anywhere in the app.
 * No win rate on the profile.
-* Record label = **"Season 1 Ladder Position"** (not "Season 1 Ranked Record").
+* Record label = **"Season 1 Ladder Record"**.
 * Action center shows anything requiring the user's action (pending challenges, score proposals, time change requests, cancellations to dismiss, etc.).
 
 ---
@@ -144,6 +144,16 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 
 ---
 
+## Writing & Copy
+
+* **Minimal everywhere.** Cool, concise, easy to skim. Short sentences, no walls of text.
+* No em-dash explainers stitching three thoughts together. One thought per line.
+* Button labels: 1–2 words. Section headers: 1–3 words.
+* Replace "Your opponent will need to confirm the score before ratings are updated." with "Auto-accepts in 24h if they don't respond." style copy.
+* If a sentence has more than one comma or one em-dash, rewrite it.
+
+---
+
 ## UI Rules
 
 * **`AvatarView` (KFImage):** Never use `.cancelOnDisappear(true)` in scroll lists — avatars won't reload when rows scroll back into view.
@@ -164,13 +174,13 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 
 ---
 
-## Known Bugs (as of 2026-04-18, most recent takes precedence) (I think these are outdated)
+## Known Bugs (likely stale — verify before fixing)
 
 * Ladder position not updating correctly after a win — should be: beat someone above you → your rating = their rating + 1.
-* Set match reminder button on upcoming challenges does nothing (should open reminder scheduler with day-before/day-of/custom-hours options).
-* Navigating to someone's profile from challenge detail view still buggy (sometimes requires pressing Back first).
+* Set match reminder button on upcoming challenges does nothing.
+* Navigating to someone's profile from challenge detail still buggy (sometimes requires pressing Back first).
 * Counter offer being sent to both parties (should only go to the other person).
-* Suggested time change: stays in Upcoming for sender (should move to Pending until other person accepts).
+* Suggested time change: stays in Upcoming for sender.
 * Score confirmation notifications not firing.
 * Badges not disappearing immediately after reading a message.
 * Feedback form SQL error: "couldn't send feedback, please try again."
@@ -202,6 +212,29 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 3. Open the project in Xcode. Signing should pick up your team automatically; the values in `project.pbxproj` are overridden by your `Local.xcconfig`.
 
 This is why pulling someone else's commits no longer hijacks your bundle ID / team — every developer keeps their own xcconfig locally.
+
+### Test with two players from one Mac
+
+Run `./scripts/run-two-sims.sh` — boots two simulators, builds Volee, installs on both, launches both, tiles them left/right. Sign in as a different account on each to play challenges against yourself.
+
+Override the device pair: `./scripts/run-two-sims.sh "iPhone 17" "iPhone 16e"`.
+
+---
+
+## Auth
+
+* Sign-in field accepts **email or username**. Username is resolved server-side via `get_email_for_username` RPC, then the email is handed to `supabase.auth.signIn`.
+* Sign-up requires email, **username (min 3 chars, unique)**, and password. Username gets written to `profiles.username` (citext, unique) immediately after the auth account is created.
+* `bootstrapped` flag on `AuthViewModel` is what `ContentView` waits on before showing AuthView — kills the launch flash.
+* Splash shown during bootstrap: `SplashView` (just "Volee" centered on `Theme.bg`).
+
+---
+
+## Reusable Components
+
+* **`HapticButtonStyle` (`.haptic`, `.haptic(.medium)`, `.haptic(.rigid)`)** — drop-in for `.plain` that fires a pre-warmed haptic on press AND scales the label down 3% so taps feel responsive. Generators are cached in `HapticEngine` to kill cold-start latency.
+* **`BackButton { dismiss() }`** — chevron + "Back" toolbar button. Use in every sheet's `ToolbarItem(placement: .cancellationAction)`. Replaces the old `Button("Cancel") { dismiss() }` pattern.
+* **`Haptics.impact(.medium)` / `.notification(.success)` / `.selection()`** — fire haptics from code (e.g., score confirmed).
 
 ---
 

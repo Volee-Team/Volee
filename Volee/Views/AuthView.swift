@@ -33,9 +33,12 @@ struct AuthView: View {
         guard !auth.email.trimmingCharacters(in: .whitespaces).isEmpty,
               !auth.password.isEmpty
         else { return false }
-        // For sign-up, also require the password meet all rules so the user
-        // can't tap Continue and fail Supabase validation
-        if isSignUp { return passwordMeetsAllRequirements }
+        // For sign-up, also require the password meet all rules AND a username
+        // so the user can't tap Continue and immediately fail validation
+        if isSignUp {
+            let uname = auth.username.trimmingCharacters(in: .whitespaces)
+            return passwordMeetsAllRequirements && uname.count >= 3
+        }
         return true
     }
 
@@ -106,18 +109,19 @@ struct AuthView: View {
                         .pickerStyle(.segmented)
                         .sensoryFeedback(.selection, trigger: isSignUp)
 
-                        // Email
+                        // Email (or Username on sign-in). On sign-up this is just email
+                        // and the username has its own field below.
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("EMAIL")
+                            Text(isSignUp ? "EMAIL" : "EMAIL OR USERNAME")
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Theme.sub)
                                 .tracking(1.2)
 
-                            TextField("Enter email address", text: $auth.email)
+                            TextField(isSignUp ? "Enter email address" : "Email or username", text: $auth.email)
                                 .font(.system(size: 16))
                                 .foregroundStyle(Theme.text)
                                 .textInputAutocapitalization(.never)
-                                .keyboardType(.emailAddress)
+                                .keyboardType(isSignUp ? .emailAddress : .default)
                                 .autocorrectionDisabled()
                                 .padding(14)
                                 .background(Theme.bg)
@@ -126,6 +130,30 @@ struct AuthView: View {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                                 )
+                        }
+
+                        // Username (sign-up only). Becomes their login ID on the
+                        // sign-in screen so they don't have to memorize their email.
+                        if isSignUp {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("USERNAME")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                                    .tracking(1.2)
+
+                                TextField("Pick a username (min 3 chars)", text: $auth.username)
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Theme.text)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .padding(14)
+                                    .background(Theme.bg)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                                    )
+                            }
                         }
 
                         // Password
@@ -208,6 +236,7 @@ struct AuthView: View {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 isSignUp.toggle()
                                 auth.errorMessage = nil
+                                auth.username = ""
                             }
                         } label: {
                             Text(isSignUp ? "Already have an account? **Sign In**" : "Don't have an account? **Sign Up**")
@@ -341,8 +370,7 @@ private struct SignUpConsentSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel", action: onCancel)
-                        .foregroundStyle(Theme.sub)
+                    BackButton(action: onCancel)
                 }
             }
         }

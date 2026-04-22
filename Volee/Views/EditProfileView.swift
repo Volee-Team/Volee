@@ -206,7 +206,7 @@ struct EditProfileView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    BackButton { dismiss() }
                         .foregroundStyle(Theme.sub)
                 }
                 ToolbarItem(placement: .confirmationAction) {

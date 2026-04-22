@@ -11,16 +11,25 @@ import Combine
 
 @MainActor
 final class AuthViewModel: ObservableObject {
+    /// Sign-in field — accepts either email or username (resolved before auth call).
+    /// Sign-up reuses the same field for the actual email address.
     @Published var email = ""
     @Published var password = ""
+    /// Sign-up only. We write this onto profiles.username after the auth account
+    /// is created so the user can sign in by username next time.
+    @Published var username = ""
     @Published var session: Session?
     @Published var errorMessage: String?
+    /// False until `loadSession()` has completed once. Used to suppress the
+    /// auth-screen flash on app launch while we look up the persisted session.
+    @Published var bootstrapped = false
 
     func loadSession() async {
         session = try? await supabase.auth.session
         if let uid = userId {
             InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
         }
+        bootstrapped = true
     }
 
     func signUp() async {
@@ -37,6 +46,15 @@ final class AuthViewModel: ObservableObject {
                 // ContentView won't show PrivacyConsentView again for this account.
                 UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
                 InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
+                // Persist username to profiles so this account can sign in by it.
+                let trimmed = username.trimmingCharacters(in: .whitespaces)
+                if !trimmed.isEmpty {
+                    try? await supabase
+                        .from("profiles")
+                        .update(["username": trimmed])
+                        .eq("id", value: uid.uuidString)
+                        .execute()
+                }
             }
             #if DEBUG
             print("Signed up. Session:", session as Any)
@@ -46,13 +64,36 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
+    /// Sign in with either an email (contains '@') or a username (resolved
+    /// to an email via the get_email_for_username RPC). Falls back to a
+    /// generic error so we don't leak whether a username exists.
     func signIn() async {
-        do {
-            _ = try await supabase.auth.signIn(
-                email: email,
-                password: password
-            )
+        let raw = email.trimmingCharacters(in: .whitespaces)
+        let resolvedEmail: String
+        if raw.contains("@") {
+            resolvedEmail = raw
+        } else {
+            // Username path — look up the email server-side.
+            struct LookupParams: Encodable, Sendable { let p_username: String }
+            do {
+                let result: String? = try await supabase
+                    .rpc("get_email_for_username", params: LookupParams(p_username: raw))
+                    .execute()
+                    .value
+                guard let found = result, !found.isEmpty else {
+                    errorMessage = "Username or password is incorrect."
+                    return
+                }
+                resolvedEmail = found
+            } catch {
+                // RPC not deployed yet → tell the user to use email for now.
+                errorMessage = "Couldn't look up that username. Try signing in with your email."
+                return
+            }
+        }
 
+        do {
+            _ = try await supabase.auth.signIn(email: resolvedEmail, password: password)
             session = try? await supabase.auth.session
             errorMessage = nil
             if let uid = userId {
@@ -66,6 +107,23 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
+    /// Returns true if `name` is not yet taken. Returns true on RPC failure
+    /// so we don't block signup if the function isn't deployed yet.
+    func usernameAvailable(_ name: String) async -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return false }
+        struct AvailParams: Encodable, Sendable { let p_username: String }
+        do {
+            let result: Bool = try await supabase
+                .rpc("username_available", params: AvailParams(p_username: trimmed))
+                .execute()
+                .value
+            return result
+        } catch {
+            return true
+        }
+    }
+
     #if DEBUG
     func quickTestSignUp() async {
         let random = Int.random(in: 10000...99999)
@@ -73,6 +131,7 @@ final class AuthViewModel: ObservableObject {
         let testPassword = "test123456"
         email = testEmail
         password = testPassword
+        username = "test\(random)"
         do {
             _ = try await supabase.auth.signUp(email: testEmail, password: testPassword)
             session = try? await supabase.auth.session

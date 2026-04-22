@@ -10,7 +10,6 @@ import Auth
 
 struct ContentView: View {
     @StateObject private var auth = AuthViewModel()
-    @StateObject private var subscriptionManager = SubscriptionManager()
 
     @State private var hasProfile: Bool? = nil
     @State private var needsProfileSetup = false
@@ -39,11 +38,8 @@ struct ContentView: View {
                     }
                     hasAgreedToTerms = true
                 }
-            } else if !subscriptionManager.isSubscribed {
-                // Logged in but no active subscription — hard paywall
-                PaywallView(auth: auth)
             } else {
-                // Subscribed — proceed with profile flow
+                // Proceed with profile flow
                 if hasProfile == nil || checking {
                     ProgressView("Checking profile…")
                 } else if needsProfileSetup {
@@ -65,14 +61,11 @@ struct ContentView: View {
                 }
             }
         }
-        .environmentObject(subscriptionManager)
         .task {
             await auth.loadSession()
             if let uid = auth.userId {
                 hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
             }
-            // Refresh subscription first so paywall/onboarding routing is correct on first launch
-            await subscriptionManager.refreshSubscriptionStatus()
             await refreshHasProfile()
         }
         .onChange(of: auth.userId) { _, newId in
@@ -85,15 +78,6 @@ struct ContentView: View {
                 hasAgreedToTerms = false
             }
             Task { await refreshHasProfile() }
-        }
-        .onChange(of: subscriptionManager.isSubscribed) { _, isSubscribed in
-            // Re-check profile whenever the paywall is cleared so onboarding
-            // isn't skipped for brand-new users
-            if isSubscribed {
-                hasProfile = nil
-                needsProfileSetup = false
-                Task { await refreshHasProfile() }
-            }
         }
     }
 

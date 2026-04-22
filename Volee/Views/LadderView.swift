@@ -204,6 +204,16 @@ struct LadderView: View {
         return browse.lowercased() != myCity.lowercased()
     }
 
+    /// Is the user browsing a gender ladder other than their own?
+    /// Each gender has its own independent ladder — cross-gender matches don't affect ranking.
+    private var isBrowsingOtherGender: Bool {
+        guard let gf = genderFilter,
+              let myGender = myProfile?.gender,
+              !gf.isEmpty, !myGender.isEmpty
+        else { return false }
+        return gf.lowercased() != myGender.lowercased()
+    }
+
     /// Players in the active city for the selected tier, sorted by rating.
     /// Each tier is a completely separate ladder numbered 1 through N.
     /// If browsing a tier you're not in, you won't appear.
@@ -521,13 +531,23 @@ struct LadderView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
 
-                    // Unranked notice when browsing another city
-                    if isBrowsingOtherCity {
+                    // Unranked notice when browsing another city or another gender ladder
+                    if isBrowsingOtherCity || isBrowsingOtherGender {
+                        let message: String = {
+                            let ladderLabel = (genderFilter?.lowercased() == "girls") ? "girls" : "boys"
+                            if isBrowsingOtherCity && isBrowsingOtherGender {
+                                return "Challenges on the \(ladderLabel) ladder won't affect your ranking."
+                            } else if isBrowsingOtherCity {
+                                return "Challenges here won't affect your home city ranking."
+                            } else {
+                                return "Challenges on the \(ladderLabel) ladder won't affect your ranking."
+                            }
+                        }()
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle.fill")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.gold)
-                            Text("Challenges here won't affect your home city ranking.")
+                            Text(message)
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.text.opacity(0.80))
                         }
@@ -543,7 +563,7 @@ struct LadderView: View {
                     // Player list
                     rankListNew(ladderPlayers)
                         .padding(.horizontal, 18)
-                        .padding(.top, isBrowsingOtherCity ? 0 : 8)
+                        .padding(.top, (isBrowsingOtherCity || isBrowsingOtherGender) ? 0 : 8)
 
                     Spacer(minLength: 24)
                 }

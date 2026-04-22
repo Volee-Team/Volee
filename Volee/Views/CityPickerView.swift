@@ -60,15 +60,23 @@ struct CityPickerButton: View {
     let label: String
     @Binding var city: String
     var placeholder: String = "Select a city…"
+    var required: Bool = false
 
     @State private var showPicker = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-                .tracking(1.2)
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                if required {
+                    Text("*")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.red)
+                }
+            }
 
             Button { showPicker = true } label: {
                 HStack {

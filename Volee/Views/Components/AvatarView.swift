@@ -15,7 +15,10 @@ struct AvatarView: View {
     var name: String? = nil
 
     var body: some View {
-        if let url, let imageURL = URL(string: url) {
+        // Treat empty/whitespace strings as no URL — otherwise KFImage spins forever
+        // on the placeholder for a row that has no real avatar set.
+        let trimmed = url?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let trimmed, !trimmed.isEmpty, let imageURL = URL(string: trimmed) {
             KFImage(imageURL)
                 .resizable()
                 .placeholder {
@@ -26,7 +29,11 @@ struct AvatarView: View {
                     }
                 }
                 .onFailure { _ in }
-                .cancelOnDisappear(true)
+                // NOTE: do NOT use .cancelOnDisappear(true). When rows scroll off-screen
+                // in a List/ScrollView, Kingfisher cancels the in-flight download and
+                // the avatar never loads when the row scrolls back into view, leaving
+                // a permanent placeholder. Letting the request finish in the background
+                // is fine — Kingfisher caches the result for next render.
                 .scaledToFill()
                 .frame(width: size, height: size)
                 .clipShape(Circle())

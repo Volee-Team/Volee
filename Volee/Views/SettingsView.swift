@@ -10,7 +10,6 @@ import UserNotifications
 
 struct SettingsView: View {
     @ObservedObject var auth: AuthViewModel
-    @EnvironmentObject var subscriptionManager: SubscriptionManager
 
     // Notification preferences
     @AppStorage("notifyNearbyMatches") private var notifyNearbyMatches = true
@@ -37,9 +36,6 @@ struct SettingsView: View {
                 // MARK: Feedback
                 feedbackSection
 
-                // MARK: Subscription
-                subscriptionSection
-
                 // MARK: Notifications
                 notificationsSection
 
@@ -60,37 +56,6 @@ struct SettingsView: View {
         } message: {
             Text("Enable notifications in iOS Settings → Volee to get match alerts.")
         }
-    }
-
-    // MARK: - Subscription Section
-
-    private var subscriptionSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(icon: "crown.fill", title: "Subscription")
-
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Volee Pro")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                    Text(subscriptionManager.isSubscribed ? "Active · $29.99/mo" : "No active subscription")
-                        .font(.system(size: 13))
-                        .foregroundStyle(subscriptionManager.isSubscribed ? Theme.gold : Theme.sub)
-                }
-                Spacer()
-                Image(systemName: subscriptionManager.isSubscribed ? "checkmark.seal.fill" : "xmark.seal")
-                    .font(.system(size: 22))
-                    .foregroundStyle(subscriptionManager.isSubscribed ? Theme.gold : Theme.sub)
-            }
-            .padding(12)
-            .background(Theme.bg)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .padding(12)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
     }
 
     // MARK: - Notifications Section

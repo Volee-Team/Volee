@@ -222,9 +222,21 @@ struct OnboardingView: View {
             case 1: BallTypeStep(selection: $ballType, onNext: { step = 2 }, onBack: { step = 0 })
             case 2: PlayIntentStep(selection: $playIntent, onNext: { step = 3 }, onBack: { step = 1 })
             case 3: YearsStep(years: $yearsPlaying, onNext: { step = 4 }, onBack: { step = 2 })
-            case 4: TournamentStep(selection: $tournaments, onNext: { step = 5 }, onBack: { step = 3 })
+            case 4: TournamentStep(selection: $tournaments, onNext: {
+                // T6 players (Yellow Competitive) clearly have match experience —
+                // skip the match-experience question and auto-set it to "A lot".
+                if result.tier == 6 {
+                    matchExperience = .alot
+                    step = 6
+                } else {
+                    step = 5
+                }
+            }, onBack: { step = 3 })
             case 5: MatchExperienceStep(selection: $matchExperience, onNext: { step = 6 }, onBack: { step = 4 })
-            case 6: GenderStep(selection: $genderLadder, onNext: { step = 7 }, onBack: { step = 5 })
+            case 6: GenderStep(selection: $genderLadder, isT6: result.tier == 6, onNext: { step = 7 }, onBack: {
+                // For T6 players, jump back over the skipped match-experience step.
+                step = result.tier == 6 ? 4 : 5
+            })
             case 7: TierResultStep(result: result, yearsPlaying: yearsPlaying, matchExperience: matchExperience) { finalVRating in
                 onComplete(result.tier, finalVRating, "", genderLadder)
             }
@@ -695,12 +707,20 @@ private struct MatchExperienceCard: View {
 
 private struct GenderStep: View {
     @Binding var selection: String
+    var isT6: Bool = false
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 6, total: 6, title: "Which ladder do you play in?", onBack: onBack)
+            // T6 players skip the match-experience step, so the gender step
+            // becomes the 5th of 5 instead of the 6th of 6.
+            OnboardingHeader(
+                step: isT6 ? 5 : 6,
+                total: isT6 ? 5 : 6,
+                title: "Which ladder do you play in?",
+                onBack: onBack
+            )
 
             Spacer()
 

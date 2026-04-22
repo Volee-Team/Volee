@@ -495,7 +495,7 @@ struct ChallengeDetailView: View {
                         Button(action: { showTimeChangeSheet = true }) {
                             HStack {
                                 Image(systemName: "calendar.badge.clock")
-                                Text("Suggest New Time")
+                                Text("Change Time/Location")
                             }
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.gold)
@@ -508,13 +508,9 @@ struct ChallengeDetailView: View {
                         // Match reminder
                         if let scheduled = challenge.scheduled_for, scheduled > Date() {
                             Button(action: { showReminderSheet = true }) {
-                                HStack {
+                                HStack(spacing: 8) {
                                     Image(systemName: reminderScheduled ? "bell.badge.fill" : "bell.badge")
                                     Text(reminderScheduled ? "Reminder Set!" : "Set Match Reminder")
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(reminderScheduled ? Color.green.opacity(0.5) : Theme.purple.opacity(0.5))
                                 }
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(reminderScheduled ? .green : Theme.purple)
@@ -771,7 +767,7 @@ struct ChallengeDetailView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "calendar.badge.clock")
                         .font(.system(size: 14))
-                    Text("Change Time")
+                    Text("Change Time/Location")
                         .font(.system(size: 14, weight: .semibold))
                 }
                 .foregroundStyle(Theme.gold)
@@ -786,74 +782,77 @@ struct ChallengeDetailView: View {
     // Sheet for suggesting a new time (uses counter-offer mechanism)
     private var timeChangeSheet: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                VStack(spacing: 6) {
-                    Text("Suggest a New Time")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(Theme.text)
-                    Text("Your opponent will be notified and can accept or propose another time.")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.sub)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity)
-                }
-                .padding(.top, 8)
-
-                DatePicker(
-                    "New Date & Time",
-                    selection: $timeChangeDate,
-                    in: Date()...,
-                    displayedComponents: [.date, .hourAndMinute]
-                )
-                .datePickerStyle(.graphical)
-                .padding(.horizontal, 4)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Note (optional)")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
-                    TextField("e.g. Had a conflict come up…", text: $timeChangeNote, axis: .vertical)
-                        .lineLimit(2...4)
-                        .padding(12)
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Location (optional)")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
-                    InlineLocationSearch(
-                        placeholder: "Search for a court, club, or city",
-                        text: $timeChangeLocationText
-                    ) { name, lat, lng in
-                        timeChangeLocationText = name
-                        timeChangeLocationLat = lat
-                        timeChangeLocationLng = lng
+            ScrollView {
+                VStack(spacing: 24) {
+                    VStack(spacing: 6) {
+                        Text("Suggest a New Time")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                        Text("Your opponent will be notified and can accept or propose another time.")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.sub)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity)
                     }
-                }
+                    .padding(.top, 8)
 
-                Button {
-                    Task { await sendTimeChange() }
-                } label: {
-                    if isSendingTimeChange {
-                        ProgressView().tint(.white)
-                    } else {
-                        Text("Send Time Request")
-                            .font(.headline)
-                            .foregroundStyle(.white)
+                    DatePicker(
+                        "New Date & Time",
+                        selection: $timeChangeDate,
+                        in: Date()...,
+                        displayedComponents: [.date, .hourAndMinute]
+                    )
+                    .datePickerStyle(.graphical)
+                    .padding(.horizontal, 4)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Note (optional)")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                        TextField("e.g. Had a conflict come up…", text: $timeChangeNote, axis: .vertical)
+                            .lineLimit(2...4)
+                            .padding(12)
+                            .background(Theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(Theme.gold)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .disabled(isSendingTimeChange)
 
-                Spacer()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Location (optional)")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                        InlineLocationSearch(
+                            placeholder: "Search for a court, club, or city",
+                            text: $timeChangeLocationText
+                        ) { name, lat, lng in
+                            timeChangeLocationText = name
+                            timeChangeLocationLat = lat
+                            timeChangeLocationLng = lng
+                        }
+                    }
+
+                    Button {
+                        Task { await sendTimeChange() }
+                    } label: {
+                        if isSendingTimeChange {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("Send Time Request")
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(Theme.gold)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .disabled(isSendingTimeChange)
+
+                    Spacer(minLength: 24)
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
             }
-            .padding(.horizontal, 20)
             .background(Theme.bg.ignoresSafeArea())
             .scrollDismissesKeyboard(.interactively)
             .navigationBarTitleDisplayMode(.inline)
@@ -876,10 +875,14 @@ struct ChallengeDetailView: View {
         isSendingTimeChange = true
         do {
             if !isReceived && challenge.isPending {
-                // Sender updating their own still-pending challenge — direct reschedule only
+                // Sender updating their own still-pending challenge — direct reschedule
+                // and update location if one was picked
                 try await challengeRepo.rescheduleChallenge(
                     id: challenge.id,
-                    newDate: timeChangeDate
+                    newDate: timeChangeDate,
+                    locationName: timeChangeLocationText.isEmpty ? nil : timeChangeLocationText,
+                    locationLat: timeChangeLocationLat,
+                    locationLng: timeChangeLocationLng
                 )
             } else {
                 // Accepted challenge OR receiver of pending → counter-offer so opponent sees

@@ -81,7 +81,7 @@ struct SocialView: View {
                                 }
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -136,7 +136,7 @@ struct SocialView: View {
                             AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: myProfile?.display_name)
                                 .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
                     }
                 }
             }
@@ -274,7 +274,7 @@ struct SocialView: View {
                                             isAlreadyFriend: alreadyFriendIds.contains(player.id)
                                         )
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.haptic)
                                 }
                             }
                         } else if let nearest = nearestPlayer {
@@ -288,7 +288,7 @@ struct SocialView: View {
                                     isAlreadyFriend: alreadyFriendIds.contains(nearest.id)
                                 )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.haptic)
 
                             Text("No players found in your area yet")
                                 .font(.system(size: 13))
@@ -336,7 +336,7 @@ struct SocialView: View {
                         NavigationLink(value: profile.id) {
                             SearchResultRow(profile: profile, isMe: profile.id == auth.userId)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -371,7 +371,7 @@ struct SocialView: View {
                             NavigationLink(value: friendId) {
                                 FriendRow(profile: profile)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.haptic)
                         }
                     }
                 }
@@ -779,7 +779,7 @@ private struct FriendRequestRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
 
             HStack(spacing: 10) {
                 Button(action: onAccept) {

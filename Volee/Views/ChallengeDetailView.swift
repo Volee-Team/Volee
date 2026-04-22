@@ -91,7 +91,7 @@ struct ChallengeDetailView: View {
                                     .foregroundStyle(Theme.purple.opacity(0.7))
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
                     } else {
                         Text(opponentName)
                             .font(.system(size: 28, weight: .bold))
@@ -1025,7 +1025,7 @@ struct MatchReminderSheet: View {
                                     .padding(.horizontal, 16)
                                     .background(isSelected ? Theme.purple.opacity(0.07) : Color.clear)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.haptic)
                                 .disabled(!isFuture)
 
                                 if option.id != options.last?.id {

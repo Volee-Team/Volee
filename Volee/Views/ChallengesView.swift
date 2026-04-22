@@ -172,7 +172,7 @@ struct ChallengesView: View {
                                 }
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -254,7 +254,7 @@ struct ChallengesView: View {
                         AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: myProfile?.display_name)
                             .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
             }
         }
@@ -366,7 +366,7 @@ struct ChallengesView: View {
                         onDeclineCounter: declineCB
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.haptic)
             }
         }
 
@@ -396,7 +396,7 @@ struct ChallengesView: View {
                                 isReceived: false
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
 
                         // Waiting label — not a button; opponent needs to respond
                         HStack(spacing: 6) {
@@ -441,7 +441,7 @@ struct ChallengesView: View {
                                 hasFooter: true
                             )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
 
                         // Hint button — brings sender into the detail view to edit/cancel
                         NavigationLink {
@@ -464,7 +464,7 @@ struct ChallengesView: View {
                                 .padding(.vertical, 9)
                                 .foregroundStyle(Theme.purple)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
                         .padding(.horizontal, 14)
                         .padding(.bottom, 10)
                         .padding(.top, 4)
@@ -507,7 +507,7 @@ struct ChallengesView: View {
                     isReceived: iReceived
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
         }
     }
 
@@ -541,7 +541,7 @@ struct ChallengesView: View {
                         isReceived: c.to_user == userId
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.haptic)
             }
         }
 
@@ -566,7 +566,7 @@ struct ChallengesView: View {
                         isReceived: c.to_user == userId
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.haptic)
             }
         }
 
@@ -591,7 +591,7 @@ struct ChallengesView: View {
                         myUserId: userId
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.haptic)
             }
         }
 
@@ -1219,7 +1219,7 @@ private struct ChallengeRow: View {
                         .background(Theme.purple)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.haptic)
             }
 
             // Counter offer accept/decline — show to whoever received the counter (either player)
@@ -1235,7 +1235,7 @@ private struct ChallengeRow: View {
                                 .background(Theme.purple)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
                     }
                     if let onDeclineCounter {
                         Button(action: onDeclineCounter) {
@@ -1251,7 +1251,7 @@ private struct ChallengeRow: View {
                                         .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
                                 )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
                     }
                 }
             }
@@ -1556,7 +1556,7 @@ struct OpenChallengeRespondSheet: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
 
                     // Match format
                     if let format = challenge.matchFormatEnum {

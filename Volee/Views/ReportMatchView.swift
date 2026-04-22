@@ -238,6 +238,7 @@ struct ReportMatchView: View {
                             .background(isSubmitting || !isScoreValid ? Theme.purple.opacity(0.5) : Theme.purple)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
+                        .buttonStyle(.haptic(.medium))
                         .disabled(isSubmitting || !isScoreValid)
                         .padding(.top, 4)
 

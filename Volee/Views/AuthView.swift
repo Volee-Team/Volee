@@ -420,7 +420,7 @@ struct ConsentCheckRow: View {
                     .stroke(isChecked ? Theme.purple.opacity(0.3) : Theme.gold.opacity(0.3), lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.2), value: isChecked)
     }
 }

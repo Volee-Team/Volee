@@ -135,7 +135,7 @@ struct EditProfileView: View {
                                                         .stroke(gender == option ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: 1)
                                                 )
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(.haptic)
                                     }
                                 }
                             }

@@ -317,7 +317,7 @@ struct LadderView: View {
                         AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: myProfile?.display_name)
                             .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
             }
         }
@@ -455,7 +455,7 @@ struct LadderView: View {
                             color: btColor
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 } else if tier > 0 {
                     Button { showTierInfoSheet = true } label: {
                         LadderInfoChip(
@@ -464,7 +464,7 @@ struct LadderView: View {
                             color: Theme.sub
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
 
                 // Gender filter chip — tap to switch between Boys / Girls ladders
@@ -480,7 +480,7 @@ struct LadderView: View {
                             color: Theme.purple
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
 
                 // Age group filter chip (only if profile has an age range set)
@@ -494,7 +494,7 @@ struct LadderView: View {
                             color: filterByAgeGroup ? Theme.gold : Theme.sub
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
 
                 Spacer()
@@ -593,7 +593,7 @@ struct LadderView: View {
                         } : nil
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.haptic)
             }
         }
     }
@@ -661,7 +661,7 @@ struct LadderView: View {
                         NavigationLink(value: profile.id) {
                             LadderSearchRow(profile: profile, isMe: profile.id == userId)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -790,7 +790,7 @@ private struct TierSection: View {
                             onChallenge: (!isMe && eligible) ? { onChallenge(player) } : nil
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
             }
             .padding(.leading, 8)

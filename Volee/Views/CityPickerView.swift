@@ -96,7 +96,7 @@ struct CityPickerButton: View {
                         .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
             .sheet(isPresented: $showPicker) {
                 CityPickerSheet(selected: $city)
             }

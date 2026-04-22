@@ -359,7 +359,7 @@ private struct BallCard: View {
                     .stroke(isSelected ? ball.color : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
@@ -427,7 +427,7 @@ private struct AgeCard: View {
                     .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
@@ -501,7 +501,7 @@ private struct IntentCard: View {
                     .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
@@ -618,7 +618,7 @@ private struct FrequencyCard: View {
                     .stroke(isSelected ? Theme.gold : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
@@ -698,7 +698,7 @@ private struct MatchExperienceCard: View {
                     .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
@@ -777,7 +777,7 @@ private struct GenderCard: View {
                     .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }

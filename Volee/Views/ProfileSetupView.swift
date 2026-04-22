@@ -341,7 +341,7 @@ private struct ProfileQuestionsSection: View {
                         .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
 
             if expanded {
                 VStack(spacing: 14) {

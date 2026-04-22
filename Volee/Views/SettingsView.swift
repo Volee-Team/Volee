@@ -129,6 +129,7 @@ struct SettingsView: View {
                                     .background(notifyRangeMiles == miles ? Theme.purple : Theme.purple.opacity(0.10))
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                             }
+                            .buttonStyle(.haptic)
                         }
                     }
 
@@ -260,6 +261,7 @@ struct SettingsView: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
+                    .buttonStyle(.haptic(.medium))
                     .disabled(feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting)
 
                     Text("Focus areas: match flow, challenge acceptance, ladder display, onboarding, any crashes or bugs.")
@@ -294,6 +296,7 @@ struct SettingsView: View {
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(Color.red.opacity(0.15), lineWidth: 1))
             }
+            .buttonStyle(.haptic(.rigid))
         }
         .padding(12)
         .background(Theme.card)

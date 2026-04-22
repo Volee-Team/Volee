@@ -150,7 +150,7 @@ struct HomeView: View {
                                             isReceived: c.to_user == auth.userId
                                         )
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.haptic)
                                 }
                             }
 
@@ -242,7 +242,7 @@ struct HomeView: View {
                             AvatarView(url: profile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: profile?.display_name)
                                 .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
                     }
                 }
             }
@@ -393,7 +393,7 @@ struct HomeView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.orange.opacity(0.5), lineWidth: 1.5))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
         }
     }
 
@@ -423,7 +423,7 @@ struct HomeView: View {
                     actionLabel: "View"
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
         }
     }
 
@@ -470,7 +470,7 @@ struct HomeView: View {
                     actionLabel: "View"
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
         }
     }
 
@@ -859,7 +859,7 @@ private struct ActionRequiredRow: View {
                     .background(color)
                     .clipShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
         }
         .padding(10)
         .background(Theme.card)
@@ -1388,7 +1388,7 @@ private struct HomeChallengeRow: View {
                         .background(Theme.purple)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.haptic)
             }
         }
         .padding(14)

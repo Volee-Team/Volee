@@ -238,7 +238,7 @@ struct PostOpenChallengeView: View {
                                     .font(.system(size: 16))
                                     .foregroundStyle(matchFormat == format ? .white.opacity(0.8) : Theme.sub)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.haptic)
                             .popover(isPresented: Binding(
                                 get: { formatInfoTarget == format },
                                 set: { if !$0 { formatInfoTarget = nil } }
@@ -254,7 +254,7 @@ struct PostOpenChallengeView: View {
                         .background(matchFormat == format ? Theme.purple : Theme.bg)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
             }
         }
@@ -363,7 +363,7 @@ struct PostOpenChallengeView: View {
                                             .stroke(ballsOption == opt ? Theme.purple : Theme.sub.opacity(0.2), lineWidth: 1)
                                     )
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.haptic)
                             }
                         }
                     }

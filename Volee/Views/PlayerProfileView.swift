@@ -241,6 +241,7 @@ struct PlayerProfileView: View {
                         .foregroundStyle(Theme.sub)
                     Button("Retry") { Task { await loadData() } }
                         .foregroundStyle(Theme.purple)
+                        .buttonStyle(.haptic)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -320,6 +321,7 @@ struct PlayerProfileView: View {
                     .background(Theme.purple)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .buttonStyle(.haptic(.medium))
 
                 if canMessage {
                     NavigationLink {
@@ -345,6 +347,7 @@ struct PlayerProfileView: View {
                         .background(Theme.purple.opacity(0.10))
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
+                    .buttonStyle(.haptic)
                 }
             }
 
@@ -376,6 +379,7 @@ struct PlayerProfileView: View {
                     .background(.red.opacity(0.08))
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .buttonStyle(.haptic(.rigid))
             } else if friendship.isPending {
                 if friendship.user_id == auth.userId {
                     // We sent the request
@@ -404,6 +408,7 @@ struct PlayerProfileView: View {
                                 .background(Theme.purple)
                                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
+                        .buttonStyle(.haptic(.medium))
 
                         Button {
                             Task { await declineFriend(friendship) }
@@ -420,6 +425,7 @@ struct PlayerProfileView: View {
                                         .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
                                 )
                         }
+                        .buttonStyle(.haptic)
                     }
                 }
             }
@@ -443,6 +449,7 @@ struct PlayerProfileView: View {
                         .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
                 )
             }
+            .buttonStyle(.haptic)
         }
     }
 

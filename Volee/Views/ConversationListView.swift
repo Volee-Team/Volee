@@ -50,7 +50,7 @@ struct ConversationListView: View {
                             } label: {
                                 ConversationRow(conversation: convo)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.haptic)
                         }
                     }
                     .padding(.horizontal, 18)

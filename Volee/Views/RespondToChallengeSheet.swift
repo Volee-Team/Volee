@@ -265,7 +265,7 @@ struct RespondToChallengeSheet: View {
                                         lineWidth: 1)
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
 
                 // Custom message

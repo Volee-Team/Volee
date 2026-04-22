@@ -29,6 +29,7 @@ struct TutorialView: View {
                     Button("Skip") { withAnimation { isPresented = false } }
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Theme.sub)
+                        .buttonStyle(.haptic)
                         .padding(.horizontal, 20)
                         .padding(.top, 16)
                 }
@@ -71,6 +72,7 @@ struct TutorialView: View {
                         .background(Theme.purple)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
+                .buttonStyle(.haptic(.medium))
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
                 .padding(.bottom, 40)

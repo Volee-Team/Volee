@@ -189,17 +189,43 @@ struct ChallengeRepository {
 
     // MARK: - Actions
 
-    /// Directly updates `scheduled_for` without changing the challenge status.
-    /// Used when the original sender wants to adjust their pending challenge time.
-    func rescheduleChallenge(id: UUID, newDate: Date) async throws {
+    /// Directly updates `scheduled_for` (and optionally location) without changing the
+    /// challenge status. Used when the original sender wants to adjust their own pending
+    /// challenge before the recipient has accepted.
+    func rescheduleChallenge(
+        id: UUID,
+        newDate: Date,
+        locationName: String? = nil,
+        locationLat: Double? = nil,
+        locationLng: Double? = nil
+    ) async throws {
         struct RescheduleUpdate: Encodable, Sendable {
             let scheduled_for: Date
+            let location_name: String?
+            let location_lat: Double?
+            let location_lng: Double?
         }
-        try await supabase
-            .from("challenges")
-            .update(RescheduleUpdate(scheduled_for: newDate))
-            .eq("id", value: id.uuidString)
-            .execute()
+        // Only overwrite location columns when caller actually provided a new location.
+        // (A nil locationName means "leave existing location alone.")
+        if locationName != nil {
+            try await supabase
+                .from("challenges")
+                .update(RescheduleUpdate(
+                    scheduled_for: newDate,
+                    location_name: locationName,
+                    location_lat: locationLat,
+                    location_lng: locationLng
+                ))
+                .eq("id", value: id.uuidString)
+                .execute()
+        } else {
+            struct TimeOnlyUpdate: Encodable, Sendable { let scheduled_for: Date }
+            try await supabase
+                .from("challenges")
+                .update(TimeOnlyUpdate(scheduled_for: newDate))
+                .eq("id", value: id.uuidString)
+                .execute()
+        }
     }
 
     func acceptChallenge(id: UUID) async throws {

@@ -202,7 +202,7 @@ struct RespondToChallengeSheet: View {
                         .background(modeColor(mode))
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
-                    .disabled(isSubmitting || (mode == .counter && counterDate < Date()))
+                    .disabled(isSubmitting)
 
                     Spacer(minLength: 20)
                 }
@@ -528,6 +528,11 @@ struct RespondToChallengeSheet: View {
                                              color: Theme.sub)
 
                 case .counter:
+                    if counterDate <= Date() {
+                        submitError = "Please pick a future date and time."
+                        isSubmitting = false
+                        return
+                    }
                     let msg = counterMessage.trimmingCharacters(in: .whitespacesAndNewlines)
                     // Use the map-picked location name if available, otherwise fall back
                     // to any typed text in the old counterLocation field

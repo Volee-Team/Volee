@@ -75,21 +75,12 @@ struct ChallengesView: View {
     private var userId: UUID? { auth.userId }
 
     private var pendingChallenges: [Challenge] {
-        challenges.filter { c in
-            guard !c.isOpenChallenge else { return false }
-            if c.isPending { return true }
-            // Counter-offered challenges that have a scheduled_for belong in Upcoming,
-            // not Pending — they were already accepted and just have a time change request.
-            if c.isCounterOffered { return c.scheduled_for == nil }
-            return false
-        }
+        challenges.filter { ($0.isPending || $0.isCounterOffered) && !$0.isOpenChallenge }
     }
 
     private var acceptedChallenges: [Challenge] {
         challenges.filter { c in
-            // Include accepted challenges AND counter-offered challenges that still have
-            // a scheduled date (i.e. were previously accepted — time change in progress).
-            guard c.isAccepted || (c.isCounterOffered && c.scheduled_for != nil) else { return false }
+            guard c.isAccepted else { return false }
             // Move to past tab 5 minutes after scheduled time
             if let scheduledFor = c.scheduled_for {
                 return scheduledFor.addingTimeInterval(5 * 60) > Date()
@@ -143,10 +134,12 @@ struct ChallengesView: View {
             VStack(spacing: 0) {
                 // Tab bar with badge counts
                 HStack(spacing: 8) {
-                    let receivedPendingCount = pendingChallenges.filter { isReceivedChallenge($0) }.count
+                    // Show all pending matches (both sent and received) so the sender
+                    // also sees a badge until the recipient accepts or declines.
+                    let totalPendingCount = pendingChallenges.count
                     ForEach(Array([
                         ("Open", openBadgeCount),
-                        ("Pending", receivedPendingCount),
+                        ("Pending", totalPendingCount),
                         ("Upcoming", acceptedChallenges.count),
                         ("Past", scorePendingBadgeCount)
                     ].enumerated()), id: \.offset) { index, item in
@@ -495,10 +488,6 @@ struct ChallengesView: View {
     private var acceptedTabContent: some View {
         ForEach(acceptedChallenges) { c in
             let iReceived = c.to_user == userId
-            // Show accept/decline counter buttons to whoever did NOT send the time-change request
-            let iShouldRespondToCounter = c.isCounterOffered && c.counter_offer_by != userId
-            let acceptCB: (() -> Void)? = iShouldRespondToCounter ? { Task { await acceptCounter(c) } } : nil
-            let declineCB: (() -> Void)? = iShouldRespondToCounter ? { Task { await declineCounter(c) } } : nil
             NavigationLink {
                 ChallengeDetailView(
                     challenge: c,
@@ -509,17 +498,13 @@ struct ChallengesView: View {
                     onAccept: {},
                     onDecline: {},
                     onCancel: { Task { await cancel(c) } },
-                    onReported: { Task { await loadChallenges() } },
-                    onAcceptCounter: acceptCB,
-                    onDeclineCounter: declineCB
+                    onReported: { Task { await loadChallenges() } }
                 )
             } label: {
                 ChallengeRow(
                     challenge: c,
                     opponentName: opponentName(for: c),
-                    isReceived: iReceived,
-                    onAcceptCounter: acceptCB,
-                    onDeclineCounter: declineCB
+                    isReceived: iReceived
                 )
             }
             .buttonStyle(.plain)
@@ -881,8 +866,24 @@ struct ChallengesView: View {
 
             loadError = nil
         } catch {
-            loadError = error.localizedDescription
+            // Swallow task cancellation (happens during pull-to-refresh, view churn,
+            // background polling overlap) — otherwise the UI shows a bogus "cancelled"
+            // banner and the refresh spinner appears to fail.
+            if !isCancellationError(error) {
+                loadError = error.localizedDescription
+            }
         }
+    }
+
+    /// Returns true if `error` represents an in-flight task cancellation rather than
+    /// a real failure. URLSession surfaces these as `URLError.cancelled`, Swift's
+    /// structured concurrency uses `CancellationError`, and Supabase wraps both.
+    private func isCancellationError(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return true }
+        let msg = error.localizedDescription.lowercased()
+        return msg == "cancelled" || msg == "canceled" || msg.contains("was cancelled")
     }
 
     private func accept(_ challenge: Challenge) async {
@@ -890,7 +891,7 @@ struct ChallengesView: View {
             try await repo.acceptChallenge(id: challenge.id)
             await loadChallenges()
         } catch {
-            loadError = error.localizedDescription
+            if !isCancellationError(error) { loadError = error.localizedDescription }
         }
     }
 
@@ -899,7 +900,7 @@ struct ChallengesView: View {
             try await repo.declineChallenge(id: challenge.id)
             await loadChallenges()
         } catch {
-            loadError = error.localizedDescription
+            if !isCancellationError(error) { loadError = error.localizedDescription }
         }
     }
 
@@ -922,7 +923,7 @@ struct ChallengesView: View {
                 withAnimation { toast = ToastData(icon: "xmark.circle.fill", message: "Challenge cancelled.", color: Theme.sub) }
             }
         } catch {
-            loadError = error.localizedDescription
+            if !isCancellationError(error) { loadError = error.localizedDescription }
         }
     }
 
@@ -937,7 +938,7 @@ struct ChallengesView: View {
                                      message: "Match with \(opponentName) is set.",
                                      color: Theme.purple)
         } catch {
-            loadError = error.localizedDescription
+            if !isCancellationError(error) { loadError = error.localizedDescription }
         }
     }
 
@@ -950,7 +951,7 @@ struct ChallengesView: View {
                                      message: "Keeping the original match time.",
                                      color: Theme.sub)
         } catch {
-            loadError = error.localizedDescription
+            if !isCancellationError(error) { loadError = error.localizedDescription }
         }
     }
 
@@ -965,7 +966,7 @@ struct ChallengesView: View {
                                      message: "Open challenge accepted. Check your schedule.",
                                      color: Theme.purple)
         } catch {
-            loadError = error.localizedDescription
+            if !isCancellationError(error) { loadError = error.localizedDescription }
         }
     }
 }

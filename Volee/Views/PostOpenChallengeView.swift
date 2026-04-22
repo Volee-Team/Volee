@@ -16,7 +16,6 @@ struct PostOpenChallengeView: View {
 
     @State private var message = ""
     @State private var scheduledDate = Date().addingTimeInterval(86400)
-    @State private var includeSchedule = true
     @State private var matchFormat: MatchFormat = .bestOf3
 
     // Location: specific or city/area
@@ -49,6 +48,10 @@ struct PostOpenChallengeView: View {
         case city     = "City / Area"
         case specific = "Specific Court"
     }
+
+    /// Time and location are optional — the user can post a flexible open challenge
+    /// without committing to either. Only block submission while a send is in flight.
+    private var canPost: Bool { !isSending }
 
     enum BallsOption: String, CaseIterable {
         case illBring   = "I'll bring balls"
@@ -96,26 +99,22 @@ struct PostOpenChallengeView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
 
-                        // Schedule
+                        // Schedule (optional)
                         VStack(alignment: .leading, spacing: 8) {
-                            Toggle("Set a time", isOn: $includeSchedule)
-                                .tint(Theme.purple)
-
-                            if includeSchedule {
-                                DatePicker(
-                                    "When",
-                                    selection: $scheduledDate,
-                                    in: Date()...,
-                                    displayedComponents: [.date, .hourAndMinute]
-                                )
-                                .tint(Theme.purple)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                            }
+                            Text("Match Time")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Theme.sub)
+                            DatePicker(
+                                "When",
+                                selection: $scheduledDate,
+                                in: Date()...,
+                                displayedComponents: [.date, .hourAndMinute]
+                            )
+                            .tint(Theme.purple)
                         }
                         .padding()
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .animation(.easeInOut, value: includeSchedule)
 
                         // Location
                         locationSection
@@ -162,10 +161,10 @@ struct PostOpenChallengeView: View {
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(isSending ? Theme.gold.opacity(0.6) : Theme.gold)
+                            .background(canPost && !isSending ? Theme.gold : Theme.gold.opacity(0.4))
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
-                        .disabled(isSending)
+                        .disabled(isSending || !canPost)
                         .padding(.top, 4)
 
                         Spacer(minLength: 20)
@@ -442,7 +441,7 @@ struct PostOpenChallengeView: View {
                 fromUser: myUserId,
                 sport: "tennis",
                 message: message.isEmpty ? nil : message,
-                scheduledFor: includeSchedule ? scheduledDate : nil,
+                scheduledFor: scheduledDate,
                 locationName: locationName,
                 locationLat: locationLat,
                 locationLng: locationLng,

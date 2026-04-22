@@ -41,6 +41,7 @@ struct ProfileSetupView: View {
     private var canSave: Bool {
         !firstName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !saving && !uploadingAvatar
     }
 
@@ -116,11 +117,11 @@ struct ProfileSetupView: View {
 
                 // MARK: Fields
                 VStack(spacing: 16) {
-                    SetupField(label: "FIRST NAME", placeholder: "First name", text: $firstName)
-                    SetupField(label: "LAST NAME", placeholder: "Last name", text: $lastName)
+                    SetupField(label: "FIRST NAME", placeholder: "First name", text: $firstName, required: true)
+                    SetupField(label: "LAST NAME", placeholder: "Last name", text: $lastName, required: true)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        CityPickerButton(label: "CITY / AREA", city: $city)
+                        CityPickerButton(label: "CITY / AREA", city: $city, required: true)
                         Text("Your permanent location for ranked matches. Matches in other cities are unranked.")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.sub.opacity(0.8))
@@ -366,13 +367,21 @@ private struct SetupField: View {
     let placeholder: String
     @Binding var text: String
     var multiline: Bool = false
+    var required: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-                .tracking(1.2)
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                if required {
+                    Text("*")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.red)
+                }
+            }
 
             if multiline {
                 TextField(placeholder, text: $text, axis: .vertical)

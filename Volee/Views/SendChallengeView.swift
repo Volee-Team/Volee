@@ -48,10 +48,16 @@ struct SendChallengeView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Challenge",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
 
-                ScrollView {
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
+
+                    ScrollView {
                     VStack(spacing: 20) {
 
                         // Opponent info
@@ -129,39 +135,29 @@ struct SendChallengeView: View {
                         }
 
                         // Send button
-                        let canSend = true
-                        Button(action: { Task { await send() } }) {
-                            HStack {
-                                if isSending {
-                                    ProgressView().tint(.white)
-                                } else {
-                                    Text("Send Challenge")
-                                        .font(.headline)
-                                }
+                        Button {
+                            Task { await send() }
+                        } label: {
+                            if isSending {
+                                ProgressView().tint(.white)
+                            } else {
+                                Text("Send Challenge")
                             }
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(canSend && !isSending ? Theme.purple : Theme.purple.opacity(0.35))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
-                        .disabled(isSending || !canSend)
+                        .buttonStyle(.voleePrimary)
+                        .disabled(isSending)
+                        .opacity(isSending ? 0.6 : 1.0)
                         .padding(.top, 4)
                     }
                     .padding()
                 }
-                .scrollDismissesKeyboard(.immediately)
+                    .scrollDismissesKeyboard(.immediately)
+                }
             }
             .onTapGesture {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             }
-            .navigationTitle("Challenge")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    BackButton { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 

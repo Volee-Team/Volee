@@ -100,19 +100,35 @@ struct MatchRepository {
             return idx + 1
         }
 
-        // Fetch ALL profiles in the same ladder to compute positions
-        let ladderCity = (winProfile?.city ?? "").lowercased()
-        let ladderTier = winProfile?.tier ?? 1
-        let ladderGender = winProfile?.gender ?? ""
+        // Fetch ALL profiles so we can compute each player's position on THEIR OWN ladder.
+        // Earlier versions used the winner's ladder for both players — that produced bogus
+        // "1st → 2nd" labels whenever the loser actually lived on a different ladder.
         let allProfiles: [LadderProfile] = (try? await supabase
             .from("profiles")
             .select("id,rating,city,tier,gender")
             .execute()
             .value) ?? []
 
-        // Compute BEFORE positions
-        let p1PosBefore = ladderPosition(for: info.from_user, allProfiles: allProfiles, city: ladderCity, tier: ladderTier, gender: ladderGender)
-        let p2PosBefore = ladderPosition(for: info.to_user ?? loser, allProfiles: allProfiles, city: ladderCity, tier: ladderTier, gender: ladderGender)
+        // Need full profiles for p1/p2 (city/tier/gender) — winProfile/loseProfile above
+        // only contain the two, but they already have everything we need.
+        let p1Id = info.from_user
+        let p2Id = info.to_user ?? loser
+        let p1Profile = allProfiles.first(where: { $0.id == p1Id })
+        let p2Profile = allProfiles.first(where: { $0.id == p2Id })
+
+        // BEFORE positions: each player on their OWN ladder
+        let p1PosBefore = ladderPosition(
+            for: p1Id, allProfiles: allProfiles,
+            city: (p1Profile?.city ?? "").lowercased(),
+            tier: p1Profile?.tier ?? 1,
+            gender: p1Profile?.gender ?? ""
+        )
+        let p2PosBefore = ladderPosition(
+            for: p2Id, allProfiles: allProfiles,
+            city: (p2Profile?.city ?? "").lowercased(),
+            tier: p2Profile?.tier ?? 1,
+            gender: p2Profile?.gender ?? ""
+        )
 
         // Update winner's rating
         var newWR: Int? = nil
@@ -127,13 +143,26 @@ struct MatchRepository {
                 .eq("id", value: winner.uuidString).execute()
         }
 
-        // Compute AFTER positions (with updated rating)
+        // AFTER positions: same — each player on their OWN ladder, after winner's rating bump.
+        // Winner's tier may have shifted, so re-read p1/p2 tiers from afterProfiles.
         var afterProfiles = allProfiles
         if let newWR, let idx = afterProfiles.firstIndex(where: { $0.id == winner }) {
             afterProfiles[idx] = LadderProfile(id: winner, rating: newWR, city: winProfile?.city, tier: tierFromRating(newWR), gender: winProfile?.gender)
         }
-        let p1PosAfter = ladderPosition(for: info.from_user, allProfiles: afterProfiles, city: ladderCity, tier: ladderTier, gender: ladderGender)
-        let p2PosAfter = ladderPosition(for: info.to_user ?? loser, allProfiles: afterProfiles, city: ladderCity, tier: ladderTier, gender: ladderGender)
+        let p1ProfileAfter = afterProfiles.first(where: { $0.id == p1Id })
+        let p2ProfileAfter = afterProfiles.first(where: { $0.id == p2Id })
+        let p1PosAfter = ladderPosition(
+            for: p1Id, allProfiles: afterProfiles,
+            city: (p1ProfileAfter?.city ?? "").lowercased(),
+            tier: p1ProfileAfter?.tier ?? 1,
+            gender: p1ProfileAfter?.gender ?? ""
+        )
+        let p2PosAfter = ladderPosition(
+            for: p2Id, allProfiles: afterProfiles,
+            city: (p2ProfileAfter?.city ?? "").lowercased(),
+            tier: p2ProfileAfter?.tier ?? 1,
+            gender: p2ProfileAfter?.gender ?? ""
+        )
 
         struct MatchFallbackInsert: Encodable, Sendable {
             let challenge_id: String

@@ -151,10 +151,15 @@ struct ReportMatchView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
-                ScrollView {
-                    VStack(spacing: 20) {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Report Result",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
+                    ScrollView {
+                        VStack(spacing: 20) {
 
                         // Match header
                         VStack(spacing: 6) {
@@ -222,24 +227,21 @@ struct ReportMatchView: View {
                         }
 
                         // Submit
-                        Button(action: { Task { await submit() } }) {
+                        Button {
+                            Task { await submit() }
+                        } label: {
                             HStack {
                                 if isSubmitting {
                                     ProgressView().tint(.white)
                                 } else {
                                     Image(systemName: "paperplane.fill")
                                     Text("Propose Score")
-                                        .font(.headline)
                                 }
                             }
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(isSubmitting || !isScoreValid ? Theme.purple.opacity(0.5) : Theme.purple)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
-                        .buttonStyle(.haptic(.medium))
+                        .buttonStyle(.voleePrimary)
                         .disabled(isSubmitting || !isScoreValid)
+                        .opacity((isSubmitting || !isScoreValid) ? 0.5 : 1.0)
                         .padding(.top, 4)
 
                         Text("Your opponent has 24 hours to confirm. After that the score is automatically accepted and ratings update.")
@@ -248,17 +250,12 @@ struct ReportMatchView: View {
                             .multilineTextAlignment(.center)
 
                         Spacer(minLength: 20)
+                        }
+                        .padding()
                     }
-                    .padding()
                 }
             }
-            .navigationTitle("Report Result")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    BackButton { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
         .task { await loadCities() }
     }

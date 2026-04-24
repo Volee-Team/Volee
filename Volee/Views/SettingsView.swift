@@ -37,30 +37,28 @@ struct SettingsView: View {
 
     private let feedbackRepo = FeedbackRepository()
 
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-
-                // MARK: Account
-                accountSection
-
-                // MARK: Feedback
-                feedbackSection
-
-                // MARK: Notifications
-                notificationsSection
-
-                // MARK: Sign Out
-                signOutSection
-
-                Spacer(minLength: 32)
+        VStack(spacing: 0) {
+            VoleeHeader(
+                title: "Settings",
+                leading: { VoleeBackButton { dismiss() } }
+            )
+            ScrollView {
+                VStack(spacing: 12) {
+                    accountSection
+                    feedbackSection
+                    notificationsSection
+                    signOutSection
+                    Spacer(minLength: 100)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 8)
         }
-        .background(Theme.bg)
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
+        .background(Theme.bgGradient.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
         .task { await checkNotificationStatus() }
         .task { await loadUsername() }
         .alert("Notifications Disabled", isPresented: $showNotificationDeniedAlert) {
@@ -131,6 +129,8 @@ struct SettingsView: View {
         .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     private var canSaveUsername: Bool {
@@ -233,7 +233,7 @@ struct SettingsView: View {
                         }
                     }
                 ))
-                .tint(Theme.purple)
+                .tint(Theme.sage)
                 .sensoryFeedback(.selection, trigger: notifyNearbyMatches)
             }
 
@@ -286,7 +286,7 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.text)
                 Spacer()
                 Toggle("", isOn: $notifyFriendRequests)
-                    .tint(Theme.purple)
+                    .tint(Theme.sage)
                     .sensoryFeedback(.selection, trigger: notifyFriendRequests)
             }
 
@@ -300,7 +300,7 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.text)
                 Spacer()
                 Toggle("", isOn: $notifyDirectMessages)
-                    .tint(Theme.purple)
+                    .tint(Theme.sage)
                     .sensoryFeedback(.selection, trigger: notifyDirectMessages)
             }
 
@@ -314,7 +314,7 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.text)
                 Spacer()
                 Toggle("", isOn: $notifyChallenges)
-                    .tint(Theme.purple)
+                    .tint(Theme.sage)
                     .sensoryFeedback(.selection, trigger: notifyChallenges)
             }
 
@@ -328,7 +328,7 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.text)
                 Spacer()
                 Toggle("", isOn: $notifyScores)
-                    .tint(Theme.purple)
+                    .tint(Theme.sage)
                     .sensoryFeedback(.selection, trigger: notifyScores)
             }
         }
@@ -336,7 +336,7 @@ struct SettingsView: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         .animation(.easeInOut, value: notifyNearbyMatches)
     }
 
@@ -387,19 +387,11 @@ struct SettingsView: View {
                                 ProgressView().tint(.white).scaleEffect(0.8)
                             }
                             Text(feedbackSubmitting ? "Sending…" : "Submit Feedback")
-                                .font(.system(size: 15, weight: .semibold))
                         }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .background(
-                            (feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting)
-                                ? Theme.purple.opacity(0.4) : Theme.purple
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .buttonStyle(.haptic(.medium))
+                    .buttonStyle(.voleePrimary)
                     .disabled(feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting)
+                    .opacity((feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting) ? 0.5 : 1.0)
 
                     Text("Focus areas: match flow, challenge acceptance, ladder display, onboarding, any crashes or bugs.")
                         .font(.system(size: 11))
@@ -412,7 +404,7 @@ struct SettingsView: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Sign Out Section
@@ -421,25 +413,16 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(icon: "rectangle.portrait.and.arrow.right", title: "Session")
 
-            Button(role: .destructive) {
+            Button("Sign Out") {
                 Task { await auth.signOut() }
-            } label: {
-                Text("Sign Out")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Color.red.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color.red.opacity(0.15), lineWidth: 1))
             }
-            .buttonStyle(.haptic(.rigid))
+            .buttonStyle(.voleeTinted(.destructive))
         }
         .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Helpers

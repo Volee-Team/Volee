@@ -30,26 +30,34 @@ struct MainView: View {
     private let friendshipRepo = FriendshipRepository()
 
     var body: some View {
+        // Hide iOS 26's Liquid Glass tab bar entirely and inject a custom
+        // bordered cream bar via .safeAreaInset so content respects its height.
+        // Each tab content hides the system tab bar with .toolbar(.hidden, ...).
         TabView(selection: $selectedTab) {
             HomeView(auth: auth)
-                .tabItem { Label("Home", systemImage: "house.fill") }
+                .toolbar(.hidden, for: .tabBar)
                 .tag(0)
 
             LadderView(auth: auth)
-                .tabItem { Label("Ladder", systemImage: "list.number") }
+                .toolbar(.hidden, for: .tabBar)
                 .tag(1)
 
             ChallengesView(auth: auth)
-                .tabItem { Label("Challenges", systemImage: "bolt.fill") }
-                .badge(pendingBadgeCount > 0 ? pendingBadgeCount : 0)
+                .toolbar(.hidden, for: .tabBar)
                 .tag(2)
 
             SocialView(auth: auth)
-                .tabItem { Label("Social", systemImage: "person.2.fill") }
-                .badge((unreadMessageCount + friendRequestCount) > 0 ? (unreadMessageCount + friendRequestCount) : 0)
+                .toolbar(.hidden, for: .tabBar)
                 .tag(3)
         }
         .tint(Theme.purple)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VoleeTabBar(
+                selection: $selectedTab,
+                challengesBadge: pendingBadgeCount,
+                socialBadge: unreadMessageCount + friendRequestCount
+            )
+        }
         .sensoryFeedback(.selection, trigger: selectedTab)
         .environmentObject(notificationManager)
         .notificationBannerOverlay()
@@ -212,5 +220,91 @@ struct MainView: View {
             print("Badge count error: \(error)")
             #endif
         }
+    }
+}
+
+// MARK: - Volee Tab Bar
+//
+// Custom bordered cream bar that replaces iOS 26's Liquid Glass TabView bar.
+// Fits the earth palette, matches the card border language, and gives us full
+// control over selected state, badge pill, and haptic feel.
+
+struct VoleeTabBar: View {
+    @Binding var selection: Int
+    let challengesBadge: Int
+    let socialBadge: Int
+
+    var body: some View {
+        HStack(spacing: 0) {
+            tabButton(tag: 0, icon: "house.fill",    label: "Home",       badge: 0)
+            tabButton(tag: 1, icon: "list.number",   label: "Ladder",     badge: 0)
+            tabButton(tag: 2, icon: "bolt.fill",     label: "Challenges", badge: challengesBadge)
+            tabButton(tag: 3, icon: "person.2.fill", label: "Social",     badge: socialBadge)
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 6)
+        // Gradient's bottom color as fill so the bar reads as a continuation
+        // of the page. Subtle clay hairline at the top defines where the tab
+        // bar begins without introducing a color seam.
+        .background(Theme.bgGradientBottom)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Theme.gold.opacity(0.30))
+                .frame(height: 0.75)
+        }
+    }
+
+    private func tabButton(tag: Int, icon: String, label: String, badge: Int) -> some View {
+        let isSelected = selection == tag
+        let tint = isSelected ? Theme.purple : Theme.sub
+
+        return Button {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.75)) { selection = tag }
+            // Solid thump instead of the subtle selection tick — feels more
+            // like "this tab is now the one I'm on."
+            Haptics.impact(.medium)
+        } label: {
+            VStack(spacing: 3) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: icon)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(height: 24)
+                        .scaleEffect(isSelected ? 1.08 : 1.0)
+
+                    if badge > 0 {
+                        Text(badge > 99 ? "99+" : "\(badge)")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Theme.terracotta)
+                            .clipShape(Capsule())
+                            .offset(x: 10, y: -4)
+                    }
+                }
+
+                // Uniform label rendering — no minimumScaleFactor (which was
+                // scaling "Challenges" down and leaving shorter labels at
+                // full size, so things looked mismatched). Single fixed weight.
+                Text(label)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                // Underline indicator — small mauve capsule below the label
+                // marks the active tab. Reserves 2pt of vertical space for
+                // inactive tabs too so the layout doesn't jump on tap.
+                Capsule()
+                    .fill(isSelected ? Theme.purple : Color.clear)
+                    .frame(width: 22, height: 2.5)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

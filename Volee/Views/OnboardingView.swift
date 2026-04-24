@@ -41,9 +41,9 @@ enum BallType: String, CaseIterable {
 
     var color: Color {
         switch self {
-        case .orange: return Color(red: 0.90, green: 0.52, blue: 0.22)
-        case .green:  return Color(red: 0.30, green: 0.68, blue: 0.34)
-        case .yellow: return Color(red: 0.80, green: 0.70, blue: 0.10)
+        case .orange: return Color(red: 166/255, green:  80/255, blue:  45/255)
+        case .green:  return Color(red: 122/255, green: 140/255, blue:  90/255)
+        case .yellow: return Color(red: 161/255, green: 106/255, blue:  46/255)
         }
     }
 
@@ -215,7 +215,7 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack {
-            Theme.bg.ignoresSafeArea()
+            Theme.bgGradient.ignoresSafeArea()
 
             switch step {
             case 0: WelcomeStep { step = 1 }
@@ -802,12 +802,12 @@ private struct TierResultStep: View {
     }
 
     private let allTiers: [TierEntry] = [
-        TierEntry(tier: 1, name: "Orange Recreational",  ball: "🟠", description: "Beginner, playing for fun",          color: Color(red: 0.90, green: 0.52, blue: 0.22)),
-        TierEntry(tier: 2, name: "Orange Competitive",   ball: "🟠", description: "Beginner, tournament players",       color: Color(red: 0.90, green: 0.52, blue: 0.22)),
-        TierEntry(tier: 3, name: "Green Recreational",   ball: "🟢", description: "Intermediate, playing for fun",      color: Color(red: 0.30, green: 0.68, blue: 0.34)),
-        TierEntry(tier: 4, name: "Green Competitive",    ball: "🟢", description: "Intermediate, tournament players",   color: Color(red: 0.30, green: 0.68, blue: 0.34)),
-        TierEntry(tier: 5, name: "Yellow Recreational",  ball: "🎾", description: "Advanced, playing for fun",          color: Color(red: 0.80, green: 0.70, blue: 0.10)),
-        TierEntry(tier: 6, name: "Yellow Competitive",   ball: "🎾", description: "Advanced, tournament players",       color: Color(red: 0.80, green: 0.70, blue: 0.10)),
+        TierEntry(tier: 1, name: "Orange Recreational",  ball: "🟠", description: "Beginner, playing for fun",          color: Color(red: 166/255, green:  80/255, blue:  45/255)),
+        TierEntry(tier: 2, name: "Orange Competitive",   ball: "🟠", description: "Beginner, tournament players",       color: Color(red: 166/255, green:  80/255, blue:  45/255)),
+        TierEntry(tier: 3, name: "Green Recreational",   ball: "🟢", description: "Intermediate, playing for fun",      color: Color(red: 122/255, green: 140/255, blue:  90/255)),
+        TierEntry(tier: 4, name: "Green Competitive",    ball: "🟢", description: "Intermediate, tournament players",   color: Color(red: 122/255, green: 140/255, blue:  90/255)),
+        TierEntry(tier: 5, name: "Yellow Recreational",  ball: "🎾", description: "Advanced, playing for fun",          color: Color(red: 161/255, green: 106/255, blue:  46/255)),
+        TierEntry(tier: 6, name: "Yellow Competitive",   ball: "🎾", description: "Advanced, tournament players",       color: Color(red: 161/255, green: 106/255, blue:  46/255)),
     ]
 
     private var finalRating: Int {
@@ -956,12 +956,12 @@ private struct LadderOrientationStep: View {
     private var allLadders: [LadderEntry] {
         let isCompetitive = result.description == "Tournament Play"
         return [
-            LadderEntry(emoji: "🟠", name: "Orange Recreational",   who: "Beginner & intermediate, playing for fun",    color: Color(red: 0.90, green: 0.52, blue: 0.22), isUser: result.ball == .orange && !isCompetitive),
-            LadderEntry(emoji: "🟠", name: "Orange Competitive",    who: "Beginner & intermediate, tournament players", color: Color(red: 0.90, green: 0.52, blue: 0.22), isUser: result.ball == .orange && isCompetitive),
-            LadderEntry(emoji: "🟢", name: "Green Recreational",    who: "Intermediate & advanced, playing for fun",    color: Color(red: 0.30, green: 0.68, blue: 0.34), isUser: result.ball == .green && !isCompetitive),
-            LadderEntry(emoji: "🟢", name: "Green Competitive",     who: "Intermediate & advanced, tournament players", color: Color(red: 0.30, green: 0.68, blue: 0.34), isUser: result.ball == .green && isCompetitive),
-            LadderEntry(emoji: "🎾", name: "Yellow Recreational",   who: "Advanced & elite, playing for fun",           color: Color(red: 0.80, green: 0.70, blue: 0.10), isUser: result.ball == .yellow && !isCompetitive),
-            LadderEntry(emoji: "🎾", name: "Yellow Competitive",    who: "Advanced & elite, tournament players",        color: Color(red: 0.80, green: 0.70, blue: 0.10), isUser: result.ball == .yellow && isCompetitive),
+            LadderEntry(emoji: "🟠", name: "Orange Recreational",   who: "Beginner & intermediate, playing for fun",    color: Color(red: 166/255, green:  80/255, blue:  45/255), isUser: result.ball == .orange && !isCompetitive),
+            LadderEntry(emoji: "🟠", name: "Orange Competitive",    who: "Beginner & intermediate, tournament players", color: Color(red: 166/255, green:  80/255, blue:  45/255), isUser: result.ball == .orange && isCompetitive),
+            LadderEntry(emoji: "🟢", name: "Green Recreational",    who: "Intermediate & advanced, playing for fun",    color: Color(red: 122/255, green: 140/255, blue:  90/255), isUser: result.ball == .green && !isCompetitive),
+            LadderEntry(emoji: "🟢", name: "Green Competitive",     who: "Intermediate & advanced, tournament players", color: Color(red: 122/255, green: 140/255, blue:  90/255), isUser: result.ball == .green && isCompetitive),
+            LadderEntry(emoji: "🎾", name: "Yellow Recreational",   who: "Advanced & elite, playing for fun",           color: Color(red: 161/255, green: 106/255, blue:  46/255), isUser: result.ball == .yellow && !isCompetitive),
+            LadderEntry(emoji: "🎾", name: "Yellow Competitive",    who: "Advanced & elite, tournament players",        color: Color(red: 161/255, green: 106/255, blue:  46/255), isUser: result.ball == .yellow && isCompetitive),
         ]
     }
 
@@ -1057,7 +1057,7 @@ private struct LadderOrientationStep: View {
             }
             .padding()
         }
-        .background(Theme.bg.ignoresSafeArea())
+        .background(Theme.bgGradient.ignoresSafeArea())
     }
 }
 
@@ -1091,7 +1091,7 @@ private struct OrientationCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -1165,14 +1165,7 @@ private struct NextButton: View {
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(label)
-                .font(.headline)
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(Theme.purple)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-        }
+        Button(label, action: action)
+            .buttonStyle(.voleePrimary)
     }
 }

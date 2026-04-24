@@ -212,24 +212,16 @@ struct AuthView: View {
                         }
 
                         // Submit Button
-                        Button {
+                        Button(isSignUp ? "Continue" : "Sign In") {
                             if isSignUp {
-                                // Sign-up: show consent first, create account after agreeing
                                 showConsentSheet = true
                             } else {
                                 Task { await auth.signIn() }
                             }
-                        } label: {
-                            Text(isSignUp ? "Continue" : "Sign In")
-                                .font(.system(size: 17, weight: .bold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 16)
-                                .foregroundStyle(.white)
-                                .background(canSubmit ? Theme.headerBg : Theme.headerBg.opacity(0.4))
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .shadow(color: Theme.headerBg.opacity(0.3), radius: 8, y: 4)
                         }
+                        .buttonStyle(.voleePrimary)
                         .disabled(!canSubmit)
+                        .opacity(canSubmit ? 1.0 : 0.5)
 
                         // Toggle hint
                         Button {
@@ -305,12 +297,17 @@ private struct SignUpConsentSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
-                ScrollView {
-                    VStack(spacing: 20) {
-                        VStack(spacing: 8) {
-                            Image(systemName: "shield.fill")
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Community Agreement",
+                    leading: { VoleeBackButton(action: onCancel) }
+                )
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
+                    ScrollView {
+                        VStack(spacing: 20) {
+                            VStack(spacing: 8) {
+                                Image(systemName: "shield.fill")
                                 .font(.system(size: 40))
                                 .foregroundStyle(Theme.purple)
                             Text("Before You Join")
@@ -350,29 +347,18 @@ private struct SignUpConsentSheet: View {
                             .background(Theme.card)
                             .clipShape(RoundedRectangle(cornerRadius: 10))
 
-                        Button(action: onAgreed) {
-                            Text("Agree & Create Account")
-                                .font(.system(size: 16, weight: .bold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 15)
-                                .foregroundStyle(.white)
-                                .background(canContinue ? Theme.purple : Theme.purple.opacity(0.3))
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
-                        }
-                        .disabled(!canContinue)
+                        Button("Agree & Create Account", action: onAgreed)
+                            .buttonStyle(.voleePrimary)
+                            .disabled(!canContinue)
+                            .opacity(canContinue ? 1.0 : 0.5)
 
-                        Spacer(minLength: 20)
+                            Spacer(minLength: 20)
+                        }
+                        .padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
                 }
             }
-            .navigationTitle("Community Agreement")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    BackButton(action: onCancel)
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }

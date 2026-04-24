@@ -61,11 +61,16 @@ struct PostOpenChallengeView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Open Challenge",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(spacing: 20) {
+                    ScrollView {
+                        VStack(spacing: 20) {
 
                         // Header
                         VStack(spacing: 6) {
@@ -115,6 +120,7 @@ struct PostOpenChallengeView: View {
                         .padding()
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
 
                         // Location
                         locationSection
@@ -134,6 +140,7 @@ struct PostOpenChallengeView: View {
                         .padding()
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
 
                         // Extras
                         extrasSection
@@ -146,8 +153,11 @@ struct PostOpenChallengeView: View {
                                 .multilineTextAlignment(.center)
                         }
 
-                        // Post button
-                        Button(action: { Task { await post() } }) {
+                        // Post button — mauve primary (same as Send Challenge),
+                        // for consistency across "submit a challenge" actions.
+                        Button {
+                            Task { await post() }
+                        } label: {
                             HStack {
                                 if isSending {
                                     ProgressView().tint(.white)
@@ -155,30 +165,21 @@ struct PostOpenChallengeView: View {
                                     Image(systemName: "megaphone.fill")
                                         .font(.system(size: 14))
                                     Text("Post Challenge")
-                                        .font(.headline)
                                 }
                             }
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(canPost && !isSending ? Theme.gold : Theme.gold.opacity(0.4))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
+                        .buttonStyle(.voleePrimary)
                         .disabled(isSending || !canPost)
+                        .opacity((isSending || !canPost) ? 0.5 : 1.0)
                         .padding(.top, 4)
 
                         Spacer(minLength: 20)
                     }
-                    .padding()
+                        .padding()
+                    }
                 }
             }
-            .navigationTitle("Open Challenge")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    BackButton { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 
@@ -261,6 +262,7 @@ struct PostOpenChallengeView: View {
         .padding()
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Location
@@ -310,6 +312,7 @@ struct PostOpenChallengeView: View {
         .padding()
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Extras
@@ -411,6 +414,7 @@ struct PostOpenChallengeView: View {
         .padding()
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Post

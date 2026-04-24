@@ -18,7 +18,7 @@ struct PrivacyConsentView: View {
 
     var body: some View {
         ZStack {
-            Theme.bg.ignoresSafeArea()
+            Theme.bgGradient.ignoresSafeArea()
 
             ScrollView {
                 VStack(spacing: 28) {
@@ -75,18 +75,10 @@ struct PrivacyConsentView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                     // Continue Button
-                    Button {
-                        onAgreed()
-                    } label: {
-                        Text("I Agree — Let's Play")
-                            .font(.system(size: 17, weight: .bold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .foregroundStyle(.white)
-                            .background(canContinue ? Theme.purple : Theme.purple.opacity(0.35))
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .disabled(!canContinue)
+                    Button("I Agree — Let's Play", action: onAgreed)
+                        .buttonStyle(.voleePrimary)
+                        .disabled(!canContinue)
+                        .opacity(canContinue ? 1.0 : 0.5)
 
                     Spacer(minLength: 32)
                 }

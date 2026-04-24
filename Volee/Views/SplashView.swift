@@ -6,7 +6,7 @@ import SwiftUI
 struct SplashView: View {
     var body: some View {
         ZStack {
-            Theme.bg.ignoresSafeArea()
+            Theme.bgGradient.ignoresSafeArea()
             Text("Volee")
                 .font(.system(size: 44, weight: .bold, design: .rounded))
                 .foregroundStyle(Theme.purple)

@@ -132,6 +132,15 @@ struct ChallengesView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // Custom header — avatar in top right without Liquid Glass pill
+                VoleeHeader(title: "Challenges", trailing: {
+                    Button { showMyProfile = true } label: {
+                        AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 36, name: myProfile?.display_name)
+                            .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                    }
+                    .buttonStyle(.haptic)
+                })
+
                 // Tab bar with badge counts.
                 // Upcoming is the combined Pending+Accepted tab — pendingChallenges
                 // drive the red badge because they're the ones that need action.
@@ -179,7 +188,7 @@ struct ChallengesView: View {
                 .padding(.bottom, 4)
 
                 ZStack {
-                    Theme.bg.ignoresSafeArea()
+                    Theme.bgGradient.ignoresSafeArea()
 
                     if isLoading && challenges.isEmpty {
                         ProgressView("Loading challenges…")
@@ -195,15 +204,9 @@ struct ChallengesView: View {
                                     Image(systemName: "megaphone.fill")
                                         .font(.system(size: 16))
                                     Text("Post Open Challenge")
-                                        .font(.system(size: 16, weight: .semibold))
                                 }
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(Theme.gold)
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
                             }
-                            .buttonStyle(.haptic(.medium))
+                            .buttonStyle(.voleePrimary)
                             .padding(.horizontal, 18)
                             .padding(.top, 8)
                             .padding(.bottom, 4)
@@ -237,7 +240,7 @@ struct ChallengesView: View {
                                 default: EmptyView()
                                 }
 
-                                Spacer(minLength: 24)
+                                Spacer(minLength: 100)
                             }
                             .padding(.horizontal, 18)
                             .padding(.top, 8)
@@ -246,38 +249,16 @@ struct ChallengesView: View {
                     }
                 }
             }
-            .background(Theme.bg)
-            .navigationTitle("Challenges")
-            .navigationBarTitleDisplayMode(.inline)
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showMyProfile = true } label: {
-                        AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: myProfile?.display_name)
-                            .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
-                    }
-                    .buttonStyle(.haptic)
-                }
             }
         }
         .sheet(isPresented: $showMyProfile) {
             if let uid = userId {
                 NavigationStack {
                     PlayerProfileView(playerId: uid, auth: auth)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button { showMyProfile = false } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(Theme.sub)
-                                        .padding(4)
-                                        .background(Theme.card)
-                                        .clipShape(Circle())
-                                }
-                            }
-                        }
                 }
             }
         }
@@ -758,7 +739,7 @@ struct ChallengesView: View {
                     }
                 }
 
-                Spacer(minLength: 24)
+                Spacer(minLength: 100)
             }
             .padding(.horizontal, 18)
             .padding(.top, 8)
@@ -1037,10 +1018,10 @@ private struct CompletedChallengeRow: View {
             HStack(spacing: 8) {
                 Text(isWin ? "Won" : "Lost")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(isWin ? .green : .red)
+                    .foregroundStyle(isWin ? Theme.sage : Theme.terracotta)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background((isWin ? Color.green : Color.red).opacity(0.12))
+                    .background((isWin ? Theme.sage : Theme.terracotta).opacity(0.12))
                     .clipShape(Capsule())
 
                 let score = match?.score ?? challenge.proposed_score
@@ -1074,7 +1055,7 @@ private struct CompletedChallengeRow: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 
@@ -1113,8 +1094,8 @@ private struct LadderPositionBadge: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .foregroundStyle(improved ? .green : changed ? .red : Theme.sub)
-        .background((improved ? Color.green : changed ? Color.red : Theme.sub).opacity(0.12))
+        .foregroundStyle(improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub)
+        .background((improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub).opacity(0.12))
         .clipShape(Capsule())
     }
 }
@@ -1219,48 +1200,20 @@ private struct ChallengeRow: View {
 
             // Action buttons
             if isReceived && challenge.isPending, let onRespond {
-                Button(action: onRespond) {
-                    Text("Respond")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .foregroundStyle(.white)
-                        .background(Theme.purple)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.haptic)
+                Button("Respond", action: onRespond)
+                    .buttonStyle(.voleePrimary)
             }
 
             // Counter offer accept/decline — show to whoever received the counter (either player)
             if challenge.isCounterOffered && (onAcceptCounter != nil || onDeclineCounter != nil) {
                 HStack(spacing: 10) {
                     if let onAcceptCounter {
-                        Button(action: onAcceptCounter) {
-                            Text("Accept new time")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .foregroundStyle(.white)
-                                .background(Theme.purple)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                        }
-                        .buttonStyle(.haptic)
+                        Button("Accept new time", action: onAcceptCounter)
+                            .buttonStyle(.voleePrimary)
                     }
                     if let onDeclineCounter {
-                        Button(action: onDeclineCounter) {
-                            Text("Decline")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .foregroundStyle(Theme.text)
-                                .background(Theme.bg)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                                )
-                        }
-                        .buttonStyle(.haptic)
+                        Button("Decline", action: onDeclineCounter)
+                            .buttonStyle(.voleeTinted(.destructive))
                     }
                 }
             }
@@ -1279,7 +1232,7 @@ private struct ChallengeRow: View {
                 bottomTrailingRadius: hasFooter ? 0 : 16, topTrailingRadius: 16, style: .continuous
             )
             .stroke(challenge.isCounterOffered
-                    ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.35), lineWidth: 1)
+                    ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -1307,35 +1260,18 @@ private struct StatusBadge: View {
         }
     }
 
-    private var foregroundColor: Color {
-        switch status {
-        case "accepted":        return .green
-        case "declined":        return .red
-        case "completed":       return .blue
-        case "counter_offered": return Theme.gold
-        default:                return Theme.gold
-        }
-    }
-
-    private var backgroundColor: Color {
-        switch status {
-        case "accepted":        return .green.opacity(0.12)
-        case "declined":        return .red.opacity(0.12)
-        case "completed":       return .blue.opacity(0.12)
-        case "counter_offered": return Theme.gold.opacity(0.35)
-        default:                return Theme.gold.opacity(0.14)
-        }
-    }
+    private var foregroundColor: Color { Theme.statusColor(for: status) }
+    private var backgroundColor: Color { Theme.statusColor(for: status).opacity(0.14) }
 }
 
 // MARK: - Matchup Quality
 
 private func matchupLabel(myRating: Int, theirRating: Int) -> (String, Color) {
     let diff = abs(myRating - theirRating)
-    if diff <= 30 { return ("Great Match", Color.green) }
-    if diff <= 60 { return ("Competitive", Color(red: 0.18, green: 0.72, blue: 0.56)) }
-    if diff <= 100 { return ("Challenging", Color.orange) }
-    return ("Skill Gap", Color.red.opacity(0.7))
+    if diff <= 30 { return ("Great Match", Theme.sage) }
+    if diff <= 60 { return ("Competitive", Theme.teal) }
+    if diff <= 100 { return ("Challenging", Theme.ochre) }
+    return ("Skill Gap", Theme.terracotta)
 }
 
 // MARK: - Open Challenge Card
@@ -1483,15 +1419,8 @@ private struct OpenChallengeCard: View {
             // Actions
             if isOwn {
                 if let onCancel {
-                    Button(action: onCancel) {
-                        Text("Cancel Challenge")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .foregroundStyle(.red)
-                            .background(.red.opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }
+                    Button("Cancel Challenge", action: onCancel)
+                        .buttonStyle(.voleeTinted(.destructive))
                 }
             } else {
                 if let onRespond {
@@ -1501,13 +1430,8 @@ private struct OpenChallengeCard: View {
                                 .font(.system(size: 13))
                             Text("Details")
                         }
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .foregroundStyle(.white)
-                        .background(Theme.purple)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
+                    .buttonStyle(.voleePrimary)
                 }
             }
         }
@@ -1537,12 +1461,17 @@ struct OpenChallengeRespondSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Open Challenge",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                ScrollView {
+                    VStack(spacing: 20) {
 
-                    // Poster info header — tappable to view profile
-                    NavigationLink(destination: PlayerProfileView(playerId: challenge.from_user, auth: auth)) {
-                        VStack(spacing: 8) {
+                        // Poster info header — tappable to view profile
+                        NavigationLink(destination: PlayerProfileView(playerId: challenge.from_user, auth: auth)) {
+                            VStack(spacing: 8) {
                             AvatarView(
                                 url: posterProfile?.avatar_url,
                                 size: 64,
@@ -1628,6 +1557,7 @@ struct OpenChallengeRespondSheet: View {
                         .padding(14)
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     } else if let city = challenge.city, !city.isEmpty {
                         DetailRow2(icon: "mappin.circle.fill", label: "Location", value: city)
                     } else if let loc = challenge.location_name {
@@ -1673,7 +1603,7 @@ struct OpenChallengeRespondSheet: View {
                         .padding(14)
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     }
 
                     // Ranked/unranked notice
@@ -1707,32 +1637,21 @@ struct OpenChallengeRespondSheet: View {
                                 Text("I'm In!")
                             }
                         }
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Theme.purple)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
+                    .buttonStyle(.voleePrimary)
                     .disabled(isAccepting)
 
                     Button("Maybe Later") { dismiss() }
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Theme.sub)
 
-                    Spacer(minLength: 20)
-                }
-                .padding(20)
-            }
-            .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Open Challenge")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    BackButton { dismiss() }
-                        .foregroundStyle(Theme.sub)
+                        Spacer(minLength: 20)
+                    }
+                    .padding(20)
                 }
             }
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }
@@ -1762,7 +1681,7 @@ struct DetailRow2: View {
         .padding(14)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 }
 
@@ -1782,36 +1701,38 @@ private struct OpenFilterSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("SKILL RANGE") {
-                    ForEach(options, id: \.label) { option in
-                        Button {
-                            ratingWindow = option.value
-                            dismiss()
-                        } label: {
-                            HStack {
-                                Text(option.label)
-                                    .foregroundStyle(Theme.text)
-                                Spacer()
-                                if ratingWindow == option.value {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(Theme.purple)
-                                        .font(.system(size: 13, weight: .semibold))
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Filter Challenges",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                List {
+                    Section("SKILL RANGE") {
+                        ForEach(options, id: \.label) { option in
+                            Button {
+                                ratingWindow = option.value
+                                dismiss()
+                            } label: {
+                                HStack {
+                                    Text(option.label)
+                                        .foregroundStyle(Theme.text)
+                                    Spacer()
+                                    if ratingWindow == option.value {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(Theme.purple)
+                                            .font(.system(size: 13, weight: .semibold))
+                                    }
                                 }
                             }
+                            .listRowBackground(ratingWindow == option.value ? Theme.purple.opacity(0.06) : nil)
                         }
-                        .listRowBackground(ratingWindow == option.value ? Theme.purple.opacity(0.06) : nil)
                     }
                 }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
             }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Filter Challenges")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }
@@ -1826,12 +1747,17 @@ private struct MatchAlertConfigSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    Toggle("Match Alerts", isOn: $alertsEnabled)
-                        .tint(Theme.purple)
-                        .sensoryFeedback(.selection, trigger: alertsEnabled)
-                } footer: {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Match Alerts",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                List {
+                    Section {
+                        Toggle("Match Alerts", isOn: $alertsEnabled)
+                            .tint(Theme.sage)
+                            .sensoryFeedback(.selection, trigger: alertsEnabled)
+                    } footer: {
                     Text("Get notified when new open challenges match your criteria.")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.sub)
@@ -1868,15 +1794,12 @@ private struct MatchAlertConfigSheet: View {
                         }
                     }
                 }
-            }
-            .listStyle(.insetGrouped)
-            .navigationTitle("Match Alerts")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
                 }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
             }
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }

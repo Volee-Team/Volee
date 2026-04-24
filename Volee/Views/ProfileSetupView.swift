@@ -46,8 +46,10 @@ struct ProfileSetupView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 28) {
+        VStack(spacing: 0) {
+            VoleeHeader(title: "Set up Profile")
+            ScrollView {
+                VStack(spacing: 28) {
 
 
                 // MARK: Header
@@ -214,30 +216,24 @@ struct ProfileSetupView: View {
                 Button {
                     Task { await saveProfile() }
                 } label: {
-                    Group {
-                        if saving {
-                            ProgressView().tint(.white)
-                        } else {
-                            Text("Create Profile")
-                                .font(.system(size: 17, weight: .semibold))
-                        }
+                    if saving {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text("Create Profile")
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .foregroundStyle(.white)
-                    .background(canSave ? Theme.purple : Theme.purple.opacity(0.4))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .buttonStyle(.voleePrimary)
                 .disabled(!canSave)
+                .opacity(canSave ? 1.0 : 0.5)
 
                 Spacer(minLength: 32)
+                }
+                .padding(20)
             }
-            .padding(20)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Set up Profile")
-        .navigationBarTitleDisplayMode(.inline)
+        .background(Theme.bgGradient.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
         .fullScreenCover(item: Binding(
             get: { imageToCrop.map { IdentifiableImage(image: $0) } },
             set: { if $0 == nil { imageToCrop = nil } }

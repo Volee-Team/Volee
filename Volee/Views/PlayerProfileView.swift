@@ -31,7 +31,59 @@ struct PlayerProfileView: View {
 
     private var isMe: Bool { playerId == auth.userId }
 
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
+        VStack(spacing: 0) {
+            // Custom header replaces system nav bar — back + edit/settings
+            // actions without Liquid Glass pills on iOS 26.
+            VoleeHeader(
+                title: "Profile",
+                leading: { VoleeBackButton { dismiss() } },
+                trailing: {
+                    if isMe {
+                        HStack(spacing: 18) {
+                            Button { showEditProfile = true } label: {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 19, weight: .medium))
+                                    .foregroundStyle(Theme.purple)
+                            }
+                            .buttonStyle(.haptic)
+                            NavigationLink {
+                                SettingsView(auth: auth)
+                            } label: {
+                                Image(systemName: "gearshape")
+                                    .font(.system(size: 19, weight: .medium))
+                                    .foregroundStyle(Theme.purple)
+                            }
+                        }
+                    }
+                }
+            )
+
+            bodyContent
+        }
+        .background(Theme.bgGradient.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showEditProfile) {
+            if let profile {
+                EditProfileView(auth: auth, currentProfile: profile) {
+                    Task { await loadData() }
+                }
+            }
+        }
+        .task { await loadData() }
+        .sheet(item: $challengeTarget) { player in
+            if let uid = auth.userId {
+                SendChallengeView(player: player, myUserId: uid) {
+                    // challenge sent
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var bodyContent: some View {
         Group {
             if loading {
                 ProgressView("Loading profile...")
@@ -163,6 +215,7 @@ struct PlayerProfileView: View {
                         .padding(16)
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         .overlay(
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
                                 .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
@@ -222,6 +275,7 @@ struct PlayerProfileView: View {
                                     .padding(14)
                                     .background(Theme.card)
                                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                                             .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
@@ -230,7 +284,7 @@ struct PlayerProfileView: View {
                             }
                         }
 
-                        Spacer(minLength: 32)
+                        Spacer(minLength: 100)
                     }
                     .padding(.horizontal, 18)
                 }
@@ -245,47 +299,6 @@ struct PlayerProfileView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Theme.bg)
-        .navigationTitle(profile?.display_name ?? "Profile")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if isMe {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 14) {
-                        // Edit profile — circular pencil icon
-                        Button { showEditProfile = true } label: {
-                            Image(systemName: "pencil")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Theme.purple)
-                        }
-                        // Settings — gear icon
-                        NavigationLink {
-                            SettingsView(auth: auth)
-                        } label: {
-                            Image(systemName: "gearshape")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Theme.purple)
-                        }
-                    }
-                }
-            }
-        }
-        .sheet(isPresented: $showEditProfile) {
-            if let profile {
-                EditProfileView(auth: auth, currentProfile: profile) {
-                    Task { await loadData() }
-                }
-            }
-        }
-        .task { await loadData() }
-        .sheet(item: $challengeTarget) { player in
-            if let uid = auth.userId {
-                SendChallengeView(player: player, myUserId: uid) {
-                    // challenge sent
-                }
-            }
-        }
-        // navigationDestination for UUID is registered on the parent NavigationStack
     }
 
     // MARK: - Action Buttons
@@ -293,7 +306,8 @@ struct PlayerProfileView: View {
     @ViewBuilder
     private var actionButtons: some View {
         VStack(spacing: 10) {
-            // Challenge + Message row
+            // Challenge + Message row — voleePrimary + voleeTinted; the
+            // styles size to their HStack half-width via their own maxWidth.
             HStack(spacing: 10) {
                 Button {
                     guard let profile else { return }
@@ -313,14 +327,8 @@ struct PlayerProfileView: View {
                             .font(.system(size: 13))
                         Text("Challenge")
                     }
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(.white)
-                    .background(Theme.purple)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.haptic(.medium))
+                .buttonStyle(.voleePrimary)
 
                 if canMessage {
                     NavigationLink {
@@ -340,11 +348,16 @@ struct PlayerProfileView: View {
                             Text("Message")
                         }
                         .font(.system(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
                         .foregroundStyle(Theme.purple)
-                        .background(Theme.purple.opacity(0.10))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .padding(.horizontal, 16)
+                        .background(Theme.purple.opacity(0.14))
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Theme.purple.opacity(0.40), lineWidth: 1)
+                        )
                     }
                     .buttonStyle(.haptic)
                 }
@@ -371,14 +384,8 @@ struct PlayerProfileView: View {
                             .font(.system(size: 13))
                         Text("Remove Friend")
                     }
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(.red)
-                    .background(.red.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.haptic(.rigid))
+                .buttonStyle(.voleeTinted(.destructive))
             } else if friendship.isPending {
                 if friendship.user_id == auth.userId {
                     // We sent the request
@@ -396,35 +403,15 @@ struct PlayerProfileView: View {
                 } else {
                     // They sent the request — show accept
                     HStack(spacing: 10) {
-                        Button {
+                        Button("Accept Friend Request") {
                             Task { await acceptFriend(friendship) }
-                        } label: {
-                            Text("Accept Friend Request")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .foregroundStyle(.white)
-                                .background(Theme.purple)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
-                        .buttonStyle(.haptic(.medium))
+                        .buttonStyle(.voleePrimary)
 
-                        Button {
+                        Button("Decline") {
                             Task { await declineFriend(friendship) }
-                        } label: {
-                            Text("Decline")
-                                .font(.system(size: 14, weight: .semibold))
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 12)
-                                .foregroundStyle(Theme.text)
-                                .background(Theme.bg)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                                )
                         }
-                        .buttonStyle(.haptic)
+                        .buttonStyle(.voleeTinted(.destructive))
                     }
                 }
             }
@@ -437,18 +424,8 @@ struct PlayerProfileView: View {
                         .font(.system(size: 13))
                     Text("Add Friend")
                 }
-                .font(.system(size: 14, weight: .semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .foregroundStyle(Theme.text)
-                .background(Theme.bg)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                )
             }
-            .buttonStyle(.haptic)
+            .buttonStyle(.voleeTinted(.neutral))
         }
     }
 
@@ -664,9 +641,9 @@ private struct ProfileMatchRow: View {
         HStack(spacing: 12) {
             Text(isWin ? "W" : "L")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(isWin ? .green : .red)
+                .foregroundStyle(isWin ? Theme.sage : Theme.terracotta)
                 .frame(width: 28, height: 28)
-                .background((isWin ? Color.green : Color.red).opacity(0.12))
+                .background((isWin ? Theme.sage : Theme.terracotta).opacity(0.12))
                 .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 2) {
@@ -703,10 +680,10 @@ private struct ProfileMatchRow: View {
                         Text(ordinal(rankChange.before) + " → " + ordinal(rankChange.after))
                             .font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundStyle(improved ? .green : changed ? .red : Theme.sub)
+                    .foregroundStyle(improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background((improved ? Color.green : changed ? Color.red : Theme.sub).opacity(0.12))
+                    .background((improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub).opacity(0.12))
                     .clipShape(Capsule())
                 }
             }
@@ -714,9 +691,10 @@ private struct ProfileMatchRow: View {
         .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 

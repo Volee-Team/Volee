@@ -45,6 +45,38 @@ struct SocialView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // Custom header — messages + profile in top right (no Liquid Glass)
+                VoleeHeader(title: "Social", trailing: {
+                    HStack(spacing: 14) {
+                        NavigationLink {
+                            if let uid = auth.userId {
+                                ConversationListView(auth: auth, myUserId: uid)
+                            }
+                        } label: {
+                            ZStack(alignment: .topTrailing) {
+                                Image(systemName: "bubble.left.and.bubble.right.fill")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Theme.purple)
+                                if unreadMessageCount > 0 {
+                                    Text("\(min(unreadMessageCount, 99))")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundStyle(.white)
+                                        .padding(3)
+                                        .background(Theme.terracotta)
+                                        .clipShape(Circle())
+                                        .offset(x: 8, y: -6)
+                                }
+                            }
+                        }
+
+                        Button { showMyProfile = true } label: {
+                            AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 36, name: myProfile?.display_name)
+                                .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                        }
+                        .buttonStyle(.haptic)
+                    }
+                })
+
                 // Tab bar with badge on Requests
                 HStack(spacing: 8) {
                     ForEach(Array([
@@ -89,7 +121,7 @@ struct SocialView: View {
                 .padding(.bottom, 4)
 
                 ZStack {
-                    Theme.bg.ignoresSafeArea()
+                    Theme.bgGradient.ignoresSafeArea()
 
                     if isLoading && selectedTab != 0 {
                         ProgressView("Loading...")
@@ -104,42 +136,8 @@ struct SocialView: View {
                     }
                 }
             }
-            .background(Theme.bg)
-            .navigationTitle("Social")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 14) {
-                        // Messages button
-                        NavigationLink {
-                            if let uid = auth.userId {
-                                ConversationListView(auth: auth, myUserId: uid)
-                            }
-                        } label: {
-                            ZStack(alignment: .topTrailing) {
-                                Image(systemName: "bubble.left.and.bubble.right.fill")
-                                    .font(.system(size: 16))
-                                    .foregroundStyle(Theme.purple)
-                                if unreadMessageCount > 0 {
-                                    Text("\(min(unreadMessageCount, 99))")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .padding(3)
-                                        .background(Color.red)
-                                        .clipShape(Circle())
-                                        .offset(x: 8, y: -6)
-                                }
-                            }
-                        }
-
-                        // Profile button
-                        Button { showMyProfile = true } label: {
-                            AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: myProfile?.display_name)
-                                .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
-                        }
-                        .buttonStyle(.haptic)
-                    }
-                }
-            }
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
             }
@@ -249,17 +247,10 @@ struct SocialView: View {
                                     icon: "location",
                                     message: "Grant location access to find players near you"
                                 )
-                                Button {
+                                Button("Enable Location") {
                                     locationManager.requestPermission()
-                                } label: {
-                                    Text("Enable Location")
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 20)
-                                        .padding(.vertical, 10)
-                                        .background(Theme.purple)
-                                        .clipShape(Capsule())
                                 }
+                                .buttonStyle(.voleeChip())
                             }
                         } else if !nearbyPlayers.isEmpty {
                             SectionHeader(title: "Players in Your Area")
@@ -303,6 +294,7 @@ struct SocialView: View {
                     }
                     .padding(.horizontal, 18)
                     .padding(.top, 4)
+                    .padding(.bottom, 100)  // clearance for custom tab bar
                 }
                 .refreshableNonCancelling {
                     hasLoadedNearby = false
@@ -614,7 +606,7 @@ private struct NearbyPlayerCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -726,7 +718,7 @@ private struct FriendRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 
@@ -786,29 +778,11 @@ private struct FriendRequestRow: View {
             .buttonStyle(.haptic)
 
             HStack(spacing: 10) {
-                Button(action: onAccept) {
-                    Text("Accept")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .foregroundStyle(.white)
-                        .background(Theme.purple)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
+                Button("Accept", action: onAccept)
+                    .buttonStyle(.voleePrimary)
 
-                Button(action: onDecline) {
-                    Text("Decline")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .foregroundStyle(Theme.text)
-                        .background(Theme.bg)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                        )
-                }
+                Button("Decline", action: onDecline)
+                    .buttonStyle(.voleeTinted(.destructive))
             }
         }
         .padding(14)
@@ -816,7 +790,7 @@ private struct FriendRequestRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -848,7 +822,7 @@ private struct NearbySearchBar: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -900,7 +874,7 @@ private struct SearchResultRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }

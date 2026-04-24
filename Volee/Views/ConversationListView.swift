@@ -15,9 +15,24 @@ struct ConversationListView: View {
     @State private var isLoading = true
     @State private var loadError: String?
 
+    @Environment(\.dismiss) private var dismiss
+
     private let messageRepo = MessageRepository()
 
     var body: some View {
+        VStack(spacing: 0) {
+            VoleeHeader(
+                title: "Messages",
+                leading: { VoleeBackButton { dismiss() } }
+            )
+            content
+        }
+        .background(Theme.bgGradient.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         Group {
             if isLoading {
                 ProgressView("Loading conversations...")
@@ -59,9 +74,6 @@ struct ConversationListView: View {
                 .refreshableNonCancelling { await loadConversations() }
             }
         }
-        .background(Theme.bg)
-        .navigationTitle("Messages")
-        .navigationBarTitleDisplayMode(.inline)
         .task { await loadConversations() }
         .task {
             // Poll for new messages every 10s so unread counts stay current
@@ -138,7 +150,7 @@ private struct ConversationRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }

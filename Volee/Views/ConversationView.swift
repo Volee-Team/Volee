@@ -22,10 +22,24 @@ struct ConversationView: View {
     @State private var pollTimer: Timer?
     @State private var navigateToProfile = false
 
+    @Environment(\.dismiss) private var dismiss
+
     private let messageRepo = MessageRepository()
 
     var body: some View {
         VStack(spacing: 0) {
+            VoleeHeader(
+                title: partnerName,
+                leading: { VoleeBackButton { dismiss() } },
+                trailing: {
+                    NavigationLink(destination: PlayerProfileView(playerId: partnerId, auth: auth)) {
+                        AvatarView(url: partnerAvatarUrl, size: 32, name: partnerName)
+                            .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                    }
+                    .buttonStyle(.haptic)
+                }
+            )
+
             // Messages
             ScrollViewReader { proxy in
                 ScrollView {
@@ -73,7 +87,7 @@ struct ConversationView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 20))
                         .overlay(
                             RoundedRectangle(cornerRadius: 20)
-                                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                         )
 
                     Button {
@@ -92,19 +106,10 @@ struct ConversationView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(Theme.bg)
+            .background(Theme.bgGradient.ignoresSafeArea())
         }
-        .background(Theme.bg)
-        .navigationTitle(partnerName)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(destination: PlayerProfileView(playerId: partnerId, auth: auth),
-                               isActive: $navigateToProfile) {
-                    AvatarView(url: partnerAvatarUrl, size: 28, name: partnerName)
-                }
-            }
-        }
+        .background(Theme.bgGradient.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
         .task {
             await loadMessages()
             isLoading = false
@@ -181,7 +186,7 @@ private struct MessageBubble: View {
                     .overlay(
                         !isFromMe
                             ? RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                             : nil
                     )
 

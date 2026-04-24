@@ -62,8 +62,13 @@ struct RespondToChallengeSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Respond",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                ScrollView {
+                    VStack(spacing: 24) {
 
                     // Header
                     VStack(spacing: 6) {
@@ -124,7 +129,7 @@ struct RespondToChallengeSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.gold.opacity(0.07))
                         .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     }
 
                     // Mode picker
@@ -150,6 +155,7 @@ struct RespondToChallengeSheet: View {
                     .padding(4)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
                             .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
@@ -186,38 +192,27 @@ struct RespondToChallengeSheet: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    // Submit button
+                    // Submit button — picks its semantic role (positive/destructive/warning)
+                    // from the selected response mode so the submit matches the mode pill.
                     Button(action: submit) {
-                        Group {
-                            if isSubmitting {
-                                ProgressView().tint(.white)
-                            } else {
-                                Text(buttonLabel)
-                                    .font(.system(size: 16, weight: .semibold))
-                            }
+                        if isSubmitting {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text(buttonLabel)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .foregroundStyle(.white)
-                        .background(modeColor(mode))
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
+                    .buttonStyle(.voleePrimary(modeRole(mode)))
                     .disabled(isSubmitting)
+                    .opacity(isSubmitting ? 0.6 : 1.0)
 
                     Spacer(minLength: 20)
                 }
-                .padding(20)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Respond")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    BackButton { dismiss() }
-                        .foregroundStyle(Theme.sub)
+                    .padding(20)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showCounterLocationPicker) {
                 LocationPickerView(selectedLocation: $counterSelectedLocation)
             }
@@ -261,7 +256,7 @@ struct RespondToChallengeSheet: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .stroke(selectedPreset == preset
-                                        ? modeColor(mode).opacity(0.35) : Theme.gold.opacity(0.35),
+                                        ? modeColor(mode).opacity(0.35) : Theme.gold.opacity(0.5),
                                         lineWidth: 1)
                         )
                     }
@@ -281,10 +276,11 @@ struct RespondToChallengeSheet: View {
                         .padding(12)
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .stroke(customMessage.isEmpty
-                                        ? Theme.gold.opacity(0.35) : modeColor(mode).opacity(0.35),
+                                        ? Theme.gold.opacity(0.5) : modeColor(mode).opacity(0.35),
                                         lineWidth: 1)
                         )
                         .onChange(of: customMessage) { _, newValue in
@@ -311,9 +307,10 @@ struct RespondToChallengeSheet: View {
             }
             .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
-                    .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                    .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
             )
 
             // Hours-before slider
@@ -348,9 +345,10 @@ struct RespondToChallengeSheet: View {
             .padding(.vertical, 10)
             .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
-                    .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                    .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
             )
         }
     }
@@ -394,6 +392,7 @@ struct RespondToChallengeSheet: View {
                 .padding(12)
                 .background(Theme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14)
                         .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
@@ -466,9 +465,10 @@ struct RespondToChallengeSheet: View {
                     .padding(12)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
-                            .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                            .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                     )
             }
         }
@@ -484,11 +484,22 @@ struct RespondToChallengeSheet: View {
         }
     }
 
+    /// Color used for the active response-mode pill + submit button.
+    /// Mapped to the semantic role so the whole app speaks one palette.
     private func modeColor(_ m: ResponseMode) -> Color {
         switch m {
-        case .accept:  return Color(red: 0.20, green: 0.65, blue: 0.35)   // Muted green
-        case .decline: return Color(red: 0.78, green: 0.25, blue: 0.25)   // Muted red
-        case .counter: return Color(red: 0.88, green: 0.52, blue: 0.15)   // Orange
+        case .accept:  return Theme.sage
+        case .decline: return Theme.terracotta
+        case .counter: return Theme.ochre
+        }
+    }
+
+    /// Semantic role for the current response mode — feeds voleePrimary.
+    private func modeRole(_ m: ResponseMode) -> VoleeTintRole {
+        switch m {
+        case .accept:  return .positive
+        case .decline: return .destructive
+        case .counter: return .warning
         }
     }
 

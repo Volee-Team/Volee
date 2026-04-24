@@ -117,12 +117,28 @@ struct CityPickerSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Select City",
+                    leading: { VoleeBackButton { dismiss() } },
+                    trailing: {
+                        if !selected.isEmpty {
+                            Button("Clear") {
+                                selected = ""
+                                dismiss()
+                            }
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Theme.terracotta)
+                            .buttonStyle(.haptic)
+                        }
+                    }
+                )
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    // Search bar
-                    HStack(spacing: 10) {
+                    VStack(spacing: 0) {
+                        // Search bar
+                        HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
                             .foregroundStyle(Theme.sub)
                         TextField("Search city…", text: $query)
@@ -144,7 +160,7 @@ struct CityPickerSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
-                            .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                            .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                     )
                     .padding(.horizontal, 18)
                     .padding(.vertical, 12)
@@ -192,27 +208,13 @@ struct CityPickerSheet: View {
                             .listRowBackground(Theme.card)
                             .disabled(isResolving)
                         }
-                        .listStyle(.plain)
-                        .scrollDismissesKeyboard(.immediately)
-                    }
-                }
-            }
-            .navigationTitle("Select City")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    BackButton { dismiss() }
-                }
-                if !selected.isEmpty {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Clear") {
-                            selected = ""
-                            dismiss()
+                            .listStyle(.plain)
+                            .scrollDismissesKeyboard(.immediately)
                         }
-                        .foregroundStyle(.red)
                     }
                 }
             }
+            .toolbar(.hidden, for: .navigationBar)
             .onAppear { searchFocused = true }
         }
     }

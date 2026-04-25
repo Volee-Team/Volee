@@ -63,9 +63,9 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 * **Time AND location are required** to send a direct challenge. Block the send button until both are filled.
 * Pending tab shows **both sent and received** pending challenges. Badge counts both.
 * After accepting a challenge, both players should get the option to message each other.
-* A match reminder can be set after accepting. Reminder schedule: day before at 9am, day of at 9am, and a custom hours-before slider.
+* A match reminder can be set after accepting. Reminder presets in `MatchReminderSheet`: **2 days before**, **1 day before**, **Night before** (inline time picker, default 8 PM), **Morning of** (inline time picker, default 9 AM), and **Custom** (full date+time picker, clamped to ≤ matchDate). Multi-select, single rounded card. Picker only renders for selected rows.
 * **Cannot report the result until after the scheduled date/time.**
-* Suggesting a new time = counter offer. The counter offer sheet is called **"Change Time/Location"** (not "Suggest New Time"). It lets the proposer enter a new time AND a new location (with map UI). Uses `ChallengeRepository.rescheduleChallenge(id:newDate:locationName:locationLat:locationLng:)`.
+* Suggesting a new time = counter offer. The counter offer sheet is called **"Edit Time/Location"** (not "Suggest New Time", not "Change Time/Location"). It lets the proposer enter a new time AND a new location (with map UI). Uses `ChallengeRepository.rescheduleChallenge(id:newDate:locationName:locationLat:locationLng:)`.
 * When a time/location change is proposed, it goes to **pending** for the OTHER player to accept — it should NOT stay in upcoming for the sender.
 * The counter offer should only be sent to the OTHER person, not also to yourself.
 * Either player can cancel a challenge, including after it's been accepted.

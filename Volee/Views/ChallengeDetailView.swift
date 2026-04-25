@@ -111,7 +111,7 @@ struct ChallengeDetailView: View {
                             .foregroundStyle(Theme.text)
                     }
 
-                    StatusBadgeLarge(status: challenge.status)
+                    StatusBadgeLarge(challenge: challenge)
 
                     Text(isReceived ? "Challenged you" : "You challenged")
                         .font(.system(size: 14, weight: .medium))
@@ -297,49 +297,14 @@ struct ChallengeDetailView: View {
                     }
                 }
 
-                // Location
-                if challenge.hasLocation, let lat = challenge.location_lat, let lng = challenge.location_lng {
-                    DetailCard(title: "Location") {
-                        VStack(alignment: .leading, spacing: 10) {
-                            if let name = challenge.location_name {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "mappin.circle.fill")
-                                        .foregroundStyle(Theme.purple)
-                                    Text(name)
-                                        .font(.system(size: 15, weight: .medium))
-                                        .foregroundStyle(Theme.text)
-                                }
-                            }
-
-                            let coord = CLLocationCoordinate2D(latitude: lat, longitude: lng)
-                            Map(position: .constant(.region(MKCoordinateRegion(
-                                center: coord,
-                                latitudinalMeters: 2000,
-                                longitudinalMeters: 2000
-                            )))) {
-                                Marker(challenge.location_name ?? "Location", coordinate: coord)
-                                    .tint(Theme.purple)
-                            }
-                            .frame(height: 180)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .allowsHitTesting(false)
-
-                            // Open in Maps button
-                            Button {
-                                let mapItem = MKMapItem(placemark: MKPlacemark(coordinate: coord))
-                                mapItem.name = challenge.location_name
-                                mapItem.openInMaps(launchOptions: [
-                                    MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
-                                ])
-                            } label: {
-                                HStack {
-                                    Image(systemName: "arrow.triangle.turn.up.right.circle")
-                                    Text("Open in Maps")
-                                }
-                            }
-                            .buttonStyle(.voleeTinted(.neutral))
-                        }
-                    }
+                // Location — always render, with progressively less info the less
+                // location data is available:
+                //   • name + coords → full card with map, Open in Maps, address line
+                //   • name only (city)     → text row + Open in Maps search button
+                //   • city only            → text row only
+                //   • nothing set          → "No location set" placeholder
+                DetailCard(title: "Location") {
+                    locationSection
                 }
 
                 // Created date
@@ -497,7 +462,7 @@ struct ChallengeDetailView: View {
                         } label: {
                             HStack {
                                 Image(systemName: "calendar.badge.clock")
-                                Text("Change Time/Location")
+                                Text("Edit Time/Location")
                             }
                         }
                         .buttonStyle(.voleeTinted(.warning))
@@ -717,6 +682,97 @@ struct ChallengeDetailView: View {
         (challenge.advice != nil && !(challenge.advice?.isEmpty ?? true))
     }
 
+    /// Render the most useful form of location data we have.
+    @ViewBuilder
+    private var locationSection: some View {
+        let name = (challenge.location_name?.isEmpty == false) ? challenge.location_name : nil
+        let city = (challenge.city?.isEmpty == false) ? challenge.city : nil
+        let hasCoords = challenge.hasLocation
+
+        VStack(alignment: .leading, spacing: 12) {
+            if let name = name {
+                HStack(spacing: 8) {
+                    Image(systemName: "mappin.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.teal)
+                    Text(name)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                }
+                if let city = city, city != name {
+                    Text(city)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.sub)
+                        .padding(.leading, 24)
+                }
+            } else if let city = city {
+                HStack(spacing: 8) {
+                    Image(systemName: "mappin.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.teal)
+                    Text(city)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "mappin.slash")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.sub.opacity(0.6))
+                    Text("No location set")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                        .italic()
+                }
+            }
+
+            // Map preview — only when we have precise coords
+            if hasCoords, let lat = challenge.location_lat, let lng = challenge.location_lng {
+                let coord = CLLocationCoordinate2D(latitude: lat, longitude: lng)
+                Map(position: .constant(.region(MKCoordinateRegion(
+                    center: coord,
+                    latitudinalMeters: 2000,
+                    longitudinalMeters: 2000
+                )))) {
+                    Marker(name ?? city ?? "Location", coordinate: coord)
+                        .tint(Theme.purple)
+                }
+                .frame(height: 180)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .allowsHitTesting(false)
+
+                Button {
+                    let mapItem = MKMapItem(placemark: MKPlacemark(coordinate: coord))
+                    mapItem.name = name ?? city
+                    mapItem.openInMaps(launchOptions: [
+                        MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
+                    ])
+                } label: {
+                    HStack {
+                        Image(systemName: "arrow.triangle.turn.up.right.circle")
+                        Text("Open in Apple Maps")
+                    }
+                }
+                .buttonStyle(.voleeTinted(.neutral))
+            } else if let venue = name ?? city {
+                // No coords but we have a name — fall back to a Maps search link
+                // so the user can still find the place.
+                Button {
+                    let encoded = venue.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? venue
+                    if let url = URL(string: "http://maps.apple.com/?q=\(encoded)") {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName: "magnifyingglass")
+                        Text("Search in Apple Maps")
+                    }
+                }
+                .buttonStyle(.voleeTinted(.neutral))
+            }
+        }
+    }
+
     // Shared action row for pending challenges: message + suggest new time
     @ViewBuilder
     private var pendingActionRow: some View {
@@ -757,7 +813,7 @@ struct ChallengeDetailView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "calendar.badge.clock")
                         .font(.system(size: 14))
-                    Text("Change Time/Location")
+                    Text("Edit Time/Location")
                 }
             }
             .buttonStyle(.voleeTinted(.warning))
@@ -769,13 +825,13 @@ struct ChallengeDetailView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 VoleeHeader(
-                    title: "New Time",
+                    title: "Edit Match",
                     leading: { VoleeBackButton { showTimeChangeSheet = false } }
                 )
                 ScrollView {
                     VStack(spacing: 24) {
                     VStack(spacing: 6) {
-                        Text("Suggest a New Time")
+                        Text("Edit Time or Location")
                             .font(.system(size: 22, weight: .bold))
                             .foregroundStyle(Theme.text)
                         Text("Your opponent will be notified and can accept or propose another time.")
@@ -874,7 +930,9 @@ struct ChallengeDetailView: View {
                     id: challenge.id,
                     newDate: timeChangeDate,
                     message: timeChangeNote.isEmpty ? nil : timeChangeNote,
-                    location: timeChangeLocationText.isEmpty ? nil : timeChangeLocationText
+                    location: timeChangeLocationText.isEmpty ? nil : timeChangeLocationText,
+                    locationLat: timeChangeLocationLat,
+                    locationLng: timeChangeLocationLng
                 )
             }
             showTimeChangeSheet = false
@@ -914,6 +972,11 @@ struct ChallengeDetailView: View {
 // MARK: - Ranking Row
 
 // MARK: - Match Reminder Sheet
+//
+// Thin wrapper around the shared MatchReminderPicker — adds the sheet chrome
+// (header, match info, schedule button, success state). The 5-row card and
+// scheduling behavior live in Components/MatchReminderPicker.swift so they
+// stay in sync with the at-accept flow in RespondToChallengeSheet.
 
 struct MatchReminderSheet: View {
     let matchDate: Date
@@ -923,24 +986,17 @@ struct MatchReminderSheet: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    struct ReminderOption: Identifiable {
-        let id = UUID()
-        let label: String
-        let offset: TimeInterval  // negative = before match
-        var icon: String
-    }
-
-    private let options: [ReminderOption] = [
-        ReminderOption(label: "15 minutes before",  offset: -15 * 60,        icon: "clock"),
-        ReminderOption(label: "30 minutes before",  offset: -30 * 60,        icon: "clock"),
-        ReminderOption(label: "1 hour before",      offset: -60 * 60,        icon: "clock.fill"),
-        ReminderOption(label: "2 hours before",     offset: -2 * 60 * 60,    icon: "clock.fill"),
-        ReminderOption(label: "1 day before",       offset: -24 * 60 * 60,   icon: "calendar"),
-    ]
-
-    @State private var selected: Set<UUID> = []
+    @State private var prefs: ReminderPrefs
     @State private var isScheduling = false
     @State private var done = false
+
+    init(matchDate: Date, opponentName: String, challengeId: UUID, onScheduled: @escaping () -> Void) {
+        self.matchDate = matchDate
+        self.opponentName = opponentName
+        self.challengeId = challengeId
+        self.onScheduled = onScheduled
+        _prefs = State(initialValue: .default(for: matchDate))
+    }
 
     var body: some View {
         NavigationStack {
@@ -965,101 +1021,55 @@ struct MatchReminderSheet: View {
                                 .foregroundStyle(Theme.sub)
                         }
                         .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
+                        .padding(.top, 8)
 
-                    // Reminder options
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("REMIND ME")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.sub)
-                            .tracking(1.2)
-                            .padding(.horizontal, 4)
+                        // Reminder options — shared 5-row picker
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("REMIND ME")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.sub)
+                                .tracking(1.2)
+                                .padding(.horizontal, 4)
 
-                        VStack(spacing: 0) {
-                            ForEach(options) { option in
-                                let fireDate = matchDate.addingTimeInterval(option.offset)
-                                let isFuture = fireDate > Date()
-                                let isSelected = selected.contains(option.id)
-
-                                Button {
-                                    if isFuture {
-                                        if isSelected { selected.remove(option.id) }
-                                        else          { selected.insert(option.id) }
-                                    }
-                                } label: {
-                                    HStack(spacing: 14) {
-                                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                            .font(.system(size: 22))
-                                            .foregroundStyle(isSelected ? Theme.purple : Theme.sub.opacity(0.4))
-
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(option.label)
-                                                .font(.system(size: 15, weight: .medium))
-                                                .foregroundStyle(isFuture ? Theme.text : Theme.sub)
-                                            if isFuture {
-                                                Text(fireDate.formatted(date: .abbreviated, time: .shortened))
-                                                    .font(.system(size: 12))
-                                                    .foregroundStyle(Theme.sub)
-                                            } else {
-                                                Text("Already passed")
-                                                    .font(.system(size: 12))
-                                                    .foregroundStyle(Theme.sub)
-                                            }
-                                        }
-
-                                        Spacer()
-                                    }
-                                    .padding(.vertical, 12)
-                                    .padding(.horizontal, 16)
-                                    .background(isSelected ? Theme.purple.opacity(0.07) : Color.clear)
-                                }
-                                .buttonStyle(.haptic)
-                                .disabled(!isFuture)
-
-                                if option.id != options.last?.id {
-                                    Divider().padding(.leading, 52)
-                                }
-                            }
+                            MatchReminderPicker(matchDate: matchDate, prefs: $prefs)
                         }
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
-                    }
 
-                    // Schedule button
-                    if done {
-                        HStack(spacing: 8) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(Theme.sage)
-                            Text("Reminders scheduled!")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(Theme.sage)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Theme.sage.opacity(0.08))
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                    } else {
-                        Button {
-                            scheduleReminders()
-                        } label: {
+                        // Schedule button / done state
+                        if done {
                             HStack(spacing: 8) {
-                                if isScheduling {
-                                    ProgressView().tint(.white)
-                                } else {
-                                    Image(systemName: "bell.fill")
-                                    Text(selected.isEmpty ? "Select reminders above" : "Schedule \(selected.count) Reminder\(selected.count == 1 ? "" : "s")")
-                                }
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(Theme.sage)
+                                Text("Reminders scheduled!")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(Theme.sage)
                             }
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(selected.isEmpty ? Theme.purple.opacity(0.35) : Theme.purple)
+                            .background(Theme.sage.opacity(0.08))
                             .clipShape(RoundedRectangle(cornerRadius: 14))
+                        } else {
+                            Button {
+                                scheduleReminders()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if isScheduling {
+                                        ProgressView().tint(.white)
+                                    } else {
+                                        Image(systemName: "bell.fill")
+                                        Text(prefs.selectedCount == 0
+                                             ? "Select reminders above"
+                                             : "Schedule \(prefs.selectedCount) Reminder\(prefs.selectedCount == 1 ? "" : "s")")
+                                    }
+                                }
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(prefs.selectedCount == 0 ? Theme.purple.opacity(0.35) : Theme.purple)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                            }
+                            .disabled(prefs.selectedCount == 0 || isScheduling)
                         }
-                        .disabled(selected.isEmpty || isScheduling)
-                    }
 
                         Spacer(minLength: 20)
                     }
@@ -1073,33 +1083,11 @@ struct MatchReminderSheet: View {
 
     private func scheduleReminders() {
         isScheduling = true
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            guard granted else {
-                DispatchQueue.main.async { isScheduling = false }
-                return
-            }
-            let selectedOptions = options.filter { selected.contains($0.id) }
-            let group = DispatchGroup()
-            for option in selectedOptions {
-                let fireDate = matchDate.addingTimeInterval(option.offset)
-                guard fireDate > Date() else { continue }
-                let content = UNMutableNotificationContent()
-                content.sound = .default
-                content.title = option.offset >= -30 * 60 ? "Match Starting Soon!" : "Match Reminder"
-                content.body = "Your match vs \(opponentName) — \(option.label)."
-                let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fireDate)
-                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-                let id = "match_reminder_\(challengeId)_\(Int(-option.offset))"
-                let req = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
-                group.enter()
-                UNUserNotificationCenter.current().add(req) { _ in group.leave() }
-            }
-            group.notify(queue: .main) {
-                isScheduling = false
-                withAnimation { done = true }
-                onScheduled()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { dismiss() }
-            }
+        prefs.schedule(challengeId: challengeId, opponentName: opponentName, matchDate: matchDate) {
+            isScheduling = false
+            withAnimation { done = true }
+            onScheduled()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { dismiss() }
         }
     }
 }
@@ -1191,10 +1179,10 @@ private struct DetailRow: View {
 // MARK: - Large Status Badge
 
 private struct StatusBadgeLarge: View {
-    let status: String
+    let challenge: Challenge
 
     var body: some View {
-        Text(labelFor(status))
+        Text(label)
             .font(.system(size: 14, weight: .bold))
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
@@ -1203,14 +1191,18 @@ private struct StatusBadgeLarge: View {
             .clipShape(Capsule())
     }
 
-    private func labelFor(_ s: String) -> String {
-        switch s {
+    private var label: String {
+        if challenge.isScoreDisputed { return "Score Disputed" }
+        switch challenge.status {
         case "score_pending":   return "Score Pending"
         case "counter_offered": return "Counter"
-        default: return s.replacingOccurrences(of: "_", with: " ").capitalized
+        default: return challenge.status.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
 
-    private var foregroundColor: Color { Theme.statusColor(for: status) }
-    private var backgroundColor: Color { Theme.statusColor(for: status).opacity(0.14) }
+    private var pillColor: Color {
+        challenge.isScoreDisputed ? Theme.terracotta : Theme.statusColor(for: challenge.status)
+    }
+    private var foregroundColor: Color { pillColor }
+    private var backgroundColor: Color { pillColor.opacity(0.14) }
 }

@@ -160,6 +160,7 @@ struct ReportMatchView: View {
                     Theme.bgGradient.ignoresSafeArea()
                     ScrollView {
                         VStack(spacing: 20) {
+                        // (scroll + keyboard toolbar handle dismissal below)
 
                         // Match header
                         VStack(spacing: 6) {
@@ -253,9 +254,26 @@ struct ReportMatchView: View {
                         }
                         .padding()
                     }
+                    .scrollDismissesKeyboard(.interactively)
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .toolbar {
+                // Numeric keyboards don't have a return key — add a Done
+                // button so users can dismiss after entering scores.
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                        to: nil, from: nil, for: nil)
+                    }
+                    .foregroundStyle(Theme.purple)
+                }
+            }
+            .onTapGesture {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                to: nil, from: nil, for: nil)
+            }
         }
         .task { await loadCities() }
     }

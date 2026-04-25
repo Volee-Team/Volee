@@ -71,5 +71,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
 extension Notification.Name {
     static let didReceiveAPNSToken = Notification.Name("didReceiveAPNSToken")
-    static let messagesRead = Notification.Name("messagesRead")
+    static let messagesRead        = Notification.Name("messagesRead")
+    /// Posted from any place that mutates a challenge so the bottom-tab badge
+    /// in MainView refreshes immediately rather than waiting for the next 30s
+    /// poll. Listeners should re-fetch and recompute their counts.
+    static let challengesChanged   = Notification.Name("challengesChanged")
 }

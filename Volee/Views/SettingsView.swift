@@ -35,7 +35,17 @@ struct SettingsView: View {
     @State private var usernameError: String?
     @State private var usernameSavedAt: Date?
 
+    // Ladder variant switch (Recreational ↔ Competitive within the same ball
+    // color). Switching resets rank to the bottom of the new tier — career
+    // win/loss stays on the profile.
+    @State private var profile: Profile?
+    @State private var showSwitchConfirm = false
+    @State private var isSwitching = false
+    @State private var variantSwitchError: String?
+    @State private var variantSwitchedAt: Date?
+
     private let feedbackRepo = FeedbackRepository()
+    private let profileRepo = ProfileRepository()
 
     @Environment(\.dismiss) private var dismiss
 
@@ -48,8 +58,10 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     accountSection
+                    ladderVariantSection
                     feedbackSection
                     notificationsSection
+                    safetySection
                     signOutSection
                     Spacer(minLength: 100)
                 }
@@ -61,10 +73,21 @@ struct SettingsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await checkNotificationStatus() }
         .task { await loadUsername() }
+        .task { await loadProfile() }
         .alert("Notifications Disabled", isPresented: $showNotificationDeniedAlert) {
             Button("OK", role: .cancel) { }
         } message: {
             Text("Enable notifications in iOS Settings → Volee to get match alerts.")
+        }
+        .alert("Switch Ladder Variant?",
+               isPresented: $showSwitchConfirm,
+               presenting: pendingVariantSwitch) { context in
+            Button("Cancel", role: .cancel) { }
+            Button("Switch to \(context.targetName)", role: .destructive) {
+                Task { await performVariantSwitch(to: context.targetTier) }
+            }
+        } message: { context in
+            Text("You'll be placed at the bottom of the \(context.targetName) ladder. Your career wins and losses stay on your profile, but your ladder rank resets. You can switch back later, but you'd start at the bottom of \(context.currentName) too.")
         }
     }
 
@@ -187,6 +210,134 @@ struct SettingsView: View {
             Haptics.notification(.success)
         } catch {
             usernameError = "Couldn't save: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Ladder Variant Section
+    //
+    // Lets a player flip between Recreational (T1/T3/T5) and Competitive
+    // (T2/T4/T6) within the same ball color. Switching:
+    //   • resets ladder rank to the floor of the new tier
+    //   • keeps career wins/losses (those are profile-level, not tier-level)
+    // Wrapped in a confirmation alert so a wrong tap can't quietly nuke
+    // someone's hard-earned ladder position.
+
+    /// Snapshot used to drive the confirmation alert. Captures the labels at
+    /// alert-presentation time so the message text doesn't shift if profile
+    /// reloads mid-prompt.
+    private struct VariantSwitchContext {
+        let currentTier: Int
+        let currentName: String
+        let targetTier: Int
+        let targetName: String
+    }
+
+    private var pendingVariantSwitch: VariantSwitchContext? {
+        guard let tier = profile?.tier else { return nil }
+        let target = ProfileRepository.variantPartner(of: tier)
+        return VariantSwitchContext(
+            currentTier: tier,
+            currentName: ProfileRepository.tierName(for: tier),
+            targetTier: target,
+            targetName: ProfileRepository.tierName(for: target)
+        )
+    }
+
+    private var ladderVariantSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(icon: "arrow.left.arrow.right.circle.fill", title: "Ladder Variant")
+
+            if let tier = profile?.tier {
+                let currentName = ProfileRepository.tierName(for: tier)
+                let targetTier = ProfileRepository.variantPartner(of: tier)
+                let targetName = ProfileRepository.tierName(for: targetTier)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("You're playing")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                        .tracking(1)
+                        .textCase(.uppercase)
+                    Text(currentName)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                }
+
+                Text("Picked the wrong one during onboarding? You can switch between Recreational and Competitive within the same ball color. Heads up: switching puts you at the bottom of the new ladder.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button {
+                    showSwitchConfirm = true
+                } label: {
+                    HStack(spacing: 8) {
+                        if isSwitching {
+                            ProgressView().tint(.white).scaleEffect(0.8)
+                        } else {
+                            Image(systemName: "arrow.left.arrow.right")
+                            Text("Switch to \(targetName)")
+                        }
+                    }
+                }
+                .buttonStyle(.voleeTinted(.warning))
+                .disabled(isSwitching)
+
+                if let err = variantSwitchError {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                } else if variantSwitchedAt != nil {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Theme.sage)
+                        Text("Switched to \(currentName). You're at the bottom of the new ladder.")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Theme.sage)
+                    }
+                }
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    private func loadProfile() async {
+        guard let uid = auth.userId else { return }
+        do {
+            profile = try await profileRepo.fetchMyProfile(userId: uid)
+        } catch {
+            #if DEBUG
+            print("loadProfile error: \(error)")
+            #endif
+        }
+    }
+
+    private func performVariantSwitch(to newTier: Int) async {
+        guard let uid = auth.userId else { return }
+        variantSwitchError = nil
+        variantSwitchedAt = nil
+        isSwitching = true
+        defer { isSwitching = false }
+
+        let newRating = ProfileRepository.tierFloorRating(newTier)
+        do {
+            try await profileRepo.updateTierAndRating(
+                userId: uid, tier: newTier, rating: newRating
+            )
+            // Reload so the section updates to reflect the new variant.
+            profile = try await profileRepo.fetchMyProfile(userId: uid)
+            variantSwitchedAt = Date()
+            Haptics.notification(.success)
+        } catch {
+            variantSwitchError = "Couldn't switch: \(error.localizedDescription)"
         }
     }
 
@@ -398,6 +549,40 @@ struct SettingsView: View {
                         .foregroundStyle(Theme.sub.opacity(0.75))
                         .multilineTextAlignment(.center)
                 }
+            }
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    // MARK: - Safety Section
+
+    private var safetySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(icon: "hand.raised.fill", title: "Safety")
+
+            if let uid = auth.userId {
+                NavigationLink {
+                    BlockedPlayersView(myUserId: uid)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "hand.raised.slash")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.terracotta)
+                            .frame(width: 20)
+                        Text("Blocked Players")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.sub.opacity(0.6))
+                    }
+                }
+                .buttonStyle(.haptic)
             }
         }
         .padding(12)

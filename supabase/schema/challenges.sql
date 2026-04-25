@@ -32,7 +32,10 @@ CREATE TABLE public.challenges (
     proposed_score         text,
     proposed_winner        uuid REFERENCES public.profiles(id),
     proposed_by            uuid REFERENCES public.profiles(id),
-    counter_offer_location text,
-    cancelled_by           uuid,
-    counter_offer_by       uuid
+    counter_offer_location     text,
+    counter_offer_location_lat double precision,
+    counter_offer_location_lng double precision,
+    cancelled_by               uuid,
+    counter_offer_by           uuid,
+    score_disputed_at          timestamptz  -- set on dispute, cleared on next proposeScore
 );

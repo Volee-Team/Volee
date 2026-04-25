@@ -178,17 +178,17 @@
   },
   "active": "ae965100f4fd129c",
   "lastOpenFiles": [
+    "supabase/schema/reports_and_blocks.sql",
+    "Volee/Views/BlockedPlayersView.swift",
+    "Volee/Views/ReportUserSheet.swift",
+    "Volee/ViewModels/BlockManager.swift",
+    "Volee/Data/SafetyRepository.swift",
+    "supabase/migrations/2026_04_24_reports_and_blocks.sql",
+    "supabase/migrations/2026_04_24_feedback_table.sql",
+    "supabase/migrations/2026_04_24_matches_public_read.sql",
+    "supabase/migrations/2026_04_24_counter_offer_location_lat_lng.sql",
     "Volee/Views/Components/VoleeHeader.swift",
     "Local~.xcconfig",
-    "Local.xcconfig",
-    "supabase/schema/profiles.sql",
-    "supabase/schema/player_locations.sql",
-    "supabase/schema/other_tables.sql",
-    "supabase/schema/challenges.sql",
-    "supabase/schema",
-    "supabase/rpc/username_available.sql",
-    "supabase/rpc/upsert_player_location.sql",
-    "supabase/rpc/report_match_result.sql",
     "CLAUDE.md"
   ]
 }

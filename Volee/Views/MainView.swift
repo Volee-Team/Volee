@@ -10,6 +10,7 @@ import Combine
 
 struct MainView: View {
     @ObservedObject var auth: AuthViewModel
+    @EnvironmentObject private var blockManager: BlockManager
     @State private var hasSeenTutorial = true  // default true to prevent flash
     @AppStorage("requestedTab") private var requestedTab: Int = -1
     @State private var selectedTab = 0
@@ -20,7 +21,15 @@ struct MainView: View {
     @State private var previousPendingCount = -1
     @State private var previousAcceptedCount = -1
     @State private var previousAcceptedFriendsCount = -1
+    @State private var previousScoreConfirmedCount = -1
     @State private var playerDisplayName = ""
+    // Per-challenge ID diffs. We track sets (not just counts) so we can fire a
+    // banner the moment a NEW challenge arrives or a score I proposed gets
+    // disputed by the opponent — without firing on the very first poll after
+    // sign-in (hasInitializedDiffs gate).
+    @State private var previousIncomingPendingIds: Set<UUID> = []
+    @State private var previousMyProposalAwaitingIds: Set<UUID> = []
+    @State private var hasInitializedDiffs = false
 
     @StateObject private var notificationManager = InAppNotificationManager.shared
 
@@ -28,6 +37,13 @@ struct MainView: View {
     private let messageRepo = MessageRepository()
     private let profileRepo = ProfileRepository()
     private let friendshipRepo = FriendshipRepository()
+
+    // Per-tab reset tokens. When the user switches AWAY from a tab, that tab's
+    // token is bumped. The next time the user returns, SwiftUI sees a new .id
+    // and rebuilds the tab from scratch — fresh NavigationStack, empty filters,
+    // back at the tab's default landing state. This is the "reset on return"
+    // behavior the user asked for.
+    @State private var tabResetTokens: [Int: Int] = [0: 0, 1: 0, 2: 0, 3: 0]
 
     var body: some View {
         // Hide iOS 26's Liquid Glass tab bar entirely and inject a custom
@@ -37,20 +53,31 @@ struct MainView: View {
             HomeView(auth: auth)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(0)
+                .id(tabResetTokens[0] ?? 0)
 
             LadderView(auth: auth)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(1)
+                .id(tabResetTokens[1] ?? 0)
 
             ChallengesView(auth: auth)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(2)
+                .id(tabResetTokens[2] ?? 0)
 
             SocialView(auth: auth)
                 .toolbar(.hidden, for: .tabBar)
                 .tag(3)
+                .id(tabResetTokens[3] ?? 0)
         }
         .tint(Theme.purple)
+        .onChange(of: selectedTab) { oldTab, newTab in
+            // When the user leaves a tab, bump its reset token so the next
+            // visit starts from the tab's default state (no pushed views,
+            // no active filters, back on the main screen).
+            guard oldTab != newTab else { return }
+            tabResetTokens[oldTab, default: 0] += 1
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VoleeTabBar(
                 selection: $selectedTab,
@@ -75,6 +102,7 @@ struct MainView: View {
                         playerDisplayName = profile.display_name
                     }
                 }
+                Task { await blockManager.load(userId: uid) }
             }
             Task { await refreshBadges() }
         }
@@ -92,6 +120,7 @@ struct MainView: View {
                     playerDisplayName = profile.display_name
                 }
             }
+            Task { await blockManager.load(userId: uid) }
         }
         .onChange(of: requestedTab) { _, t in
             if t >= 0 {
@@ -136,6 +165,12 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: .messagesRead)) { _ in
             Task { await refreshBadges() }
         }
+        // Refresh badges immediately on any challenge mutation (accept, decline,
+        // counter, score propose, etc.) so the bottom badge reflects state without
+        // waiting for the 30s poll.
+        .onReceive(NotificationCenter.default.publisher(for: .challengesChanged)) { _ in
+            Task { await refreshBadges() }
+        }
         // Tap anywhere outside a text field to dismiss keyboard
         .onTapGesture {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
@@ -147,29 +182,62 @@ struct MainView: View {
         guard let uid = auth.userId else { return }
         do {
             async let challengesFetch = challengeRepo.fetchMyChallenges(userId: uid)
+            async let openFetch = challengeRepo.fetchOpenChallenges()
             async let messageFetch = messageRepo.fetchUnreadCount(userId: uid)
             async let friendsFetch = friendshipRepo.fetchPendingRequests(userId: uid)
-            async let acceptedFriendsFetch = friendshipRepo.fetchAcceptedFriends(userId: uid)
+            // Use outgoing-only so "they accepted your request" notification doesn't
+            // fire when the current user accepts an INCOMING request.
+            async let acceptedFriendsFetch = friendshipRepo.fetchMyAcceptedOutgoingRequests(userId: uid)
 
             let challenges = try await challengesFetch
-            // Received pending challenges I haven't responded to
-            let pendingReceived = challenges.filter { $0.isPending && $0.to_user == uid }.count
-            // Scores proposed by opponent that I need to confirm
-            let scoreToConfirm = challenges.filter { $0.isScorePending && $0.proposed_by != uid }.count
-            // Counter-offers sent back at me that I need to respond to (I was the original challenger)
-            let counterOffersToMe = challenges.filter { $0.isCounterOffered && $0.from_user == uid }.count
-            let newPending = pendingReceived + scoreToConfirm + counterOffersToMe
-            pendingBadgeCount = newPending
 
-            // Schedule local notification for new challenges (so it shows in notification center)
-            if newPending > previousPendingCount && previousPendingCount >= 0 {
+            // ----- Bottom-tab Challenges badge -----
+            // Mirrors the sum of the three inner-tab badges (Upcoming + Open + Past)
+            // shown in ChallengesView.swift, so the bottom badge always equals what
+            // you'd see by summing the little numbers on the inner tabs.
+
+            // Upcoming: all non-open pending + counter-offered (excluding ones *I*
+            // countered, those are waiting on the opponent).
+            let upcoming = challenges.filter { c in
+                guard !c.isOpenChallenge else { return false }
+                if c.isPending { return true }
+                if c.isCounterOffered {
+                    if let by = c.counter_offer_by { return by != uid }
+                    return c.to_user != uid
+                }
+                return false
+            }.count
+
+            // Open: open challenges posted by other players.
+            let openFromOthers = ((try? await openFetch) ?? []).filter { $0.from_user != uid }.count
+
+            // Past: score-pending matches where the opponent proposed and I need to confirm.
+            let scoreToConfirm = challenges.filter { $0.isScorePending && $0.proposed_by != uid }.count
+
+            // Used below for the "new pending action" notification — only the
+            // genuinely action-required items (not open browsing).
+            let pendingReceived   = challenges.filter { $0.isPending && $0.to_user == uid }.count
+            let counterOffersToMe = challenges.filter { c in
+                guard c.isCounterOffered else { return false }
+                if let by = c.counter_offer_by { return by != uid }
+                return c.from_user == uid
+            }.count
+
+            let badgeTotal      = upcoming + openFromOthers + scoreToConfirm
+            let actionRequired  = pendingReceived + counterOffersToMe + scoreToConfirm
+            pendingBadgeCount   = badgeTotal
+
+            // The "New Activity" notification should only fire on genuinely
+            // action-required growth — not when a stranger posts an open
+            // challenge in your city. Track that separately from the badge.
+            if actionRequired > previousPendingCount && previousPendingCount >= 0 {
                 notificationManager.scheduleLocalNotification(
                     title: "New Activity",
-                    body: "You have \(newPending) action\(newPending == 1 ? "" : "s") waiting in Challenges.",
+                    body: "You have \(actionRequired) action\(actionRequired == 1 ? "" : "s") waiting in Challenges.",
                     identifier: "challenges_badge"
                 )
             }
-            previousPendingCount = newPending
+            previousPendingCount = actionRequired
 
             // Detect newly accepted challenges (I sent, they accepted)
             let newlyAccepted = challenges.filter { $0.isAccepted && $0.from_user == uid }.count
@@ -183,6 +251,28 @@ struct MainView: View {
                     identifier: "challenge_accepted_\(newlyAccepted)")
             }
             previousAcceptedCount = newlyAccepted
+
+            // Detect newly confirmed scores (I proposed a score, opponent confirmed).
+            // These roll from score_pending → completed, so count my proposed+completed
+            // challenges. Growth = opponent just confirmed.
+            let scoreConfirmedByOpponent = challenges.filter {
+                $0.isCompleted && $0.proposed_by == uid
+            }.count
+            if scoreConfirmedByOpponent > previousScoreConfirmedCount && previousScoreConfirmedCount >= 0 {
+                notificationManager.show(
+                    icon: "flag.checkered",
+                    title: "Score Confirmed!",
+                    message: "Your opponent confirmed the score. Rankings have been updated.",
+                    color: Theme.sage
+                )
+                notificationManager.scheduleLocalNotification(
+                    title: "Score Confirmed!",
+                    body: "Your opponent confirmed the score. Your ladder position has been updated.",
+                    identifier: "score_confirmed_\(scoreConfirmedByOpponent)"
+                )
+                Haptics.notification(.success)
+            }
+            previousScoreConfirmedCount = scoreConfirmedByOpponent
 
             let newUnread = (try? await messageFetch) ?? 0
             if newUnread > previousUnreadCount && previousUnreadCount >= 0 {
@@ -215,6 +305,67 @@ struct MainView: View {
             previousAcceptedFriendsCount = acceptedFriendsCount
 
             notificationManager.updateBadge(count: pendingBadgeCount + newUnread + pendingFriendRequests)
+
+            // ----- Per-challenge banners (new challenge / score disputed) -----
+            // Diff against the IDs we saw on the previous poll. Skip the first
+            // run so existing pending items don't all banner at once on launch.
+            let currentIncomingPending = challenges.filter {
+                $0.isPending && $0.to_user == uid && !$0.isOpenChallenge
+            }
+            let currentIncomingIds = Set(currentIncomingPending.map(\.id))
+
+            // "I proposed a score and it's awaiting confirmation"
+            let currentMyProposals = challenges.filter {
+                $0.isScorePending && $0.proposed_by == uid
+            }
+            let currentMyProposalIds = Set(currentMyProposals.map(\.id))
+
+            if hasInitializedDiffs {
+                // 1. New incoming pending challenges
+                let newIncomingIds = currentIncomingIds.subtracting(previousIncomingPendingIds)
+                if !newIncomingIds.isEmpty {
+                    let newIncoming = currentIncomingPending.filter { newIncomingIds.contains($0.id) }
+                    let challengerIds = Array(Set(newIncoming.map(\.from_user)))
+                    let nameMap = (try? await profileRepo.fetchProfiles(ids: challengerIds)) ?? [:]
+                    for c in newIncoming {
+                        let name = nameMap[c.from_user]?.display_name ?? "Someone"
+                        notificationManager.notifyNewChallenge(from: name)
+                        notificationManager.scheduleLocalNotification(
+                            title: "New Challenge",
+                            body: "\(name) challenged you on Volee.",
+                            identifier: "new_challenge_\(c.id.uuidString)"
+                        )
+                    }
+                }
+
+                // 2. Score I proposed got disputed: previously in
+                //    "myProposalAwaiting", now gone from that set AND
+                //    score_disputed_at is set on the same row.
+                let droppedFromAwaiting = previousMyProposalAwaitingIds.subtracting(currentMyProposalIds)
+                if !droppedFromAwaiting.isEmpty {
+                    let disputedRows = challenges.filter {
+                        droppedFromAwaiting.contains($0.id) && $0.isScoreDisputed
+                    }
+                    if !disputedRows.isEmpty {
+                        let opponentIds = Array(Set(disputedRows.map { $0.from_user == uid ? $0.to_user : $0.from_user }.compactMap { $0 }))
+                        let nameMap = (try? await profileRepo.fetchProfiles(ids: opponentIds)) ?? [:]
+                        for c in disputedRows {
+                            let opponentId = (c.from_user == uid ? c.to_user : c.from_user) ?? UUID()
+                            let name = nameMap[opponentId]?.display_name ?? "Your opponent"
+                            notificationManager.notifyScoreDisputedByOpponent(opponentName: name)
+                            notificationManager.scheduleLocalNotification(
+                                title: "Score Disputed",
+                                body: "\(name) disputed your score. Submit a new one.",
+                                identifier: "score_disputed_\(c.id.uuidString)"
+                            )
+                        }
+                    }
+                }
+            }
+
+            previousIncomingPendingIds = currentIncomingIds
+            previousMyProposalAwaitingIds = currentMyProposalIds
+            hasInitializedDiffs = true
         } catch {
             #if DEBUG
             print("Badge count error: \(error)")
@@ -239,7 +390,7 @@ struct VoleeTabBar: View {
             tabButton(tag: 0, icon: "house.fill",    label: "Home",       badge: 0)
             tabButton(tag: 1, icon: "list.number",   label: "Ladder",     badge: 0)
             tabButton(tag: 2, icon: "bolt.fill",     label: "Challenges", badge: challengesBadge)
-            tabButton(tag: 3, icon: "person.2.fill", label: "Social",     badge: socialBadge)
+            tabButton(tag: 3, icon: "person.2.fill", label: "Friends",    badge: socialBadge)
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 6)

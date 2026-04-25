@@ -146,6 +146,16 @@ final class InAppNotificationManager: ObservableObject {
         show(icon: "exclamationmark.triangle.fill", title: "Score Disputed", message: "Score reset — either player can re-submit the result", color: .orange)
     }
 
+    /// Fired on the proposer's device when the OTHER player disputes the score
+    /// they submitted. Different copy from notifyScoreDisputed (which fires on
+    /// the disputer's device).
+    func notifyScoreDisputedByOpponent(opponentName: String) {
+        show(icon: "exclamationmark.triangle.fill",
+             title: "Score Disputed",
+             message: "\(opponentName) disputed your score. Submit a new one.",
+             color: .orange)
+    }
+
     func notifyRatingUpdate(oldRating: Int, newRating: Int) {
         let delta = newRating - oldRating
         let sign = delta >= 0 ? "+" : ""

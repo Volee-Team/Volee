@@ -103,4 +103,19 @@ struct FriendshipRepository {
             .execute()
             .value
     }
+
+    /// Friendships I INITIATED that are now accepted.
+    /// Drives the "someone accepted your friend request" notification — we only
+    /// want it to fire when an OUTGOING request flipped to accepted, not when
+    /// the current user accepted someone else's incoming request.
+    func fetchMyAcceptedOutgoingRequests(userId: UUID) async throws -> [Friendship] {
+        return try await supabase
+            .from("friendships")
+            .select()
+            .eq("user_id", value: userId.uuidString)   // I'm the sender
+            .eq("status", value: "accepted")
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
 }

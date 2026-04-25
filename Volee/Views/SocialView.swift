@@ -12,6 +12,7 @@ struct SocialView: View {
     @ObservedObject var auth: AuthViewModel
     @Environment(LocationManager.self) private var locationManager
     @EnvironmentObject private var notificationManager: InAppNotificationManager
+    @EnvironmentObject private var blockManager: BlockManager
 
     @State private var selectedTab = 0
     @State private var knownRequestIds: Set<UUID> = []
@@ -46,7 +47,7 @@ struct SocialView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 // Custom header — messages + profile in top right (no Liquid Glass)
-                VoleeHeader(title: "Social", trailing: {
+                VoleeHeader(title: "Friends", trailing: {
                     HStack(spacing: 14) {
                         NavigationLink {
                             if let uid = auth.userId {
@@ -179,9 +180,11 @@ struct SocialView: View {
                     let all = try await profileRepo.searchPlayers(query: newValue)
                     let myTier = myProfile?.tier ?? 0
                     let myGroup = Self.tierGroup(for: myTier)
+                    // Search is a discovery surface — show everyone matching
+                    // the query. Tier eligibility only matters when the user
+                    // actually tries to challenge, not when looking someone up.
                     searchResults = all.filter { p in
-                        guard let pTier = p.tier else { return true }
-                        return Self.tierGroup(for: pTier) == myGroup
+                        !blockManager.isHidden(p.id)
                     }
                 } catch {
                     if !Task.isCancelled {
@@ -482,9 +485,12 @@ struct SocialView: View {
             // Filter to same tier safety group (T1-T2, T3-T4, T5-T6)
             let myTier = myProfile?.tier ?? 0
             let myGroup = Self.tierGroup(for: myTier)
+            // Nearby is a discovery surface — show every nearby player, not
+            // just same-ball-tier ones. Challenge eligibility is gated when
+            // the user actually tries to challenge, so awareness here is fine.
+            // Only hide blocks (mutual).
             let filtered = players.filter { player in
-                guard let pTier = player.tier else { return true }
-                return Self.tierGroup(for: pTier) == myGroup
+                !blockManager.isHidden(player.id)
             }
             // Defensive dedupe by id — guards against any RPC quirk that
             // produces the same player twice (was the "person showing up twice"

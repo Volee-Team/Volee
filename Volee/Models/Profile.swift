@@ -23,10 +23,14 @@ struct Profile: Codable, Identifiable {
 
     // Extended profile fields
     let parent_name: String?      // Managed-by name (e.g. "Managed by Sarah")
-    let favorite_shot: String?    // Hinge-style: "My favorite shot is…"
-    let known_for: String?        // "On the court I'm known for…"
-    let biggest_moment: String?   // "My biggest match moment was…"
+
+    // Compact "fun questions" trio. The legacy columns (favorite_shot,
+    // known_for, biggest_moment) still live in the DB but are no longer
+    // surfaced in the app — keeping them avoids destroying any tester data
+    // that might have been entered in the old four-question UI.
     let outside_tennis: String?   // "When I'm not playing tennis, I…"
+    let favorite_player: String?  // "My favorite tennis player is…"
+    let other_sports: String?     // "Other sports I play…"
 
     // Gender — "Boys" or "Girls" — used for gender-separated ladder views
     let gender: String?
@@ -40,9 +44,11 @@ struct Profile: Codable, Identifiable {
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS age_range text;
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS city text;
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS parent_name text;
-// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS favorite_shot text;
-// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS known_for text;
-// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS biggest_moment text;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS favorite_shot text;     -- legacy, no longer surfaced
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS known_for text;         -- legacy, no longer surfaced
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS biggest_moment text;    -- legacy, no longer surfaced
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS outside_tennis text;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS favorite_player text;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS other_sports text;
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS gender text;            -- 'Boys' or 'Girls'
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS no_show_count integer NOT NULL DEFAULT 0;

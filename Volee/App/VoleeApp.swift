@@ -20,6 +20,7 @@ struct VoleeApp: App {
     @State private var locationManager = LocationManager()
     @StateObject private var notificationManager = InAppNotificationManager.shared
     @StateObject private var seasonManager = SeasonManager()
+    @StateObject private var blockManager = BlockManager()
 
     var body: some Scene {
         WindowGroup {
@@ -27,6 +28,7 @@ struct VoleeApp: App {
                 .environment(locationManager)
                 .environmentObject(notificationManager)
                 .environmentObject(seasonManager)
+                .environmentObject(blockManager)
                 .preferredColorScheme(.light)
                 .task { await seasonManager.checkForSeasonReset() }
                 .onChange(of: seasonManager.didJustReset) { _, justReset in

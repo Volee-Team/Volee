@@ -75,7 +75,22 @@ struct ChallengesView: View {
     private var userId: UUID? { auth.userId }
 
     private var pendingChallenges: [Challenge] {
-        challenges.filter { ($0.isPending || $0.isCounterOffered) && !$0.isOpenChallenge }
+        // "Pending" for me = something I need to act on. Pending challenges
+        // always count. Counter-offered challenges only count if *I* didn't
+        // send the counter — otherwise it's waiting on the opponent and
+        // belongs on their side, not mine.
+        challenges.filter { c in
+            guard !c.isOpenChallenge else { return false }
+            if c.isPending { return true }
+            if c.isCounterOffered {
+                if let by = c.counter_offer_by { return by != userId }
+                // Fallback for rows written before counter_offer_by existed:
+                // the challenge's original receiver (to_user) is the one who
+                // would have countered, so hide for them.
+                return c.to_user != userId
+            }
+            return false
+        }
     }
 
     private var acceptedChallenges: [Challenge] {
@@ -982,12 +997,21 @@ private struct CompletedChallengeRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Row 1: Opponent name + Ranked/Unranked badge
+            // Row 1: "<Format> vs. <Opponent>" + Ranked/Unranked badge
             HStack {
                 HStack(spacing: 4) {
-                    Text("Opponent:")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.sub)
+                    if let format = challenge.matchFormatEnum {
+                        Text(format.shortName)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.sub)
+                        Text("vs.")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.sub)
+                    } else {
+                        Text("vs.")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.sub)
+                    }
                     Text(opponentName)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.text)
@@ -1113,39 +1137,36 @@ private struct ChallengeRow: View {
     /// When true, bottom corners are squared off to connect to a footer button below
     var hasFooter: Bool = false
 
+    /// "Fast4 vs. John D." — falls back to just "vs. John D." if no format set.
+    private var titleLabel: String {
+        if let format = challenge.matchFormatEnum {
+            return "\(format.shortName) vs. \(opponentName)"
+        }
+        return "vs. \(opponentName)"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(opponentName)
+                    Text(titleLabel)
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Theme.text)
 
-                    HStack(spacing: 6) {
-                        if let format = challenge.matchFormatEnum {
-                            Text(format.shortName)
-                                .font(.system(size: 11, weight: .semibold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .foregroundStyle(Theme.purple)
-                                .background(Theme.purple.opacity(0.10))
-                                .clipShape(Capsule())
-                        }
-                        if challenge.is_ranked == false {
-                            Text("Unranked")
-                                .font(.system(size: 11, weight: .semibold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .foregroundStyle(Theme.gold)
-                                .background(Theme.gold.opacity(0.10))
-                                .clipShape(Capsule())
-                        }
+                    if challenge.is_ranked == false {
+                        Text("Unranked")
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .foregroundStyle(Theme.gold)
+                            .background(Theme.gold.opacity(0.10))
+                            .clipShape(Capsule())
                     }
                 }
 
                 Spacer()
 
-                StatusBadge(status: challenge.status)
+                StatusBadge(challenge: challenge)
             }
 
             if let message = challenge.message, !message.isEmpty {
@@ -1240,7 +1261,7 @@ private struct ChallengeRow: View {
 // MARK: - Status Badge
 
 private struct StatusBadge: View {
-    let status: String
+    let challenge: Challenge
 
     var body: some View {
         Text(statusLabel)
@@ -1252,16 +1273,22 @@ private struct StatusBadge: View {
             .clipShape(Capsule())
     }
 
+    /// Disputed beats the underlying status — both players see "Score Disputed"
+    /// until someone proposes a fresh score (which clears score_disputed_at).
     private var statusLabel: String {
-        switch status {
+        if challenge.isScoreDisputed { return "Score Disputed" }
+        switch challenge.status {
         case "counter_offered": return "Counter"
         case "score_pending":   return "Score Pending"
-        default: return status.replacingOccurrences(of: "_", with: " ").capitalized
+        default: return challenge.status.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
 
-    private var foregroundColor: Color { Theme.statusColor(for: status) }
-    private var backgroundColor: Color { Theme.statusColor(for: status).opacity(0.14) }
+    private var pillColor: Color {
+        challenge.isScoreDisputed ? Theme.terracotta : Theme.statusColor(for: challenge.status)
+    }
+    private var foregroundColor: Color { pillColor }
+    private var backgroundColor: Color { pillColor.opacity(0.14) }
 }
 
 // MARK: - Matchup Quality

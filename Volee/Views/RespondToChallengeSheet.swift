@@ -30,10 +30,10 @@ struct RespondToChallengeSheet: View {
     @State private var isSubmitting = false
     @State private var submitError: String? = nil
 
-    // Notification reminders
-    @State private var remindDayBefore = true
-    @State private var remindMorningOf = true
-    @State private var remindHoursBefore: Double = 1  // slider: 0 = off, 1-12 hours
+    // Notification reminders — shared 5-preset picker (see MatchReminderPicker.swift).
+    // Initialized in init() because the customDate default depends on the
+    // challenge's scheduled_for, which we can't reach from a stored property.
+    @State private var reminderPrefs: ReminderPrefs
 
     enum ResponseMode: String, CaseIterable {
         case accept  = "Accept"
@@ -41,6 +41,22 @@ struct RespondToChallengeSheet: View {
         case counter = "Counter"
 
         var label: String { rawValue }
+    }
+
+    // Explicit init so we can seed reminderPrefs against the challenge's
+    // scheduled_for (the customDate default needs it). Signature mirrors the
+    // previous synthesized memberwise init — call sites stay as-is.
+    init(challenge: Challenge,
+         opponentName: String,
+         myUserId: UUID,
+         onResponded: @escaping () -> Void) {
+        self.challenge = challenge
+        self.opponentName = opponentName
+        self.myUserId = myUserId
+        self.onResponded = onResponded
+
+        let anchor = challenge.scheduled_for ?? Date().addingTimeInterval(86_400)
+        _reminderPrefs = State(initialValue: .default(for: anchor))
     }
 
     private let repo = ChallengeRepository()
@@ -292,83 +308,23 @@ struct RespondToChallengeSheet: View {
     }
 
     // MARK: - Reminder Section
+    //
+    // Shared 5-preset picker (Components/MatchReminderPicker.swift). Same UI
+    // and scheduling behavior as the post-accept "Set Match Reminder" button
+    // on upcoming challenges.
 
+    @ViewBuilder
     private var reminderSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("MATCH REMINDERS")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-                .tracking(1.2)
+        if let matchDate = challenge.scheduled_for {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("MATCH REMINDERS")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
 
-            VStack(spacing: 0) {
-                reminderToggle("Day before (9 AM)", icon: "calendar.badge.clock", isOn: $remindDayBefore)
-                Divider().padding(.leading, 44)
-                reminderToggle("Morning of match (9 AM)", icon: "sun.horizon.fill", isOn: $remindMorningOf)
-            }
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
-            )
-
-            // Hours-before slider
-            VStack(spacing: 8) {
-                HStack {
-                    Image(systemName: "clock.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.purple)
-                        .frame(width: 24)
-                    Text(remindHoursBefore > 0
-                         ? "\(Int(remindHoursBefore)) hour\(Int(remindHoursBefore) == 1 ? "" : "s") before"
-                         : "No reminder before match")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.text)
-                    Spacer()
-                }
-
-                Slider(value: $remindHoursBefore, in: 0...12, step: 1)
-                    .tint(Theme.purple)
-
-                HStack {
-                    Text("Off")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub)
-                    Spacer()
-                    Text("12h")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
-            )
-        }
-    }
-
-    private func reminderToggle(_ label: String, icon: String, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.purple)
-                    .frame(width: 24)
-                Text(label)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.text)
+                MatchReminderPicker(matchDate: matchDate, prefs: $reminderPrefs)
             }
         }
-        .tint(Theme.purple)
-        .sensoryFeedback(.selection, trigger: isOn.wrappedValue)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
     }
 
     // MARK: - Counter Section
@@ -547,14 +503,18 @@ struct RespondToChallengeSheet: View {
                     }
                     let msg = counterMessage.trimmingCharacters(in: .whitespacesAndNewlines)
                     // Use the map-picked location name if available, otherwise fall back
-                    // to any typed text in the old counterLocation field
+                    // to any typed text in the old counterLocation field. Lat/lng
+                    // come from the map picker and are carried through so the
+                    // main challenge location updates properly when accepted.
                     let loc = counterSelectedLocation?.name
                         ?? counterLocation.trimmingCharacters(in: .whitespacesAndNewlines)
                     try await repo.counterOfferChallenge(
                         id: challenge.id,
                         newDate: counterDate,
                         message: msg.isEmpty ? nil : msg,
-                        location: loc.isEmpty ? nil : loc
+                        location: loc.isEmpty ? nil : loc,
+                        locationLat: counterSelectedLocation?.coordinate.latitude,
+                        locationLng: counterSelectedLocation?.coordinate.longitude
                     )
                     notificationManager.show(icon: "calendar.badge.clock",
                                              title: "Counter Offer Sent",
@@ -576,60 +536,15 @@ struct RespondToChallengeSheet: View {
 
     // MARK: - Match Reminders
 
+    /// Delegates to the shared scheduler in ReminderPrefs so the at-accept
+    /// flow and the post-accept "Set Match Reminder" sheet schedule the same
+    /// notifications using the same stable IDs.
     private func scheduleMatchReminders(matchDate: Date) {
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            guard granted else { return }
-
-            var reminders: [(id: String, date: Date, title: String, body: String)] = []
-
-            if remindDayBefore {
-                let dayBefore = Calendar.current.date(byAdding: .day, value: -1, to: matchDate)!
-                let morning = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: dayBefore)!
-                reminders.append((
-                    id: "reminder_day_\(challenge.id.uuidString)",
-                    date: morning,
-                    title: "Match Tomorrow",
-                    body: "Your match against \(opponentName) is tomorrow. Get ready!"
-                ))
-            }
-
-            if remindMorningOf {
-                let morningOf = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: matchDate)!
-                reminders.append((
-                    id: "reminder_morning_\(challenge.id.uuidString)",
-                    date: morningOf,
-                    title: "Match Day!",
-                    body: "You're playing \(opponentName) today. Good luck! 🎾"
-                ))
-            }
-
-            let hours = Int(remindHoursBefore)
-            if hours > 0 {
-                let beforeDate = matchDate.addingTimeInterval(-Double(hours) * 3600)
-                reminders.append((
-                    id: "reminder_hours_\(challenge.id.uuidString)",
-                    date: beforeDate,
-                    title: hours == 1 ? "Match in 1 Hour" : "Match in \(hours) Hours",
-                    body: "Your match against \(opponentName) starts in \(hours) hour\(hours == 1 ? "" : "s")."
-                ))
-            }
-
-            for reminder in reminders where reminder.date > Date() {
-                let content = UNMutableNotificationContent()
-                content.title = reminder.title
-                content.body = reminder.body
-                content.sound = .default
-
-                let comps = Calendar.current.dateComponents(
-                    [.year, .month, .day, .hour, .minute],
-                    from: reminder.date
-                )
-                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-                let request = UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger)
-                center.add(request)
-            }
-        }
+        reminderPrefs.schedule(
+            challengeId: challenge.id,
+            opponentName: opponentName,
+            matchDate: matchDate
+        )
     }
 
     // MARK: - Score Entry Reminder

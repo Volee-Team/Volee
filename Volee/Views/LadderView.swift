@@ -83,6 +83,11 @@ struct LadderView: View {
     @State private var isLoading = false
     @State private var loadError: String?
     @State private var challengeTarget: NearbyPlayer?
+    /// Set to a non-nil message when the user taps Challenge on a player
+    /// outside their adjacent-tier window. Drives an alert that explains the
+    /// safety rule (T1↔T2, T3↔T4, T5↔T6 only). Preserves the rule while
+    /// keeping the button visible so users aren't left guessing.
+    @State private var ineligibleAlert: String? = nil
 
     // City browsing — nil = my home city
     @State private var browseCity: String? = nil
@@ -344,6 +349,18 @@ struct LadderView: View {
                 SendChallengeView(player: player, myUserId: uid) { }
             }
         }
+        // Surfaces the tier-adjacency rule when a user taps Challenge on a
+        // non-adjacent player. Keeps the button visible everywhere instead of
+        // hiding it silently and leaving the user wondering.
+        .alert("Different Tier",
+               isPresented: Binding(
+                get: { ineligibleAlert != nil },
+                set: { if !$0 { ineligibleAlert = nil } })
+        ) {
+            Button("OK", role: .cancel) { ineligibleAlert = nil }
+        } message: {
+            Text(ineligibleAlert ?? "")
+        }
         .sheet(isPresented: $showCityBrowser) {
             CityBrowserSheet(
                 allCities: allCities,
@@ -458,20 +475,15 @@ struct LadderView: View {
                     .buttonStyle(.haptic)
                 }
 
-                // Gender filter chip — tap to switch between Boys / Girls ladders
+                // Gender filter chip — display-only. Per CLAUDE.md, gender
+                // can only be changed via the Browse sheet (CityBrowserSheet),
+                // not by tapping the chip on the ladder itself.
                 if let gf = genderFilter {
-                    Button {
-                        withAnimation(.spring(duration: 0.2)) {
-                            genderFilter = (gf.lowercased() == "boys") ? "Girls" : "Boys"
-                        }
-                    } label: {
-                        LadderInfoChip(
-                            icon: "person.fill",
-                            text: gf.capitalized,
-                            color: Theme.purple
-                        )
-                    }
-                    .buttonStyle(.haptic)
+                    LadderInfoChip(
+                        icon: "person.fill",
+                        text: gf.capitalized,
+                        color: Theme.purple
+                    )
                 }
 
                 // Age group filter chip (only if profile has an age range set)
@@ -572,19 +584,26 @@ struct LadderView: View {
         VStack(spacing: 5) {
             ForEach(list) { player in
                 let rank = (sortedAll.firstIndex(where: { $0.id == player.id }) ?? 0) + 1
-                let eligible = canChallenge(player: player)
-                NavigationLink(value: player.id) {
-                    LadderRow(
-                        player: player,
-                        rank: rank,
-                        isMe: player.id == userId,
-                        canChallenge: eligible,
-                        onChallenge: (player.id != userId && eligible) ? {
-                            challengeTarget = makeNearbyPlayer(player)
-                        } : nil
-                    )
+                // Row card stays full-width; the Challenge chip overlays on
+                // the trailing edge. The row's internal Spacer guarantees
+                // the chip lands on empty space, not on content. The chip
+                // is a real Button so taps on it fire its action; taps
+                // anywhere else on the row hit the NavigationLink underneath.
+                ZStack(alignment: .trailing) {
+                    NavigationLink(value: player.id) {
+                        LadderRow(
+                            player: player,
+                            rank: rank,
+                            isMe: player.id == userId
+                        )
+                    }
+                    .buttonStyle(.haptic)
+
+                    if player.id != userId {
+                        InlineChallengeChip { handleChallengeTap(player: player) }
+                            .padding(.trailing, 10)
+                    }
                 }
-                .buttonStyle(.haptic)
             }
         }
     }
@@ -625,10 +644,25 @@ struct LadderView: View {
     private func canChallenge(player: Profile) -> Bool {
         guard let myTier = myProfile?.tier, player.id != userId else { return false }
         let playerTier = player.tier ?? 0
-        // Only allow challenges within same ball-type tier pair: (1,2), (3,4), (5,6)
-        let lo = min(myTier, playerTier)
-        let hi = max(myTier, playerTier)
-        return (lo == 1 && hi <= 2) || (lo == 3 && hi <= 4) || (lo == 5 && hi <= 6)
+        // Only allow challenges within the same tier pair: (1,2), (3,4), (5,6).
+        // (tier-1)/2 maps T1,T2 → 0; T3,T4 → 1; T5,T6 → 2 — same pair-id ⇒ ok.
+        // (Old form OR'd `lo == 1/3/5` which silently failed when BOTH players
+        // were T2/T4/T6: lo became 2/4/6 and matched none of the clauses, so
+        // same-tier challenges in the upper half of any pair were blocked.)
+        return (myTier - 1) / 2 == (playerTier - 1) / 2
+    }
+
+    /// Tap handler for an inline Challenge button. Routes to the normal flow
+    /// if the player is in an adjacent tier; otherwise surfaces a brief alert
+    /// explaining the safety rule rather than silently no-op'ing.
+    private func handleChallengeTap(player: Profile) {
+        if canChallenge(player: player) {
+            challengeTarget = makeNearbyPlayer(player)
+        } else {
+            let myTier   = myProfile?.tier ?? 0
+            let theirTier = player.tier ?? 0
+            ineligibleAlert = "You can only challenge players in your tier or one adjacent tier (T1↔T2, T3↔T4, T5↔T6). You're T\(myTier); they're T\(theirTier)."
+        }
     }
 
     // MARK: - Search Results
@@ -649,10 +683,24 @@ struct LadderView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach(searchResults) { profile in
-                        NavigationLink(value: profile.id) {
-                            LadderSearchRow(profile: profile, isMe: profile.id == userId)
+                        // Same overlay pattern as the main ladder list — the
+                        // row card stays full-width and the chip sits on top
+                        // of the trailing edge.
+                        ZStack(alignment: .trailing) {
+                            NavigationLink(value: profile.id) {
+                                LadderSearchRow(
+                                    profile: profile,
+                                    isMe: profile.id == userId,
+                                    showChevron: profile.id == userId
+                                )
+                            }
+                            .buttonStyle(.haptic)
+
+                            if profile.id != userId {
+                                InlineChallengeChip { handleChallengeTap(player: profile) }
+                                    .padding(.trailing, 12)
+                            }
                         }
-                        .buttonStyle(.haptic)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -767,21 +815,29 @@ private struct TierSection: View {
                 )
             }
 
-            // Players in tier
+            // Players in tier — NavigationLink + Challenge button as siblings
+            // so the inline button actually fires (a Button nested inside a
+            // .haptic NavigationLink gets absorbed and just navigates).
             VStack(spacing: 7) {
                 ForEach(Array(players.enumerated()), id: \.element.id) { idx, player in
                     let isMe = player.id == userId
                     let eligible = canChallengePlayer(player)
-                    NavigationLink(value: player.id) {
-                        TierLadderRow(
-                            player: player,
-                            tierRank: idx + 1,
-                            isMe: isMe,
-                            tierColor: tierColor,
-                            onChallenge: (!isMe && eligible) ? { onChallenge(player) } : nil
-                        )
+                    HStack(spacing: 6) {
+                        NavigationLink(value: player.id) {
+                            TierLadderRow(
+                                player: player,
+                                tierRank: idx + 1,
+                                isMe: isMe,
+                                tierColor: tierColor
+                            )
+                        }
+                        .buttonStyle(.haptic)
+
+                        if !isMe && eligible {
+                            Button("Challenge") { onChallenge(player) }
+                                .buttonStyle(.voleeChip())
+                        }
                     }
-                    .buttonStyle(.haptic)
                 }
             }
             .padding(.leading, 8)
@@ -808,7 +864,6 @@ private struct TierLadderRow: View {
     let tierRank: Int
     let isMe: Bool
     let tierColor: Color
-    let onChallenge: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -842,23 +897,12 @@ private struct TierLadderRow: View {
                             .clipShape(Capsule())
                     }
                 }
+                if let utr = player.utr {
+                    UTRPill(utr: utr)
+                }
             }
 
             Spacer()
-
-            if !isMe {
-                if let onChallenge {
-                    Button(action: onChallenge) {
-                        Text("Challenge")
-                            .font(.system(size: 12, weight: .semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .foregroundStyle(tierColor)
-                            .background(tierColor.opacity(0.10))
-                            .clipShape(Capsule())
-                    }
-                }
-            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -919,12 +963,15 @@ private struct LadderSearchBar: View {
 private struct LadderSearchRow: View {
     let profile: Profile
     let isMe: Bool
+    /// Hidden when a Challenge chip overlays this row, so the two affordances
+    /// don't stack on top of each other on the trailing edge.
+    var showChevron: Bool = true
 
     var body: some View {
         HStack(spacing: 14) {
             AvatarView(url: profile.avatar_url, size: 44, name: profile.display_name)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(profile.display_name)
                         .font(.system(size: 16, weight: .semibold))
@@ -939,7 +986,10 @@ private struct LadderSearchRow: View {
                             .clipShape(Capsule())
                     }
                 }
-                HStack(spacing: 8) {
+                // Search results span tiers, so the tier pill stays here as
+                // the disambiguator. (On per-tier ladders the pill is dropped
+                // because every row is the same tier — redundant.)
+                HStack(spacing: 6) {
                     if let tier = profile.tier {
                         Text("Tier \(tier) · \(TierMeta.name(for: tier))")
                             .font(.system(size: 11, weight: .semibold))
@@ -949,14 +999,19 @@ private struct LadderSearchRow: View {
                             .background(TierMeta.color(for: tier).opacity(0.10))
                             .clipShape(Capsule())
                     }
+                    if let utr = profile.utr {
+                        UTRPill(utr: utr)
+                    }
                 }
             }
 
             Spacer()
 
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.sub)
+            if showChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+            }
         }
         .padding(14)
         .background(Theme.card)
@@ -1088,10 +1143,6 @@ private struct LadderRow: View {
     let player: Profile
     let rank: Int
     let isMe: Bool
-    let canChallenge: Bool
-    let onChallenge: (() -> Void)?
-
-    private var tierColor: Color { TierMeta.color(for: player.tier ?? 1) }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1099,42 +1150,28 @@ private struct LadderRow: View {
 
             AvatarView(url: player.avatar_url, size: 30, name: player.display_name)
 
-            HStack(spacing: 6) {
-                Text(player.display_name)
-                    .font(.system(size: 14, weight: isMe ? .bold : .semibold))
-                    .foregroundStyle(isMe ? Theme.purple : Theme.text)
-                    .lineLimit(1)
-                if isMe {
-                    Text("YOU")
-                        .font(.system(size: 9, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Theme.purple)
-                        .clipShape(Capsule())
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(player.display_name)
+                        .font(.system(size: 14, weight: isMe ? .bold : .semibold))
+                        .foregroundStyle(isMe ? Theme.purple : Theme.text)
+                        .lineLimit(1)
+                    if isMe {
+                        Text("YOU")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Theme.purple)
+                            .clipShape(Capsule())
+                    }
+                }
+                if let utr = player.utr {
+                    UTRPill(utr: utr)
                 }
             }
 
             Spacer()
-
-            // Tier badge
-            let tier = player.tier ?? 1
-            HStack(spacing: 3) {
-                Image(systemName: TierMeta.icon(for: tier))
-                    .font(.system(size: 9, weight: .bold))
-                Text("T\(tier)")
-                    .font(.system(size: 10, weight: .bold))
-            }
-            .foregroundStyle(tierColor)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(tierColor.opacity(0.12))
-            .clipShape(Capsule())
-
-            if !isMe, let onChallenge {
-                Button("Challenge", action: onChallenge)
-                    .buttonStyle(.voleeChip())
-            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -1152,6 +1189,55 @@ private struct LadderRow: View {
         )
     }
 
+}
+
+// MARK: - Inline Challenge Chip
+//
+// Slightly smaller than the global .voleeChip() style — designed to sit on
+// top of a ladder row card without dominating it. Used as an overlay on the
+// trailing edge of the row's NavigationLink so the row keeps its full width
+// while the chip remains independently tappable.
+
+private struct InlineChallengeChip: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text("Challenge")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Theme.purple.opacity(0.12))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.purple.opacity(0.25), lineWidth: 0.75))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - UTR Pill
+//
+// Compact "UTR 8.2" pill shown next to a player's name on the ladder. Renders
+// nothing when utr is nil — keeps the row clean for players who haven't set
+// one. UTR is always rendered with one decimal place (matches PlayerProfileView).
+
+private struct UTRPill: View {
+    let utr: Double
+    var body: some View {
+        HStack(spacing: 3) {
+            Text("UTR")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(Theme.purple)
+            Text(String(format: "%.1f", utr))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.text)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Theme.purple.opacity(0.10))
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(Theme.purple.opacity(0.25), lineWidth: 0.75))
+    }
 }
 
 // MARK: - Ladder Info Chip

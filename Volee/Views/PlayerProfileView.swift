@@ -22,14 +22,19 @@ struct PlayerProfileView: View {
     @State private var showConversation = false
     @State private var showEditProfile = false
     @State private var hasActiveChallenge = false
+    @State private var showReportSheet = false
+    @State private var showBlockConfirm = false
+    @State private var showUnblockConfirm = false
 
     @EnvironmentObject private var notificationManager: InAppNotificationManager
+    @EnvironmentObject private var blockManager: BlockManager
 
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
     private let friendshipRepo = FriendshipRepository()
 
     private var isMe: Bool { playerId == auth.userId }
+    private var isBlockedByMe: Bool { blockManager.isBlockedByMe(playerId) }
 
     @Environment(\.dismiss) private var dismiss
 
@@ -178,6 +183,7 @@ struct PlayerProfileView: View {
                         // MARK: Action Buttons
                         if !isMe {
                             actionButtons
+                            safetyActions
                         }
 
                         // Gold divider
@@ -242,12 +248,13 @@ struct PlayerProfileView: View {
                             }
                         }
 
-                        // MARK: Profile Questions
+                        // MARK: Profile Questions — current compact set (3).
+                        // Legacy fields (favorite_shot, known_for, biggest_moment)
+                        // are no longer surfaced here.
                         let hingeAnswers: [(String, String?)] = [
-                            ("My favorite shot is…", profile.favorite_shot),
-                            ("On the court I'm known for…", profile.known_for),
-                            ("My biggest match moment was…", profile.biggest_moment),
                             ("When I'm not playing tennis, I…", profile.outside_tennis),
+                            ("My favorite tennis player is…",   profile.favorite_player),
+                            ("Other sports I play…",            profile.other_sports),
                         ]
                         let filledAnswers = hingeAnswers.filter { $0.1 != nil && !$0.1!.isEmpty }
 
@@ -303,7 +310,91 @@ struct PlayerProfileView: View {
 
     // MARK: - Action Buttons
 
+    /// Report + block. Separate row so the primary Challenge/Message actions
+    /// stay clean. These are safety fallbacks, not everyday actions.
     @ViewBuilder
+    private var safetyActions: some View {
+        HStack(spacing: 10) {
+            Button {
+                showReportSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "flag.fill")
+                        .font(.system(size: 12))
+                    Text("Report")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(Theme.sub)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.sub.opacity(0.25), lineWidth: 1))
+            }
+            .buttonStyle(.haptic)
+
+            Button {
+                if isBlockedByMe {
+                    showUnblockConfirm = true
+                } else {
+                    showBlockConfirm = true
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isBlockedByMe ? "hand.raised.slash.fill" : "hand.raised.fill")
+                        .font(.system(size: 12))
+                    Text(isBlockedByMe ? "Unblock" : "Block")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(Theme.terracotta)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Theme.terracotta.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.terracotta.opacity(0.30), lineWidth: 1))
+            }
+            .buttonStyle(.haptic(.rigid))
+        }
+        .alert("Block \(profile?.display_name ?? "this player")?",
+               isPresented: $showBlockConfirm) {
+            Button("Cancel", role: .cancel) { }
+            Button("Block", role: .destructive) {
+                Task {
+                    guard let uid = auth.userId else { return }
+                    await blockManager.block(blockerId: uid, blockedId: playerId)
+                    Haptics.notification(.success)
+                }
+            }
+        } message: {
+            Text("They won't be able to message you. You won't see each other in nearby players. You can unblock from Settings.")
+        }
+        .alert("Unblock \(profile?.display_name ?? "this player")?",
+               isPresented: $showUnblockConfirm) {
+            Button("Cancel", role: .cancel) { }
+            Button("Unblock") {
+                Task {
+                    guard let uid = auth.userId else { return }
+                    await blockManager.unblock(blockerId: uid, blockedId: playerId)
+                    Haptics.notification(.success)
+                }
+            }
+        } message: {
+            Text("They'll be able to message you again and show up in your feeds.")
+        }
+        .sheet(isPresented: $showReportSheet) {
+            if let uid = auth.userId {
+                ReportUserSheet(
+                    reporterId: uid,
+                    reportedId: playerId,
+                    reportedName: profile?.display_name ?? "this player"
+                ) {
+                    // Refresh block state in case "Also block" was on
+                    Task { await blockManager.load(userId: uid) }
+                }
+            }
+        }
+    }
+
     private var actionButtons: some View {
         VStack(spacing: 10) {
             // Challenge + Message row — voleePrimary + voleeTinted; the

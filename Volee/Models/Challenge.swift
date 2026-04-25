@@ -108,6 +108,10 @@ struct Challenge: Codable, Identifiable {
     // Cancellation tracking
     let cancelled_by: UUID?
 
+    // Score dispute marker. Non-nil = the most recent proposed score was
+    // disputed. Cleared when a new score is proposed via proposeScore().
+    let score_disputed_at: Date?
+
     var isPending: Bool        { status == "pending" }
     var isAccepted: Bool       { status == "accepted" }
     var isDeclined: Bool       { status == "declined" }
@@ -116,6 +120,10 @@ struct Challenge: Codable, Identifiable {
     var isScorePending: Bool   { status == "score_pending" }
     var isCancelled: Bool      { status == "cancelled" }
     var hasLocation: Bool      { location_lat != nil && location_lng != nil }
+    /// True if the most recently proposed score was disputed and no new
+    /// score has been proposed since. Renders a "Score Disputed" pill on
+    /// the match card for both players.
+    var isScoreDisputed: Bool  { score_disputed_at != nil }
     /// True for challenges posted to the open board.
     /// Handles both migrated rows (challenge_type = "open") and
     /// pre-migration rows where the column is nil but to_user is nil (open challenge heuristic).
@@ -148,3 +156,4 @@ struct Challenge: Codable, Identifiable {
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS proposed_score text;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS proposed_winner uuid;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS proposed_by uuid;
+// ALTER TABLE challenges ADD COLUMN IF NOT EXISTS score_disputed_at timestamptz;

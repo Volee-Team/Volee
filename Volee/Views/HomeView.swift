@@ -60,12 +60,22 @@ struct HomeView: View {
         }
     }
 
-    // Accepted challenges whose scheduled time has passed (by at least 10 min) — score needs to be entered
+    // Accepted matches that still need a score entered. Covers two cases:
+    //   1. Has a scheduled_for that's passed by 10+ minutes — traditional case.
+    //   2. No scheduled_for (flexible match) but accepted more than a day ago —
+    //      assume it got played and needs to be scored.
+    // Either way, while it sits in "accepted" status, it's a score-pending action.
     private var scoreEntryNeeded: [Challenge] {
-        challenges.filter { c in
-            c.isAccepted
-            && c.scheduled_for != nil
-            && c.scheduled_for!.addingTimeInterval(10 * 60) < Date()
+        let now = Date()
+        return challenges.filter { c in
+            guard c.isAccepted else { return false }
+            if let scheduled = c.scheduled_for {
+                return scheduled.addingTimeInterval(10 * 60) < now
+            }
+            if let created = c.created_at {
+                return created.addingTimeInterval(24 * 3600) < now
+            }
+            return false
         }
     }
 
@@ -395,37 +405,38 @@ struct HomeView: View {
                     onReported: { Task { await loadData() } }
                 )
             } label: {
-                // Score entry rows get a bigger, urgent card
+                // Score entry rows get a bigger, urgent card — ochre tint so it
+                // reads in-palette but is clearly the most attention-grabbing item.
                 HStack(spacing: 12) {
                     ZStack {
                         Circle()
-                            .fill(Color.orange)
-                            .frame(width: 40, height: 40)
-                        Image(systemName: "pencil.line")
+                            .fill(Theme.ochre)
+                            .frame(width: 42, height: 42)
+                        Image(systemName: "flag.checkered")
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.white)
                     }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("⚠️ Enter Your Score!")
+                        Text("Enter Your Score")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(Theme.text)
-                        Text("vs \(challengeOpponentName(for: c)) — match should be done")
+                        Text("vs \(challengeOpponentName(for: c))")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                     }
                     Spacer()
-                    Text("Enter Now")
+                    Text("Enter")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(Color.orange)
+                        .background(Theme.ochre)
                         .clipShape(Capsule())
                 }
                 .padding(12)
-                .background(Color.orange.opacity(0.10))
+                .background(Theme.ochre.opacity(0.14))
                 .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.orange.opacity(0.5), lineWidth: 1.5))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.ochre.opacity(0.6), lineWidth: 1.5))
             }
             .buttonStyle(.haptic)
         }
@@ -1034,6 +1045,9 @@ struct ScoreConfirmationSheet: View {
     @State private var isConfirming = false
     @State private var isDisputing = false
     @State private var error: String?
+    // Once true, the sheet swaps to the "Match Confirmed → Add to UTR" success
+    // panel with the rating explainer. Set after confirm() succeeds.
+    @State private var didConfirm = false
 
     private var proposerName: String { opponentName }
     private var proposedScore: String { challenge.proposed_score ?? "—" }
@@ -1046,151 +1060,152 @@ struct ScoreConfirmationSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 VoleeHeader(
-                    title: "Score Review",
+                    title: didConfirm ? "Match Confirmed" : "Score Review",
                     leading: { VoleeBackButton { dismiss() } }
                 )
                 ZStack {
                     Theme.bgGradient.ignoresSafeArea()
-                    VStack(spacing: 24) {
-                        VStack(spacing: 8) {
-                            Image(systemName: "flag.checkered")
-                                .font(.system(size: 40))
-                                .foregroundStyle(Theme.gold)
-                            Text("Confirm Score")
-                                .font(.title2.bold())
-                                .foregroundStyle(Theme.text)
-                            Text("\(proposerName) proposed a score")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.sub)
-                        }
-                        .padding(.top, 16)
-
-                    VStack(spacing: 12) {
-                        // Score display
-                        VStack(spacing: 6) {
-                            Text("Proposed Score")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.sub)
-                                .textCase(.uppercase)
-                                .tracking(1)
-                            Text(proposedScore)
-                                .font(.system(size: 28, weight: .bold))
-                                .foregroundStyle(Theme.text)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(16)
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14)
-                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
+                    if didConfirm {
+                        MatchConfirmedPanel(
+                            score: proposedScore,
+                            opponentName: opponentName,
+                            iWon: proposedWinnerIsMe,
+                            format: challenge.matchFormatEnum,
+                            onDone: { dismiss() }
                         )
-
-                        // Winner display
-                        HStack(spacing: 8) {
-                            Image(systemName: proposedWinnerIsMe ? "trophy.fill" : "xmark.circle")
-                                .foregroundStyle(proposedWinnerIsMe ? Theme.ochre : Theme.terracotta)
-                            Text(proposedWinnerIsMe ? "Proposed winner: You" : "Proposed winner: \(opponentName)")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.text)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(12)
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
-                    }
-                    .padding(.horizontal, 20)
-
-                    if let err = error {
-                        Text(err)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-                    }
-
-                    // 24-hour auto-accept warning. Loud on purpose — a player
-                    // who ignores this loses their chance to dispute.
-                    HStack(spacing: 10) {
-                        Image(systemName: "clock.badge.exclamationmark")
-                            .font(.system(size: 18))
-                            .foregroundStyle(Theme.gold)
-                        Text("Auto-accepts in 24 hours if you don't respond.")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                        Spacer()
-                    }
-                    .padding(12)
-                    .background(Theme.gold.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12)
-                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
-                    .padding(.horizontal, 20)
-
-                    VStack(spacing: 12) {
-                        // Confirm button — solid sage (positive CTA)
-                        Button {
-                            Task { await confirm() }
-                        } label: {
-                            HStack {
-                                if isConfirming {
-                                    ProgressView().tint(.white)
-                                } else {
-                                    Image(systemName: "checkmark.circle.fill")
-                                    Text("Confirm Score")
-                                }
-                            }
-                        }
-                        .buttonStyle(.voleePrimary(.positive))
-                        .disabled(isConfirming || isDisputing)
-                        .opacity((isConfirming || isDisputing) ? 0.6 : 1.0)
-
-                        // Dispute button — tinted warning (ochre, matches pending/re-enter feel)
-                        Button {
-                            Task { await dispute() }
-                        } label: {
-                            HStack {
-                                if isDisputing {
-                                    ProgressView().tint(Theme.ochre)
-                                } else {
-                                    Image(systemName: "exclamationmark.triangle")
-                                    Text("Dispute Score")
-                                }
-                            }
-                        }
-                        .buttonStyle(.voleeTinted(.warning))
-                        .disabled(isConfirming || isDisputing)
-                        .opacity((isConfirming || isDisputing) ? 0.6 : 1.0)
-
-                        Text("Confirming updates both players' rankings. Disputing lets you re-enter the score.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
-                            .multilineTextAlignment(.center)
-
-                        // UTR link — we can't push results to UTR via API, so
-                        // nudge the user to log it themselves as an unofficial match.
-                        Link(destination: URL(string: "https://app.utrsports.net")!) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "arrow.up.right.square")
-                                    .font(.system(size: 13))
-                                Text("Log this as an unofficial UTR match")
-                                    .font(.system(size: 13, weight: .semibold))
-                            }
-                            .foregroundStyle(Theme.purple)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(Theme.purple.opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                        }
-                    }
-                    .padding(.horizontal, 20)
-
-                        Spacer()
+                    } else {
+                        reviewContent
                     }
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    // Pre-confirmation review of the opponent's proposed score. The big
+    // success state replaces this once the user taps Confirm.
+    @ViewBuilder
+    private var reviewContent: some View {
+        VStack(spacing: 24) {
+            VStack(spacing: 8) {
+                Image(systemName: "flag.checkered")
+                    .font(.system(size: 40))
+                    .foregroundStyle(Theme.gold)
+                Text("Confirm Score")
+                    .font(.title2.bold())
+                    .foregroundStyle(Theme.text)
+                Text("\(proposerName) proposed a score")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.sub)
+            }
+            .padding(.top, 16)
+
+            VStack(spacing: 12) {
+                // Score display
+                VStack(spacing: 6) {
+                    Text("Proposed Score")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                        .textCase(.uppercase)
+                        .tracking(1)
+                    Text(proposedScore)
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(16)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
+                )
+
+                // Winner display
+                HStack(spacing: 8) {
+                    Image(systemName: proposedWinnerIsMe ? "trophy.fill" : "xmark.circle")
+                        .foregroundStyle(proposedWinnerIsMe ? Theme.ochre : Theme.terracotta)
+                    Text(proposedWinnerIsMe ? "Proposed winner: You" : "Proposed winner: \(opponentName)")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(12)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+            }
+            .padding(.horizontal, 20)
+
+            if let err = error {
+                Text(err)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+            }
+
+            // 24-hour auto-accept warning. Loud on purpose — a player
+            // who ignores this loses their chance to dispute.
+            HStack(spacing: 10) {
+                Image(systemName: "clock.badge.exclamationmark")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Theme.gold)
+                Text("Auto-accepts in 24 hours if you don't respond.")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+            }
+            .padding(12)
+            .background(Theme.gold.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12)
+                .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            .padding(.horizontal, 20)
+
+            VStack(spacing: 12) {
+                // Confirm button — solid sage (positive CTA)
+                Button {
+                    Task { await confirm() }
+                } label: {
+                    HStack {
+                        if isConfirming {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "checkmark.circle.fill")
+                            Text("Confirm Score")
+                        }
+                    }
+                }
+                .buttonStyle(.voleePrimary(.positive))
+                .disabled(isConfirming || isDisputing)
+                .opacity((isConfirming || isDisputing) ? 0.6 : 1.0)
+
+                // Dispute button — tinted warning (ochre, matches pending/re-enter feel)
+                Button {
+                    Task { await dispute() }
+                } label: {
+                    HStack {
+                        if isDisputing {
+                            ProgressView().tint(Theme.ochre)
+                        } else {
+                            Image(systemName: "exclamationmark.triangle")
+                            Text("Dispute Score")
+                        }
+                    }
+                }
+                .buttonStyle(.voleeTinted(.warning))
+                .disabled(isConfirming || isDisputing)
+                .opacity((isConfirming || isDisputing) ? 0.6 : 1.0)
+
+                Text("Confirming updates both players' rankings. Disputing lets you re-enter the score.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 20)
+
+            Spacer()
         }
     }
 
@@ -1234,8 +1249,10 @@ struct ScoreConfirmationSheet: View {
                 }
             }
 
+            // Refresh home in the background, then swap to the success panel
+            // so the user can tap "Add to UTR" before dismissing themselves.
             onDone()
-            dismiss()
+            withAnimation(.easeOut(duration: 0.25)) { didConfirm = true }
         } catch {
             self.error = error.localizedDescription
         }
@@ -1251,6 +1268,136 @@ struct ScoreConfirmationSheet: View {
             dismiss()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Match Confirmed Panel
+//
+// Shown inside ScoreConfirmationSheet after the user taps Confirm. The
+// primary CTA opens UTR so the player can log this match against their
+// real UTR profile (we can't push results via API). The explainer is
+// the single source of truth for how Volee weights matches:
+//   - everything on Volee is unverified
+//   - UTR-logged matches weigh more
+//   - longer formats weigh more, but every format counts
+//   - consistency over time beats any single result
+
+private struct MatchConfirmedPanel: View {
+    let score: String
+    let opponentName: String
+    let iWon: Bool
+    let format: MatchFormat?
+    let onDone: () -> Void
+
+    private static let utrURL = URL(string: "https://app.utrsports.net")!
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 22) {
+
+                // Headline
+                VStack(spacing: 10) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 52))
+                        .foregroundStyle(Theme.sage)
+                    Text("Match Confirmed")
+                        .font(.title2.bold())
+                        .foregroundStyle(Theme.text)
+                    Text(iWon ? "You beat \(opponentName)" : "Loss to \(opponentName)")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.sub)
+                }
+                .padding(.top, 16)
+
+                // Score + format recap
+                VStack(spacing: 6) {
+                    Text(score)
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                    if let format {
+                        Text(format.shortName)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .textCase(.uppercase)
+                            .tracking(1)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(18)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
+                )
+                .padding(.horizontal, 20)
+
+                // Primary CTA — open UTR so the player can log this match.
+                // We can't push to UTR via API, so this is a manual nudge.
+                Link(destination: Self.utrURL) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.up.right.square.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text("Add to UTR")
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Theme.purple)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .padding(.horizontal, 20)
+
+                // Rating explainer — the rules of the road in 4 short lines.
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("How Ratings Work")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.sub)
+                        .textCase(.uppercase)
+                        .tracking(1.2)
+
+                    explainerRow(icon: "questionmark.circle",
+                                 text: "Volee matches are unverified.")
+                    explainerRow(icon: "checkmark.shield.fill",
+                                 text: "UTR matches weigh more once they're logged.")
+                    explainerRow(icon: "tennisball.fill",
+                                 text: "Best of 3 counts more than Pro Set. Both still matter.")
+                    explainerRow(icon: "chart.line.uptrend.xyaxis",
+                                 text: "Consistency builds your rating — keep playing.")
+                }
+                .padding(14)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                )
+                .padding(.horizontal, 20)
+
+                // Done — closes the sheet. Home has already refreshed in the
+                // background by the time we get here.
+                Button("Done", action: onDone)
+                    .buttonStyle(.voleeTinted(.neutral))
+                    .padding(.horizontal, 20)
+
+                Spacer(minLength: 12)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func explainerRow(icon: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+                .frame(width: 18)
+            Text(text)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -1359,22 +1506,69 @@ private struct HomeChallengeRow: View {
     let isReceived: Bool
     var onRespond: (() -> Void)? = nil
 
+    /// Prefers a specific venue name, falls back to city, else nil.
+    private var locationLabel: String? {
+        if let name = challenge.location_name, !name.isEmpty { return name }
+        if let city = challenge.city, !city.isEmpty { return city }
+        return nil
+    }
+
+    /// "Fast4 vs. John D." or just "vs. John D." if no format set.
+    private var titleLabel: String {
+        if let format = challenge.matchFormatEnum {
+            return "\(format.shortName) vs. \(opponentName)"
+        }
+        return "vs. \(opponentName)"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(opponentName)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-
-                    Text(challenge.sport.capitalized)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.sub)
-                }
+                // Line 1 — "<Format> vs. <Opponent>"
+                Text(titleLabel)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.text)
 
                 Spacer()
 
-                HomeStatusBadge(status: challenge.status)
+                HomeStatusBadge(challenge: challenge)
+            }
+
+            // Line 2 — Location (venue or city; "No location set" if neither)
+            HStack(spacing: 6) {
+                Image(systemName: "mappin.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(locationLabel == nil ? Theme.sub.opacity(0.5) : Theme.teal)
+                if let loc = locationLabel {
+                    Text(loc)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                        .lineLimit(1)
+                } else {
+                    Text("No location set")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub.opacity(0.6))
+                        .italic()
+                }
+            }
+
+            // Line 3 — Date, then "in X hours/minutes" (only for future accepted matches)
+            if let date = challenge.scheduled_for {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.purple)
+                    Text(date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                    if challenge.isAccepted && date > Date() {
+                        Text("·")
+                            .foregroundStyle(Theme.sub.opacity(0.6))
+                        Text(relativeTime(to: date))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.purple)
+                    }
+                }
             }
 
             if let message = challenge.message, !message.isEmpty {
@@ -1382,27 +1576,6 @@ private struct HomeChallengeRow: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.text.opacity(0.8))
                     .lineLimit(2)
-            }
-
-            if let date = challenge.scheduled_for {
-                HStack(spacing: 4) {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 11))
-                    if challenge.isAccepted && date > Date() {
-                        Image(systemName: "clock")
-                            .font(.system(size: 11))
-                        Text(relativeTime(to: date))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.purple)
-                        Text("·")
-                            .foregroundStyle(Theme.sub)
-                    }
-                    Text(date, style: .date)
-                    Text("at")
-                    Text(date, style: .time)
-                }
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.sub)
             }
 
             // Counter offer info
@@ -1465,7 +1638,7 @@ private struct HomeChallengeRow: View {
 // MARK: - Home Status Badge
 
 private struct HomeStatusBadge: View {
-    let status: String
+    let challenge: Challenge
 
     var body: some View {
         Text(statusLabel)
@@ -1477,16 +1650,22 @@ private struct HomeStatusBadge: View {
             .clipShape(Capsule())
     }
 
+    /// Disputed beats the underlying status — both players see "Score Disputed"
+    /// until someone proposes a fresh score (which clears score_disputed_at).
     private var statusLabel: String {
-        switch status {
+        if challenge.isScoreDisputed { return "Score Disputed" }
+        switch challenge.status {
         case "counter_offered": return "Counter"
         case "score_pending":   return "Score Pending"
-        default: return status.capitalized
+        default: return challenge.status.capitalized
         }
     }
 
-    private var foregroundColor: Color { Theme.statusColor(for: status) }
-    private var backgroundColor: Color { Theme.statusColor(for: status).opacity(0.14) }
+    private var pillColor: Color {
+        challenge.isScoreDisputed ? Theme.terracotta : Theme.statusColor(for: challenge.status)
+    }
+    private var foregroundColor: Color { pillColor }
+    private var backgroundColor: Color { pillColor.opacity(0.14) }
 }
 
 // MARK: - Home Open Challenge Row

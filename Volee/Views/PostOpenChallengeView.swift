@@ -73,16 +73,22 @@ struct PostOpenChallengeView: View {
                         VStack(spacing: 20) {
 
                         // Header
-                        VStack(spacing: 6) {
+                        VStack(spacing: 8) {
                             Image(systemName: "megaphone.fill")
                                 .font(.system(size: 36))
                                 .foregroundStyle(Theme.gold)
                             Text("Post Open Challenge")
                                 .font(.system(size: 22, weight: .bold))
                                 .foregroundStyle(Theme.text)
-                            Text("Anyone in your area can pick this up")
-                                .font(.system(size: 14))
+                            // Plain English: who sees it, who can take it,
+                            // and what "open" means relative to a direct
+                            // challenge (no specific opponent).
+                            Text("Looking for a match without a specific opponent? Post an open challenge and any player in your tier can pick it up.")
+                                .font(.system(size: 13))
                                 .foregroundStyle(Theme.sub)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 16)
                         }
                         .padding(.top, 8)
 

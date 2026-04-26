@@ -598,10 +598,14 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(icon: "rectangle.portrait.and.arrow.right", title: "Session")
 
+            // Solid terracotta CTA — the muted tinted version was reading
+            // as a regular pill instead of "this ends your session." Bumped
+            // to the filled .destructive primary so it's unmistakably an
+            // earthy-red sign-out button.
             Button("Sign Out") {
                 Task { await auth.signOut() }
             }
-            .buttonStyle(.voleeTinted(.destructive))
+            .buttonStyle(.voleePrimary(.destructive))
         }
         .padding(12)
         .background(Theme.card)

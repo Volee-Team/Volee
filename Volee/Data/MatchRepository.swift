@@ -93,9 +93,16 @@ struct MatchRepository {
 
         // Helper: compute ladder position for a player among all same-ladder profiles
         func ladderPosition(for playerId: UUID, allProfiles: [LadderProfile], city: String, tier: Int, gender: String) -> Int? {
+            // Same ordering rule as Profile.ladderSorted() and report_match_result:
+            // rating DESC, then id ASC as a deterministic tiebreaker. Without
+            // matching the SQL exactly, ties produce off-by-one rank deltas
+            // versus what the live ladder shows.
             let ladder = allProfiles
                 .filter { ($0.city ?? "").lowercased() == city && ($0.tier ?? 1) == tier && ($0.gender ?? "") == gender }
-                .sorted { $0.rating > $1.rating }
+                .sorted {
+                    if $0.rating != $1.rating { return $0.rating > $1.rating }
+                    return $0.id.uuidString < $1.id.uuidString
+                }
             guard let idx = ladder.firstIndex(where: { $0.id == playerId }) else { return nil }
             return idx + 1
         }

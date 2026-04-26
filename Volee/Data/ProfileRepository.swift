@@ -27,6 +27,12 @@ struct ProfileUpsert: Encodable {
     let favorite_player: String?
     let other_sports: String?
     let gender: String?    // "Boys" or "Girls" ladder
+    /// ISO `yyyy-MM-dd` (DATE column on the server). Encode as a string so
+    /// PostgREST takes it without timezone gymnastics.
+    let date_of_birth: String?
+    /// Yellow-ball-only age bucket: "12U" / "14U" / "16U" / "18U". Null for
+    /// orange/green tiers.
+    let age_group: String?
 }
 
 struct ProfileRepository {
@@ -84,10 +90,21 @@ struct ProfileRepository {
         parentName: String? = nil,
         outsideTennis: String? = nil,
         favoritePlayer: String? = nil,
-        otherSports: String? = nil
+        otherSports: String? = nil,
+        dateOfBirth: Date? = nil,
+        ageGroup: String? = nil
     ) async throws {
         // Always compute tier from V-Rating so it stays consistent
         let computedTier = ProfileRepository.tierFromRating(vRating)
+        let dobString: String? = dateOfBirth.map {
+            // PostgREST DATE column wants ISO yyyy-MM-dd, locale-independent.
+            let f = DateFormatter()
+            f.calendar = Calendar(identifier: .gregorian)
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(identifier: "UTC")
+            f.dateFormat = "yyyy-MM-dd"
+            return f.string(from: $0)
+        }
         let payload = ProfileUpsert(
             id: userId.uuidString,
             display_name: displayName,
@@ -103,7 +120,9 @@ struct ProfileRepository {
             outside_tennis: outsideTennis,
             favorite_player: favoritePlayer,
             other_sports: otherSports,
-            gender: gender.flatMap { $0.isEmpty ? nil : $0 }
+            gender: gender.flatMap { $0.isEmpty ? nil : $0 },
+            date_of_birth: dobString,
+            age_group: ageGroup
         )
 
         try await supabase

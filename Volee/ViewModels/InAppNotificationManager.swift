@@ -99,7 +99,22 @@ final class InAppNotificationManager: ObservableObject {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    func scheduleLocalNotification(title: String, body: String, identifier: String) {
+    /// Schedule a local notification. `type` is stamped into userInfo so the
+    /// AppDelegate tap handler can route the user to the relevant tab when
+    /// they open the notification. Recognised types (must mirror the keys
+    /// used by the send-push edge function so push + local notifications
+    /// route the same way):
+    ///   "challenge", "challenge_accepted", "challenge_cancelled",
+    ///   "counter_offer", "score_pending", "score_disputed",
+    ///   "score_confirmed", "friend_request", "friend_accepted",
+    ///   "message", "rating_update".
+    func scheduleLocalNotification(
+        title: String,
+        body: String,
+        identifier: String,
+        type: String? = nil,
+        extraInfo: [String: Any] = [:]
+    ) {
         // Never show a system push notification when the app is already in the foreground —
         // the in-app banner (show()) is used instead.
         guard UIApplication.shared.applicationState != .active else { return }
@@ -107,6 +122,9 @@ final class InAppNotificationManager: ObservableObject {
         content.title = title
         content.body = body
         content.sound = .default
+        var info: [AnyHashable: Any] = extraInfo
+        if let type { info["type"] = type }
+        content.userInfo = info
 
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)

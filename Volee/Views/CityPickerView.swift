@@ -59,7 +59,7 @@ final class CitySearchCompleter: ObservableObject {
 struct CityPickerButton: View {
     let label: String
     @Binding var city: String
-    var placeholder: String = "Select a city…"
+    var placeholder: String = "Select a city and state…"
     var required: Bool = false
 
     @State private var showPicker = false
@@ -119,7 +119,7 @@ struct CityPickerSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 VoleeHeader(
-                    title: "Select City",
+                    title: "Select City and State",
                     leading: { VoleeBackButton { dismiss() } },
                     trailing: {
                         if !selected.isEmpty {
@@ -141,7 +141,7 @@ struct CityPickerSheet: View {
                         HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
                             .foregroundStyle(Theme.sub)
-                        TextField("Search city…", text: $query)
+                        TextField("Search city and state…", text: $query)
                             .font(.system(size: 16))
                             .autocorrectionDisabled()
                             .focused($searchFocused)
@@ -173,7 +173,7 @@ struct CityPickerSheet: View {
                             Image(systemName: "building.2")
                                 .font(.system(size: 36))
                                 .foregroundStyle(Theme.sub.opacity(0.35))
-                            Text("Type a city name to search")
+                            Text("Type a city or state to search")
                                 .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(Theme.sub)
                         }

@@ -25,6 +25,9 @@ struct PlayerProfileView: View {
     @State private var showReportSheet = false
     @State private var showBlockConfirm = false
     @State private var showUnblockConfirm = false
+    /// About starts collapsed — the Q&A cards were dominating the profile
+    /// scroll. Tapping the section header toggles.
+    @State private var aboutExpanded = false
 
     @EnvironmentObject private var notificationManager: InAppNotificationManager
     @EnvironmentObject private var blockManager: BlockManager
@@ -98,12 +101,44 @@ struct PlayerProfileView: View {
                     VStack(alignment: .leading, spacing: 18) {
 
                         // MARK: Profile Header
+                        // Layout (per design pass):
+                        //   Avatar
+                        //   Display name
+                        //   Tier name pill (e.g. "Yellow Competitive") — sits
+                        //     ABOVE the UTR/ladder line so the player's level
+                        //     reads first.
+                        //   UTR / Ladder line (e.g. "UTR 4.69 · 14U Girls") —
+                        //     yellow players show their age-group bucket;
+                        //     others show their gender ladder label.
+                        //   City (small mappin pill)
+                        //   Managed-by + bio.
                         VStack(spacing: 10) {
                             AvatarView(url: profile.avatar_url, size: 80, name: profile.display_name)
 
                             Text(profile.display_name)
                                 .font(.system(size: 26, weight: .semibold, design: .serif))
                                 .foregroundStyle(Theme.text)
+
+                            // Tier name pill — always shown when we know the
+                            // tier, on every profile (not just self).
+                            if let tier = profile.tier {
+                                let tierColor = TierMeta.color(for: tier)
+                                Text(TierMeta.name(for: tier))
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(tierColor)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(tierColor.opacity(0.12))
+                                    .clipShape(Capsule())
+                                    .overlay(Capsule().stroke(tierColor.opacity(0.35), lineWidth: 1))
+                            }
+
+                            // UTR + ladder identifier on a single line.
+                            if !ladderSubtitle.isEmpty {
+                                Text(ladderSubtitle)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Theme.text.opacity(0.85))
+                            }
 
                             if let city = profile.city, !city.isEmpty {
                                 HStack(spacing: 4) {
@@ -114,13 +149,6 @@ struct PlayerProfileView: View {
                                         .font(.system(size: 13, weight: .medium))
                                         .foregroundStyle(Theme.sub)
                                 }
-                            }
-
-                            if let bio = profile.bio, !bio.isEmpty {
-                                Text(bio)
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(Theme.sub)
-                                    .multilineTextAlignment(.center)
                             }
 
                             // Managed by badge
@@ -139,42 +167,11 @@ struct PlayerProfileView: View {
                                 .overlay(Capsule().stroke(Theme.gold.opacity(0.3), lineWidth: 1))
                             }
 
-                            // UTR Badge
-                            if let utr = profile.utr {
-                                HStack(spacing: 6) {
-                                    Text("UTR")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(Theme.purple)
-                                    Text(String(format: "%.1f", utr))
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(Theme.text)
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Theme.purple.opacity(0.08))
-                                .clipShape(Capsule())
-                                .overlay(
-                                    Capsule()
-                                        .stroke(Theme.purple.opacity(0.2), lineWidth: 1)
-                                )
-                            }
-
-                            // My Account info
-                            if isMe {
-                                HStack(spacing: 8) {
-                                    if let tier = profile.tier {
-                                        let tierColor = TierMeta.color(for: tier)
-                                        Text("Tier \(tier) · \(TierMeta.name(for: tier))")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(tierColor)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 5)
-                                            .background(tierColor.opacity(0.12))
-                                            .clipShape(Capsule())
-                                    }
-                                }
-                                .padding(.top, 2)
-
+                            if let bio = profile.bio, !bio.isEmpty {
+                                Text(bio)
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(Theme.sub)
+                                    .multilineTextAlignment(.center)
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -259,35 +256,54 @@ struct PlayerProfileView: View {
                         let filledAnswers = hingeAnswers.filter { $0.1 != nil && !$0.1!.isEmpty }
 
                         if !filledAnswers.isEmpty {
-                            ProfileSectionHeader(title: "About")
-                            VStack(spacing: 10) {
-                                ForEach(filledAnswers, id: \.0) { prompt, answer in
-                                    HStack(alignment: .top, spacing: 12) {
-                                        Image(systemName: "quote.bubble.fill")
-                                            .font(.system(size: 14))
-                                            .foregroundStyle(Theme.purple.opacity(0.6))
-                                            .padding(.top, 2)
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(prompt)
-                                                .font(.system(size: 11, weight: .semibold))
-                                                .foregroundStyle(Theme.sub)
-                                                .tracking(0.5)
-                                            Text(answer!)
-                                                .font(.system(size: 15))
-                                                .foregroundStyle(Theme.text)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                        }
-                                        Spacer()
-                                    }
-                                    .padding(14)
-                                    .background(Theme.card)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
-                                    )
+                            // Collapsed by default — tap header to expand.
+                            // Q&A cards were eating most of the profile scroll
+                            // even when they weren't being read.
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) { aboutExpanded.toggle() }
+                                Haptics.selection()
+                            } label: {
+                                HStack {
+                                    ProfileSectionHeader(title: "About")
+                                    Spacer()
+                                    Image(systemName: aboutExpanded ? "chevron.up" : "chevron.down")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Theme.sub)
                                 }
+                            }
+                            .buttonStyle(.haptic)
+
+                            if aboutExpanded {
+                                VStack(spacing: 10) {
+                                    ForEach(filledAnswers, id: \.0) { prompt, answer in
+                                        HStack(alignment: .top, spacing: 12) {
+                                            Image(systemName: "quote.bubble.fill")
+                                                .font(.system(size: 14))
+                                                .foregroundStyle(Theme.purple.opacity(0.6))
+                                                .padding(.top, 2)
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(prompt)
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                    .foregroundStyle(Theme.sub)
+                                                    .tracking(0.5)
+                                                Text(answer!)
+                                                    .font(.system(size: 15))
+                                                    .foregroundStyle(Theme.text)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                            }
+                                            Spacer()
+                                        }
+                                        .padding(14)
+                                        .background(Theme.card)
+                                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                                        )
+                                    }
+                                }
+                                .transition(.opacity.combined(with: .move(edge: .top)))
                             }
                         }
 
@@ -526,6 +542,28 @@ struct PlayerProfileView: View {
     }
 
     // MARK: - Helpers
+
+    /// "UTR 4.69 · 14U Girls" for yellow players, "T3 Boys" for others.
+    /// Hidden if there's nothing meaningful to show.
+    private var ladderSubtitle: String {
+        guard let profile else { return "" }
+        let isYellow = (profile.tier ?? 0) >= 5
+        let bucket: String? = isYellow ? profile.age_group : profile.tier.map { "T\($0)" }
+        let gender = profile.gender ?? ""
+        let ladderTag: String = {
+            switch (bucket, gender.isEmpty) {
+            case (let b?, false): return "\(b) \(gender)"
+            case (let b?, true):  return b
+            case (nil, false):    return "\(gender) Ladder"
+            default:              return ""
+            }
+        }()
+        if let utr = profile.utr {
+            let utrStr = String(format: "%.2f", utr)
+            return ladderTag.isEmpty ? "UTR \(utrStr)" : "UTR \(utrStr) · \(ladderTag)"
+        }
+        return ladderTag
+    }
 
     private var wins: Int {
         matches.filter { $0.winner == playerId }.count

@@ -13,8 +13,13 @@ struct ProfileSetupView: View {
     @ObservedObject var auth: AuthViewModel
     let tier: Int
     let vRating: Int
-    let ageRange: String
     let gender: String
+    let dateOfBirth: Date
+    /// Yellow-only USTA bucket: 12U/14U/16U/18U. Nil for orange/green.
+    let ageGroup: String?
+    /// UTR collected during onboarding (yellow players only). Pre-fills the
+    /// UTR field below so the user can edit but doesn't have to retype.
+    let utrFromOnboarding: Double?
     var onSaved: () -> Void
 
     @State private var firstName = ""
@@ -39,11 +44,16 @@ struct ProfileSetupView: View {
     private let repo = ProfileRepository()
     private let imageRepo = ImageRepository()
 
+    /// Under-18 players must list a parent or guardian on the account before
+    /// the profile can be created. Drives the red asterisk on the parent
+    /// field below and gates Continue.
+    private var requiresParentName: Bool { isMinor(dob: dateOfBirth) }
+
     private var canSave: Bool {
-        !firstName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !saving && !uploadingAvatar
+        let nonEmpty = { (s: String) in !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let baseFilled = nonEmpty(firstName) && nonEmpty(lastName) && nonEmpty(city)
+        let parentOK = !requiresParentName || nonEmpty(parentName)
+        return baseFilled && parentOK && !saving && !uploadingAvatar
     }
 
     var body: some View {
@@ -112,9 +122,12 @@ struct ProfileSetupView: View {
                             .font(.system(size: 13))
                             .foregroundStyle(.red)
                     } else {
-                        Text(avatarUrl == nil ? "Tap to add a photo" : "Tap to change photo")
+                        // Per request: don't gate Continue on a photo, but
+                        // call out that one is highly recommended so users
+                        // don't skip it by accident.
+                        Text(avatarUrl == nil ? "Tap to add a photo · Highly recommended" : "Tap to change photo")
                             .font(.system(size: 13))
-                            .foregroundStyle(Theme.sub)
+                            .foregroundStyle(avatarUrl == nil ? Theme.purple : Theme.sub)
                     }
                 }
 
@@ -124,7 +137,7 @@ struct ProfileSetupView: View {
                     SetupField(label: "LAST NAME", placeholder: "Last name", text: $lastName, required: true)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        CityPickerButton(label: "CITY / AREA", city: $city, required: true)
+                        CityPickerButton(label: "CITY AND STATE", city: $city, required: true)
                         Text("Your permanent location for ranked matches. Matches in other cities are unranked.")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.sub.opacity(0.8))
@@ -160,9 +173,17 @@ struct ProfileSetupView: View {
                     SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about yourself…",
                                text: $bio, multiline: true)
 
-                    // Parent name field
-                    SetupField(label: "PARENT / GUARDIAN NAME (OPTIONAL)", placeholder: "e.g. Sarah Johnson",
-                               text: $parentName)
+                    // Parent name — required for under-18 players, optional
+                    // otherwise. Required label drives the red asterisk and
+                    // Continue gating via canSave.
+                    SetupField(
+                        label: requiresParentName
+                            ? "PARENT / GUARDIAN NAME"
+                            : "PARENT / GUARDIAN NAME (OPTIONAL)",
+                        placeholder: "e.g. Sarah Johnson",
+                        text: $parentName,
+                        required: requiresParentName
+                    )
 
                     // Compact fun questions — one visible at a time via dropdown.
                     FunQuestionsPicker(
@@ -234,6 +255,13 @@ struct ProfileSetupView: View {
         }
         .background(Theme.bgGradient.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            // Yellow players already entered UTR in onboarding — pre-fill so
+            // they don't have to type it twice. They can still edit it here.
+            if utrString.isEmpty, let utr = utrFromOnboarding {
+                utrString = String(format: "%.1f", utr)
+            }
+        }
         .fullScreenCover(item: Binding(
             get: { imageToCrop.map { IdentifiableImage(image: $0) } },
             set: { if $0 == nil { imageToCrop = nil } }
@@ -264,7 +292,11 @@ struct ProfileSetupView: View {
         saving = true
         defer { saving = false }
 
-        let utrValue = Double(utrString.trimmingCharacters(in: .whitespaces))
+        // Manual entry beats the onboarding pre-fill — but if the user
+        // didn't type anything in this screen, fall back to the onboarding
+        // value so yellow players don't have to retype their UTR.
+        let typedUTR = Double(utrString.trimmingCharacters(in: .whitespaces))
+        let utrValue = typedUTR ?? utrFromOnboarding
         let cityValue = city.trimmingCharacters(in: .whitespacesAndNewlines)
 
         do {
@@ -282,13 +314,15 @@ struct ProfileSetupView: View {
                 tier: tier,
                 vRating: vRating,
                 utr: utrValue,
-                ageRange: ageRange.isEmpty ? nil : ageRange,
+                ageRange: nil,
                 gender: gender.isEmpty ? nil : gender,
                 city: cityValue.isEmpty ? nil : cityValue,
                 parentName: trim(parentName),
                 outsideTennis: trim(outsideTennis),
                 favoritePlayer: trim(favoritePlayer),
-                otherSports: trim(otherSports)
+                otherSports: trim(otherSports),
+                dateOfBirth: dateOfBirth,
+                ageGroup: ageGroup
             )
             error = nil
             onSaved()

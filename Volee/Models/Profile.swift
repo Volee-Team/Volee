@@ -37,6 +37,20 @@ struct Profile: Codable, Identifiable {
 
     // No-show tracking — incremented each time a player is reported for not showing up
     let no_show_count: Int?
+
+    // Date of birth (collected during onboarding). Drives parent-guardian
+    // gating for under-18 players and (for yellow-ball T5/T6 players) feeds
+    // age_group below.
+    let date_of_birth: Date?
+
+    // USTA-style age group for yellow-ball (T5/T6) players: 12U/14U/16U/18U.
+    // Null for orange/green tiers — they don't have age-bucketed ladders.
+    let age_group: String?
+
+    // Username used by /signin (resolved server-side via get_email_for_username).
+    // Optional in the model so old rows without one still decode. Server enforces
+    // uniqueness via the citext unique index.
+    let username: String?
 }
 
 // MARK: - SQL migrations
@@ -52,3 +66,6 @@ struct Profile: Codable, Identifiable {
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS other_sports text;
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS gender text;            -- 'Boys' or 'Girls'
 // ALTER TABLE profiles ADD COLUMN IF NOT EXISTS no_show_count integer NOT NULL DEFAULT 0;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS date_of_birth date;
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS age_group text CHECK (age_group IN ('12U','14U','16U','18U'));
+// ALTER TABLE profiles ADD COLUMN IF NOT EXISTS username citext UNIQUE;

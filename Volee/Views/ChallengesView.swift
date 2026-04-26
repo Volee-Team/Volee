@@ -602,12 +602,28 @@ struct ChallengesView: View {
 
         if !declinedList.isEmpty {
             challengeSection("Declined")
+            // Declined cards used to be display-only — tapping them did
+            // nothing, which read as "this card is broken." Same
+            // NavigationLink as the other history rows.
             ForEach(declinedList) { c in
-                ChallengeRow(
-                    challenge: c,
-                    opponentName: opponentName(for: c),
-                    isReceived: c.to_user == userId
-                )
+                NavigationLink {
+                    ChallengeDetailView(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        isReceived: c.to_user == userId,
+                        myUserId: userId,
+                        auth: auth,
+                        onAccept: {},
+                        onDecline: {}
+                    )
+                } label: {
+                    ChallengeRow(
+                        challenge: c,
+                        opponentName: opponentName(for: c),
+                        isReceived: c.to_user == userId
+                    )
+                }
+                .buttonStyle(.haptic)
             }
         }
     }
@@ -718,6 +734,23 @@ struct ChallengesView: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                     }
+
+                    // One-liner explaining what an open challenge IS — the
+                    // tab used to dump straight into a list with no context.
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.purple.opacity(0.8))
+                            .padding(.top, 2)
+                        Text("Open challenges are matches anyone in your tier can pick up. Tap Details to see the time, location, and who posted it.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.purple.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                     HStack {
                         Text("Available Nearby")
@@ -1075,11 +1108,11 @@ private struct CompletedChallengeRow: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Theme.card)
+                .fill(challenge.cardTint.fill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
+                .stroke(challenge.cardTint.border, lineWidth: 1)
         )
     }
 
@@ -1245,15 +1278,14 @@ private struct ChallengeRow: View {
                 topLeadingRadius: 16, bottomLeadingRadius: hasFooter ? 0 : 16,
                 bottomTrailingRadius: hasFooter ? 0 : 16, topTrailingRadius: 16, style: .continuous
             )
-            .fill(challenge.isCounterOffered ? Theme.gold.opacity(0.06) : Theme.card)
+            .fill(challenge.cardTint.fill)
         )
         .overlay(
             UnevenRoundedRectangle(
                 topLeadingRadius: 16, bottomLeadingRadius: hasFooter ? 0 : 16,
                 bottomTrailingRadius: hasFooter ? 0 : 16, topTrailingRadius: 16, style: .continuous
             )
-            .stroke(challenge.isCounterOffered
-                    ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.5), lineWidth: 1)
+            .stroke(challenge.cardTint.border, lineWidth: 1)
         )
     }
 }

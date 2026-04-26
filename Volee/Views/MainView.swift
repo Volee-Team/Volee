@@ -105,6 +105,11 @@ struct MainView: View {
                 Task { await blockManager.load(userId: uid) }
             }
             Task { await refreshBadges() }
+            // Drain any deep-link buffered by AppDelegate during a cold
+            // launch (notification tap from a killed app). The
+            // .deepLinkRoute publisher only fires for live taps; cold
+            // launches arrive before MainView's onReceive is wired.
+            consumePendingDeepLink()
         }
         .onChange(of: auth.userId) { _, uid in
             // Re-check tutorial + display name on every sign-in so returning users
@@ -171,10 +176,68 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: .challengesChanged)) { _ in
             Task { await refreshBadges() }
         }
+        // Notification-tap routing. AppDelegate posts .deepLinkRoute with a
+        // `type` string when the user taps a system notification (push or
+        // local). Map the type to a tab so the user lands where the
+        // notification originated instead of wherever they last left the
+        // app.
+        .onReceive(NotificationCenter.default.publisher(for: .deepLinkRoute)) { note in
+            guard let type = note.userInfo?["type"] as? String else { return }
+            let target: Int? = {
+                switch type {
+                case "challenge", "challenge_accepted", "challenge_cancelled",
+                     "counter_offer", "score_pending", "score_disputed":
+                    return 2  // Challenges
+                case "friend_request", "friend_accepted", "message":
+                    return 3  // Friends/Social
+                case "score_confirmed", "rating_update":
+                    return 0  // Home — recent results live here
+                default:
+                    return nil
+                }
+            }()
+            if let target {
+                withAnimation { selectedTab = target }
+                // Force the destination tab to rebuild so it lands on its
+                // root view (not whatever sub-screen was open before).
+                tabResetTokens[target, default: 0] += 1
+                Task { await refreshBadges() }
+            }
+        }
         // Tap anywhere outside a text field to dismiss keyboard
         .onTapGesture {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
                                             to: nil, from: nil, for: nil)
+        }
+    }
+
+    /// Cold-launch deep-link drain. AppDelegate writes the notification's
+    /// `type` to UserDefaults("pendingDeepLinkType") so we can route AFTER
+    /// MainView is on screen. NotificationCenter.post in AppDelegate is
+    /// useless on cold launch because no listener exists yet.
+    private func consumePendingDeepLink() {
+        guard let type = UserDefaults.standard.string(forKey: "pendingDeepLinkType") else { return }
+        UserDefaults.standard.removeObject(forKey: "pendingDeepLinkType")
+        let target: Int? = {
+            switch type {
+            case "challenge", "challenge_accepted", "challenge_cancelled",
+                 "counter_offer", "score_pending", "score_disputed":
+                return 2
+            case "friend_request", "friend_accepted", "message":
+                return 3
+            case "score_confirmed", "rating_update":
+                return 0
+            default:
+                return nil
+            }
+        }()
+        if let target {
+            // Defer so the TabView is fully laid out before we change tabs;
+            // avoids a no-op selection change during initial mount.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                withAnimation { selectedTab = target }
+                tabResetTokens[target, default: 0] += 1
+            }
         }
     }
 
@@ -234,7 +297,8 @@ struct MainView: View {
                 notificationManager.scheduleLocalNotification(
                     title: "New Activity",
                     body: "You have \(actionRequired) action\(actionRequired == 1 ? "" : "s") waiting in Challenges.",
-                    identifier: "challenges_badge"
+                    identifier: "challenges_badge",
+                    type: "challenge"
                 )
             }
             previousPendingCount = actionRequired
@@ -248,7 +312,8 @@ struct MainView: View {
                 notificationManager.scheduleLocalNotification(
                     title: "Challenge Accepted!",
                     body: "Your challenge has been accepted. Check your schedule.",
-                    identifier: "challenge_accepted_\(newlyAccepted)")
+                    identifier: "challenge_accepted_\(newlyAccepted)",
+                    type: "challenge_accepted")
             }
             previousAcceptedCount = newlyAccepted
 
@@ -268,7 +333,8 @@ struct MainView: View {
                 notificationManager.scheduleLocalNotification(
                     title: "Score Confirmed!",
                     body: "Your opponent confirmed the score. Your ladder position has been updated.",
-                    identifier: "score_confirmed_\(scoreConfirmedByOpponent)"
+                    identifier: "score_confirmed_\(scoreConfirmedByOpponent)",
+                    type: "score_confirmed"
                 )
                 Haptics.notification(.success)
             }
@@ -282,7 +348,8 @@ struct MainView: View {
                 notificationManager.scheduleLocalNotification(
                     title: "New Message",
                     body: "You have \(newUnread) unread message\(newUnread == 1 ? "" : "s") in Volee.",
-                    identifier: "unread_messages"
+                    identifier: "unread_messages",
+                    type: "message"
                 )
             }
             previousUnreadCount = newUnread
@@ -300,7 +367,8 @@ struct MainView: View {
                 notificationManager.scheduleLocalNotification(
                     title: "Friend Request Accepted!",
                     body: "Someone accepted your friend request on Volee.",
-                    identifier: "friend_accepted_\(acceptedFriendsCount)")
+                    identifier: "friend_accepted_\(acceptedFriendsCount)",
+                    type: "friend_accepted")
             }
             previousAcceptedFriendsCount = acceptedFriendsCount
 
@@ -333,7 +401,9 @@ struct MainView: View {
                         notificationManager.scheduleLocalNotification(
                             title: "New Challenge",
                             body: "\(name) challenged you on Volee.",
-                            identifier: "new_challenge_\(c.id.uuidString)"
+                            identifier: "new_challenge_\(c.id.uuidString)",
+                            type: "challenge",
+                            extraInfo: ["challengeId": c.id.uuidString]
                         )
                     }
                 }
@@ -356,7 +426,9 @@ struct MainView: View {
                             notificationManager.scheduleLocalNotification(
                                 title: "Score Disputed",
                                 body: "\(name) disputed your score. Submit a new one.",
-                                identifier: "score_disputed_\(c.id.uuidString)"
+                                identifier: "score_disputed_\(c.id.uuidString)",
+                                type: "score_disputed",
+                                extraInfo: ["challengeId": c.id.uuidString]
                             )
                         }
                     }

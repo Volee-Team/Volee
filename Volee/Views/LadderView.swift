@@ -240,7 +240,7 @@ struct LadderView: View {
         if let gf = genderFilter {
             cityFiltered = cityFiltered.filter { ($0.gender ?? "").lowercased() == gf.lowercased() }
         }
-        let sorted = cityFiltered.sorted { $0.rating > $1.rating }
+        let sorted = cityFiltered.ladderSorted()
         // Center around my position if I'm in this tier in my home city
         let imInThisTier = sorted.contains(where: { $0.id == myProfile?.id })
         if !isBrowsingOtherCity, imInThisTier, let me = myProfile {
@@ -266,7 +266,7 @@ struct LadderView: View {
         if let gf = genderFilter {
             cityAll = cityAll.filter { ($0.gender ?? "").lowercased() == gf.lowercased() }
         }
-        let sorted = cityAll.sorted { $0.rating > $1.rating }
+        let sorted = cityAll.ladderSorted()
         return sorted.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
     }
 
@@ -580,7 +580,7 @@ struct LadderView: View {
     @ViewBuilder
     private func rankListNew(_ list: [Profile]) -> some View {
         // Rank = position within the gender-filtered list (each gender ladder is independent)
-        let sortedAll = list.sorted { $0.rating > $1.rating }
+        let sortedAll = list.ladderSorted()
         VStack(spacing: 5) {
             ForEach(list) { player in
                 let rank = (sortedAll.firstIndex(where: { $0.id == player.id }) ?? 0) + 1

@@ -809,7 +809,7 @@ struct HomeView: View {
                     && (myTier == nil || $0.tier == myTier)
                     && (myGender == nil || ($0.gender ?? "") == (myGender ?? ""))
                 }
-                .sorted { $0.rating > $1.rating }
+                .ladderSorted()
             let pos = tierRanked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
 
             // Batch-load opponent names for challenges + matches in one query
@@ -1607,12 +1607,11 @@ private struct HomeChallengeRow: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(challenge.isCounterOffered ? Theme.gold.opacity(0.06) : Theme.card)
+                .fill(challenge.cardTint.fill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(challenge.isCounterOffered
-                        ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.5), lineWidth: 1)
+                .stroke(challenge.cardTint.border, lineWidth: 1)
         )
     }
 

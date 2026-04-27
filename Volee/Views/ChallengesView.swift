@@ -877,6 +877,17 @@ struct ChallengesView: View {
                 }
             }
 
+            // Skill-window filter: posts with rating_window set are hidden
+            // from viewers whose rating is outside the poster's window. We
+            // already have posterProfiles cached from the loop above.
+            let posterRatings = posterProfiles.mapValues(\.rating)
+            openChallenges = ChallengeRepository.visibleOpenChallenges(
+                openChallenges,
+                viewerId: uid,
+                viewerRating: myProfile?.rating ?? 0,
+                posterRatings: posterRatings
+            )
+
             let challengesNeedingMatch = challenges.filter { $0.isCompleted || $0.isScorePending }
             for c in challengesNeedingMatch where matches[c.id] == nil {
                 if let match = try? await matchRepo.fetchMatchByChallengeId(c.id) {
@@ -1344,6 +1355,10 @@ private struct OpenChallengeCard: View {
     var onCancel: (() -> Void)? = nil
     var onRespond: (() -> Void)? = nil
 
+    /// Confirms the user really wants to take the open challenge down. Misfired
+    /// taps would otherwise quietly delete a posting they spent time setting up.
+    @State private var showCancelConfirm = false
+
     private var locationText: String? {
         if let city = challenge.city, !city.isEmpty { return city }
         if let loc = challenge.location_name { return loc }
@@ -1353,7 +1368,11 @@ private struct OpenChallengeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
 
-            // Top row: format + ranked/unranked + time
+            // Top row: format + ranked/unranked pills, left-aligned. Time
+            // moved to its own row below so a long range like
+            // "Sat Apr 27, 10:00 AM – 2:00 PM" doesn't push the row past
+            // the screen edge (which made the page feel horizontally
+            // scrollable on smaller phones).
             HStack(spacing: 8) {
                 if let format = challenge.matchFormatEnum {
                     HStack(spacing: 4) {
@@ -1380,21 +1399,31 @@ private struct OpenChallengeCard: View {
                 }
 
                 Spacer()
+            }
 
-                if let date = challenge.scheduled_for {
-                    HStack(spacing: 4) {
-                        Image(systemName: "calendar")
-                            .font(.system(size: 11))
-                        Text(date, style: .date)
+            // Time row — single point or range, on its own line.
+            if let date = challenge.scheduled_for {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 11))
+                    Text(date, style: .date)
+                    if let endDate = challenge.scheduled_for_end {
+                        Text(date, style: .time)
+                        Text("–")
+                        Text(endDate, style: .time)
+                    } else {
                         Text(date, style: .time)
                     }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.sub)
-                } else {
-                    Text("Flexible time")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.sub)
+                    Spacer(minLength: 0)
                 }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.sub)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            } else {
+                Text("Flexible time")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
             }
 
             // Location — big and prominent
@@ -1478,8 +1507,18 @@ private struct OpenChallengeCard: View {
             // Actions
             if isOwn {
                 if let onCancel {
-                    Button("Cancel Challenge", action: onCancel)
+                    Button("Cancel Challenge") { showCancelConfirm = true }
                         .buttonStyle(.voleeTinted(.destructive))
+                        .confirmationDialog(
+                            "Cancel this open challenge?",
+                            isPresented: $showCancelConfirm,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Cancel Challenge", role: .destructive, action: onCancel)
+                            Button("Keep It", role: .cancel) { }
+                        } message: {
+                            Text("Your open challenge will be removed from the board. Players who haven't responded yet won't see it anymore.")
+                        }
                 }
             } else {
                 if let onRespond {
@@ -1582,11 +1621,15 @@ struct OpenChallengeRespondSheet: View {
                             }
 
                             let coord = CLLocationCoordinate2D(latitude: lat, longitude: lng)
+                            // interactionModes: [] kills the map's pan/zoom
+                            // gestures entirely. iOS 26's MapKit view eats
+                            // horizontal drags even with allowsHitTesting(false),
+                            // which made the page feel left/right scrollable.
                             Map(position: .constant(.region(MKCoordinateRegion(
                                 center: coord,
                                 latitudinalMeters: 2000,
                                 longitudinalMeters: 2000
-                            )))) {
+                            ))), interactionModes: []) {
                                 Marker(challenge.location_name ?? "Location", coordinate: coord)
                                     .tint(Theme.purple)
                             }
@@ -1623,12 +1666,21 @@ struct OpenChallengeRespondSheet: View {
                         DetailRow2(icon: "mappin.circle.fill", label: "Location", value: loc)
                     }
 
-                    // Date/time
+                    // Date/time — range form when scheduled_for_end is set
+                    // ("Sat Apr 27, 10:00 AM – 2:00 PM"), point form otherwise.
                     if let date = challenge.scheduled_for {
+                        let value: String = {
+                            if let endDate = challenge.scheduled_for_end {
+                                return date.formatted(date: .abbreviated, time: .shortened)
+                                     + " – "
+                                     + endDate.formatted(date: .omitted, time: .shortened)
+                            }
+                            return date.formatted(date: .abbreviated, time: .shortened)
+                        }()
                         DetailRow2(
                             icon: "calendar",
-                            label: "Scheduled",
-                            value: date.formatted(date: .abbreviated, time: .shortened)
+                            label: challenge.hasTimeRange ? "Available" : "Scheduled",
+                            value: value
                         )
                     }
 

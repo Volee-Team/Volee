@@ -53,6 +53,11 @@ struct ChallengeDetailView: View {
     @State private var showTimeChangedToast = false
     @State private var reminderScheduled = false
     @State private var showReminderSheet = false
+    // Confirmation dialogs for cancel actions. Two separate flags so the
+    // pending-cancel and accepted-cancel buttons present independent dialogs
+    // with their own copy.
+    @State private var showCancelPendingConfirm = false
+    @State private var showCancelAcceptedConfirm = false
 
     private let matchRepo = MatchRepository()
     private let challengeRepo = ChallengeRepository()
@@ -280,18 +285,29 @@ struct ChallengeDetailView: View {
                     }
                 }
 
-                // Scheduled time
+                // Scheduled time — range form ("10:00 AM – 2:00 PM") when
+                // scheduled_for_end is set, single point otherwise.
                 if let date = challenge.scheduled_for {
-                    DetailCard(title: "Scheduled For") {
+                    DetailCard(title: challenge.hasTimeRange ? "Available" : "Scheduled For") {
                         HStack(spacing: 8) {
                             Image(systemName: "calendar")
                                 .foregroundStyle(Theme.purple)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(date, style: .date)
                                     .font(.system(size: 15, weight: .medium))
-                                Text(date, style: .time)
+                                if let endDate = challenge.scheduled_for_end {
+                                    HStack(spacing: 4) {
+                                        Text(date, style: .time)
+                                        Text("–")
+                                        Text(endDate, style: .time)
+                                    }
                                     .font(.system(size: 14))
                                     .foregroundStyle(Theme.sub)
+                                } else {
+                                    Text(date, style: .time)
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(Theme.sub)
+                                }
                             }
                         }
                     }
@@ -412,14 +428,31 @@ struct ChallengeDetailView: View {
                     }
                 }
 
-                // Cancel button — sender can cancel, receiver can also decline/cancel pending
+                // Cancel button — sender can cancel, receiver can also decline/cancel pending.
+                // Wrapped in a confirmation dialog so a misfired tap can't quietly
+                // nuke a pending challenge.
                 if challenge.isPending, let onCancel {
                     Button(isReceived ? "Decline Challenge" : "Cancel Challenge") {
-                        onCancel()
-                        dismiss()
+                        showCancelPendingConfirm = true
                     }
                     .buttonStyle(.voleeTinted(.destructive))
                     .padding(.top, 8)
+                    .confirmationDialog(
+                        isReceived ? "Decline this challenge?" : "Cancel this challenge?",
+                        isPresented: $showCancelPendingConfirm,
+                        titleVisibility: .visible
+                    ) {
+                        Button(isReceived ? "Decline Challenge" : "Cancel Challenge",
+                               role: .destructive) {
+                            onCancel()
+                            dismiss()
+                        }
+                        Button("Keep It", role: .cancel) { }
+                    } message: {
+                        Text(isReceived
+                             ? "\(opponentName) will be notified you declined."
+                             : "Your challenge to \(opponentName) will be withdrawn.")
+                    }
                 }
 
                 // Accepted challenge actions
@@ -531,13 +564,26 @@ struct ChallengeDetailView: View {
                             .buttonStyle(.voleeTinted(.destructive))
                         }
 
-                        // Cancel accepted match — either player can cancel
+                        // Cancel accepted match — either player can cancel. Confirmation
+                        // dialog so a stray tap doesn't burn a scheduled match.
                         if let onCancel {
                             Button("Cancel Match") {
-                                onCancel()
-                                dismiss()
+                                showCancelAcceptedConfirm = true
                             }
                             .buttonStyle(.voleeTinted(.destructive))
+                            .confirmationDialog(
+                                "Cancel this match?",
+                                isPresented: $showCancelAcceptedConfirm,
+                                titleVisibility: .visible
+                            ) {
+                                Button("Cancel Match", role: .destructive) {
+                                    onCancel()
+                                    dismiss()
+                                }
+                                Button("Keep It", role: .cancel) { }
+                            } message: {
+                                Text("\(opponentName) will be notified the match was cancelled.")
+                            }
                         }
                     }
                     .padding(.top, 8)
@@ -729,11 +775,14 @@ struct ChallengeDetailView: View {
             // Map preview — only when we have precise coords
             if hasCoords, let lat = challenge.location_lat, let lng = challenge.location_lng {
                 let coord = CLLocationCoordinate2D(latitude: lat, longitude: lng)
+                // interactionModes: [] kills MapKit's pan/zoom gestures so
+                // horizontal drags on the map don't bleed into the parent
+                // ScrollView (iOS 26 ignores allowsHitTesting alone here).
                 Map(position: .constant(.region(MKCoordinateRegion(
                     center: coord,
                     latitudinalMeters: 2000,
                     longitudinalMeters: 2000
-                )))) {
+                ))), interactionModes: []) {
                     Marker(name ?? city ?? "Location", coordinate: coord)
                         .tint(Theme.purple)
                 }

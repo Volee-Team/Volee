@@ -23,6 +23,9 @@ struct MainView: View {
     @State private var previousAcceptedFriendsCount = -1
     @State private var previousScoreConfirmedCount = -1
     @State private var playerDisplayName = ""
+    /// Cached so refreshBadges() can filter open challenges by skill range
+    /// (rating_window) without round-tripping the profile every poll.
+    @State private var myRating: Int? = nil
     // Per-challenge ID diffs. We track sets (not just counts) so we can fire a
     // banner the moment a NEW challenge arrives or a score I proposed gets
     // disputed by the opponent — without firing on the very first poll after
@@ -100,6 +103,7 @@ struct MainView: View {
                 Task {
                     if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
                         playerDisplayName = profile.display_name
+                        myRating = profile.rating
                     }
                 }
                 Task { await blockManager.load(userId: uid) }
@@ -245,7 +249,15 @@ struct MainView: View {
         guard let uid = auth.userId else { return }
         do {
             async let challengesFetch = challengeRepo.fetchMyChallenges(userId: uid)
-            async let openFetch = challengeRepo.fetchOpenChallenges()
+            // If we know our rating, filter posts that limit visibility by
+            // skill window. Falls back to the unfiltered fetch on first load
+            // (before profile is cached).
+            async let openFetch: [Challenge] = {
+                if let rating = myRating {
+                    return (try? await challengeRepo.fetchOpenChallengesVisibleTo(viewerId: uid, viewerRating: rating)) ?? []
+                }
+                return (try? await challengeRepo.fetchOpenChallenges()) ?? []
+            }()
             async let messageFetch = messageRepo.fetchUnreadCount(userId: uid)
             async let friendsFetch = friendshipRepo.fetchPendingRequests(userId: uid)
             // Use outgoing-only so "they accepted your request" notification doesn't
@@ -271,8 +283,9 @@ struct MainView: View {
                 return false
             }.count
 
-            // Open: open challenges posted by other players.
-            let openFromOthers = ((try? await openFetch) ?? []).filter { $0.from_user != uid }.count
+            // Open: open challenges posted by other players (already
+            // skill-window-filtered above when we know myRating).
+            let openFromOthers = (await openFetch).filter { $0.from_user != uid }.count
 
             // Past: score-pending matches where the opponent proposed and I need to confirm.
             let scoreToConfirm = challenges.filter { $0.isScorePending && $0.proposed_by != uid }.count

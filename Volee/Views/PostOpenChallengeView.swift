@@ -15,7 +15,20 @@ struct PostOpenChallengeView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var message = ""
+
+    // Open-challenge time RANGE rather than a single point.
+    //   • scheduledDate is treated as the calendar day (year/month/day only)
+    //   • startTime / endTime supply the hour/minute on that day
+    // We store separate components so the user picks "tomorrow", "10 AM",
+    // "2 PM" independently without having to fight a single date+time picker.
     @State private var scheduledDate = Date().addingTimeInterval(86400)
+    @State private var startTime: Date = {
+        Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: Date()) ?? Date()
+    }()
+    @State private var endTime: Date = {
+        Calendar.current.date(bySettingHour: 14, minute: 0, second: 0, of: Date()) ?? Date()
+    }()
+
     @State private var matchFormat: MatchFormat = .bestOf3
 
     // Location: specific or city/area
@@ -35,6 +48,16 @@ struct PostOpenChallengeView: View {
     @State private var sendError: String?
     @State private var formatInfoTarget: MatchFormat? = nil
 
+    /// When true, the post is only visible to players whose V-rating is
+    /// within `Self.skillRangeWindow` points of the poster's. Off by default
+    /// so newcomers can find a match without rating gating.
+    @State private var limitToSkillRange = false
+
+    /// V-rating points used as the symmetric window when `limitToSkillRange`
+    /// is on. Hardcoded backend-side; never surfaced as a number in the UI
+    /// (per the "no raw rating numbers" rule).
+    private static let skillRangeWindow = 50
+
     private let repo = ChallengeRepository()
 
     init(myUserId: UUID, myCity: String = "", onPosted: @escaping () -> Void) {
@@ -49,9 +72,11 @@ struct PostOpenChallengeView: View {
         case specific = "Specific Court"
     }
 
-    /// Time and location are optional — the user can post a flexible open challenge
-    /// without committing to either. Only block submission while a send is in flight.
-    private var canPost: Bool { !isSending }
+    /// Time and location are optional — the user can post a flexible open
+    /// challenge without committing to either. We do gate on a valid time
+    /// range though (end strictly after start) so we don't ship a malformed
+    /// post to the server.
+    private var canPost: Bool { !isSending && rangeIsValid }
 
     enum BallsOption: String, CaseIterable {
         case illBring   = "I'll bring balls"
@@ -69,7 +94,7 @@ struct PostOpenChallengeView: View {
                 ZStack {
                     Theme.bgGradient.ignoresSafeArea()
 
-                    ScrollView {
+                    ScrollView(.vertical) {
                         VStack(spacing: 20) {
 
                         // Header
@@ -110,26 +135,16 @@ struct PostOpenChallengeView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
 
-                        // Schedule (optional)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Match Time")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(Theme.sub)
-                            DatePicker(
-                                "When",
-                                selection: $scheduledDate,
-                                in: Date()...,
-                                displayedComponents: [.date, .hourAndMinute]
-                            )
-                            .tint(Theme.purple)
-                        }
-                        .padding()
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                        // Schedule — date + time range. Open challenges
+                        // advertise a window of availability, not a single
+                        // moment, so opponents can suggest a time that fits.
+                        scheduleSection
 
                         // Location
                         locationSection
+
+                        // Visibility — limit to similar skill levels
+                        visibilitySection
 
                         // Message
                         VStack(alignment: .leading, spacing: 8) {
@@ -182,7 +197,18 @@ struct PostOpenChallengeView: View {
                         Spacer(minLength: 20)
                     }
                         .padding()
+                        // Pin the inner VStack to the ScrollView's width.
+                        // Without this, deeply-nested HStacks were free to
+                        // overflow horizontally, which on iOS 26 created a
+                        // perceptible left/right pan on what should be a
+                        // vertical-only scroll surface.
+                        .frame(maxWidth: .infinity, alignment: .center)
                     }
+                    // Belt & braces — the ScrollView itself fills its
+                    // container, so even an over-wide child can't extend
+                    // the scrollable region beyond the visible width.
+                    .scrollClipDisabled(false)
+                    .frame(maxWidth: .infinity)
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -301,11 +327,16 @@ struct PostOpenChallengeView: View {
                 }
 
                 if let loc = selectedLocation {
+                    // interactionModes: [] kills the map's pan/zoom gestures
+                    // entirely. .allowsHitTesting(false) alone wasn't enough
+                    // on iOS 26 — MapKit's underlying UIKit view still ate
+                    // horizontal drags, which made the surrounding ScrollView
+                    // feel like it scrolled left/right.
                     Map(position: .constant(.region(MKCoordinateRegion(
                         center: loc.coordinate,
                         latitudinalMeters: 1500,
                         longitudinalMeters: 1500
-                    )))) {
+                    ))), interactionModes: []) {
                         Marker(loc.name, coordinate: loc.coordinate)
                             .tint(Theme.purple)
                     }
@@ -314,6 +345,138 @@ struct PostOpenChallengeView: View {
                     .allowsHitTesting(false)
                 }
             }
+        }
+        .padding()
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    // MARK: - Schedule (date + time range)
+
+    /// Combines the picked calendar day with a picked hour/minute into a
+    /// single Date. Used to flatten the three pickers into the two timestamps
+    /// the server expects (scheduled_for + scheduled_for_end).
+    private func combineDateTime(date: Date, time: Date) -> Date {
+        let cal = Calendar.current
+        let day = cal.dateComponents([.year, .month, .day], from: date)
+        let clock = cal.dateComponents([.hour, .minute], from: time)
+        var merged = DateComponents()
+        merged.year = day.year
+        merged.month = day.month
+        merged.day = day.day
+        merged.hour = clock.hour
+        merged.minute = clock.minute
+        return cal.date(from: merged) ?? date
+    }
+
+    /// True when the user has produced a valid range (end strictly after
+    /// start). The Post button uses this to surface a visible error rather
+    /// than letting an invalid range round-trip to the server.
+    private var rangeIsValid: Bool {
+        let start = combineDateTime(date: scheduledDate, time: startTime)
+        let end   = combineDateTime(date: scheduledDate, time: endTime)
+        return end > start
+    }
+
+    private var scheduleSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Match Time")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.sub)
+
+            // Date — full date picker, restricted to today and later.
+            HStack {
+                Image(systemName: "calendar")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.purple)
+                    .frame(width: 22)
+                DatePicker(
+                    "Date",
+                    selection: $scheduledDate,
+                    in: Calendar.current.startOfDay(for: Date())...,
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+                .tint(Theme.purple)
+                Spacer()
+            }
+
+            Divider()
+
+            // Time range — start + end on their own row each so the two
+            // compact pickers never have to share a row with a label, an
+            // icon, AND a dash on small screens (which previously pushed
+            // the row past the screen edge).
+            HStack(spacing: 10) {
+                Image(systemName: "clock")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.purple)
+                    .frame(width: 22)
+                Text("Start")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.sub)
+                Spacer()
+                DatePicker("Start", selection: $startTime, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    .tint(Theme.purple)
+            }
+
+            HStack(spacing: 10) {
+                Image(systemName: "clock.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.purple)
+                    .frame(width: 22)
+                Text("End")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.sub)
+                Spacer()
+                DatePicker("End", selection: $endTime, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    .tint(Theme.purple)
+            }
+
+            if !rangeIsValid {
+                Text("End time must be after start time.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.red)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    // MARK: - Visibility
+    //
+    // Restricts who sees this open challenge. The toggle is off by default —
+    // skill-window matchmaking is a quality-of-life feature, not a gate.
+    // The actual window (50 V-rating points) is hardcoded; we never show
+    // the raw rating number in the UI (per CLAUDE.md).
+
+    private var visibilitySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: $limitToSkillRange) {
+                HStack(spacing: 10) {
+                    Image(systemName: "scope")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.purple)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Players close to my level only")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text("Hides this from players whose skill is far from yours.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .tint(Theme.purple)
+            .sensoryFeedback(.selection, trigger: limitToSkillRange)
         }
         .padding()
         .background(Theme.card)
@@ -448,11 +611,17 @@ struct PostOpenChallengeView: View {
         }
 
         do {
+            // Flatten the three pickers (date + start time + end time) into
+            // the two timestamps the server expects.
+            let rangeStart = combineDateTime(date: scheduledDate, time: startTime)
+            let rangeEnd   = combineDateTime(date: scheduledDate, time: endTime)
+
             try await repo.sendOpenChallenge(
                 fromUser: myUserId,
                 sport: "tennis",
                 message: message.isEmpty ? nil : message,
-                scheduledFor: scheduledDate,
+                scheduledFor: rangeStart,
+                scheduledForEnd: rangeEnd,
                 locationName: locationName,
                 locationLat: locationLat,
                 locationLng: locationLng,
@@ -463,7 +632,8 @@ struct PostOpenChallengeView: View {
                 guestFee: guestFee.isEmpty ? nil : guestFee,
                 ballsProvided: ballsOption.rawValue,
                 courtInfo: courtInfo.isEmpty ? nil : courtInfo,
-                advice: advice.isEmpty ? nil : advice
+                advice: advice.isEmpty ? nil : advice,
+                ratingWindow: limitToSkillRange ? Self.skillRangeWindow : nil
             )
             sendError = nil
             onPosted()

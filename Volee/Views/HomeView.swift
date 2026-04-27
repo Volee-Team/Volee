@@ -837,7 +837,17 @@ struct HomeView: View {
             if let url = p?.avatar_url { cachedAvatarUrl = url }
             matches = m
             challenges = c
-            openChallenges = oc
+            // Apply skill-window filter: posts with rating_window set are
+            // hidden from viewers whose rating is outside the poster's
+            // chosen window. Uses `ranked` (already fetched above) to look
+            // up poster ratings without an extra DB call.
+            let posterRatings = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0.rating) })
+            openChallenges = ChallengeRepository.visibleOpenChallenges(
+                oc,
+                viewerId: uid,
+                viewerRating: p?.rating ?? 0,
+                posterRatings: posterRatings
+            )
             ladderPosition = pos
             loadError = nil
         } catch {
@@ -1713,11 +1723,23 @@ private struct HomeOpenChallengeRow: View {
                         Image(systemName: "calendar")
                             .font(.system(size: 11))
                         Text(date, style: .date)
-                        Text("at")
-                        Text(date, style: .time)
+                        // Range form: "10:00 AM – 2:00 PM". Single point: "at 10:00 AM".
+                        if let endDate = challenge.scheduled_for_end {
+                            Text(date, style: .time)
+                            Text("–")
+                            Text(endDate, style: .time)
+                        } else {
+                            Text("at")
+                            Text(date, style: .time)
+                        }
                     }
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.sub.opacity(0.8))
+                    // Force the row to fit — shrink slightly before truncating
+                    // so a "Sat Apr 27, 10:00 AM – 2:00 PM" range never pushes
+                    // past the right edge into the Accept button.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 }
             }
 

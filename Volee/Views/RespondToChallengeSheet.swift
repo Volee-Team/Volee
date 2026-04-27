@@ -379,11 +379,14 @@ struct RespondToChallengeSheet: View {
                             }
                         }
 
+                        // interactionModes: [] disables MapKit's pan/zoom
+                        // gestures so horizontal drags can't bleed into the
+                        // parent ScrollView.
                         Map(position: .constant(.region(MKCoordinateRegion(
                             center: loc.coordinate,
                             latitudinalMeters: 1500,
                             longitudinalMeters: 1500
-                        )))) {
+                        ))), interactionModes: []) {
                             Marker(loc.name, coordinate: loc.coordinate)
                                 .tint(Theme.gold)
                         }

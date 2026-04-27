@@ -81,6 +81,11 @@ struct Challenge: Codable, Identifiable {
     let message: String?
     let status: String
     let scheduled_for: Date?
+    /// Upper bound of an open-challenge time range. When non-nil, the post
+    /// means "I'm available between scheduled_for and scheduled_for_end".
+    /// When nil, scheduled_for is a single point in time (every direct
+    /// challenge, plus legacy open challenges from before the range UI).
+    let scheduled_for_end: Date?
     let location_name: String?
     let location_lat: Double?
     let location_lng: Double?
@@ -112,6 +117,12 @@ struct Challenge: Codable, Identifiable {
     // disputed. Cleared when a new score is proposed via proposeScore().
     let score_disputed_at: Date?
 
+    // Open-challenge skill restriction. When set, the post is only visible
+    // to viewers whose V-rating is within `rating_window` points of the
+    // poster's. NULL = no skill restriction. Stored as raw V-rating points
+    // server-side; UI surfaces it as "Players close to my level".
+    let rating_window: Int?
+
     var isPending: Bool        { status == "pending" }
     var isAccepted: Bool       { status == "accepted" }
     var isDeclined: Bool       { status == "declined" }
@@ -136,6 +147,16 @@ struct Challenge: Codable, Identifiable {
         guard let match_format else { return nil }
         return MatchFormat(rawValue: match_format)
     }
+
+    /// True if this challenge has a time range rather than a single point.
+    /// Drives row rendering ("10am – 2pm" vs "10am") and score-eligibility
+    /// timing (range matches unlock for scoring after the END, not the start).
+    var hasTimeRange: Bool { scheduled_for_end != nil }
+
+    /// Effective end of the match window. Returns scheduled_for_end when set,
+    /// else scheduled_for. Use this for "match has finished" checks instead
+    /// of touching the raw fields directly.
+    var effectiveEndTime: Date? { scheduled_for_end ?? scheduled_for }
 }
 
 // SQL migrations:
@@ -157,3 +178,5 @@ struct Challenge: Codable, Identifiable {
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS proposed_winner uuid;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS proposed_by uuid;
 // ALTER TABLE challenges ADD COLUMN IF NOT EXISTS score_disputed_at timestamptz;
+// ALTER TABLE challenges ADD COLUMN IF NOT EXISTS rating_window integer CHECK (rating_window IS NULL OR rating_window > 0);
+// ALTER TABLE challenges ADD COLUMN IF NOT EXISTS scheduled_for_end timestamptz;

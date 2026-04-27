@@ -41,7 +41,12 @@ struct Profile: Codable, Identifiable {
     // Date of birth (collected during onboarding). Drives parent-guardian
     // gating for under-18 players and (for yellow-ball T5/T6 players) feeds
     // age_group below.
-    let date_of_birth: Date?
+    //
+    // Wrapped in PostgresDate because the column is Postgres `DATE` (not
+    // timestamptz), which serializes as `"yyyy-MM-dd"` — the Swift SDK's
+    // default ISO8601 decoder can't parse that on its own. See
+    // PostgresDate.swift for the full story. Read with `.date_of_birth?.date`.
+    let date_of_birth: PostgresDate?
 
     // USTA-style age group for yellow-ball (T5/T6) players: 12U/14U/16U/18U.
     // Null for orange/green tiers — they don't have age-bucketed ladders.

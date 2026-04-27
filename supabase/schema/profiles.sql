@@ -1,8 +1,11 @@
 -- public.profiles
--- Live schema as of 2026-04-22 (pulled via Supabase MCP)
+-- Live schema as of 2026-04-26 (pulled via Supabase MCP)
 -- NOTE: No lat/lng here — coordinates live in player_locations.location (PostGIS geography)
 -- NOTE: `username` is citext UNIQUE — case-insensitive collision protection so
 --       "Alex" and "alex" can't coexist. Used by AuthView for username login.
+-- NOTE: `date_of_birth` is DATE (not timestamptz). PostgREST emits it as a
+--       plain "yyyy-MM-dd" string, not ISO8601 with a time component, so the
+--       iOS Profile model wraps it in `PostgresDate` for decoding.
 
 CREATE TABLE public.profiles (
     id                uuid PRIMARY KEY REFERENCES auth.users(id),
@@ -36,10 +39,14 @@ CREATE TABLE public.profiles (
     age_range         text,
     city              text,
     parent_name       text,
-    favorite_shot     text,
-    known_for         text,
-    biggest_moment    text,
+    favorite_shot     text,                       -- legacy, no longer surfaced
+    known_for         text,                       -- legacy, no longer surfaced
+    biggest_moment    text,                       -- legacy, no longer surfaced
     outside_tennis    text,
+    favorite_player   text,
+    other_sports      text,
     gender            text,
-    no_show_count     integer DEFAULT 0
+    no_show_count     integer DEFAULT 0,
+    date_of_birth     date,                       -- plain DATE; iOS uses PostgresDate
+    age_group         text CHECK (age_group IS NULL OR age_group IN ('12U','14U','16U','18U'))
 );

@@ -42,11 +42,13 @@ struct Profile: Codable, Identifiable {
     // gating for under-18 players and (for yellow-ball T5/T6 players) feeds
     // age_group below.
     //
-    // Wrapped in PostgresDate because the column is Postgres `DATE` (not
-    // timestamptz), which serializes as `"yyyy-MM-dd"` — the Swift SDK's
-    // default ISO8601 decoder can't parse that on its own. See
-    // PostgresDate.swift for the full story. Read with `.date_of_birth?.date`.
-    let date_of_birth: PostgresDate?
+    // String, not Date: the column is Postgres `date`, which PostgREST
+    // returns as bare "yyyy-MM-dd" — supabase-swift's default decoder
+    // expects ISO-8601 with a time component and throws on a date-only
+    // value, taking down the whole profile fetch with it (the "cannot
+    // load profile" home-screen failure mode). Parse to Date at the call
+    // site if you need date math.
+    let date_of_birth: String?
 
     // USTA-style age group for yellow-ball (T5/T6) players: 12U/14U/16U/18U.
     // Null for orange/green tiers — they don't have age-bucketed ladders.

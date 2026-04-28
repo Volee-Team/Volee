@@ -165,17 +165,29 @@ struct ChallengeRepository {
             .execute()
     }
 
-    /// Accept an open challenge via SECURITY DEFINER RPC (bypasses RLS)
-    /// SQL: see SQL_MIGRATIONS_REQUIRED.md — accept_open_challenge function
-    func acceptOpenChallenge(id: UUID, acceptingUser: UUID) async throws {
+    /// Accept an open challenge via SECURITY DEFINER RPC (bypasses RLS).
+    ///
+    /// `chosenTime` lets the accepter pick a specific moment inside the
+    /// poster's available window (range challenges). When supplied, the
+    /// RPC locks `scheduled_for` to that time and clears
+    /// `scheduled_for_end` — the match becomes a normal single-time
+    /// scheduled match from here on. When nil, the existing
+    /// scheduled_for/scheduled_for_end on the row are preserved.
+    func acceptOpenChallenge(
+        id: UUID,
+        acceptingUser: UUID,
+        chosenTime: Date? = nil
+    ) async throws {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct AcceptOpenParams: Encodable, Sendable {
             let p_challenge_id: String
             let p_user_id: String
+            let p_chosen_time: Date?
         }
         let params = AcceptOpenParams(
             p_challenge_id: id.uuidString,
-            p_user_id: acceptingUser.uuidString
+            p_user_id: acceptingUser.uuidString,
+            p_chosen_time: chosenTime
         )
         try await supabase
             .rpc("accept_open_challenge", params: params)

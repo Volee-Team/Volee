@@ -62,6 +62,35 @@ struct ChallengeDetailView: View {
     private let matchRepo = MatchRepository()
     private let challengeRepo = ChallengeRepository()
 
+    /// Inline pencil shown next to the time and location cards when the
+    /// current user can suggest a change. Tapping it opens the
+    /// time-change sheet (the same sheet used by the old bottom button).
+    private var editPencil: some View {
+        Button {
+            showTimeChangeSheet = true
+        } label: {
+            Image(systemName: "pencil")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+                .padding(7)
+                .background(Theme.purple.opacity(0.10))
+                .clipShape(Circle())
+                .overlay(Circle().stroke(Theme.purple.opacity(0.25), lineWidth: 1))
+        }
+        .buttonStyle(.haptic)
+    }
+
+    /// Who can suggest a time/location change. Mirrors the visibility of
+    /// the (now-removed) bottom "Edit Time/Location" button:
+    ///   - accepted matches: either player
+    ///   - pending challenges: only the sender (receiver should respond
+    ///     first; counter-offer is the right path for them)
+    private var canSuggestTimeChange: Bool {
+        if challenge.isAccepted { return true }
+        if challenge.isPending && !isReceived { return true }
+        return false
+    }
+
     private var isPastScheduledTime: Bool {
         guard let scheduled = challenge.scheduled_for else { return false }
         return scheduled < Date()
@@ -286,9 +315,15 @@ struct ChallengeDetailView: View {
                 }
 
                 // Scheduled time — range form ("10:00 AM – 2:00 PM") when
-                // scheduled_for_end is set, single point otherwise.
+                // scheduled_for_end is set, single point otherwise. The
+                // pencil in the title row opens the time-change sheet
+                // directly — replaces the old bottom "Edit Time/Location"
+                // CTA so the affordance lives next to what it edits.
                 if let date = challenge.scheduled_for {
-                    DetailCard(title: challenge.hasTimeRange ? "Available" : "Scheduled For") {
+                    DetailCard(
+                        title: challenge.hasTimeRange ? "Available" : "Scheduled For",
+                        trailing: canSuggestTimeChange ? AnyView(editPencil) : nil
+                    ) {
                         HStack(spacing: 8) {
                             Image(systemName: "calendar")
                                 .foregroundStyle(Theme.purple)
@@ -319,7 +354,11 @@ struct ChallengeDetailView: View {
                 //   • name only (city)     → text row + Open in Maps search button
                 //   • city only            → text row only
                 //   • nothing set          → "No location set" placeholder
-                DetailCard(title: "Location") {
+                // Same pencil pattern as the time card above.
+                DetailCard(
+                    title: "Location",
+                    trailing: canSuggestTimeChange ? AnyView(editPencil) : nil
+                ) {
                     locationSection
                 }
 
@@ -489,16 +528,9 @@ struct ChallengeDetailView: View {
                                 .stroke(Theme.sub.opacity(0.2), lineWidth: 1))
                         }
 
-                        // Suggest new time for accepted matches
-                        Button {
-                            showTimeChangeSheet = true
-                        } label: {
-                            HStack {
-                                Image(systemName: "calendar.badge.clock")
-                                Text("Edit Time/Location")
-                            }
-                        }
-                        .buttonStyle(.voleeTinted(.warning))
+                        // Edit time/location is now an inline pencil button
+                        // directly on each card (above), so the bulky bottom
+                        // "Edit Time/Location" CTA is gone.
 
                         // Match reminder
                         if let scheduled = challenge.scheduled_for, scheduled > Date() {
@@ -855,17 +887,11 @@ struct ChallengeDetailView: View {
                 }
             }
 
-            // Suggest new time button
-            Button {
-                showTimeChangeSheet = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "calendar.badge.clock")
-                        .font(.system(size: 14))
-                    Text("Edit Time/Location")
-                }
-            }
-            .buttonStyle(.voleeTinted(.warning))
+            // The bottom "Edit Time/Location" CTA was replaced by inline
+            // pencil buttons on the time and location cards (see editPencil
+            // / canSuggestTimeChange above). The sender's pending-action
+            // row keeps the Message and Cancel buttons but no longer needs
+            // a redundant edit affordance here.
         }
     }
 
@@ -1160,6 +1186,11 @@ private struct RankingRow: View {
             Spacer()
 
             HStack(spacing: 6) {
+                // Ladder icon to anchor the row visually as a ladder-rank
+                // change (not a generic up/down arrow elsewhere).
+                Image(systemName: "ladder")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub)
                 if changed {
                     Image(systemName: improved ? "arrow.up" : "arrow.down")
                         .font(.system(size: 12, weight: .bold))
@@ -1178,15 +1209,23 @@ private struct RankingRow: View {
 
 private struct DetailCard<Content: View>: View {
     let title: String
+    /// Optional trailing accessory in the title row (e.g. an edit pencil).
+    /// Renders to the right of the title when supplied; otherwise the title
+    /// row stays as it always was.
+    var trailing: AnyView? = nil
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-                .textCase(.uppercase)
-                .tracking(1)
+            HStack {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .textCase(.uppercase)
+                    .tracking(1)
+                Spacer()
+                if let trailing { trailing }
+            }
 
             content
         }

@@ -14,6 +14,7 @@ struct MessageInsert: Encodable {
     let body: String
 }
 
+
 struct MessageRepository {
 
     func sendMessage(fromUser: UUID, toUser: UUID, body: String) async throws {

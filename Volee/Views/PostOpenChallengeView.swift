@@ -381,7 +381,10 @@ struct PostOpenChallengeView: View {
 
     private var scheduleSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Match Time")
+            // Reframed from "Match Time" → "When You're Available". Open
+            // challenges are an offer of a window the poster can play, not
+            // a fixed appointment — the labels should match.
+            Text("When You're Available")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.sub)
 
@@ -404,16 +407,16 @@ struct PostOpenChallengeView: View {
 
             Divider()
 
-            // Time range — start + end on their own row each so the two
-            // compact pickers never have to share a row with a label, an
-            // icon, AND a dash on small screens (which previously pushed
-            // the row past the screen edge).
+            // Time window — read as "Available from 10:00 AM until 2:00 PM"
+            // with one row per bound. Two rows (rather than one cramped row)
+            // because two compact pickers + labels + icons don't fit on
+            // smaller screens without overflowing horizontally.
             HStack(spacing: 10) {
                 Image(systemName: "clock")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.purple)
                     .frame(width: 22)
-                Text("Start")
+                Text("Available from")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.sub)
                 Spacer()
@@ -427,7 +430,7 @@ struct PostOpenChallengeView: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.purple)
                     .frame(width: 22)
-                Text("End")
+                Text("Until")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.sub)
                 Spacer()
@@ -440,6 +443,13 @@ struct PostOpenChallengeView: View {
                 Text("End time must be after start time.")
                     .font(.system(size: 12))
                     .foregroundStyle(.red)
+            } else {
+                // Plain-English summary so the poster sees exactly what
+                // opponents will see ("Available from 10:00 AM – 2:00 PM").
+                Text("Opponents see: \(rangeSummary). They'll pick a specific time inside that window when they accept.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.sub.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding()
@@ -447,6 +457,13 @@ struct PostOpenChallengeView: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    /// Plain-English version of the time window, e.g. "10:00 AM – 2:00 PM".
+    private var rangeSummary: String {
+        let f = DateFormatter()
+        f.timeStyle = .short
+        return "\(f.string(from: startTime)) – \(f.string(from: endTime))"
     }
 
     // MARK: - Visibility

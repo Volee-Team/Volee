@@ -39,6 +39,15 @@ struct ChallengesView: View {
     @State private var respondTarget: Challenge? = nil
     // Open challenge respond sheet
     @State private var openRespondTarget: Challenge? = nil
+    /// Range-challenge accept flow: respond sheet dismisses and we present
+    /// PickAcceptTimeSheet so the accepter can pick a moment within the
+    /// poster's window.
+    @State private var pickTimeTarget: Challenge? = nil
+    /// Captured at the moment the user taps Accept inside the respond
+    /// sheet. The sheet dismisses itself; the parent's `onDismiss` reads
+    /// this and presents `pickTimeTarget`. Avoids the sheet-on-sheet
+    /// race that arose when both bindings flipped simultaneously.
+    @State private var pendingPickTimeChallenge: Challenge? = nil
     // Post open challenge
     @State private var showPostOpenChallenge = false
     // My profile sheet
@@ -317,13 +326,42 @@ struct ChallengesView: View {
                 Task { await loadChallenges() }
             }
         }
-        .sheet(item: $openRespondTarget) { challenge in
+        .sheet(item: $openRespondTarget,
+               // After the respond sheet finishes dismissing, present the
+               // pick-time sheet (if the user tapped Accept on a range
+               // challenge). Doing this in onDismiss is what reliably
+               // sequences the two sheets — racing both bindings made the
+               // second sheet silently never appear.
+               onDismiss: {
+                   if let pending = pendingPickTimeChallenge {
+                       pendingPickTimeChallenge = nil
+                       pickTimeTarget = pending
+                   }
+               }) { challenge in
             OpenChallengeRespondSheet(
                 challenge: challenge,
                 posterName: profiles[challenge.from_user] ?? "Player",
                 posterProfile: posterProfiles[challenge.from_user],
                 auth: auth,
-                onAccept: { await acceptOpen(challenge) }
+                // Range challenges → record the pending challenge; sheet
+                // dismisses itself, onDismiss above presents pick-time.
+                // Single-time challenges → accept immediately.
+                onAccept: {
+                    if challenge.hasTimeRange {
+                        pendingPickTimeChallenge = challenge
+                    } else {
+                        await acceptOpen(challenge)
+                    }
+                }
+            )
+        }
+        .sheet(item: $pickTimeTarget) { challenge in
+            PickAcceptTimeSheet(
+                challenge: challenge,
+                posterName: profiles[challenge.from_user] ?? "Player",
+                onAccept: { time in
+                    await acceptOpenAt(challenge, time: time)
+                }
             )
         }
         .toast($toast)
@@ -1018,6 +1056,28 @@ struct ChallengesView: View {
             if !isCancellationError(error) { loadError = error.localizedDescription }
         }
     }
+
+    /// Accepts an open challenge with a specific time chosen by the
+    /// accepter. RPC validates the time falls inside the poster's window
+    /// and locks scheduled_for to it (clearing scheduled_for_end so the
+    /// match looks like a normal scheduled match from here on).
+    private func acceptOpenAt(_ challenge: Challenge, time: Date) async {
+        guard let uid = userId else { return }
+        do {
+            try await repo.acceptOpenChallenge(
+                id: challenge.id,
+                acceptingUser: uid,
+                chosenTime: time
+            )
+            await loadChallenges()
+            notificationManager.show(icon: "bolt.fill",
+                                     title: "You're In!",
+                                     message: "Match locked in. Check your schedule.",
+                                     color: Theme.purple)
+        } catch {
+            if !isCancellationError(error) { loadError = error.localizedDescription }
+        }
+    }
 }
 
 // MARK: - Completed Challenge Row (with ranking changes)
@@ -1149,10 +1209,10 @@ private struct LadderPositionBadge: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: "list.number")
-                .font(.system(size: 10, weight: .bold))
-            Text("Ladder:")
-                .font(.system(size: 11, weight: .medium))
+            // Ladder icon replaces "list.number" + "Ladder:" text — the
+            // visual conveys the meaning, so we don't need the word too.
+            Image(systemName: "ladder")
+                .font(.system(size: 11, weight: .bold))
             if changed {
                 Image(systemName: improved ? "arrow.up" : "arrow.down")
                     .font(.system(size: 10, weight: .bold))

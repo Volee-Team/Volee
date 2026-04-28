@@ -1,0 +1,162 @@
+//
+//  PickAcceptTimeSheet.swift
+//  Volee
+//
+//  Sheet shown when a user accepts an open challenge that has a time RANGE.
+//  The accepter picks a specific moment inside the poster's available window;
+//  the chosen time then becomes the locked-in scheduled_for of the accepted
+//  match. For challenges posted with a single point in time (no range), the
+//  Accept buttons skip this sheet and call `acceptOpenChallenge` directly.
+//
+
+import SwiftUI
+
+struct PickAcceptTimeSheet: View {
+    let challenge: Challenge
+    let posterName: String
+    /// Receives the chosen moment when the user taps Accept. Implementations
+    /// should call `acceptOpenChallenge(id:acceptingUser:chosenTime:)` with
+    /// this value, then refresh whatever list the user came from.
+    var onAccept: (Date) async -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    /// Initial selection lands on the start of the poster's window so the
+    /// user only has to scrub forward. If the start is somehow in the past
+    /// (clock skew, stale data) we clamp to "now" so the picker doesn't
+    /// surface a disabled value.
+    @State private var chosenTime: Date
+
+    @State private var isAccepting = false
+    @State private var error: String?
+
+    init(challenge: Challenge,
+         posterName: String,
+         onAccept: @escaping (Date) async -> Void) {
+        self.challenge = challenge
+        self.posterName = posterName
+        self.onAccept = onAccept
+
+        let start = challenge.scheduled_for ?? Date()
+        let initial = max(start, Date())
+        _chosenTime = State(initialValue: initial)
+    }
+
+    /// Bounds for the DatePicker — only meaningful when both ends are set.
+    /// We render the sheet only via callers that have already confirmed
+    /// `challenge.hasTimeRange`, so the force-unwraps below are guarded by
+    /// the call site.
+    private var lowerBound: Date { challenge.scheduled_for ?? Date() }
+    private var upperBound: Date { challenge.scheduled_for_end ?? lowerBound.addingTimeInterval(3600) }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Pick a Time",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                ScrollView {
+                    VStack(spacing: 22) {
+
+                        // Header
+                        VStack(spacing: 8) {
+                            Image(systemName: "clock.fill")
+                                .font(.system(size: 38))
+                                .foregroundStyle(Theme.purple)
+                            Text("\(posterName) is available")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                            // Display the poster's full window so the user
+                            // can read the bounds at a glance before they
+                            // start scrubbing.
+                            Text(rangeDisplay)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(Theme.sub)
+                            Text("Pick the time that works best for you. Once you accept, the match locks in at the time you pick.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.sub)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 12)
+                        }
+                        .padding(.top, 12)
+
+                        // Time picker — graphical so the user can spin
+                        // through hours/minutes without typing. Bounded to
+                        // the poster's window so out-of-range values can't
+                        // be selected.
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("MATCH TIME")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.sub)
+                                .tracking(1.2)
+
+                            DatePicker(
+                                "",
+                                selection: $chosenTime,
+                                in: lowerBound...upperBound,
+                                displayedComponents: [.date, .hourAndMinute]
+                            )
+                            .datePickerStyle(.compact)
+                            .labelsHidden()
+                            .tint(Theme.purple)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+
+                        if let err = error {
+                            Text(err)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.red)
+                                .multilineTextAlignment(.center)
+                        }
+
+                        Button {
+                            Task { await accept() }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isAccepting {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Image(systemName: "checkmark.circle.fill")
+                                    Text("Accept Challenge")
+                                }
+                            }
+                        }
+                        .buttonStyle(.voleePrimary(.positive))
+                        .disabled(isAccepting)
+                        .opacity(isAccepting ? 0.6 : 1.0)
+
+                        Spacer(minLength: 12)
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    private var rangeDisplay: String {
+        guard let start = challenge.scheduled_for,
+              let end   = challenge.scheduled_for_end else {
+            return ""
+        }
+        return start.formatted(date: .abbreviated, time: .shortened)
+            + " – "
+            + end.formatted(date: .omitted, time: .shortened)
+    }
+
+    private func accept() async {
+        isAccepting = true
+        defer { isAccepting = false }
+        await onAccept(chosenTime)
+        dismiss()
+    }
+}

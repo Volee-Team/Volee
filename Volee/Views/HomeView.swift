@@ -30,6 +30,17 @@ struct HomeView: View {
     @State private var respondTarget: Challenge? = nil
     // Open challenge respond sheet
     @State private var openRespondTarget: Challenge? = nil
+    /// Range-challenge accept flow: when the user taps Accept on an open
+    /// challenge that has a time range, the respond sheet dismisses itself
+    /// and we present this sheet instead so the accepter can pick a
+    /// specific moment within the poster's window.
+    @State private var pickTimeTarget: Challenge? = nil
+    /// Captured at the moment the user taps Accept inside the respond
+    /// sheet. The sheet then dismisses itself; the parent's `onDismiss`
+    /// reads this and presents `pickTimeTarget`. This avoids the
+    /// sheet-on-sheet race that arose when we tried to swap
+    /// `openRespondTarget` and `pickTimeTarget` simultaneously.
+    @State private var pendingPickTimeChallenge: Challenge? = nil
     // Score confirmation
     @State private var confirmTarget: Challenge? = nil
     @State private var isConfirming = false
@@ -308,13 +319,43 @@ struct HomeView: View {
                     Task { await loadData() }
                 }
             }
-            .sheet(item: $openRespondTarget) { challenge in
+            .sheet(item: $openRespondTarget,
+                   // After the respond sheet finishes dismissing, if the user
+                   // tapped Accept on a range challenge, hand off to the
+                   // pick-time sheet. Doing this in onDismiss (rather than
+                   // racing two .sheet bindings) is what makes the second
+                   // sheet actually appear.
+                   onDismiss: {
+                       if let pending = pendingPickTimeChallenge {
+                           pendingPickTimeChallenge = nil
+                           pickTimeTarget = pending
+                       }
+                   }) { challenge in
                 OpenChallengeRespondSheet(
                     challenge: challenge,
                     posterName: challengeProfiles[challenge.from_user] ?? "Player",
                     posterProfile: nil,
                     auth: auth,
-                    onAccept: { Task { await acceptOpen(challenge) } }
+                    // Range challenges → record the pending challenge and let
+                    // the sheet dismiss itself. The handoff to PickAcceptTimeSheet
+                    // happens in onDismiss above. Single-time challenges →
+                    // accept immediately, no time-pick step.
+                    onAccept: {
+                        if challenge.hasTimeRange {
+                            pendingPickTimeChallenge = challenge
+                        } else {
+                            await acceptOpen(challenge)
+                        }
+                    }
+                )
+            }
+            .sheet(item: $pickTimeTarget) { challenge in
+                PickAcceptTimeSheet(
+                    challenge: challenge,
+                    posterName: challengeProfiles[challenge.from_user] ?? "Player",
+                    onAccept: { time in
+                        await acceptOpenAt(challenge, time: time)
+                    }
                 )
             }
             .sheet(item: $confirmTarget) { c in
@@ -761,6 +802,21 @@ struct HomeView: View {
         } catch { loadError = error.localizedDescription }
     }
 
+    /// Accepts a range open challenge with a specific time chosen by the
+    /// accepter. The RPC validates that `time` falls inside the poster's
+    /// window and locks `scheduled_for` to it (clearing the range marker).
+    private func acceptOpenAt(_ challenge: Challenge, time: Date) async {
+        guard let uid = auth.userId else { return }
+        do {
+            try await challengeRepo.acceptOpenChallenge(
+                id: challenge.id,
+                acceptingUser: uid,
+                chosenTime: time
+            )
+            await loadData()
+        } catch { loadError = error.localizedDescription }
+    }
+
     /// Refresh data silently (no loading spinner) — used by the background poll.
     private func silentRefresh() async {
         let previousChallengeIds = Set(challenges.map { $0.id })
@@ -1012,8 +1068,10 @@ private struct HomeMatchResultRow: View {
                 let improved = rc.after < rc.before
                 let changed = rc.after != rc.before
                 HStack(spacing: 4) {
-                    Image(systemName: "list.number")
-                        .font(.system(size: 9, weight: .bold))
+                    // Ladder icon — visual cue that this pill is about
+                    // ladder rank (so we don't need a "Ladder:" word).
+                    Image(systemName: "ladder")
+                        .font(.system(size: 11, weight: .bold))
                     if changed {
                         Image(systemName: improved ? "arrow.up" : "arrow.down")
                             .font(.system(size: 10, weight: .bold))

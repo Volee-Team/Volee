@@ -818,6 +818,9 @@ struct HomeView: View {
     /// window and locks `scheduled_for` to it (clearing the range marker).
     private func acceptOpenAt(_ challenge: Challenge, time: Date) async {
         guard let uid = auth.userId else { return }
+        #if DEBUG
+        print("[HomeView.acceptOpenAt] entered with time epoch=\(time.timeIntervalSince1970)")
+        #endif
         do {
             try await challengeRepo.acceptOpenChallenge(
                 id: challenge.id,

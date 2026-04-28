@@ -191,6 +191,25 @@ struct ChallengeRepository {
         chosenTime: Date? = nil
     ) async throws {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
+
+        // Diagnostic — log RAW input before any transformation. If this
+        // shows epoch=0 the value was already broken before we touched it
+        // (means the issue is upstream in PickAcceptTimeSheet's onAccept
+        // closure or @State binding). If this shows the real epoch but
+        // the FORMATTED output below is wrong, the bug is in our format
+        // helper or the .map syntax.
+        #if DEBUG
+        let rawEpoch = chosenTime?.timeIntervalSince1970 ?? -1
+        print("[acceptOpenChallenge] received chosenTime epoch=\(rawEpoch)")
+        #endif
+
+        // Explicit closure form — avoid any potential ambiguity with the
+        // shorthand `.map(Self.utcISO8601String(from:))` method-reference
+        // syntax, which has bitten us before in subtle ways.
+        let formatted: String? = chosenTime.map { date in
+            Self.utcISO8601String(from: date)
+        }
+
         struct AcceptOpenParams: Encodable, Sendable {
             let p_challenge_id: String
             let p_user_id: String
@@ -199,7 +218,7 @@ struct ChallengeRepository {
         let params = AcceptOpenParams(
             p_challenge_id: id.uuidString,
             p_user_id: acceptingUser.uuidString,
-            p_chosen_time: chosenTime.map(Self.utcISO8601String(from:))
+            p_chosen_time: formatted
         )
         #if DEBUG
         if let raw = params.p_chosen_time {

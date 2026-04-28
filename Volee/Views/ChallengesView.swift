@@ -1081,6 +1081,9 @@ struct ChallengesView: View {
     /// match looks like a normal scheduled match from here on).
     private func acceptOpenAt(_ challenge: Challenge, time: Date) async {
         guard let uid = userId else { return }
+        #if DEBUG
+        print("[ChallengesView.acceptOpenAt] entered with time epoch=\(time.timeIntervalSince1970)")
+        #endif
         do {
             try await repo.acceptOpenChallenge(
                 id: challenge.id,

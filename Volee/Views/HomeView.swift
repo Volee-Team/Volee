@@ -819,24 +819,9 @@ struct HomeView: View {
         } catch { loadError = error.localizedDescription }
     }
 
-    /// Accepts a range open challenge with a specific time chosen by the
-    /// accepter. The RPC validates that `time` falls inside the poster's
-    /// window and locks `scheduled_for` to it (clearing the range marker).
-    private func acceptOpenAt(_ challenge: Challenge, time: Date) async {
-        guard let uid = auth.userId else { return }
-        #if DEBUG
-        print("[HomeView.acceptOpenAt] entered with time epoch=\(time.timeIntervalSince1970)")
-        #endif
-        do {
-            try await challengeRepo.acceptOpenChallenge(
-                id: challenge.id,
-                acceptingUser: uid,
-                chosenTime: time
-            )
-            loadError = nil
-            await loadData()
-        } catch { loadError = error.localizedDescription }
-    }
+    // Range-open-challenge accept now happens inside PickAcceptTimeSheet
+    // directly — the sheet calls the repository and reports success/failure
+    // via its onCompleted callback (see `.sheet(item: $pickTimeTarget)`).
 
     /// Refresh data silently (no loading spinner) — used by the background poll.
     private func silentRefresh() async {

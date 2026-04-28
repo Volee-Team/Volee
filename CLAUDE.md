@@ -47,6 +47,18 @@ When validating a feature, deliberately try the things a tester will do that you
 
 Ask the user. Half the bugs in this repo came from guessing at intent. Two minutes of clarification before code = hours saved later.
 
+### Stuck-bug methodology (when 2+ "fixes" haven't worked)
+
+Earned the hard way over 5 rounds chasing the open-challenge accept bug. When a fix lands and the bug persists, **stop guessing root cause and start instrumenting the chain.** Steps in order:
+
+1. **Verify the server side cleanly.** Call the RPC directly via `mcp__supabase__execute_sql` with the exact arguments the user's flow would produce. If the server accepts them in isolation, the bug is on the client.
+2. **Add a `print` at every boundary in the call chain.** For an async UI flow that's: the View's action handler → the closure passed to it → the parent's intermediate function → the repository → the formatted payload. Print the value at every step. The user will paste back which step is the criminal.
+3. **Trust nothing about SwiftUI's value-passing across closures + `await`.** Re-render races can clobber captured values silently — Date became Date 0 in this codebase. If a value flips between two prints in your debug log, the architecture is the bug, not the value.
+4. **Eliminate the architecture, don't fix it.** When a closure-based handoff is silently clobbering values across SwiftUI render boundaries, don't try to fix the closure — remove it. Have the leaf view call the repository directly and report success/failure to the parent. Keep value-typed payloads in one stack frame end-to-end.
+5. **Pin the diagnosis with a comment + unit test** so the next person doesn't re-architect it back. See `PickAcceptTimeSheet.accept()` and `UTCISO8601Tests` for the live example.
+
+The principle: when "this should work" stops being predictive, **add eyes** (prints, screenshots, SQL probes) until you can SEE which value is wrong at which moment. Then collapse the architecture so the wrongness can't happen again.
+
 This file is committed to the repo, so every Claude session reading the codebase — yours, John's, anyone else's — operates under these rules. Update them here when the team agrees, not in a private memory.
 
 ---

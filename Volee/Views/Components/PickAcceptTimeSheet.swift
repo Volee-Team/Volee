@@ -197,13 +197,16 @@ struct PickAcceptTimeSheet: View {
         let trusted = (chosenTime > plausibleLower && chosenTime < plausibleUpper) ? chosenTime : safeStart
         let clamped = min(max(trusted, safeStart), safeEnd)
 
-        // Hit the repository directly. The previous architecture passed
-        // `clamped` through a closure parameter back to the parent view,
-        // which somewhere in SwiftUI's re-render cycle was clobbering
-        // the Date value to 2001-01-01 (Date 0) before it reached the
-        // network call. Calling the repo from inside the sheet keeps the
-        // value in this stack frame end-to-end — no closure, no parent
-        // re-render, no value flip.
+        // IMPORTANT — DO NOT refactor this to take an async closure that
+        // hands the Date back to the parent view. We tried that. It
+        // works for direct prints, but somewhere between
+        // `await onAccept(date)` here and the closure body executing in
+        // the parent, SwiftUI re-renders the view struct and the Date
+        // value is silently replaced with Date(0) (epoch 978307200,
+        // the Foundation reference date). Five rounds of fixes chasing
+        // that ghost. The architecture below — sheet calls the
+        // repository directly, parent learns success/failure via
+        // onCompleted — keeps the Date in this stack frame end-to-end.
         do {
             try await repo.acceptOpenChallenge(
                 id: challenge.id,

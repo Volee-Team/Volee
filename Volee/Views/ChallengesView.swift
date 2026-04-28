@@ -1091,29 +1091,9 @@ struct ChallengesView: View {
     /// accepter. RPC validates the time falls inside the poster's window
     /// and locks scheduled_for to it (clearing scheduled_for_end so the
     /// match looks like a normal scheduled match from here on).
-    private func acceptOpenAt(_ challenge: Challenge, time: Date) async {
-        guard let uid = userId else { return }
-        #if DEBUG
-        print("[ChallengesView.acceptOpenAt] entered with time epoch=\(time.timeIntervalSince1970)")
-        #endif
-        do {
-            try await repo.acceptOpenChallenge(
-                id: challenge.id,
-                acceptingUser: uid,
-                chosenTime: time
-            )
-            // Successful accept — clear any sticky error from a previous
-            // failed attempt so the red banner doesn't stay around.
-            loadError = nil
-            await loadChallenges()
-            notificationManager.show(icon: "bolt.fill",
-                                     title: "You're In!",
-                                     message: "Match locked in. Check your schedule.",
-                                     color: Theme.purple)
-        } catch {
-            if !isCancellationError(error) { loadError = error.localizedDescription }
-        }
-    }
+    // Range-open-challenge accept now happens inside PickAcceptTimeSheet
+    // directly — the sheet calls the repository and reports success/failure
+    // via its onCompleted callback (see `.sheet(item: $pickTimeTarget)`).
 }
 
 // MARK: - Completed Challenge Row (with ranking changes)

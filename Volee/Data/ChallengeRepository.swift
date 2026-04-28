@@ -192,20 +192,11 @@ struct ChallengeRepository {
     ) async throws {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
 
-        // Diagnostic — log RAW input before any transformation. If this
-        // shows epoch=0 the value was already broken before we touched it
-        // (means the issue is upstream in PickAcceptTimeSheet's onAccept
-        // closure or @State binding). If this shows the real epoch but
-        // the FORMATTED output below is wrong, the bug is in our format
-        // helper or the .map syntax.
-        #if DEBUG
-        let rawEpoch = chosenTime?.timeIntervalSince1970 ?? -1
-        print("[acceptOpenChallenge] received chosenTime epoch=\(rawEpoch)")
-        #endif
-
-        // Explicit closure form — avoid any potential ambiguity with the
-        // shorthand `.map(Self.utcISO8601String(from:))` method-reference
-        // syntax, which has bitten us before in subtle ways.
+        // Hand-format chosenTime as an explicit-UTC ISO8601 string. The
+        // SDK's default Date encoder strips the timezone, which the
+        // server then re-interprets as UTC and silently shifts the user's
+        // intent. See `utcISO8601String` and the unit tests in
+        // VoleeTests/SmokeTests.swift > UTCISO8601Tests.
         let formatted: String? = chosenTime.map { date in
             Self.utcISO8601String(from: date)
         }
@@ -220,11 +211,6 @@ struct ChallengeRepository {
             p_user_id: acceptingUser.uuidString,
             p_chosen_time: formatted
         )
-        #if DEBUG
-        if let raw = params.p_chosen_time {
-            print("[acceptOpenChallenge] sending p_chosen_time=\(raw)")
-        }
-        #endif
         try await supabase
             .rpc("accept_open_challenge", params: params)
             .execute()

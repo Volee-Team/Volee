@@ -133,6 +133,16 @@ struct ChallengesView: View {
 
     private func sortedFilteredOpen(_ list: [Challenge]) -> [Challenge] {
         var result = list
+        // Drop expired posts — once the poster's end time (or single
+        // scheduled time, for legacy non-range posts) is in the past, the
+        // post is dead. The poster sees their own posts elsewhere; this
+        // is the browse-surface filter.
+        let now = Date()
+        result = result.filter { c in
+            let endTime = c.scheduled_for_end ?? c.scheduled_for
+            if let endTime, endTime < now { return false }
+            return true
+        }
         // Filter by rating window
         if let window = openRatingWindow, let myRating = myProfile?.rating {
             result = result.filter {
@@ -379,6 +389,11 @@ struct ChallengesView: View {
             ForEach(received) { c in
                 let acceptCB: (() -> Void)? = c.isCounterOffered ? { Task { await acceptCounter(c) } } : nil
                 let declineCB: (() -> Void)? = c.isCounterOffered ? { Task { await declineCounter(c) } } : nil
+                // Counter Again reuses the same RespondToChallengeSheet — its
+                // counter form will UPDATE the existing counter row with new
+                // values (the counter_challenge RPC is idempotent in that
+                // sense), and counter_offer_by flips to whoever submitted last.
+                let counterAgainCB: (() -> Void)? = c.isCounterOffered ? { respondTarget = c } : nil
                 NavigationLink {
                     ChallengeDetailView(
                         challenge: c,
@@ -401,7 +416,8 @@ struct ChallengesView: View {
                         isReceived: true,
                         onRespond: { respondTarget = c },
                         onAcceptCounter: acceptCB,
-                        onDeclineCounter: declineCB
+                        onDeclineCounter: declineCB,
+                        onCounterAgain: counterAgainCB
                     )
                 }
                 .buttonStyle(.haptic)
@@ -1034,9 +1050,9 @@ struct ChallengesView: View {
             try await repo.declineCounterOffer(id: challenge.id)
             await loadChallenges()
             notificationManager.show(icon: "xmark.circle.fill",
-                                     title: "Time Change Declined",
-                                     message: "Keeping the original match time.",
-                                     color: Theme.sub)
+                                     title: "Match Declined",
+                                     message: "Match declined. To keep negotiating, use Counter Again next time.",
+                                     color: Theme.terracotta)
         } catch {
             if !isCancellationError(error) { loadError = error.localizedDescription }
         }
@@ -1238,6 +1254,11 @@ private struct ChallengeRow: View {
     var onRespond: (() -> Void)? = nil
     var onAcceptCounter: (() -> Void)? = nil
     var onDeclineCounter: (() -> Void)? = nil
+    /// Re-opens the counter sheet so the recipient can propose yet another
+    /// time/location instead of having to choose between accepting the
+    /// counter and dropping the match entirely. Per tester request: three
+    /// options on a counter — Accept / Counter Again / Decline.
+    var onCounterAgain: (() -> Void)? = nil
     /// When true, bottom corners are squared off to connect to a footer button below
     var hasFooter: Bool = false
 
@@ -1329,16 +1350,27 @@ private struct ChallengeRow: View {
                     .buttonStyle(.voleePrimary)
             }
 
-            // Counter offer accept/decline — show to whoever received the counter (either player)
+            // Counter offer triple: Accept / Counter Again / Decline.
+            // Decline now actually declines the whole challenge (was
+            // silently reverting to "accepted with original time," which
+            // confused testers). Counter Again reopens the counter sheet
+            // so the recipient can propose a different time/location
+            // without dropping the match.
             if challenge.isCounterOffered && (onAcceptCounter != nil || onDeclineCounter != nil) {
-                HStack(spacing: 10) {
+                VStack(spacing: 8) {
                     if let onAcceptCounter {
                         Button("Accept new time", action: onAcceptCounter)
                             .buttonStyle(.voleePrimary)
                     }
-                    if let onDeclineCounter {
-                        Button("Decline", action: onDeclineCounter)
-                            .buttonStyle(.voleeTinted(.destructive))
+                    HStack(spacing: 8) {
+                        if let onCounterAgain {
+                            Button("Counter again", action: onCounterAgain)
+                                .buttonStyle(.voleeTinted(.warning))
+                        }
+                        if let onDeclineCounter {
+                            Button("Decline", action: onDeclineCounter)
+                                .buttonStyle(.voleeTinted(.destructive))
+                        }
                     }
                 }
             }

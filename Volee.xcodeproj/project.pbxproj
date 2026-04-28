@@ -13,8 +13,19 @@
 		7CA2A57E2F46C92900171B45 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = 7CA2A57D2F46C92900171B45 /* Supabase */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		7CAA000000000000000000AA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 7CA2A55D2F46A47600171B45 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7CA2A5642F46A47600171B45;
+			remoteInfo = Volee;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		7CA2A5652F46A47600171B45 /* Volee.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Volee.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7CAA000000000000000000A9 /* VoleeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VoleeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7CCFCFCF2F46A47600171B45 /* Local.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Local.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -22,6 +33,11 @@
 		7CA2A5672F46A47600171B45 /* Volee */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Volee;
+			sourceTree = "<group>";
+		};
+		7CAA000000000000000000A8 /* VoleeTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = VoleeTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -38,6 +54,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7CAA000000000000000000A3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -46,6 +69,7 @@
 			children = (
 				7CCFCFCF2F46A47600171B45 /* Local.xcconfig */,
 				7CA2A5672F46A47600171B45 /* Volee */,
+				7CAA000000000000000000A8 /* VoleeTests */,
 				7CA2A5662F46A47600171B45 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -54,6 +78,7 @@
 			isa = PBXGroup;
 			children = (
 				7CA2A5652F46A47600171B45 /* Volee.app */,
+				7CAA000000000000000000A9 /* VoleeTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -87,6 +112,29 @@
 			productReference = 7CA2A5652F46A47600171B45 /* Volee.app */;
 			productType = "com.apple.product-type.application";
 		};
+		7CAA000000000000000000A1 /* VoleeTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7CAA000000000000000000A7 /* Build configuration list for PBXNativeTarget "VoleeTests" */;
+			buildPhases = (
+				7CAA000000000000000000A2 /* Sources */,
+				7CAA000000000000000000A3 /* Frameworks */,
+				7CAA000000000000000000A4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7CAA000000000000000000AB /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				7CAA000000000000000000A8 /* VoleeTests */,
+			);
+			name = VoleeTests;
+			packageProductDependencies = (
+			);
+			productName = VoleeTests;
+			productReference = 7CAA000000000000000000A9 /* VoleeTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -99,6 +147,10 @@
 				TargetAttributes = {
 					7CA2A5642F46A47600171B45 = {
 						CreatedOnToolsVersion = 26.0;
+					};
+					7CAA000000000000000000A1 = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = 7CA2A5642F46A47600171B45;
 					};
 				};
 			};
@@ -121,12 +173,20 @@
 			projectRoot = "";
 			targets = (
 				7CA2A5642F46A47600171B45 /* Volee */,
+				7CAA000000000000000000A1 /* VoleeTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		7CA2A5632F46A47600171B45 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7CAA000000000000000000A4 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -143,7 +203,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7CAA000000000000000000A2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		7CAA000000000000000000AB /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7CA2A5642F46A47600171B45 /* Volee */;
+			targetProxy = 7CAA000000000000000000AA /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		7CA2A5702F46A47800171B45 /* Debug */ = {
@@ -333,6 +408,46 @@
 			};
 			name = Release;
 		};
+		7CAA000000000000000000A5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = S25B849LM2;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.Alex-Epstein.VoleeTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Volee.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Volee";
+			};
+			name = Debug;
+		};
+		7CAA000000000000000000A6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = S25B849LM2;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.Alex-Epstein.VoleeTests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Volee.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Volee";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -350,6 +465,15 @@
 			buildConfigurations = (
 				7CA2A5732F46A47800171B45 /* Debug */,
 				7CA2A5742F46A47800171B45 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7CAA000000000000000000A7 /* Build configuration list for PBXNativeTarget "VoleeTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7CAA000000000000000000A5 /* Debug */,
+				7CAA000000000000000000A6 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

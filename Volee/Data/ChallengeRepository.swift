@@ -387,7 +387,13 @@ struct ChallengeRepository {
             .execute()
     }
 
-    /// Decline a counter offer — reverts the challenge back to "accepted" and clears the counter fields.
+    /// Decline a counter offer outright — the whole challenge becomes
+    /// `declined` and the counter fields are cleared. Previously this
+    /// silently reverted to `accepted` with the original time, which read
+    /// to testers as "I declined but it accepted me anyway." If the
+    /// recipient wants to keep negotiating instead of dropping the match,
+    /// they should counter again (status stays `counter_offered` with new
+    /// values), not decline.
     func declineCounterOffer(id: UUID) async throws {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct DeclineCounterUpdate: Encodable, Sendable {
@@ -395,15 +401,19 @@ struct ChallengeRepository {
             let counter_offer_date: String?
             let counter_offer_message: String?
             let counter_offer_location: String?
+            let counter_offer_location_lat: Double?
+            let counter_offer_location_lng: Double?
             let counter_offer_by: String?
         }
         try await supabase
             .from("challenges")
             .update(DeclineCounterUpdate(
-                status: "accepted",
+                status: "declined",
                 counter_offer_date: nil,
                 counter_offer_message: nil,
                 counter_offer_location: nil,
+                counter_offer_location_lat: nil,
+                counter_offer_location_lng: nil,
                 counter_offer_by: nil
             ))
             .eq("id", value: id.uuidString)

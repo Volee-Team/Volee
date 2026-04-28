@@ -188,7 +188,19 @@ struct HomeView: View {
                             }
 
                             // MARK: Open Challenges Nearby (max 3)
-                            let othersOpen = openChallenges.filter { $0.from_user != auth.userId }
+                            // Filter out expired posts — once the END of the
+                            // poster's window (or the single scheduled time
+                            // for legacy posts) is in the past, the post
+                            // shouldn't keep cluttering the home screen.
+                            // The post stays in the DB for the poster to
+                            // see; this is purely a discovery-surface filter.
+                            let now = Date()
+                            let othersOpen = openChallenges.filter { c in
+                                guard c.from_user != auth.userId else { return false }
+                                let endTime = c.scheduled_for_end ?? c.scheduled_for
+                                if let endTime, endTime < now { return false }
+                                return true
+                            }
                             if !othersOpen.isEmpty {
                                 Rectangle()
                                     .fill(Theme.gold.opacity(0.5))

@@ -4,6 +4,53 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 
 ---
 
+## ⚠️ Testing & Verification Protocol — READ FIRST
+
+**A clean build is not proof a feature works.** Compiling Swift just means the syntax is right; it tells you nothing about user-visible behavior. Before claiming any task is done, produce one of the artifacts below for it. No artifact = the work isn't finished.
+
+### Required artifacts by change type
+
+* **SQL / RPC changes** — call the function via `mcp__supabase__execute_sql` with realistic args **and the boundary cases the user would hit** (start of window, end of window, empty input, the exact data from the bug report). Show the result. Apply via `mcp__supabase__apply_migration` — never ask the user to run SQL. Drop a permanent regression probe in `tests/sql/` so the same check runs in future audits.
+* **Pure Swift logic** — add an XCTest in `VoleeTests/`. Run with `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test`. Test target uses synchronized groups; new files in `VoleeTests/` auto-compile. Tests are fast (sub-second) — there's no excuse not to write one when you change a model, helper, or extension.
+* **UI flow changes** — build → install on the booted simulator (`iPhone 17 Pro` is what's currently booted; `iPhone 17` is also installed) → launch → `xcrun simctl io <UDID> screenshot /tmp/volee-shots/<name>.png` → read the PNG back and visually verify. For multi-step flows, screenshot each step.
+* **Data model changes** — `SELECT` from the live DB after the change to confirm the column shape and existing rows still decode. Add a Profile-decoding test in `VoleeTests/SmokeTests.swift` for any new column.
+* **Permission / cross-user changes** — test from BOTH sides via two simulator instances or two auth tokens. Don't assume symmetry.
+* **Bug-report fixes** — reproduce the exact failure mode the tester reported BEFORE writing the fix. After fixing, exercise that same path again. If you can't reproduce it, ask the user for clarification — don't guess.
+
+### Test infrastructure
+
+* **`VoleeTests/`** — Xcode unit-test target. Currently covers Profile decoding (catches the date_of_birth regression that broke the home screen), `Profile.ladderSorted()` ordering, `Challenge.cardTint` color mapping, and age helpers. Run via `xcodebuild test`.
+* **`tests/sql/`** — SQL regression probes. One `.sql` per bug or RPC behavior. Run via `mcp__supabase__execute_sql`. See `tests/sql/README.md` for the convention.
+* **`/tmp/volee-shots/`** — scratch dir for screenshots taken during verification. Not committed.
+
+### Edge cases to always probe
+
+When validating a feature, deliberately try the things a tester will do that you didn't think of:
+
+* Boundary values — start of window, end of window, exact equality, empty string, zero, max.
+* Time zones — both client and server local time, DST transitions if relevant.
+* Sub-second / float precision — JSON round-trips can drift; never use strict `<` / `>` on user-pickable timestamps without slack.
+* Already-acted-on state — accepting a declined challenge, declining an accepted one, scoring twice, etc.
+* Cross-account state — what does the OTHER user see right after you act?
+* The "I tapped it again" case — idempotency.
+
+### Hard rules
+
+1. **Never give false confidence.** If you haven't tested the user-visible behavior, say so explicitly. The phrase "build clean" alone is not a green light. Phrases like "this should work" or "I think this fixes it" are red flags — replace with "I verified by..." or "I haven't verified yet — want me to test before declaring done?"
+2. **Reproduce before fixing.** When a tester reports a bug, the first move is to reproduce it (SQL probe, screenshot, log). Only then write the fix.
+3. **Apply migrations yourself.** Use `mcp__supabase__apply_migration`. After applying, save a canonical copy to `supabase/migrations/<date>_<name>.sql` and update `supabase/schema/` if the change is structural.
+4. **Ask clarifying questions before building anything non-trivial.** If a feature request has open questions — UX choice, edge case behavior, what to call something, whether to gate by gender/age/tier, paid vs free — STOP and ask before writing code. A 60-second clarification beats half a day of rework.
+5. **Trust the tester's exact words.** If a tester says "I picked 1:00 and it failed," the bug is in the 1:00 path, not in their understanding. Investigate the data, not the user.
+6. **Don't ship without a screenshot or SQL probe in the response.** Show the artifact in the message that declares the work done. Anything less is asking the user to take it on faith.
+
+### When in doubt
+
+Ask the user. Half the bugs in this repo came from guessing at intent. Two minutes of clarification before code = hours saved later.
+
+This file is committed to the repo, so every Claude session reading the codebase — yours, John's, anyone else's — operates under these rules. Update them here when the team agrees, not in a private memory.
+
+---
+
 ## Database
 
 Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift fetch code. Never assume a table exists.

@@ -173,6 +173,18 @@ struct ChallengeRepository {
     /// `scheduled_for_end` — the match becomes a normal single-time
     /// scheduled match from here on. When nil, the existing
     /// scheduled_for/scheduled_for_end on the row are preserved.
+    ///
+    /// Encoding note (this is what kept breaking Bug 1):
+    /// We DO NOT trust the Supabase Swift SDK's default Date encoding for
+    /// this RPC. Depending on the SDK's encoder configuration it can emit
+    /// `Date` as either an unambiguous ISO8601 with offset, or as a
+    /// timezone-stripped string that PostgreSQL re-interprets as UTC —
+    /// which silently shifts the user's local 10 AM into UTC 10 AM
+    /// (= 6 AM EDT), throwing the time hours outside the poster's window.
+    /// To remove the ambiguity entirely, we hand-format the chosen time
+    /// as an explicit-UTC ISO8601 string ("2026-04-29T14:00:00Z") and
+    /// declare the param as String. PostgreSQL's timestamptz column
+    /// parses that one canonical form correctly every time.
     func acceptOpenChallenge(
         id: UUID,
         acceptingUser: UUID,
@@ -182,16 +194,31 @@ struct ChallengeRepository {
         struct AcceptOpenParams: Encodable, Sendable {
             let p_challenge_id: String
             let p_user_id: String
-            let p_chosen_time: Date?
+            let p_chosen_time: String?
         }
         let params = AcceptOpenParams(
             p_challenge_id: id.uuidString,
             p_user_id: acceptingUser.uuidString,
-            p_chosen_time: chosenTime
+            p_chosen_time: chosenTime.map(Self.utcISO8601String(from:))
         )
+        #if DEBUG
+        if let raw = params.p_chosen_time {
+            print("[acceptOpenChallenge] sending p_chosen_time=\(raw)")
+        }
+        #endif
         try await supabase
             .rpc("accept_open_challenge", params: params)
             .execute()
+    }
+
+    /// Format `date` as an unambiguous UTC ISO8601 string PostgreSQL will
+    /// always parse the same way regardless of how the SDK might otherwise
+    /// encode `Date`. e.g. local 10:00 AM EDT → "2026-04-29T14:00:00Z".
+    private static func utcISO8601String(from date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        f.timeZone = TimeZone(identifier: "UTC")
+        return f.string(from: date)
     }
 
     // MARK: - Fetch

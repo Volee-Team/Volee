@@ -59,16 +59,24 @@ final class CitySearchCompleter: ObservableObject {
 struct CityPickerButton: View {
     let label: String
     @Binding var city: String
-    var placeholder: String = "Select a city…"
+    var placeholder: String = "Select a city and state…"
+    var required: Bool = false
 
     @State private var showPicker = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-                .tracking(1.2)
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                if required {
+                    Text("*")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.red)
+                }
+            }
 
             Button { showPicker = true } label: {
                 HStack {
@@ -88,7 +96,7 @@ struct CityPickerButton: View {
                         .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
             .sheet(isPresented: $showPicker) {
                 CityPickerSheet(selected: $city)
             }
@@ -109,15 +117,31 @@ struct CityPickerSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Select City and State",
+                    leading: { VoleeBackButton { dismiss() } },
+                    trailing: {
+                        if !selected.isEmpty {
+                            Button("Clear") {
+                                selected = ""
+                                dismiss()
+                            }
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Theme.terracotta)
+                            .buttonStyle(.haptic)
+                        }
+                    }
+                )
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    // Search bar
-                    HStack(spacing: 10) {
+                    VStack(spacing: 0) {
+                        // Search bar
+                        HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
                             .foregroundStyle(Theme.sub)
-                        TextField("Search city…", text: $query)
+                        TextField("Search city and state…", text: $query)
                             .font(.system(size: 16))
                             .autocorrectionDisabled()
                             .focused($searchFocused)
@@ -136,7 +160,7 @@ struct CityPickerSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
-                            .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                            .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                     )
                     .padding(.horizontal, 18)
                     .padding(.vertical, 12)
@@ -149,7 +173,7 @@ struct CityPickerSheet: View {
                             Image(systemName: "building.2")
                                 .font(.system(size: 36))
                                 .foregroundStyle(Theme.sub.opacity(0.35))
-                            Text("Type a city name to search")
+                            Text("Type a city or state to search")
                                 .font(.system(size: 15, weight: .medium))
                                 .foregroundStyle(Theme.sub)
                         }
@@ -184,27 +208,13 @@ struct CityPickerSheet: View {
                             .listRowBackground(Theme.card)
                             .disabled(isResolving)
                         }
-                        .listStyle(.plain)
-                        .scrollDismissesKeyboard(.immediately)
-                    }
-                }
-            }
-            .navigationTitle("Select City")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                if !selected.isEmpty {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Clear") {
-                            selected = ""
-                            dismiss()
+                            .listStyle(.plain)
+                            .scrollDismissesKeyboard(.immediately)
                         }
-                        .foregroundStyle(.red)
                     }
                 }
             }
+            .toolbar(.hidden, for: .navigationBar)
             .onAppear { searchFocused = true }
         }
     }

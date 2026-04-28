@@ -29,11 +29,30 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         completionHandler([.banner, .sound, .badge, .list])
     }
 
+    /// Tap handler for notifications (both APNs push and local schedule). Reads
+    /// `userInfo["type"]` (set by send-push edge function and
+    /// InAppNotificationManager.scheduleLocalNotification) and posts a
+    /// .deepLinkRoute notification — MainView listens and switches to the
+    /// right tab. Without this, tapping a notification only opened the app
+    /// to wherever it was last (usually Home) regardless of context.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        let info = response.notification.request.content.userInfo
+        let type = (info["type"] as? String) ?? ""
+        // Buffer for cold-launch case: if the app was killed and just launched
+        // from the tap, MainView isn't listening to NotificationCenter yet.
+        // It reads + clears this key on .onAppear.
+        if !type.isEmpty {
+            UserDefaults.standard.set(type, forKey: "pendingDeepLinkType")
+        }
+        NotificationCenter.default.post(
+            name: .deepLinkRoute,
+            object: nil,
+            userInfo: ["type": type, "raw": info]
+        )
         completionHandler()
     }
 
@@ -71,5 +90,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
 extension Notification.Name {
     static let didReceiveAPNSToken = Notification.Name("didReceiveAPNSToken")
-    static let messagesRead = Notification.Name("messagesRead")
+    static let messagesRead        = Notification.Name("messagesRead")
+    /// Posted from any place that mutates a challenge so the bottom-tab badge
+    /// in MainView refreshes immediately rather than waiting for the next 30s
+    /// poll. Listeners should re-fetch and recompute their counts.
+    static let challengesChanged   = Notification.Name("challengesChanged")
+    /// Posted from AppDelegate's notification-tap handler. userInfo carries
+    /// `type` (e.g. "challenge", "friend_request", "message") so MainView can
+    /// route to the correct tab. See `Volee+DeepLinkRouting` for the mapping.
+    static let deepLinkRoute       = Notification.Name("deepLinkRoute")
 }

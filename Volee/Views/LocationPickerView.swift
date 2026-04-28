@@ -70,8 +70,13 @@ struct LocationPickerView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Map(position: $cameraPosition) {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Pick Location",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                ZStack {
+                    Map(position: $cameraPosition) {
                     if let coord = pickedCoordinate {
                         Marker(pickedName ?? "Location", coordinate: coord)
                             .tint(Theme.purple)
@@ -146,7 +151,7 @@ struct LocationPickerView: View {
 
                     // Confirm button
                     if pickedCoordinate != nil {
-                        Button {
+                        Button("Confirm Location") {
                             if let coord = pickedCoordinate {
                                 selectedLocation = SelectedLocation(
                                     name: pickedName ?? "Selected Location",
@@ -154,27 +159,15 @@ struct LocationPickerView: View {
                                 )
                             }
                             dismiss()
-                        } label: {
-                            Text("Confirm Location")
-                                .font(.headline)
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(Theme.purple)
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
+                        .buttonStyle(.voleePrimary)
                         .padding(.horizontal)
-                        .padding(.bottom, 24)
+                            .padding(.bottom, 24)
+                        }
                     }
                 }
             }
-            .navigationTitle("Pick Location")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 

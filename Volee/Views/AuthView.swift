@@ -13,6 +13,55 @@ struct AuthView: View {
     @State private var showConsentSheet = false
     @State private var hasAgreedToTermsLocal = false
 
+    // Password requirements (kept in sync with Supabase project policy)
+    private let minPasswordLength = 8
+
+    private var passwordHasLetter: Bool {
+        auth.password.range(of: "[A-Za-z]", options: .regularExpression) != nil
+    }
+    private var passwordHasNumber: Bool {
+        auth.password.range(of: "[0-9]", options: .regularExpression) != nil
+    }
+    private var passwordLongEnough: Bool {
+        auth.password.count >= minPasswordLength
+    }
+    private var passwordMeetsAllRequirements: Bool {
+        passwordHasLetter && passwordHasNumber && passwordLongEnough
+    }
+
+    private var canSubmit: Bool {
+        guard !auth.email.trimmingCharacters(in: .whitespaces).isEmpty,
+              !auth.password.isEmpty
+        else { return false }
+        // For sign-up, also require the password meet all rules AND a username
+        // so the user can't tap Continue and immediately fail validation
+        if isSignUp {
+            let uname = auth.username.trimmingCharacters(in: .whitespaces)
+            return passwordMeetsAllRequirements && uname.count >= 3
+        }
+        return true
+    }
+
+    /// Translates common Supabase auth error strings into something a player can
+    /// actually act on. Falls back to the original message for anything we don't
+    /// recognize so we never hide useful information.
+    private func humanize(_ raw: String) -> String {
+        let lower = raw.lowercased()
+        if lower.contains("password") && (lower.contains("short") || lower.contains("at least") || lower.contains("characters") || lower.contains("weak")) {
+            return "Password must be at least \(minPasswordLength) characters and include a letter and a number."
+        }
+        if lower.contains("invalid login") || lower.contains("invalid email or password") || lower.contains("invalid credentials") {
+            return "Email or password is incorrect."
+        }
+        if lower.contains("already registered") || lower.contains("already exists") || lower.contains("user already") {
+            return "An account with that email already exists. Try signing in instead."
+        }
+        if lower.contains("invalid email") {
+            return "That email address doesn't look right."
+        }
+        return raw
+    }
+
     var body: some View {
         ZStack {
             // Background gradient
@@ -58,19 +107,21 @@ struct AuthView: View {
                             Text("Sign Up").tag(true)
                         }
                         .pickerStyle(.segmented)
+                        .sensoryFeedback(.selection, trigger: isSignUp)
 
-                        // Email
+                        // Email (or Username on sign-in). On sign-up this is just email
+                        // and the username has its own field below.
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("EMAIL")
+                            Text(isSignUp ? "EMAIL" : "EMAIL OR USERNAME")
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Theme.sub)
                                 .tracking(1.2)
 
-                            TextField("Enter email address", text: $auth.email)
+                            TextField(isSignUp ? "Enter email address" : "Email or username", text: $auth.email)
                                 .font(.system(size: 16))
                                 .foregroundStyle(Theme.text)
                                 .textInputAutocapitalization(.never)
-                                .keyboardType(.emailAddress)
+                                .keyboardType(isSignUp ? .emailAddress : .default)
                                 .autocorrectionDisabled()
                                 .padding(14)
                                 .background(Theme.bg)
@@ -79,6 +130,30 @@ struct AuthView: View {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                                 )
+                        }
+
+                        // Username (sign-up only). Becomes their login ID on the
+                        // sign-in screen so they don't have to memorize their email.
+                        if isSignUp {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("USERNAME")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                                    .tracking(1.2)
+
+                                TextField("Pick a username (min 3 chars)", text: $auth.username)
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Theme.text)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .padding(14)
+                                    .background(Theme.bg)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                                    )
+                            }
                         }
 
                         // Password
@@ -98,11 +173,38 @@ struct AuthView: View {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                                 )
+
+                            // Password requirements — only shown during sign-up so we
+                            // tell the user up front what makes a valid password
+                            // instead of letting them hit a generic Supabase error.
+                            if isSignUp {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Your password must include:")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(Theme.sub)
+                                        .padding(.top, 4)
+                                    PasswordRequirementRow(
+                                        met: passwordLongEnough,
+                                        text: "At least \(minPasswordLength) characters"
+                                    )
+                                    PasswordRequirementRow(
+                                        met: passwordHasLetter,
+                                        text: "At least one letter"
+                                    )
+                                    PasswordRequirementRow(
+                                        met: passwordHasNumber,
+                                        text: "At least one number"
+                                    )
+                                }
+                                .padding(.horizontal, 2)
+                            }
                         }
 
-                        // Error
+                        // Error — humanize the common Supabase password error so
+                        // people aren't left wondering what "Password should be at
+                        // least 6 characters" actually requires.
                         if let err = auth.errorMessage {
-                            Text(err)
+                            Text(humanize(err))
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(.red)
                                 .multilineTextAlignment(.center)
@@ -110,29 +212,23 @@ struct AuthView: View {
                         }
 
                         // Submit Button
-                        Button {
+                        Button(isSignUp ? "Continue" : "Sign In") {
                             if isSignUp {
-                                // Sign-up: show consent first, create account after agreeing
                                 showConsentSheet = true
                             } else {
                                 Task { await auth.signIn() }
                             }
-                        } label: {
-                            Text(isSignUp ? "Continue" : "Sign In")
-                                .font(.system(size: 17, weight: .bold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 16)
-                                .foregroundStyle(.white)
-                                .background(Theme.headerBg)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .shadow(color: Theme.headerBg.opacity(0.3), radius: 8, y: 4)
                         }
+                        .buttonStyle(.voleePrimary)
+                        .disabled(!canSubmit)
+                        .opacity(canSubmit ? 1.0 : 0.5)
 
                         // Toggle hint
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 isSignUp.toggle()
                                 auth.errorMessage = nil
+                                auth.username = ""
                             }
                         } label: {
                             Text(isSignUp ? "Already have an account? **Sign In**" : "Don't have an account? **Sign Up**")
@@ -201,12 +297,17 @@ private struct SignUpConsentSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
-                ScrollView {
-                    VStack(spacing: 20) {
-                        VStack(spacing: 8) {
-                            Image(systemName: "shield.fill")
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Community Agreement",
+                    leading: { VoleeBackButton(action: onCancel) }
+                )
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
+                    ScrollView {
+                        VStack(spacing: 20) {
+                            VStack(spacing: 8) {
+                                Image(systemName: "shield.fill")
                                 .font(.system(size: 40))
                                 .foregroundStyle(Theme.purple)
                             Text("Before You Join")
@@ -246,30 +347,36 @@ private struct SignUpConsentSheet: View {
                             .background(Theme.card)
                             .clipShape(RoundedRectangle(cornerRadius: 10))
 
-                        Button(action: onAgreed) {
-                            Text("Agree & Create Account")
-                                .font(.system(size: 16, weight: .bold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 15)
-                                .foregroundStyle(.white)
-                                .background(canContinue ? Theme.purple : Theme.purple.opacity(0.3))
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
-                        }
-                        .disabled(!canContinue)
+                        Button("Agree & Create Account", action: onAgreed)
+                            .buttonStyle(.voleePrimary)
+                            .disabled(!canContinue)
+                            .opacity(canContinue ? 1.0 : 0.5)
 
-                        Spacer(minLength: 20)
+                            Spacer(minLength: 20)
+                        }
+                        .padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
                 }
             }
-            .navigationTitle("Community Agreement")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel", action: onCancel)
-                        .foregroundStyle(Theme.sub)
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+}
+
+// MARK: - Password Requirement Row
+
+private struct PasswordRequirementRow: View {
+    let met: Bool
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: met ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 12))
+                .foregroundStyle(met ? .green : Theme.sub.opacity(0.6))
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(met ? Theme.text.opacity(0.85) : Theme.sub)
         }
     }
 }
@@ -328,7 +435,7 @@ struct ConsentCheckRow: View {
                     .stroke(isChecked ? Theme.purple.opacity(0.3) : Theme.gold.opacity(0.3), lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.2), value: isChecked)
     }
 }

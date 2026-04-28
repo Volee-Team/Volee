@@ -46,7 +46,7 @@ struct PhotoCropView: View {
 
                 // Top bar – high zIndex so gestures below cannot intercept
                 HStack {
-                    Button("Cancel") { dismiss() }
+                    BackButton { dismiss() }
                         .foregroundStyle(.white)
                         .font(.system(size: 16))
                         .padding(.leading, 20)

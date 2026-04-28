@@ -7,10 +7,10 @@
 
 import SwiftUI
 import UserNotifications
+import Supabase
 
 struct SettingsView: View {
     @ObservedObject var auth: AuthViewModel
-    @EnvironmentObject var subscriptionManager: SubscriptionManager
 
     // Notification preferences
     @AppStorage("notifyNearbyMatches") private var notifyNearbyMatches = true
@@ -28,69 +28,317 @@ struct SettingsView: View {
     @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @State private var showNotificationDeniedAlert = false
 
+    // Username editor
+    @State private var currentUsername: String = ""
+    @State private var editingUsername: String = ""
+    @State private var usernameSaving = false
+    @State private var usernameError: String?
+    @State private var usernameSavedAt: Date?
+
+    // Ladder variant switch (Recreational ↔ Competitive within the same ball
+    // color). Switching resets rank to the bottom of the new tier — career
+    // win/loss stays on the profile.
+    @State private var profile: Profile?
+    @State private var showSwitchConfirm = false
+    @State private var isSwitching = false
+    @State private var variantSwitchError: String?
+    @State private var variantSwitchedAt: Date?
+
     private let feedbackRepo = FeedbackRepository()
+    private let profileRepo = ProfileRepository()
+
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-
-                // MARK: Feedback
-                feedbackSection
-
-                // MARK: Subscription
-                subscriptionSection
-
-                // MARK: Notifications
-                notificationsSection
-
-                // MARK: Sign Out
-                signOutSection
-
-                Spacer(minLength: 32)
+        VStack(spacing: 0) {
+            VoleeHeader(
+                title: "Settings",
+                leading: { VoleeBackButton { dismiss() } }
+            )
+            ScrollView {
+                VStack(spacing: 12) {
+                    accountSection
+                    ladderVariantSection
+                    feedbackSection
+                    notificationsSection
+                    safetySection
+                    signOutSection
+                    Spacer(minLength: 100)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 8)
         }
-        .background(Theme.bg)
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
+        .background(Theme.bgGradient.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
         .task { await checkNotificationStatus() }
+        .task { await loadUsername() }
+        .task { await loadProfile() }
         .alert("Notifications Disabled", isPresented: $showNotificationDeniedAlert) {
             Button("OK", role: .cancel) { }
         } message: {
             Text("Enable notifications in iOS Settings → Volee to get match alerts.")
         }
+        .alert("Switch Ladder Variant?",
+               isPresented: $showSwitchConfirm,
+               presenting: pendingVariantSwitch) { context in
+            Button("Cancel", role: .cancel) { }
+            Button("Switch to \(context.targetName)", role: .destructive) {
+                Task { await performVariantSwitch(to: context.targetTier) }
+            }
+        } message: { context in
+            Text("You'll be placed at the bottom of the \(context.targetName) ladder. Your career wins and losses stay on your profile, but your ladder rank resets. You can switch back later, but you'd start at the bottom of \(context.currentName) too.")
+        }
     }
 
-    // MARK: - Subscription Section
+    // MARK: - Account Section
 
-    private var subscriptionSection: some View {
+    private var accountSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(icon: "crown.fill", title: "Subscription")
+            Text("ACCOUNT")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .tracking(1.2)
 
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Volee Pro")
-                        .font(.system(size: 16, weight: .semibold))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Username")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+
+                HStack(spacing: 8) {
+                    TextField("Pick a username", text: $editingUsername)
+                        .font(.system(size: 16))
                         .foregroundStyle(Theme.text)
-                    Text(subscriptionManager.isSubscribed ? "Active · $29.99/mo" : "No active subscription")
-                        .font(.system(size: 13))
-                        .foregroundStyle(subscriptionManager.isSubscribed ? Theme.gold : Theme.sub)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(Theme.bg)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                    Button {
+                        Task { await saveUsername() }
+                    } label: {
+                        if usernameSaving {
+                            ProgressView().tint(.white).frame(width: 64, height: 36)
+                        } else {
+                            Text("Save")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 64, height: 36)
+                        }
+                    }
+                    .background(canSaveUsername ? Theme.purple : Theme.purple.opacity(0.4))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .buttonStyle(.haptic(.medium))
+                    .disabled(!canSaveUsername)
                 }
-                Spacer()
-                Image(systemName: subscriptionManager.isSubscribed ? "checkmark.seal.fill" : "xmark.seal")
-                    .font(.system(size: 22))
-                    .foregroundStyle(subscriptionManager.isSubscribed ? Theme.gold : Theme.sub)
+
+                if let err = usernameError {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                } else if usernameSavedAt != nil {
+                    Text("Saved")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.green)
+                } else {
+                    Text("Min 3 chars. Players use this to find you.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
             }
-            .padding(12)
-            .background(Theme.bg)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    private var canSaveUsername: Bool {
+        let trimmed = editingUsername.trimmingCharacters(in: .whitespaces)
+        return !usernameSaving
+            && trimmed.count >= 3
+            && trimmed.lowercased() != currentUsername.lowercased()
+    }
+
+    private func loadUsername() async {
+        guard let uid = auth.userId else { return }
+        struct Row: Decodable { let username: String? }
+        do {
+            let row: Row? = try await supabase
+                .from("profiles")
+                .select("username")
+                .eq("id", value: uid.uuidString)
+                .single()
+                .execute()
+                .value
+            currentUsername = row?.username ?? ""
+            editingUsername = currentUsername
+        } catch {
+            #if DEBUG
+            print("loadUsername error: \(error)")
+            #endif
+        }
+    }
+
+    private func saveUsername() async {
+        guard let uid = auth.userId else { return }
+        let trimmed = editingUsername.trimmingCharacters(in: .whitespaces)
+        usernameError = nil
+        usernameSavedAt = nil
+        usernameSaving = true
+        defer { usernameSaving = false }
+
+        // Pre-check availability so we surface a clear error instead of a
+        // raw unique-constraint violation from the UPDATE.
+        let available = await auth.usernameAvailable(trimmed)
+        if !available {
+            usernameError = "That username is taken."
+            return
+        }
+
+        do {
+            try await supabase
+                .from("profiles")
+                .update(["username": trimmed])
+                .eq("id", value: uid.uuidString)
+                .execute()
+            currentUsername = trimmed
+            usernameSavedAt = Date()
+            Haptics.notification(.success)
+        } catch {
+            usernameError = "Couldn't save: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Ladder Variant Section
+    //
+    // Lets a player flip between Recreational (T1/T3/T5) and Competitive
+    // (T2/T4/T6) within the same ball color. Switching:
+    //   • resets ladder rank to the floor of the new tier
+    //   • keeps career wins/losses (those are profile-level, not tier-level)
+    // Wrapped in a confirmation alert so a wrong tap can't quietly nuke
+    // someone's hard-earned ladder position.
+
+    /// Snapshot used to drive the confirmation alert. Captures the labels at
+    /// alert-presentation time so the message text doesn't shift if profile
+    /// reloads mid-prompt.
+    private struct VariantSwitchContext {
+        let currentTier: Int
+        let currentName: String
+        let targetTier: Int
+        let targetName: String
+    }
+
+    private var pendingVariantSwitch: VariantSwitchContext? {
+        guard let tier = profile?.tier else { return nil }
+        let target = ProfileRepository.variantPartner(of: tier)
+        return VariantSwitchContext(
+            currentTier: tier,
+            currentName: ProfileRepository.tierName(for: tier),
+            targetTier: target,
+            targetName: ProfileRepository.tierName(for: target)
+        )
+    }
+
+    private var ladderVariantSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(icon: "arrow.left.arrow.right.circle.fill", title: "Ladder Variant")
+
+            if let tier = profile?.tier {
+                let currentName = ProfileRepository.tierName(for: tier)
+                let targetTier = ProfileRepository.variantPartner(of: tier)
+                let targetName = ProfileRepository.tierName(for: targetTier)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("You're playing")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                        .tracking(1)
+                        .textCase(.uppercase)
+                    Text(currentName)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                }
+
+                Text("Picked the wrong one during onboarding? You can switch between Recreational and Competitive within the same ball color. Heads up: switching puts you at the bottom of the new ladder.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button {
+                    showSwitchConfirm = true
+                } label: {
+                    HStack(spacing: 8) {
+                        if isSwitching {
+                            ProgressView().tint(.white).scaleEffect(0.8)
+                        } else {
+                            Image(systemName: "arrow.left.arrow.right")
+                            Text("Switch to \(targetName)")
+                        }
+                    }
+                }
+                .buttonStyle(.voleeTinted(.warning))
+                .disabled(isSwitching)
+
+                if let err = variantSwitchError {
+                    Text(err)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                } else if variantSwitchedAt != nil {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Theme.sage)
+                        Text("Switched to \(currentName). You're at the bottom of the new ladder.")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Theme.sage)
+                    }
+                }
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
         }
         .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    private func loadProfile() async {
+        guard let uid = auth.userId else { return }
+        do {
+            profile = try await profileRepo.fetchMyProfile(userId: uid)
+        } catch {
+            #if DEBUG
+            print("loadProfile error: \(error)")
+            #endif
+        }
+    }
+
+    private func performVariantSwitch(to newTier: Int) async {
+        guard let uid = auth.userId else { return }
+        variantSwitchError = nil
+        variantSwitchedAt = nil
+        isSwitching = true
+        defer { isSwitching = false }
+
+        let newRating = ProfileRepository.tierFloorRating(newTier)
+        do {
+            try await profileRepo.updateTierAndRating(
+                userId: uid, tier: newTier, rating: newRating
+            )
+            // Reload so the section updates to reflect the new variant.
+            profile = try await profileRepo.fetchMyProfile(userId: uid)
+            variantSwitchedAt = Date()
+            Haptics.notification(.success)
+        } catch {
+            variantSwitchError = "Couldn't switch: \(error.localizedDescription)"
+        }
     }
 
     // MARK: - Notifications Section
@@ -136,7 +384,8 @@ struct SettingsView: View {
                         }
                     }
                 ))
-                .tint(Theme.purple)
+                .tint(Theme.sage)
+                .sensoryFeedback(.selection, trigger: notifyNearbyMatches)
             }
 
             if notifyNearbyMatches {
@@ -164,6 +413,7 @@ struct SettingsView: View {
                                     .background(notifyRangeMiles == miles ? Theme.purple : Theme.purple.opacity(0.10))
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                             }
+                            .buttonStyle(.haptic)
                         }
                     }
 
@@ -187,7 +437,8 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.text)
                 Spacer()
                 Toggle("", isOn: $notifyFriendRequests)
-                    .tint(Theme.purple)
+                    .tint(Theme.sage)
+                    .sensoryFeedback(.selection, trigger: notifyFriendRequests)
             }
 
             HStack(spacing: 12) {
@@ -200,7 +451,8 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.text)
                 Spacer()
                 Toggle("", isOn: $notifyDirectMessages)
-                    .tint(Theme.purple)
+                    .tint(Theme.sage)
+                    .sensoryFeedback(.selection, trigger: notifyDirectMessages)
             }
 
             HStack(spacing: 12) {
@@ -213,7 +465,8 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.text)
                 Spacer()
                 Toggle("", isOn: $notifyChallenges)
-                    .tint(Theme.purple)
+                    .tint(Theme.sage)
+                    .sensoryFeedback(.selection, trigger: notifyChallenges)
             }
 
             HStack(spacing: 12) {
@@ -226,14 +479,15 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.text)
                 Spacer()
                 Toggle("", isOn: $notifyScores)
-                    .tint(Theme.purple)
+                    .tint(Theme.sage)
+                    .sensoryFeedback(.selection, trigger: notifyScores)
             }
         }
         .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         .animation(.easeInOut, value: notifyNearbyMatches)
     }
 
@@ -284,18 +538,11 @@ struct SettingsView: View {
                                 ProgressView().tint(.white).scaleEffect(0.8)
                             }
                             Text(feedbackSubmitting ? "Sending…" : "Submit Feedback")
-                                .font(.system(size: 15, weight: .semibold))
                         }
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .background(
-                            (feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting)
-                                ? Theme.purple.opacity(0.4) : Theme.purple
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
+                    .buttonStyle(.voleePrimary)
                     .disabled(feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting)
+                    .opacity((feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting) ? 0.5 : 1.0)
 
                     Text("Focus areas: match flow, challenge acceptance, ladder display, onboarding, any crashes or bugs.")
                         .font(.system(size: 11))
@@ -308,7 +555,41 @@ struct SettingsView: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    // MARK: - Safety Section
+
+    private var safetySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(icon: "hand.raised.fill", title: "Safety")
+
+            if let uid = auth.userId {
+                NavigationLink {
+                    BlockedPlayersView(myUserId: uid)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "hand.raised.slash")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.terracotta)
+                            .frame(width: 20)
+                        Text("Blocked Players")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.sub.opacity(0.6))
+                    }
+                }
+                .buttonStyle(.haptic)
+            }
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Sign Out Section
@@ -317,24 +598,20 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(icon: "rectangle.portrait.and.arrow.right", title: "Session")
 
-            Button(role: .destructive) {
+            // Solid terracotta CTA — the muted tinted version was reading
+            // as a regular pill instead of "this ends your session." Bumped
+            // to the filled .destructive primary so it's unmistakably an
+            // earthy-red sign-out button.
+            Button("Sign Out") {
                 Task { await auth.signOut() }
-            } label: {
-                Text("Sign Out")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Color.red.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color.red.opacity(0.15), lineWidth: 1))
             }
+            .buttonStyle(.voleePrimary(.destructive))
         }
         .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Helpers

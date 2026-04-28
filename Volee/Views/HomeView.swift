@@ -30,6 +30,17 @@ struct HomeView: View {
     @State private var respondTarget: Challenge? = nil
     // Open challenge respond sheet
     @State private var openRespondTarget: Challenge? = nil
+    /// Range-challenge accept flow: when the user taps Accept on an open
+    /// challenge that has a time range, the respond sheet dismisses itself
+    /// and we present this sheet instead so the accepter can pick a
+    /// specific moment within the poster's window.
+    @State private var pickTimeTarget: Challenge? = nil
+    /// Captured at the moment the user taps Accept inside the respond
+    /// sheet. The sheet then dismisses itself; the parent's `onDismiss`
+    /// reads this and presents `pickTimeTarget`. This avoids the
+    /// sheet-on-sheet race that arose when we tried to swap
+    /// `openRespondTarget` and `pickTimeTarget` simultaneously.
+    @State private var pendingPickTimeChallenge: Challenge? = nil
     // Score confirmation
     @State private var confirmTarget: Challenge? = nil
     @State private var isConfirming = false
@@ -60,12 +71,22 @@ struct HomeView: View {
         }
     }
 
-    // Accepted challenges whose scheduled time has passed (by at least 10 min) — score needs to be entered
+    // Accepted matches that still need a score entered. Covers two cases:
+    //   1. Has a scheduled_for that's passed by 10+ minutes — traditional case.
+    //   2. No scheduled_for (flexible match) but accepted more than a day ago —
+    //      assume it got played and needs to be scored.
+    // Either way, while it sits in "accepted" status, it's a score-pending action.
     private var scoreEntryNeeded: [Challenge] {
-        challenges.filter { c in
-            c.isAccepted
-            && c.scheduled_for != nil
-            && c.scheduled_for!.addingTimeInterval(10 * 60) < Date()
+        let now = Date()
+        return challenges.filter { c in
+            guard c.isAccepted else { return false }
+            if let scheduled = c.scheduled_for {
+                return scheduled.addingTimeInterval(10 * 60) < now
+            }
+            if let created = c.created_at {
+                return created.addingTimeInterval(24 * 3600) < now
+            }
+            return false
         }
     }
 
@@ -85,12 +106,25 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if loading {
-                    ProgressView("Loading...")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let profile {
-                    ScrollView {
+            VStack(spacing: 0) {
+                // Custom header — replaces the system toolbar so the avatar
+                // button doesn't get iOS 26's Liquid Glass pill.
+                VoleeHeader(title: "Home", trailing: {
+                    if let uid = auth.userId {
+                        NavigationLink(value: uid) {
+                            AvatarView(url: profile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 36, name: profile?.display_name)
+                                .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                        }
+                        .buttonStyle(.haptic)
+                    }
+                })
+
+                Group {
+                    if loading {
+                        ProgressView("Loading...")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let profile {
+                        ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
 
                             // MARK: Combined Season Card
@@ -123,11 +157,10 @@ struct HomeView: View {
                                     SectionHeader(title: "Upcoming Matches")
                                     Spacer()
                                     if upcomingAccepted.count > 3 {
-                                        Button { requestedTab = 2 } label: {
-                                            Text("See All (\(upcomingAccepted.count))")
-                                                .font(.system(size: 12, weight: .semibold))
-                                                .foregroundStyle(Theme.purple)
+                                        Button("See All (\(upcomingAccepted.count))") {
+                                            requestedTab = 2
                                         }
+                                        .buttonStyle(.voleeChip())
                                     }
                                 }
                                 ForEach(upcomingAccepted.prefix(3)) { c in
@@ -150,7 +183,7 @@ struct HomeView: View {
                                             isReceived: c.to_user == auth.userId
                                         )
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.haptic)
                                 }
                             }
 
@@ -158,7 +191,7 @@ struct HomeView: View {
                             let othersOpen = openChallenges.filter { $0.from_user != auth.userId }
                             if !othersOpen.isEmpty {
                                 Rectangle()
-                                    .fill(Theme.gold.opacity(0.35))
+                                    .fill(Theme.gold.opacity(0.5))
                                     .frame(height: 1)
                                     .padding(.vertical, 2)
 
@@ -166,11 +199,10 @@ struct HomeView: View {
                                     SectionHeader(title: "Open Challenges Nearby")
                                     Spacer()
                                     if othersOpen.count > 3 {
-                                        Button { requestedTab = 2 } label: {
-                                            Text("See All (\(othersOpen.count))")
-                                                .font(.system(size: 12, weight: .semibold))
-                                                .foregroundStyle(Theme.purple)
+                                        Button("See All (\(othersOpen.count))") {
+                                            requestedTab = 2
                                         }
+                                        .buttonStyle(.voleeChip())
                                     }
                                 }
 
@@ -184,22 +216,17 @@ struct HomeView: View {
                                 }
 
                                 if othersOpen.count > 3 {
-                                    Button { requestedTab = 2 } label: {
-                                        Text("See All \(othersOpen.count) Open Challenges →")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(Theme.purple)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 10)
-                                            .background(Theme.purple.opacity(0.08))
-                                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    Button("See All \(othersOpen.count) Open Challenges →") {
+                                        requestedTab = 2
                                     }
+                                    .buttonStyle(.voleeTinted(.neutral))
                                 }
                             }
 
                             // MARK: Recent Results (max 3)
                             if !recentRankedResults.isEmpty {
                                 Rectangle()
-                                    .fill(Theme.gold.opacity(0.35))
+                                    .fill(Theme.gold.opacity(0.5))
                                     .frame(height: 1)
                                     .padding(.vertical, 2)
 
@@ -213,38 +240,66 @@ struct HomeView: View {
                                 }
                             }
 
-                            Spacer(minLength: 24)
+                            // MARK: Empty state
+                            // Nothing to do? Tell the user what this screen WILL show
+                            // so they don't think the app is broken.
+                            let nothingToShow = actionCount == 0
+                                && upcomingAccepted.isEmpty
+                                && othersOpen.isEmpty
+                                && recentRankedResults.isEmpty
+                            if nothingToShow {
+                                VStack(spacing: 12) {
+                                    Image(systemName: "tennisball.fill")
+                                        .font(.system(size: 32))
+                                        .foregroundStyle(Theme.purple.opacity(0.55))
+                                    Text("All quiet for now")
+                                        .font(.system(size: 17, weight: .semibold))
+                                        .foregroundStyle(Theme.text)
+                                    Text("Upcoming matches, requests, and recent results will show up here.")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.sub)
+                                        .multilineTextAlignment(.center)
+                                    Button { requestedTab = 2 } label: {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "megaphone.fill")
+                                                .font(.system(size: 12))
+                                            Text("Browse open challenges")
+                                        }
+                                    }
+                                    .buttonStyle(.voleeChip())
+                                    .padding(.top, 4)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 28)
+                                .padding(.horizontal, 16)
+                                .background(Theme.card)
+                                .clipShape(RoundedRectangle(cornerRadius: 16))
+                                .overlay(RoundedRectangle(cornerRadius: 16)
+                                    .stroke(Theme.gold.opacity(0.25), lineWidth: 1))
+                                .padding(.top, 8)
+                            }
+
+                            Spacer(minLength: 100)
                         }
                         .padding(.horizontal, 18)
                         .padding(.top, 8)
                     }
-                    .refreshable { await loadData() }
-                } else {
-                    VStack(spacing: 12) {
-                        Text("Could not load profile")
-                            .foregroundStyle(Theme.sub)
-                        Button("Retry") { Task { await loadData() } }
-                            .foregroundStyle(Theme.purple)
+                    .refreshableNonCancelling { await loadData() }
+                    } else {
+                        VStack(spacing: 12) {
+                            Text("Could not load profile")
+                                .foregroundStyle(Theme.sub)
+                            Button("Retry") { Task { await loadData() } }
+                                .foregroundStyle(Theme.purple)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .background(Theme.bg)
-            .navigationTitle("Home")
-            .navigationBarTitleDisplayMode(.inline)
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    if let uid = auth.userId {
-                        NavigationLink(value: uid) {
-                            AvatarView(url: profile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: profile?.display_name)
-                                .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
             }
             .task { await loadData() }
             .task {
@@ -264,13 +319,43 @@ struct HomeView: View {
                     Task { await loadData() }
                 }
             }
-            .sheet(item: $openRespondTarget) { challenge in
+            .sheet(item: $openRespondTarget,
+                   // After the respond sheet finishes dismissing, if the user
+                   // tapped Accept on a range challenge, hand off to the
+                   // pick-time sheet. Doing this in onDismiss (rather than
+                   // racing two .sheet bindings) is what makes the second
+                   // sheet actually appear.
+                   onDismiss: {
+                       if let pending = pendingPickTimeChallenge {
+                           pendingPickTimeChallenge = nil
+                           pickTimeTarget = pending
+                       }
+                   }) { challenge in
                 OpenChallengeRespondSheet(
                     challenge: challenge,
                     posterName: challengeProfiles[challenge.from_user] ?? "Player",
                     posterProfile: nil,
                     auth: auth,
-                    onAccept: { Task { await acceptOpen(challenge) } }
+                    // Range challenges → record the pending challenge and let
+                    // the sheet dismiss itself. The handoff to PickAcceptTimeSheet
+                    // happens in onDismiss above. Single-time challenges →
+                    // accept immediately, no time-pick step.
+                    onAccept: {
+                        if challenge.hasTimeRange {
+                            pendingPickTimeChallenge = challenge
+                        } else {
+                            await acceptOpen(challenge)
+                        }
+                    }
+                )
+            }
+            .sheet(item: $pickTimeTarget) { challenge in
+                PickAcceptTimeSheet(
+                    challenge: challenge,
+                    posterName: challengeProfiles[challenge.from_user] ?? "Player",
+                    onAccept: { time in
+                        await acceptOpenAt(challenge, time: time)
+                    }
                 )
             }
             .sheet(item: $confirmTarget) { c in
@@ -361,39 +446,40 @@ struct HomeView: View {
                     onReported: { Task { await loadData() } }
                 )
             } label: {
-                // Score entry rows get a bigger, urgent card
+                // Score entry rows get a bigger, urgent card — ochre tint so it
+                // reads in-palette but is clearly the most attention-grabbing item.
                 HStack(spacing: 12) {
                     ZStack {
                         Circle()
-                            .fill(Color.orange)
-                            .frame(width: 40, height: 40)
-                        Image(systemName: "pencil.line")
+                            .fill(Theme.ochre)
+                            .frame(width: 42, height: 42)
+                        Image(systemName: "flag.checkered")
                             .font(.system(size: 18, weight: .bold))
                             .foregroundStyle(.white)
                     }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("⚠️ Enter Your Score!")
+                        Text("Enter Your Score")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(Theme.text)
-                        Text("vs \(challengeOpponentName(for: c)) — match should be done")
+                        Text("vs \(challengeOpponentName(for: c))")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                     }
                     Spacer()
-                    Text("Enter Now")
+                    Text("Enter")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(Color.orange)
+                        .background(Theme.ochre)
                         .clipShape(Capsule())
                 }
                 .padding(12)
-                .background(Color.orange.opacity(0.10))
+                .background(Theme.ochre.opacity(0.14))
                 .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.orange.opacity(0.5), lineWidth: 1.5))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.ochre.opacity(0.6), lineWidth: 1.5))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
         }
     }
 
@@ -423,7 +509,7 @@ struct HomeView: View {
                     actionLabel: "View"
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
         }
     }
 
@@ -470,7 +556,7 @@ struct HomeView: View {
                     actionLabel: "View"
                 )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
         }
     }
 
@@ -526,7 +612,7 @@ struct HomeView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "mappin.circle.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(Theme.purple)
+                        .foregroundStyle(Theme.teal)
                     Text(city)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
@@ -542,34 +628,34 @@ struct HomeView: View {
             }
 
             Rectangle()
-                .fill(Theme.gold.opacity(0.35))
+                .fill(Theme.gold.opacity(0.5))
                 .frame(height: 1)
 
             // Season label
-            Text("Season \(currentSeasonNumber) Ladder Position")
+            Text("Season \(currentSeasonNumber) Ladder Record")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.sub)
                 .textCase(.uppercase)
                 .tracking(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Stats row
+            // Stats row — wins, losses, ladder rank only. No streak (per CLAUDE.md).
             HStack(spacing: 0) {
-                HomeStatColumn(value: "\(wins)", label: "WINS")
+                HomeStatColumn(value: "\(wins)",   label: "WINS",   accent: Theme.sage)
                 HomeGoldDivider()
-                HomeStatColumn(value: "\(losses)", label: "LOSSES")
+                HomeStatColumn(value: "\(losses)", label: "LOSSES", accent: Theme.terracotta)
                 HomeGoldDivider()
-                HomeStatColumn(value: streakText, label: "STREAK")
-                HomeGoldDivider()
-                HomeStatColumn(value: ladderPosition.map { ordinal($0) } ?? "--", label: "RANK")
+                HomeStatColumn(value: ladderPosition.map { ordinal($0) } ?? "--", label: "RANK", accent: Theme.purple)
             }
         }
         .padding(14)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
+            // Tier-colored border only — no fill wash. Enough to carry "this is
+            // your tier" without tinting the whole card.
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(tierColor.opacity(0.55), lineWidth: 1.25)
         )
     }
 
@@ -612,21 +698,6 @@ struct HomeView: View {
         return seasonRankedMatches.filter { $0.winner != uid }.count
     }
 
-    private var streakText: String {
-        guard let uid = auth.userId, !seasonRankedMatches.isEmpty else { return "--" }
-        let sorted = seasonRankedMatches.sorted { ($0.played_at ?? .distantPast) > ($1.played_at ?? .distantPast) }
-        guard let first = sorted.first else { return "--" }
-        let isWin = first.winner == uid
-        var count = 0
-        for match in sorted {
-            if (match.winner == uid) == isWin {
-                count += 1
-            } else {
-                break
-            }
-        }
-        return count > 0 ? "\(isWin ? "W" : "L")\(count)" : "--"
-    }
 
     private func matchOpponentName(for match: Match) -> String {
         guard let uid = auth.userId else { return "Player" }
@@ -731,6 +802,21 @@ struct HomeView: View {
         } catch { loadError = error.localizedDescription }
     }
 
+    /// Accepts a range open challenge with a specific time chosen by the
+    /// accepter. The RPC validates that `time` falls inside the poster's
+    /// window and locks `scheduled_for` to it (clearing the range marker).
+    private func acceptOpenAt(_ challenge: Challenge, time: Date) async {
+        guard let uid = auth.userId else { return }
+        do {
+            try await challengeRepo.acceptOpenChallenge(
+                id: challenge.id,
+                acceptingUser: uid,
+                chosenTime: time
+            )
+            await loadData()
+        } catch { loadError = error.localizedDescription }
+    }
+
     /// Refresh data silently (no loading spinner) — used by the background poll.
     private func silentRefresh() async {
         let previousChallengeIds = Set(challenges.map { $0.id })
@@ -779,7 +865,7 @@ struct HomeView: View {
                     && (myTier == nil || $0.tier == myTier)
                     && (myGender == nil || ($0.gender ?? "") == (myGender ?? ""))
                 }
-                .sorted { $0.rating > $1.rating }
+                .ladderSorted()
             let pos = tierRanked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
 
             // Batch-load opponent names for challenges + matches in one query
@@ -807,7 +893,17 @@ struct HomeView: View {
             if let url = p?.avatar_url { cachedAvatarUrl = url }
             matches = m
             challenges = c
-            openChallenges = oc
+            // Apply skill-window filter: posts with rating_window set are
+            // hidden from viewers whose rating is outside the poster's
+            // chosen window. Uses `ranked` (already fetched above) to look
+            // up poster ratings without an extra DB call.
+            let posterRatings = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0.rating) })
+            openChallenges = ChallengeRepository.visibleOpenChallenges(
+                oc,
+                viewerId: uid,
+                viewerRating: p?.rating ?? 0,
+                posterRatings: posterRatings
+            )
             ladderPosition = pos
             loadError = nil
         } catch {
@@ -859,7 +955,7 @@ private struct ActionRequiredRow: View {
                     .background(color)
                     .clipShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.haptic)
         }
         .padding(10)
         .background(Theme.card)
@@ -941,9 +1037,9 @@ private struct HomeMatchResultRow: View {
         HStack(spacing: 12) {
             Text(isWin ? "W" : "L")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(isWin ? .green : .red)
+                .foregroundStyle(isWin ? Theme.sage : Theme.terracotta)
                 .frame(width: 28, height: 28)
-                .background((isWin ? Color.green : Color.red).opacity(0.12))
+                .background((isWin ? Theme.sage : Theme.terracotta).opacity(0.12))
                 .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 2) {
@@ -972,8 +1068,10 @@ private struct HomeMatchResultRow: View {
                 let improved = rc.after < rc.before
                 let changed = rc.after != rc.before
                 HStack(spacing: 4) {
-                    Image(systemName: "list.number")
-                        .font(.system(size: 9, weight: .bold))
+                    // Ladder icon — visual cue that this pill is about
+                    // ladder rank (so we don't need a "Ladder:" word).
+                    Image(systemName: "ladder")
+                        .font(.system(size: 11, weight: .bold))
                     if changed {
                         Image(systemName: improved ? "arrow.up" : "arrow.down")
                             .font(.system(size: 10, weight: .bold))
@@ -983,8 +1081,8 @@ private struct HomeMatchResultRow: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .foregroundStyle(improved ? .green : changed ? .red : Theme.sub)
-                .background((improved ? Color.green : changed ? Color.red : Theme.sub).opacity(0.12))
+                .foregroundStyle(improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub)
+                .background((improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub).opacity(0.12))
                 .clipShape(Capsule())
             }
         }
@@ -993,7 +1091,7 @@ private struct HomeMatchResultRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 
@@ -1015,6 +1113,9 @@ struct ScoreConfirmationSheet: View {
     @State private var isConfirming = false
     @State private var isDisputing = false
     @State private var error: String?
+    // Once true, the sheet swaps to the "Match Confirmed → Add to UTR" success
+    // panel with the rating explainer. Set after confirm() succeeds.
+    @State private var didConfirm = false
 
     private var proposerName: String { opponentName }
     private var proposedScore: String { challenge.proposed_score ?? "—" }
@@ -1025,126 +1126,154 @@ struct ScoreConfirmationSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
-                VStack(spacing: 24) {
-                    VStack(spacing: 8) {
-                        Image(systemName: "flag.checkered")
-                            .font(.system(size: 40))
-                            .foregroundStyle(Theme.gold)
-                        Text("Confirm Score")
-                            .font(.title2.bold())
-                            .foregroundStyle(Theme.text)
-                        Text("\(proposerName) proposed a score")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.sub)
-                    }
-                    .padding(.top, 16)
-
-                    VStack(spacing: 12) {
-                        // Score display
-                        VStack(spacing: 6) {
-                            Text("Proposed Score")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.sub)
-                                .textCase(.uppercase)
-                                .tracking(1)
-                            Text(proposedScore)
-                                .font(.system(size: 28, weight: .bold))
-                                .foregroundStyle(Theme.text)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(16)
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14)
-                                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: didConfirm ? "Match Confirmed" : "Score Review",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
+                    if didConfirm {
+                        MatchConfirmedPanel(
+                            score: proposedScore,
+                            opponentName: opponentName,
+                            iWon: proposedWinnerIsMe,
+                            format: challenge.matchFormatEnum,
+                            onDone: { dismiss() }
                         )
-
-                        // Winner display
-                        HStack(spacing: 8) {
-                            Image(systemName: proposedWinnerIsMe ? "trophy.fill" : "xmark.circle")
-                                .foregroundStyle(proposedWinnerIsMe ? .yellow : .red)
-                            Text(proposedWinnerIsMe ? "Proposed winner: You" : "Proposed winner: \(opponentName)")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.text)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(12)
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        reviewContent
                     }
-                    .padding(.horizontal, 20)
-
-                    if let err = error {
-                        Text(err)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal)
-                    }
-
-                    VStack(spacing: 12) {
-                        // Confirm button
-                        Button(action: { Task { await confirm() } }) {
-                            HStack {
-                                if isConfirming {
-                                    ProgressView().tint(.white)
-                                } else {
-                                    Image(systemName: "checkmark.circle.fill")
-                                    Text("Confirm Score")
-                                        .font(.headline)
-                                }
-                            }
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(isConfirming ? .green.opacity(0.6) : Color.green)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                        }
-                        .disabled(isConfirming || isDisputing)
-
-                        // Dispute button
-                        Button(action: { Task { await dispute() } }) {
-                            HStack {
-                                if isDisputing {
-                                    ProgressView().tint(Theme.text)
-                                } else {
-                                    Image(systemName: "exclamationmark.triangle")
-                                    Text("Dispute Score")
-                                        .font(.headline)
-                                }
-                            }
-                            .foregroundStyle(isDisputing ? Theme.sub : Theme.text)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(Theme.bg)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                            )
-                        }
-                        .disabled(isConfirming || isDisputing)
-
-                        Text("Confirming updates both players' rankings. Disputing lets you re-enter the score.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding(.horizontal, 20)
-
-                    Spacer()
                 }
             }
-            .navigationTitle("Score Review")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    // Pre-confirmation review of the opponent's proposed score. The big
+    // success state replaces this once the user taps Confirm.
+    @ViewBuilder
+    private var reviewContent: some View {
+        VStack(spacing: 24) {
+            VStack(spacing: 8) {
+                Image(systemName: "flag.checkered")
+                    .font(.system(size: 40))
+                    .foregroundStyle(Theme.gold)
+                Text("Confirm Score")
+                    .font(.title2.bold())
+                    .foregroundStyle(Theme.text)
+                Text("\(proposerName) proposed a score")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.sub)
             }
+            .padding(.top, 16)
+
+            VStack(spacing: 12) {
+                // Score display
+                VStack(spacing: 6) {
+                    Text("Proposed Score")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                        .textCase(.uppercase)
+                        .tracking(1)
+                    Text(proposedScore)
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(16)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
+                )
+
+                // Winner display
+                HStack(spacing: 8) {
+                    Image(systemName: proposedWinnerIsMe ? "trophy.fill" : "xmark.circle")
+                        .foregroundStyle(proposedWinnerIsMe ? Theme.ochre : Theme.terracotta)
+                    Text(proposedWinnerIsMe ? "Proposed winner: You" : "Proposed winner: \(opponentName)")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(12)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+            }
+            .padding(.horizontal, 20)
+
+            if let err = error {
+                Text(err)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+            }
+
+            // 24-hour auto-accept warning. Loud on purpose — a player
+            // who ignores this loses their chance to dispute.
+            HStack(spacing: 10) {
+                Image(systemName: "clock.badge.exclamationmark")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Theme.gold)
+                Text("Auto-accepts in 24 hours if you don't respond.")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+            }
+            .padding(12)
+            .background(Theme.gold.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12)
+                .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            .padding(.horizontal, 20)
+
+            VStack(spacing: 12) {
+                // Confirm button — solid sage (positive CTA)
+                Button {
+                    Task { await confirm() }
+                } label: {
+                    HStack {
+                        if isConfirming {
+                            ProgressView().tint(.white)
+                        } else {
+                            Image(systemName: "checkmark.circle.fill")
+                            Text("Confirm Score")
+                        }
+                    }
+                }
+                .buttonStyle(.voleePrimary(.positive))
+                .disabled(isConfirming || isDisputing)
+                .opacity((isConfirming || isDisputing) ? 0.6 : 1.0)
+
+                // Dispute button — tinted warning (ochre, matches pending/re-enter feel)
+                Button {
+                    Task { await dispute() }
+                } label: {
+                    HStack {
+                        if isDisputing {
+                            ProgressView().tint(Theme.ochre)
+                        } else {
+                            Image(systemName: "exclamationmark.triangle")
+                            Text("Dispute Score")
+                        }
+                    }
+                }
+                .buttonStyle(.voleeTinted(.warning))
+                .disabled(isConfirming || isDisputing)
+                .opacity((isConfirming || isDisputing) ? 0.6 : 1.0)
+
+                Text("Confirming updates both players' rankings. Disputing lets you re-enter the score.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 20)
+
+            Spacer()
         }
     }
 
@@ -1188,8 +1317,10 @@ struct ScoreConfirmationSheet: View {
                 }
             }
 
+            // Refresh home in the background, then swap to the success panel
+            // so the user can tap "Add to UTR" before dismissing themselves.
             onDone()
-            dismiss()
+            withAnimation(.easeOut(duration: 0.25)) { didConfirm = true }
         } catch {
             self.error = error.localizedDescription
         }
@@ -1205,6 +1336,136 @@ struct ScoreConfirmationSheet: View {
             dismiss()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Match Confirmed Panel
+//
+// Shown inside ScoreConfirmationSheet after the user taps Confirm. The
+// primary CTA opens UTR so the player can log this match against their
+// real UTR profile (we can't push results via API). The explainer is
+// the single source of truth for how Volee weights matches:
+//   - everything on Volee is unverified
+//   - UTR-logged matches weigh more
+//   - longer formats weigh more, but every format counts
+//   - consistency over time beats any single result
+
+private struct MatchConfirmedPanel: View {
+    let score: String
+    let opponentName: String
+    let iWon: Bool
+    let format: MatchFormat?
+    let onDone: () -> Void
+
+    private static let utrURL = URL(string: "https://app.utrsports.net")!
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 22) {
+
+                // Headline
+                VStack(spacing: 10) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .font(.system(size: 52))
+                        .foregroundStyle(Theme.sage)
+                    Text("Match Confirmed")
+                        .font(.title2.bold())
+                        .foregroundStyle(Theme.text)
+                    Text(iWon ? "You beat \(opponentName)" : "Loss to \(opponentName)")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.sub)
+                }
+                .padding(.top, 16)
+
+                // Score + format recap
+                VStack(spacing: 6) {
+                    Text(score)
+                        .font(.system(size: 30, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                    if let format {
+                        Text(format.shortName)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .textCase(.uppercase)
+                            .tracking(1)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(18)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
+                )
+                .padding(.horizontal, 20)
+
+                // Primary CTA — open UTR so the player can log this match.
+                // We can't push to UTR via API, so this is a manual nudge.
+                Link(destination: Self.utrURL) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.up.right.square.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text("Add to UTR")
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Theme.purple)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .padding(.horizontal, 20)
+
+                // Rating explainer — the rules of the road in 4 short lines.
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("How Ratings Work")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.sub)
+                        .textCase(.uppercase)
+                        .tracking(1.2)
+
+                    explainerRow(icon: "questionmark.circle",
+                                 text: "Volee matches are unverified.")
+                    explainerRow(icon: "checkmark.shield.fill",
+                                 text: "UTR matches weigh more once they're logged.")
+                    explainerRow(icon: "tennisball.fill",
+                                 text: "Best of 3 counts more than Pro Set. Both still matter.")
+                    explainerRow(icon: "chart.line.uptrend.xyaxis",
+                                 text: "Consistency builds your rating — keep playing.")
+                }
+                .padding(14)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                )
+                .padding(.horizontal, 20)
+
+                // Done — closes the sheet. Home has already refreshed in the
+                // background by the time we get here.
+                Button("Done", action: onDone)
+                    .buttonStyle(.voleeTinted(.neutral))
+                    .padding(.horizontal, 20)
+
+                Spacer(minLength: 12)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func explainerRow(icon: String, text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+                .frame(width: 18)
+            Text(text)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -1266,12 +1527,14 @@ private struct VRatingPill: View {
 private struct HomeStatColumn: View {
     let value: String
     let label: String
+    /// Optional accent for the big number. Nil falls back to Theme.text.
+    var accent: Color? = nil
 
     var body: some View {
         VStack(spacing: 3) {
             Text(value)
                 .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(accent ?? Theme.text)
             Text(label)
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(Theme.sub)
@@ -1284,7 +1547,7 @@ private struct HomeStatColumn: View {
 private struct HomeGoldDivider: View {
     var body: some View {
         Rectangle()
-            .fill(Theme.gold.opacity(0.35))
+            .fill(Theme.gold.opacity(0.5))
             .frame(width: 1, height: 36)
     }
 }
@@ -1311,22 +1574,69 @@ private struct HomeChallengeRow: View {
     let isReceived: Bool
     var onRespond: (() -> Void)? = nil
 
+    /// Prefers a specific venue name, falls back to city, else nil.
+    private var locationLabel: String? {
+        if let name = challenge.location_name, !name.isEmpty { return name }
+        if let city = challenge.city, !city.isEmpty { return city }
+        return nil
+    }
+
+    /// "Fast4 vs. John D." or just "vs. John D." if no format set.
+    private var titleLabel: String {
+        if let format = challenge.matchFormatEnum {
+            return "\(format.shortName) vs. \(opponentName)"
+        }
+        return "vs. \(opponentName)"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(opponentName)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-
-                    Text(challenge.sport.capitalized)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.sub)
-                }
+                // Line 1 — "<Format> vs. <Opponent>"
+                Text(titleLabel)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.text)
 
                 Spacer()
 
-                HomeStatusBadge(status: challenge.status)
+                HomeStatusBadge(challenge: challenge)
+            }
+
+            // Line 2 — Location (venue or city; "No location set" if neither)
+            HStack(spacing: 6) {
+                Image(systemName: "mappin.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(locationLabel == nil ? Theme.sub.opacity(0.5) : Theme.teal)
+                if let loc = locationLabel {
+                    Text(loc)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                        .lineLimit(1)
+                } else {
+                    Text("No location set")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub.opacity(0.6))
+                        .italic()
+                }
+            }
+
+            // Line 3 — Date, then "in X hours/minutes" (only for future accepted matches)
+            if let date = challenge.scheduled_for {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.purple)
+                    Text(date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.sub)
+                    if challenge.isAccepted && date > Date() {
+                        Text("·")
+                            .foregroundStyle(Theme.sub.opacity(0.6))
+                        Text(relativeTime(to: date))
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.purple)
+                    }
+                }
             }
 
             if let message = challenge.message, !message.isEmpty {
@@ -1334,27 +1644,6 @@ private struct HomeChallengeRow: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.text.opacity(0.8))
                     .lineLimit(2)
-            }
-
-            if let date = challenge.scheduled_for {
-                HStack(spacing: 4) {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 11))
-                    if challenge.isAccepted && date > Date() {
-                        Image(systemName: "clock")
-                            .font(.system(size: 11))
-                        Text(relativeTime(to: date))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.purple)
-                        Text("·")
-                            .foregroundStyle(Theme.sub)
-                    }
-                    Text(date, style: .date)
-                    Text("at")
-                    Text(date, style: .time)
-                }
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.sub)
             }
 
             // Counter offer info
@@ -1379,27 +1668,18 @@ private struct HomeChallengeRow: View {
 
             // Respond button for received pending challenges
             if isReceived && challenge.isPending, let onRespond {
-                Button(action: onRespond) {
-                    Text("Respond")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .foregroundStyle(.white)
-                        .background(Theme.purple)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
+                Button("Respond", action: onRespond)
+                    .buttonStyle(.voleePrimary)
             }
         }
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(challenge.isCounterOffered ? Theme.gold.opacity(0.06) : Theme.card)
+                .fill(challenge.cardTint.fill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(challenge.isCounterOffered
-                        ? Theme.gold.opacity(0.3) : Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(challenge.cardTint.border, lineWidth: 1)
         )
     }
 
@@ -1425,7 +1705,7 @@ private struct HomeChallengeRow: View {
 // MARK: - Home Status Badge
 
 private struct HomeStatusBadge: View {
-    let status: String
+    let challenge: Challenge
 
     var body: some View {
         Text(statusLabel)
@@ -1437,35 +1717,22 @@ private struct HomeStatusBadge: View {
             .clipShape(Capsule())
     }
 
+    /// Disputed beats the underlying status — both players see "Score Disputed"
+    /// until someone proposes a fresh score (which clears score_disputed_at).
     private var statusLabel: String {
-        switch status {
+        if challenge.isScoreDisputed { return "Score Disputed" }
+        switch challenge.status {
         case "counter_offered": return "Counter"
         case "score_pending":   return "Score Pending"
-        default: return status.capitalized
+        default: return challenge.status.capitalized
         }
     }
 
-    private var foregroundColor: Color {
-        switch status {
-        case "accepted":        return .green
-        case "declined":        return .red
-        case "completed":       return .blue
-        case "counter_offered": return Theme.gold
-        case "score_pending":   return Theme.gold
-        default:                return Theme.gold
-        }
+    private var pillColor: Color {
+        challenge.isScoreDisputed ? Theme.terracotta : Theme.statusColor(for: challenge.status)
     }
-
-    private var backgroundColor: Color {
-        switch status {
-        case "accepted":        return .green.opacity(0.12)
-        case "declined":        return .red.opacity(0.12)
-        case "completed":       return .blue.opacity(0.12)
-        case "counter_offered": return Theme.gold.opacity(0.35)
-        case "score_pending":   return Theme.gold.opacity(0.18)
-        default:                return Theme.gold.opacity(0.14)
-        }
-    }
+    private var foregroundColor: Color { pillColor }
+    private var backgroundColor: Color { pillColor.opacity(0.14) }
 }
 
 // MARK: - Home Open Challenge Row
@@ -1514,11 +1781,23 @@ private struct HomeOpenChallengeRow: View {
                         Image(systemName: "calendar")
                             .font(.system(size: 11))
                         Text(date, style: .date)
-                        Text("at")
-                        Text(date, style: .time)
+                        // Range form: "10:00 AM – 2:00 PM". Single point: "at 10:00 AM".
+                        if let endDate = challenge.scheduled_for_end {
+                            Text(date, style: .time)
+                            Text("–")
+                            Text(endDate, style: .time)
+                        } else {
+                            Text("at")
+                            Text(date, style: .time)
+                        }
                     }
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.sub.opacity(0.8))
+                    // Force the row to fit — shrink slightly before truncating
+                    // so a "Sat Apr 27, 10:00 AM – 2:00 PM" range never pushes
+                    // past the right edge into the Accept button.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 }
             }
 

@@ -41,9 +41,9 @@ enum BallType: String, CaseIterable {
 
     var color: Color {
         switch self {
-        case .orange: return Color(red: 0.90, green: 0.52, blue: 0.22)
-        case .green:  return Color(red: 0.30, green: 0.68, blue: 0.34)
-        case .yellow: return Color(red: 0.80, green: 0.70, blue: 0.10)
+        case .orange: return Color(red: 166/255, green:  80/255, blue:  45/255)
+        case .green:  return Color(red: 122/255, green: 140/255, blue:  90/255)
+        case .yellow: return Color(red: 161/255, green: 106/255, blue:  46/255)
         }
     }
 
@@ -194,8 +194,15 @@ func skillLevelLabel(for rating: Int) -> String {
 
 struct OnboardingView: View {
     @ObservedObject var auth: AuthViewModel
-    /// Called with (tier, vRating, ageRange, gender) when onboarding is complete
-    var onComplete: (Int, Int, String, String) -> Void
+    /// Called when onboarding is complete with the answers we need to seed
+    /// the profile. `dateOfBirth` is required (Continue is gated until the
+    /// user touches the DOB picker). `ageGroup` is non-nil only for yellow
+    /// players (T5/T6) and is derived from DOB at the moment of submission.
+    /// `utrFromOnboarding` is non-nil only for yellow players who entered
+    /// their UTR — used to seed their starting position on the ladder.
+    var onComplete: (_ tier: Int, _ vRating: Int, _ gender: String,
+                     _ dateOfBirth: Date, _ ageGroup: String?,
+                     _ utrFromOnboarding: Double?) -> Void
 
     @State private var step = 0
 
@@ -205,31 +212,59 @@ struct OnboardingView: View {
     @State private var yearsPlaying: Int                = 0
     @State private var tournaments: TournamentFrequency = .never
     @State private var matchExperience: MatchExperience = .some
-    @State private var genderLeague: String             = "Boys"
+    @State private var genderLadder: String             = "Boys"
+    @State private var dateOfBirth: Date                = Calendar.current.date(byAdding: .year, value: -14, to: Date()) ?? Date()
+    @State private var dobConfirmed: Bool               = false
+    @State private var utrText: String                  = ""
 
-    private let totalSteps = 6
+    /// Total visible step count for the progress dots — DOB inserts after
+    /// ball type, and yellow players take the UTR step in place of match
+    /// experience, so the visible count stays at 7 regardless of path.
+    private let totalSteps = 7
 
     var result: TierResult {
         calculateTier(ball: ballType, intent: playIntent, years: yearsPlaying, tournaments: tournaments)
     }
 
+    private var isYellow: Bool { ballType == .yellow }
+
     var body: some View {
         ZStack {
-            Theme.bg.ignoresSafeArea()
+            Theme.bgGradient.ignoresSafeArea()
 
             switch step {
             case 0: WelcomeStep { step = 1 }
-            case 1: BallTypeStep(selection: $ballType, onNext: { step = 2 }, onBack: { step = 0 })
-            case 2: PlayIntentStep(selection: $playIntent, onNext: { step = 3 }, onBack: { step = 1 })
-            case 3: YearsStep(years: $yearsPlaying, onNext: { step = 4 }, onBack: { step = 2 })
-            case 4: TournamentStep(selection: $tournaments, onNext: { step = 5 }, onBack: { step = 3 })
-            case 5: MatchExperienceStep(selection: $matchExperience, onNext: { step = 6 }, onBack: { step = 4 })
-            case 6: GenderStep(selection: $genderLeague, onNext: { step = 7 }, onBack: { step = 5 })
-            case 7: TierResultStep(result: result, yearsPlaying: yearsPlaying, matchExperience: matchExperience) { finalVRating in
-                onComplete(result.tier, finalVRating, "", genderLeague)
+            case 1: BallTypeStep(total: totalSteps, selection: $ballType,
+                                 onNext: { step = 2 }, onBack: { step = 0 })
+            case 2: DOBStep(total: totalSteps, dob: $dateOfBirth, confirmed: $dobConfirmed,
+                            onNext: { dobConfirmed = true; step = 3 },
+                            onBack: { step = 1 })
+            case 3: PlayIntentStep(total: totalSteps, selection: $playIntent,
+                                   onNext: { step = 4 }, onBack: { step = 2 })
+            case 4: YearsStep(total: totalSteps, years: $yearsPlaying,
+                              onNext: { step = 5 }, onBack: { step = 3 })
+            case 5: TournamentStep(total: totalSteps, selection: $tournaments, onNext: {
+                // Yellow players (T5+T6) skip the L/M/H question — their
+                // starting position is set by UTR instead.
+                step = isYellow ? 7 : 6
+            }, onBack: { step = 4 })
+            case 6: MatchExperienceStep(total: totalSteps, selection: $matchExperience,
+                                        onNext: { step = 8 }, onBack: { step = 5 })
+            case 7: UTRStep(total: totalSteps, utrText: $utrText,
+                            onNext: { step = 8 }, onBack: { step = 5 })
+            case 8: GenderStep(total: totalSteps, selection: $genderLadder,
+                               onNext: { step = 9 },
+                               onBack: { step = isYellow ? 7 : 6 })
+            case 9: TierResultStep(result: result,
+                                   yearsPlaying: yearsPlaying,
+                                   matchExperience: matchExperience,
+                                   utr: parsedUTR,
+                                   isYellow: isYellow) { finalVRating in
+                let ag: String? = isYellow ? yellowAgeGroup(forDOB: dateOfBirth) : nil
+                onComplete(result.tier, finalVRating, genderLadder, dateOfBirth, ag, parsedUTR)
             }
                 .overlay(alignment: .topLeading) {
-                    BackChevron { step = 6 }
+                    BackChevron { step = 8 }
                         .padding(.leading, 16)
                         .padding(.top, 8)
                 }
@@ -238,6 +273,31 @@ struct OnboardingView: View {
         }
         .animation(.easeInOut(duration: 0.35), value: step)
     }
+
+    private var parsedUTR: Double? {
+        Double(utrText.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
+// MARK: - Age helpers
+
+/// Years between `dob` and now. Floor of full years.
+func ageInYears(from dob: Date, asOf now: Date = Date()) -> Int {
+    Calendar.current.dateComponents([.year], from: dob, to: now).year ?? 0
+}
+
+/// True if `dob` indicates the player is under 18 — drives the
+/// parent-guardian-name-required gating in ProfileSetupView.
+func isMinor(dob: Date) -> Bool { ageInYears(from: dob) < 18 }
+
+/// USTA-style yellow-ball age bucket. 18U absorbs anyone 18+ since adult
+/// open play sits on the same ladder as the top junior bucket for now.
+func yellowAgeGroup(forDOB dob: Date) -> String {
+    let age = ageInYears(from: dob)
+    if age < 12 { return "12U" }
+    if age < 14 { return "14U" }
+    if age < 16 { return "16U" }
+    return "18U"
 }
 
 // MARK: - Step 0: Welcome
@@ -280,13 +340,14 @@ private struct WelcomeStep: View {
 // MARK: - Step 1: Ball Type
 
 private struct BallTypeStep: View {
+    let total: Int
     @Binding var selection: BallType
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 1, total: 6, title: "What ball do you currently play with?", onBack: onBack)
+            OnboardingHeader(step: 1, total: total, title: "What ball do you currently play with?", onBack: onBack)
 
             Spacer()
 
@@ -347,7 +408,7 @@ private struct BallCard: View {
                     .stroke(isSelected ? ball.color : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
@@ -415,7 +476,7 @@ private struct AgeCard: View {
                     .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
@@ -423,13 +484,14 @@ private struct AgeCard: View {
 // MARK: - Step 3: Play Intent
 
 private struct PlayIntentStep: View {
+    let total: Int
     @Binding var selection: PlayIntent
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 2, total: 6, title: "What is your primary goal on Volee?", onBack: onBack)
+            OnboardingHeader(step: 3, total: total, title: "What is your primary goal on Volee?", onBack: onBack)
 
             Spacer()
 
@@ -489,7 +551,7 @@ private struct IntentCard: View {
                     .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
@@ -497,6 +559,7 @@ private struct IntentCard: View {
 // MARK: - Step 4: Years Playing
 
 private struct YearsStep: View {
+    let total: Int
     @Binding var years: Int
     var onNext: () -> Void
     var onBack: () -> Void
@@ -505,7 +568,7 @@ private struct YearsStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 3, total: 6, title: "How many years have you been playing consistently?", onBack: onBack)
+            OnboardingHeader(step: 4, total: total, title: "How many years have you been playing consistently?", onBack: onBack)
 
             Spacer()
 
@@ -548,13 +611,14 @@ private struct YearsStep: View {
 // MARK: - Step 5: Tournament Frequency
 
 private struct TournamentStep: View {
+    let total: Int
     @Binding var selection: TournamentFrequency
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 4, total: 6, title: "How often do you play organized, competitive matches?", onBack: onBack)
+            OnboardingHeader(step: 5, total: total, title: "How often do you play organized, competitive matches?", onBack: onBack)
 
             Spacer()
 
@@ -565,7 +629,7 @@ private struct TournamentStep: View {
                     }
                 }
 
-                Text("Tournaments, school matches, league play, etc.")
+                Text("Tournaments, school matches, ladder play, etc.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.8))
                     .multilineTextAlignment(.center)
@@ -606,7 +670,7 @@ private struct FrequencyCard: View {
                     .stroke(isSelected ? Theme.gold : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
@@ -614,13 +678,14 @@ private struct FrequencyCard: View {
 // MARK: - Step 5: Match Experience
 
 private struct MatchExperienceStep: View {
+    let total: Int
     @Binding var selection: MatchExperience
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 5, total: 6, title: "How much match experience do you have?", onBack: onBack)
+            OnboardingHeader(step: 6, total: total, title: "How much match experience do you have?", onBack: onBack)
 
             Spacer()
 
@@ -686,21 +751,152 @@ private struct MatchExperienceCard: View {
                     .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
 
-// MARK: - Step 6: Gender (Boys / Girls league)
+// MARK: - Step: Date of Birth
+//
+// Inserted between ball type and play intent so we have age in hand before
+// any ladder placement. Drives:
+//   1. parent-guardian-name-required gating in ProfileSetupView
+//   2. yellow-ball age-group bucket (12U/14U/16U/18U) for T5/T6 players
+//
+// Uses a wheel picker bound to a separate "confirmed" flag so the user has
+// to actually touch the dial before Continue enables — otherwise we'd
+// silently accept the default 14-years-ago seed.
+
+private struct DOBStep: View {
+    let total: Int
+    @Binding var dob: Date
+    @Binding var confirmed: Bool
+    var onNext: () -> Void
+    var onBack: () -> Void
+
+    private let earliest: Date = Calendar.current.date(byAdding: .year, value: -100, to: Date()) ?? Date()
+    private let latest: Date   = Date()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            OnboardingHeader(step: 2, total: total, title: "When were you born?", onBack: onBack)
+
+            Spacer()
+
+            VStack(spacing: 14) {
+                DatePicker(
+                    "Date of birth",
+                    selection: Binding(
+                        get: { dob },
+                        set: { dob = $0; confirmed = true }
+                    ),
+                    in: earliest...latest,
+                    displayedComponents: .date
+                )
+                .datePickerStyle(.wheel)
+                .labelsHidden()
+                .tint(Theme.purple)
+                .padding()
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                )
+
+                Text("If you're under 18, we'll ask for a parent or guardian's name on the next screen.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.text.opacity(0.8))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+            }
+            .padding(.horizontal)
+
+            Spacer()
+
+            NextButton(action: onNext)
+                .padding(.horizontal)
+                .padding(.bottom, 40)
+                .disabled(!confirmed)
+                .opacity(confirmed ? 1.0 : 0.5)
+        }
+    }
+}
+
+// MARK: - Step: UTR (Yellow ball only)
+//
+// Replaces the L/M/H "match experience" question for yellow-ball players.
+// The user said: "the higher their UTR is, the higher they start on the
+// ladder — you don't get the selector to determine placement like low/
+// med/high." So for yellow we collect UTR here and let TierResultStep
+// translate it into a within-tier rating fraction.
+//
+// UTR is *optional* — if blank, we fall back to mid-tier placement so the
+// player can still complete onboarding. They can always set it later in
+// Edit Profile.
+
+private struct UTRStep: View {
+    let total: Int
+    @Binding var utrText: String
+    var onNext: () -> Void
+    var onBack: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            OnboardingHeader(step: 6, total: total, title: "What's your UTR?", onBack: onBack)
+
+            Spacer()
+
+            VStack(spacing: 18) {
+                HStack(spacing: 10) {
+                    TextField("e.g. 6.5", text: $utrText)
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Theme.purple)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.center)
+                        .padding(.vertical, 22)
+                        .padding(.horizontal, 16)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                        )
+                }
+                .padding(.horizontal)
+
+                Text("Your UTR places you on the ladder. Higher UTR = higher starting position. Leave blank if you don't have one — you can add it later.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.text.opacity(0.85))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
+            }
+
+            Spacer()
+
+            NextButton(action: onNext)
+                .padding(.horizontal)
+                .padding(.bottom, 40)
+        }
+    }
+}
+
+// MARK: - Step 6: Gender (Boys / Girls ladder)
 
 private struct GenderStep: View {
+    let total: Int
     @Binding var selection: String
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 6, total: 6, title: "Which ladder do you play in?", onBack: onBack)
+            OnboardingHeader(
+                step: total,
+                total: total,
+                title: "Which ladder do you play in?",
+                onBack: onBack
+            )
 
             Spacer()
 
@@ -712,7 +908,7 @@ private struct GenderStep: View {
                     }
                 }
 
-                Text("This helps us match you with players in the right league.")
+                Text("This helps us match you with players in the right ladder.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.75))
                     .multilineTextAlignment(.center)
@@ -738,7 +934,7 @@ private struct GenderCard: View {
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 16) {
-                Text("\(label) League")
+                Text("\(label) Ladder")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(isSelected ? .white : Theme.text)
 
@@ -757,7 +953,7 @@ private struct GenderCard: View {
                     .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.haptic)
         .animation(.spring(duration: 0.25), value: isSelected)
     }
 }
@@ -768,6 +964,11 @@ private struct TierResultStep: View {
     let result: TierResult
     let yearsPlaying: Int
     let matchExperience: MatchExperience
+    /// Yellow players' starting position is set by UTR rather than match
+    /// experience. Nil for non-yellow paths (and yellow players who skipped
+    /// the optional UTR field — they fall through to mid-tier).
+    let utr: Double?
+    let isYellow: Bool
     var onContinue: (Int) -> Void
 
     /// Orange Recreational (T1) auto-places by years of experience instead of match experience
@@ -782,16 +983,26 @@ private struct TierResultStep: View {
     }
 
     private let allTiers: [TierEntry] = [
-        TierEntry(tier: 1, name: "Orange Recreational",  ball: "🟠", description: "Beginner, playing for fun",          color: Color(red: 0.90, green: 0.52, blue: 0.22)),
-        TierEntry(tier: 2, name: "Orange Competitive",   ball: "🟠", description: "Beginner, tournament players",       color: Color(red: 0.90, green: 0.52, blue: 0.22)),
-        TierEntry(tier: 3, name: "Green Recreational",   ball: "🟢", description: "Intermediate, playing for fun",      color: Color(red: 0.30, green: 0.68, blue: 0.34)),
-        TierEntry(tier: 4, name: "Green Competitive",    ball: "🟢", description: "Intermediate, tournament players",   color: Color(red: 0.30, green: 0.68, blue: 0.34)),
-        TierEntry(tier: 5, name: "Yellow Recreational",  ball: "🎾", description: "Advanced, playing for fun",          color: Color(red: 0.80, green: 0.70, blue: 0.10)),
-        TierEntry(tier: 6, name: "Yellow Competitive",   ball: "🎾", description: "Advanced, tournament players",       color: Color(red: 0.80, green: 0.70, blue: 0.10)),
+        TierEntry(tier: 1, name: "Orange Recreational",  ball: "🟠", description: "Beginner, playing for fun",          color: Color(red: 166/255, green:  80/255, blue:  45/255)),
+        TierEntry(tier: 2, name: "Orange Competitive",   ball: "🟠", description: "Beginner, tournament players",       color: Color(red: 166/255, green:  80/255, blue:  45/255)),
+        TierEntry(tier: 3, name: "Green Recreational",   ball: "🟢", description: "Intermediate, playing for fun",      color: Color(red: 122/255, green: 140/255, blue:  90/255)),
+        TierEntry(tier: 4, name: "Green Competitive",    ball: "🟢", description: "Intermediate, tournament players",   color: Color(red: 122/255, green: 140/255, blue:  90/255)),
+        TierEntry(tier: 5, name: "Yellow Recreational",  ball: "🎾", description: "Advanced, playing for fun",          color: Color(red: 161/255, green: 106/255, blue:  46/255)),
+        TierEntry(tier: 6, name: "Yellow Competitive",   ball: "🎾", description: "Advanced, tournament players",       color: Color(red: 161/255, green: 106/255, blue:  46/255)),
     ]
 
     private var finalRating: Int {
         let base = Double((result.tier - 1) * 100 + 100)
+        if isYellow {
+            // Yellow placement: UTR drives within-tier position. Mapping
+            // UTR 3 → bottom of tier, UTR 16 → top of tier. Players who
+            // skip the optional UTR field land mid-tier.
+            if let utr {
+                let fraction = max(0.0, min(1.0, (utr - 3.0) / 13.0))
+                return Int(base + 99.0 * fraction)
+            }
+            return Int(base + 99.0 * 0.50)
+        }
         if isOrangeRec {
             // Auto-place by years: 0-1 → low, 2-3 → mid, 4+ → high
             let fraction: Double = yearsPlaying <= 1 ? 0.15 : yearsPlaying <= 3 ? 0.50 : 0.85
@@ -936,12 +1147,12 @@ private struct LadderOrientationStep: View {
     private var allLadders: [LadderEntry] {
         let isCompetitive = result.description == "Tournament Play"
         return [
-            LadderEntry(emoji: "🟠", name: "Orange Recreational",   who: "Beginner & intermediate, playing for fun",    color: Color(red: 0.90, green: 0.52, blue: 0.22), isUser: result.ball == .orange && !isCompetitive),
-            LadderEntry(emoji: "🟠", name: "Orange Competitive",    who: "Beginner & intermediate, tournament players", color: Color(red: 0.90, green: 0.52, blue: 0.22), isUser: result.ball == .orange && isCompetitive),
-            LadderEntry(emoji: "🟢", name: "Green Recreational",    who: "Intermediate & advanced, playing for fun",    color: Color(red: 0.30, green: 0.68, blue: 0.34), isUser: result.ball == .green && !isCompetitive),
-            LadderEntry(emoji: "🟢", name: "Green Competitive",     who: "Intermediate & advanced, tournament players", color: Color(red: 0.30, green: 0.68, blue: 0.34), isUser: result.ball == .green && isCompetitive),
-            LadderEntry(emoji: "🎾", name: "Yellow Recreational",   who: "Advanced & elite, playing for fun",           color: Color(red: 0.80, green: 0.70, blue: 0.10), isUser: result.ball == .yellow && !isCompetitive),
-            LadderEntry(emoji: "🎾", name: "Yellow Competitive",    who: "Advanced & elite, tournament players",        color: Color(red: 0.80, green: 0.70, blue: 0.10), isUser: result.ball == .yellow && isCompetitive),
+            LadderEntry(emoji: "🟠", name: "Orange Recreational",   who: "Beginner & intermediate, playing for fun",    color: Color(red: 166/255, green:  80/255, blue:  45/255), isUser: result.ball == .orange && !isCompetitive),
+            LadderEntry(emoji: "🟠", name: "Orange Competitive",    who: "Beginner & intermediate, tournament players", color: Color(red: 166/255, green:  80/255, blue:  45/255), isUser: result.ball == .orange && isCompetitive),
+            LadderEntry(emoji: "🟢", name: "Green Recreational",    who: "Intermediate & advanced, playing for fun",    color: Color(red: 122/255, green: 140/255, blue:  90/255), isUser: result.ball == .green && !isCompetitive),
+            LadderEntry(emoji: "🟢", name: "Green Competitive",     who: "Intermediate & advanced, tournament players", color: Color(red: 122/255, green: 140/255, blue:  90/255), isUser: result.ball == .green && isCompetitive),
+            LadderEntry(emoji: "🎾", name: "Yellow Recreational",   who: "Advanced & elite, playing for fun",           color: Color(red: 161/255, green: 106/255, blue:  46/255), isUser: result.ball == .yellow && !isCompetitive),
+            LadderEntry(emoji: "🎾", name: "Yellow Competitive",    who: "Advanced & elite, tournament players",        color: Color(red: 161/255, green: 106/255, blue:  46/255), isUser: result.ball == .yellow && isCompetitive),
         ]
     }
 
@@ -1037,7 +1248,7 @@ private struct LadderOrientationStep: View {
             }
             .padding()
         }
-        .background(Theme.bg.ignoresSafeArea())
+        .background(Theme.bgGradient.ignoresSafeArea())
     }
 }
 
@@ -1071,7 +1282,7 @@ private struct OrientationCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -1145,14 +1356,7 @@ private struct NextButton: View {
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Text(label)
-                .font(.headline)
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(Theme.purple)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-        }
+        Button(label, action: action)
+            .buttonStyle(.voleePrimary)
     }
 }

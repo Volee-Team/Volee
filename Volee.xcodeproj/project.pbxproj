@@ -15,6 +15,7 @@
 
 /* Begin PBXFileReference section */
 		7CA2A5652F46A47600171B45 /* Volee.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Volee.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7CCFCFCF2F46A47600171B45 /* Local.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Local.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -43,6 +44,7 @@
 		7CA2A55C2F46A47600171B45 = {
 			isa = PBXGroup;
 			children = (
+				7CCFCFCF2F46A47600171B45 /* Local.xcconfig */,
 				7CA2A5672F46A47600171B45 /* Volee */,
 				7CA2A5662F46A47600171B45 /* Products */,
 			);
@@ -265,12 +267,13 @@
 		};
 		7CA2A5732F46A47800171B45 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7CCFCFCF2F46A47600171B45 /* Local.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = Q7NA43M86G;
+				DEVELOPMENT_TEAM = S25B849LM2;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Volee uses your location to find nearby players.";
@@ -284,7 +287,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.John-Dsouza.volee";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.Alex-Epstein.volee";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -298,12 +301,13 @@
 		};
 		7CA2A5742F46A47800171B45 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7CCFCFCF2F46A47600171B45 /* Local.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = Q7NA43M86G;
+				DEVELOPMENT_TEAM = S25B849LM2;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Volee uses your location to find nearby players.";
@@ -317,7 +321,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.John-Dsouza.volee";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.Alex-Epstein.volee";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;

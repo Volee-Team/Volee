@@ -10,7 +10,6 @@ import Auth
 
 struct ContentView: View {
     @StateObject private var auth = AuthViewModel()
-    @StateObject private var subscriptionManager = SubscriptionManager()
 
     @State private var hasProfile: Bool? = nil
     @State private var needsProfileSetup = false
@@ -21,14 +20,21 @@ struct ContentView: View {
     // Passed from onboarding → profile setup
     @State private var pendingTier: Int = 1
     @State private var pendingVRating: Int = 100
-    @State private var pendingAgeRange: String = ""
     @State private var pendingGender: String = ""
+    @State private var pendingDOB: Date = Date()
+    @State private var pendingAgeGroup: String? = nil
+    @State private var pendingUTR: Double? = nil
 
     private let repo = ProfileRepository()
 
     var body: some View {
         Group {
-            if auth.session == nil {
+            if !auth.bootstrapped {
+                // Splash while we look up the persisted Supabase session.
+                // Without this you'd see AuthView flash for ~200ms on launch
+                // before the existing session lands.
+                SplashView()
+            } else if auth.session == nil {
                 // Not logged in — show auth screen
                 AuthView(auth: auth)
             } else if !hasAgreedToTerms {
@@ -39,24 +45,31 @@ struct ContentView: View {
                     }
                     hasAgreedToTerms = true
                 }
-            } else if !subscriptionManager.isSubscribed {
-                // Logged in but no active subscription — hard paywall
-                PaywallView(auth: auth)
             } else {
-                // Subscribed — proceed with profile flow
+                // Proceed with profile flow
                 if hasProfile == nil || checking {
                     ProgressView("Checking profile…")
                 } else if needsProfileSetup {
-                    ProfileSetupView(auth: auth, tier: pendingTier, vRating: pendingVRating, ageRange: pendingAgeRange, gender: pendingGender) {
+                    ProfileSetupView(
+                        auth: auth,
+                        tier: pendingTier,
+                        vRating: pendingVRating,
+                        gender: pendingGender,
+                        dateOfBirth: pendingDOB,
+                        ageGroup: pendingAgeGroup,
+                        utrFromOnboarding: pendingUTR
+                    ) {
                         needsProfileSetup = false
                         hasProfile = true
                     }
                 } else if hasProfile == false {
-                    OnboardingView(auth: auth) { tier, vRating, ageRange, gender in
+                    OnboardingView(auth: auth) { tier, vRating, gender, dob, ageGroup, utr in
                         pendingTier = tier
                         pendingVRating = vRating
-                        pendingAgeRange = ageRange
                         pendingGender = gender
+                        pendingDOB = dob
+                        pendingAgeGroup = ageGroup
+                        pendingUTR = utr
                         needsProfileSetup = true
                     }
                 } else {
@@ -65,14 +78,11 @@ struct ContentView: View {
                 }
             }
         }
-        .environmentObject(subscriptionManager)
         .task {
             await auth.loadSession()
             if let uid = auth.userId {
                 hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
             }
-            // Refresh subscription first so paywall/onboarding routing is correct on first launch
-            await subscriptionManager.refreshSubscriptionStatus()
             await refreshHasProfile()
         }
         .onChange(of: auth.userId) { _, newId in
@@ -85,15 +95,6 @@ struct ContentView: View {
                 hasAgreedToTerms = false
             }
             Task { await refreshHasProfile() }
-        }
-        .onChange(of: subscriptionManager.isSubscribed) { _, isSubscribed in
-            // Re-check profile whenever the paywall is cleared so onboarding
-            // isn't skipped for brand-new users
-            if isSubscribed {
-                hasProfile = nil
-                needsProfileSetup = false
-                Task { await refreshHasProfile() }
-            }
         }
     }
 

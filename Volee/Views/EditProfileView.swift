@@ -19,10 +19,11 @@ struct EditProfileView: View {
     @State private var city: String
     @State private var utrText: String
     @State private var parentName: String
-    @State private var favoriteShot: String
-    @State private var knownFor: String
-    @State private var biggestMoment: String
+    // Fun questions — three optional answers, one shown at a time via the
+    // FunQuestionsPicker dropdown. Replaces the older 4-question disclosure.
     @State private var outsideTennis: String
+    @State private var favoritePlayer: String
+    @State private var otherSports: String
     @State private var selectedPhoto: PhotosPickerItem?
     @State private var avatarUrl: String?
     @State private var imageToCrop: UIImage? = nil
@@ -46,10 +47,9 @@ struct EditProfileView: View {
         _avatarUrl      = State(initialValue: currentProfile.avatar_url)
         _gender         = State(initialValue: currentProfile.gender ?? "")
         _parentName     = State(initialValue: currentProfile.parent_name ?? "")
-        _favoriteShot   = State(initialValue: currentProfile.favorite_shot ?? "")
-        _knownFor       = State(initialValue: currentProfile.known_for ?? "")
-        _biggestMoment  = State(initialValue: currentProfile.biggest_moment ?? "")
         _outsideTennis  = State(initialValue: currentProfile.outside_tennis ?? "")
+        _favoritePlayer = State(initialValue: currentProfile.favorite_player ?? "")
+        _otherSports    = State(initialValue: currentProfile.other_sports ?? "")
     }
 
     private var canSave: Bool {
@@ -58,10 +58,30 @@ struct EditProfileView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
-                ScrollView {
-                    VStack(spacing: 24) {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Edit Profile",
+                    leading: { VoleeBackButton { dismiss() } },
+                    trailing: {
+                        Button {
+                            Task { await save() }
+                        } label: {
+                            if saving {
+                                ProgressView().scaleEffect(0.8)
+                            } else {
+                                Text("Save")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(canSave ? Theme.purple : Theme.sub)
+                            }
+                        }
+                        .disabled(!canSave)
+                        .buttonStyle(.haptic)
+                    }
+                )
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
+                    ScrollView {
+                        VStack(spacing: 24) {
 
 
                         // Avatar
@@ -112,9 +132,9 @@ struct EditProfileView: View {
 
                             CityPickerButton(label: "CITY", city: $city)
 
-                            // Gender / League
+                            // Gender / Ladder
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("LEAGUE")
+                                Text("LADDER")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Theme.sub)
                                     .tracking(1.2)
@@ -135,7 +155,7 @@ struct EditProfileView: View {
                                                         .stroke(gender == option ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: 1)
                                                 )
                                         }
-                                        .buttonStyle(.plain)
+                                        .buttonStyle(.haptic)
                                     }
                                 }
                             }
@@ -167,29 +187,13 @@ struct EditProfileView: View {
                             EditProfileField(label: "PARENT / GUARDIAN NAME (OPTIONAL)", placeholder: "e.g. Sarah Johnson",
                                       text: $parentName)
 
-                            DisclosureGroup {
-                                VStack(spacing: 12) {
-                                    EditProfileField(label: "MY FAVORITE SHOT IS…", placeholder: "e.g. Backhand slice",
-                                              text: $favoriteShot)
-                                    EditProfileField(label: "ON THE COURT I'M KNOWN FOR…", placeholder: "e.g. Never giving up on a point",
-                                              text: $knownFor)
-                                    EditProfileField(label: "MY BIGGEST MATCH MOMENT WAS…", placeholder: "e.g. Winning my first tournament",
-                                              text: $biggestMoment)
-                                    EditProfileField(label: "WHEN I'M NOT PLAYING TENNIS, I…", placeholder: "e.g. Love hiking and cooking",
-                                              text: $outsideTennis)
-                                }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "sparkles")
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(Theme.purple)
-                                    Text("Fun Questions")
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(Theme.text)
-                                    Spacer()
-                                }
-                            }
-                            .tint(Theme.purple)
+                            // Compact fun questions — same dropdown picker as
+                            // onboarding so the two flows feel identical.
+                            FunQuestionsPicker(
+                                outsideTennis: $outsideTennis,
+                                favoritePlayer: $favoritePlayer,
+                                otherSports: $otherSports
+                            )
                         }
 
                         if let err = saveError {
@@ -197,32 +201,14 @@ struct EditProfileView: View {
                         }
 
                         Spacer(minLength: 32)
-                    }
-                    .padding(20)
-                }
-                .scrollDismissesKeyboard(.interactively)
-            }
-            .navigationTitle("Edit Profile")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .foregroundStyle(Theme.sub)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        Task { await save() }
-                    } label: {
-                        if saving {
-                            ProgressView().scaleEffect(0.8)
-                        } else {
-                            Text("Save")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(canSave ? Theme.purple : Theme.sub)
                         }
+                        .padding(20)
                     }
-                    .disabled(!canSave)
+                    .scrollDismissesKeyboard(.interactively)
                 }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button("Done") {
@@ -279,10 +265,9 @@ struct EditProfileView: View {
                 gender: gender.isEmpty ? nil : gender,
                 city: cityValue.isEmpty ? nil : cityValue,
                 parentName: trim(parentName),
-                favoriteShot: trim(favoriteShot),
-                knownFor: trim(knownFor),
-                biggestMoment: trim(biggestMoment),
-                outsideTennis: trim(outsideTennis)
+                outsideTennis: trim(outsideTennis),
+                favoritePlayer: trim(favoritePlayer),
+                otherSports: trim(otherSports)
             )
             saveError = nil
             onSaved()

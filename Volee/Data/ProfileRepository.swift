@@ -20,11 +20,19 @@ struct ProfileUpsert: Encodable {
     let age_range: String?
     let city: String?
     let parent_name: String?
-    let favorite_shot: String?
-    let known_for: String?
-    let biggest_moment: String?
+    // Fun questions — current set (3 questions, compact dropdown picker).
+    // Legacy fields (favorite_shot, known_for, biggest_moment) intentionally
+    // omitted: still in DB for historical data but no longer written.
     let outside_tennis: String?
-    let gender: String?    // "Boys" or "Girls" league
+    let favorite_player: String?
+    let other_sports: String?
+    let gender: String?    // "Boys" or "Girls" ladder
+    /// ISO `yyyy-MM-dd` (DATE column on the server). Encode as a string so
+    /// PostgREST takes it without timezone gymnastics.
+    let date_of_birth: String?
+    /// Yellow-ball-only age bucket: "12U" / "14U" / "16U" / "18U". Null for
+    /// orange/green tiers.
+    let age_group: String?
 }
 
 struct ProfileRepository {
@@ -80,13 +88,23 @@ struct ProfileRepository {
         gender: String? = nil,
         city: String? = nil,
         parentName: String? = nil,
-        favoriteShot: String? = nil,
-        knownFor: String? = nil,
-        biggestMoment: String? = nil,
-        outsideTennis: String? = nil
+        outsideTennis: String? = nil,
+        favoritePlayer: String? = nil,
+        otherSports: String? = nil,
+        dateOfBirth: Date? = nil,
+        ageGroup: String? = nil
     ) async throws {
         // Always compute tier from V-Rating so it stays consistent
         let computedTier = ProfileRepository.tierFromRating(vRating)
+        let dobString: String? = dateOfBirth.map {
+            // PostgREST DATE column wants ISO yyyy-MM-dd, locale-independent.
+            let f = DateFormatter()
+            f.calendar = Calendar(identifier: .gregorian)
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(identifier: "UTC")
+            f.dateFormat = "yyyy-MM-dd"
+            return f.string(from: $0)
+        }
         let payload = ProfileUpsert(
             id: userId.uuidString,
             display_name: displayName,
@@ -99,11 +117,12 @@ struct ProfileRepository {
             age_range: ageRange,
             city: city,
             parent_name: parentName,
-            favorite_shot: favoriteShot,
-            known_for: knownFor,
-            biggest_moment: biggestMoment,
             outside_tennis: outsideTennis,
-            gender: gender.flatMap { $0.isEmpty ? nil : $0 }
+            favorite_player: favoritePlayer,
+            other_sports: otherSports,
+            gender: gender.flatMap { $0.isEmpty ? nil : $0 },
+            date_of_birth: dobString,
+            age_group: ageGroup
         )
 
         try await supabase
@@ -131,6 +150,33 @@ struct ProfileRepository {
             .update(["tier": tier])
             .eq("id", value: userId.uuidString)
             .execute()
+    }
+
+    /// Update tier AND rating in a single call. Used when a player switches
+    /// between Recreational ↔ Competitive variants — they get placed at the
+    /// floor of the new tier (the "bottom of the ladder" UX).
+    func updateTierAndRating(userId: UUID, tier: Int, rating: Int) async throws {
+        struct Update: Encodable, Sendable {
+            let tier: Int
+            let rating: Int
+        }
+        try await supabase
+            .from("profiles")
+            .update(Update(tier: tier, rating: rating))
+            .eq("id", value: userId.uuidString)
+            .execute()
+    }
+
+    /// Variant pair partner: T1↔T2, T3↔T4, T5↔T6. Odd tiers are Recreational,
+    /// even are Competitive — flip parity within the pair.
+    static func variantPartner(of tier: Int) -> Int {
+        tier % 2 == 1 ? tier + 1 : tier - 1
+    }
+
+    /// Floor rating for a tier (the "bottom of the ladder" rating).
+    /// T1=100, T2=200, T3=300, T4=400, T5=500, T6=600.
+    static func tierFloorRating(_ tier: Int) -> Int {
+        (tier - 1) * 100 + 100
     }
 
     /// Compute tier (1–6) from a V-Rating.

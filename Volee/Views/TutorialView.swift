@@ -19,7 +19,7 @@ struct TutorialView: View {
 
     var body: some View {
         ZStack {
-            Theme.bg.ignoresSafeArea()
+            Theme.bgGradient.ignoresSafeArea()
 
             VStack(spacing: 0) {
 
@@ -29,6 +29,7 @@ struct TutorialView: View {
                     Button("Skip") { withAnimation { isPresented = false } }
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Theme.sub)
+                        .buttonStyle(.haptic)
                         .padding(.horizontal, 20)
                         .padding(.top, 16)
                 }
@@ -45,6 +46,7 @@ struct TutorialView: View {
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .animation(.easeInOut, value: page)
+                .sensoryFeedback(.selection, trigger: page)
 
                 // Dots
                 HStack(spacing: 8) {
@@ -58,19 +60,12 @@ struct TutorialView: View {
                 .padding(.top, 12)
 
                 // Next / Done
-                Button {
+                Button(page < pageCount - 1 ? "Next" : "Let's Play!") {
                     withAnimation(.spring(duration: 0.3)) {
                         if page < pageCount - 1 { page += 1 } else { isPresented = false }
                     }
-                } label: {
-                    Text(page < pageCount - 1 ? "Next" : "Let's Play!")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(Theme.purple)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
+                .buttonStyle(.voleePrimary)
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
                 .padding(.bottom, 40)

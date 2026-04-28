@@ -13,8 +13,13 @@ struct ProfileSetupView: View {
     @ObservedObject var auth: AuthViewModel
     let tier: Int
     let vRating: Int
-    let ageRange: String
     let gender: String
+    let dateOfBirth: Date
+    /// Yellow-only USTA bucket: 12U/14U/16U/18U. Nil for orange/green.
+    let ageGroup: String?
+    /// UTR collected during onboarding (yellow players only). Pre-fills the
+    /// UTR field below so the user can edit but doesn't have to retype.
+    let utrFromOnboarding: Double?
     var onSaved: () -> Void
 
     @State private var firstName = ""
@@ -23,10 +28,11 @@ struct ProfileSetupView: View {
     @State private var city = ""
     @State private var utrString = ""
     @State private var parentName = ""
-    @State private var favoriteShot = ""
-    @State private var knownFor = ""
-    @State private var biggestMoment = ""
+    // Fun questions — three optional answers, one shown at a time via the
+    // FunQuestionsPicker dropdown. Smaller footprint than four stacked fields.
     @State private var outsideTennis = ""
+    @State private var favoritePlayer = ""
+    @State private var otherSports = ""
     @State private var saving = false
     @State private var error: String?
     @State private var selectedPhoto: PhotosPickerItem?
@@ -38,15 +44,23 @@ struct ProfileSetupView: View {
     private let repo = ProfileRepository()
     private let imageRepo = ImageRepository()
 
+    /// Under-18 players must list a parent or guardian on the account before
+    /// the profile can be created. Drives the red asterisk on the parent
+    /// field below and gates Continue.
+    private var requiresParentName: Bool { isMinor(dob: dateOfBirth) }
+
     private var canSave: Bool {
-        !firstName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !saving && !uploadingAvatar
+        let nonEmpty = { (s: String) in !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let baseFilled = nonEmpty(firstName) && nonEmpty(lastName) && nonEmpty(city)
+        let parentOK = !requiresParentName || nonEmpty(parentName)
+        return baseFilled && parentOK && !saving && !uploadingAvatar
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 28) {
+        VStack(spacing: 0) {
+            VoleeHeader(title: "Set up Profile")
+            ScrollView {
+                VStack(spacing: 28) {
 
 
                 // MARK: Header
@@ -108,19 +122,22 @@ struct ProfileSetupView: View {
                             .font(.system(size: 13))
                             .foregroundStyle(.red)
                     } else {
-                        Text(avatarUrl == nil ? "Tap to add a photo" : "Tap to change photo")
+                        // Per request: don't gate Continue on a photo, but
+                        // call out that one is highly recommended so users
+                        // don't skip it by accident.
+                        Text(avatarUrl == nil ? "Tap to add a photo · Highly recommended" : "Tap to change photo")
                             .font(.system(size: 13))
-                            .foregroundStyle(Theme.sub)
+                            .foregroundStyle(avatarUrl == nil ? Theme.purple : Theme.sub)
                     }
                 }
 
                 // MARK: Fields
                 VStack(spacing: 16) {
-                    SetupField(label: "FIRST NAME", placeholder: "First name", text: $firstName)
-                    SetupField(label: "LAST NAME", placeholder: "Last name", text: $lastName)
+                    SetupField(label: "FIRST NAME", placeholder: "First name", text: $firstName, required: true)
+                    SetupField(label: "LAST NAME", placeholder: "Last name", text: $lastName, required: true)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        CityPickerButton(label: "CITY / AREA", city: $city)
+                        CityPickerButton(label: "CITY AND STATE", city: $city, required: true)
                         Text("Your permanent location for ranked matches. Matches in other cities are unranked.")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.sub.opacity(0.8))
@@ -156,16 +173,23 @@ struct ProfileSetupView: View {
                     SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about yourself…",
                                text: $bio, multiline: true)
 
-                    // Parent name field
-                    SetupField(label: "PARENT / GUARDIAN NAME (OPTIONAL)", placeholder: "e.g. Sarah Johnson",
-                               text: $parentName)
+                    // Parent name — required for under-18 players, optional
+                    // otherwise. Required label drives the red asterisk and
+                    // Continue gating via canSave.
+                    SetupField(
+                        label: requiresParentName
+                            ? "PARENT / GUARDIAN NAME"
+                            : "PARENT / GUARDIAN NAME (OPTIONAL)",
+                        placeholder: "e.g. Sarah Johnson",
+                        text: $parentName,
+                        required: requiresParentName
+                    )
 
-                    // Hinge-style questions (collapsible)
-                    ProfileQuestionsSection(
-                        favoriteShot: $favoriteShot,
-                        knownFor: $knownFor,
-                        biggestMoment: $biggestMoment,
-                        outsideTennis: $outsideTennis
+                    // Compact fun questions — one visible at a time via dropdown.
+                    FunQuestionsPicker(
+                        outsideTennis: $outsideTennis,
+                        favoritePlayer: $favoritePlayer,
+                        otherSports: $otherSports
                     )
                 }
 
@@ -213,30 +237,31 @@ struct ProfileSetupView: View {
                 Button {
                     Task { await saveProfile() }
                 } label: {
-                    Group {
-                        if saving {
-                            ProgressView().tint(.white)
-                        } else {
-                            Text("Create Profile")
-                                .font(.system(size: 17, weight: .semibold))
-                        }
+                    if saving {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text("Create Profile")
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .foregroundStyle(.white)
-                    .background(canSave ? Theme.purple : Theme.purple.opacity(0.4))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .buttonStyle(.voleePrimary)
                 .disabled(!canSave)
+                .opacity(canSave ? 1.0 : 0.5)
 
                 Spacer(minLength: 32)
+                }
+                .padding(20)
             }
-            .padding(20)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Set up Profile")
-        .navigationBarTitleDisplayMode(.inline)
+        .background(Theme.bgGradient.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .onAppear {
+            // Yellow players already entered UTR in onboarding — pre-fill so
+            // they don't have to type it twice. They can still edit it here.
+            if utrString.isEmpty, let utr = utrFromOnboarding {
+                utrString = String(format: "%.1f", utr)
+            }
+        }
         .fullScreenCover(item: Binding(
             get: { imageToCrop.map { IdentifiableImage(image: $0) } },
             set: { if $0 == nil { imageToCrop = nil } }
@@ -267,7 +292,11 @@ struct ProfileSetupView: View {
         saving = true
         defer { saving = false }
 
-        let utrValue = Double(utrString.trimmingCharacters(in: .whitespaces))
+        // Manual entry beats the onboarding pre-fill — but if the user
+        // didn't type anything in this screen, fall back to the onboarding
+        // value so yellow players don't have to retype their UTR.
+        let typedUTR = Double(utrString.trimmingCharacters(in: .whitespaces))
+        let utrValue = typedUTR ?? utrFromOnboarding
         let cityValue = city.trimmingCharacters(in: .whitespacesAndNewlines)
 
         do {
@@ -285,76 +314,20 @@ struct ProfileSetupView: View {
                 tier: tier,
                 vRating: vRating,
                 utr: utrValue,
-                ageRange: ageRange.isEmpty ? nil : ageRange,
+                ageRange: nil,
                 gender: gender.isEmpty ? nil : gender,
                 city: cityValue.isEmpty ? nil : cityValue,
                 parentName: trim(parentName),
-                favoriteShot: trim(favoriteShot),
-                knownFor: trim(knownFor),
-                biggestMoment: trim(biggestMoment),
-                outsideTennis: trim(outsideTennis)
+                outsideTennis: trim(outsideTennis),
+                favoritePlayer: trim(favoritePlayer),
+                otherSports: trim(otherSports),
+                dateOfBirth: dateOfBirth,
+                ageGroup: ageGroup
             )
             error = nil
             onSaved()
         } catch {
             self.error = error.localizedDescription
-        }
-    }
-}
-
-// MARK: - Collapsible profile questions
-
-private struct ProfileQuestionsSection: View {
-    @Binding var favoriteShot: String
-    @Binding var knownFor: String
-    @Binding var biggestMoment: String
-    @Binding var outsideTennis: String
-
-    @State private var expanded = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.spring(duration: 0.25)) { expanded.toggle() }
-            } label: {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("FUN PROFILE QUESTIONS (OPTIONAL)")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.sub)
-                            .tracking(1.2)
-                        Text("Help others get to know you")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub.opacity(0.7))
-                    }
-                    Spacer()
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.sub)
-                }
-                .padding(14)
-                .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
-                )
-            }
-            .buttonStyle(.plain)
-
-            if expanded {
-                VStack(spacing: 14) {
-                    SetupField(label: "MY FAVORITE SHOT IS…", placeholder: "e.g. Backhand slice",
-                               text: $favoriteShot)
-                    SetupField(label: "ON THE COURT I'M KNOWN FOR…", placeholder: "e.g. Never giving up on a point",
-                               text: $knownFor)
-                    SetupField(label: "MY BIGGEST MATCH MOMENT WAS…", placeholder: "e.g. Winning my first tournament",
-                               text: $biggestMoment)
-                    SetupField(label: "WHEN I'M NOT PLAYING TENNIS, I…", placeholder: "e.g. Love hiking and cooking",
-                               text: $outsideTennis)
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
         }
     }
 }
@@ -366,13 +339,21 @@ private struct SetupField: View {
     let placeholder: String
     @Binding var text: String
     var multiline: Bool = false
+    var required: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-                .tracking(1.2)
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                if required {
+                    Text("*")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.red)
+                }
+            }
 
             if multiline {
                 TextField(placeholder, text: $text, axis: .vertical)

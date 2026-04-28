@@ -48,10 +48,16 @@ struct SendChallengeView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Challenge",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
 
-                ScrollView {
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
+
+                    ScrollView {
                     VStack(spacing: 20) {
 
                         // Opponent info
@@ -129,39 +135,29 @@ struct SendChallengeView: View {
                         }
 
                         // Send button
-                        let canSend = true
-                        Button(action: { Task { await send() } }) {
-                            HStack {
-                                if isSending {
-                                    ProgressView().tint(.white)
-                                } else {
-                                    Text("Send Challenge")
-                                        .font(.headline)
-                                }
+                        Button {
+                            Task { await send() }
+                        } label: {
+                            if isSending {
+                                ProgressView().tint(.white)
+                            } else {
+                                Text("Send Challenge")
                             }
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(canSend && !isSending ? Theme.purple : Theme.purple.opacity(0.35))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
-                        .disabled(isSending || !canSend)
+                        .buttonStyle(.voleePrimary)
+                        .disabled(isSending)
+                        .opacity(isSending ? 0.6 : 1.0)
                         .padding(.top, 4)
                     }
                     .padding()
                 }
-                .scrollDismissesKeyboard(.immediately)
+                    .scrollDismissesKeyboard(.immediately)
+                }
             }
             .onTapGesture {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             }
-            .navigationTitle("Challenge")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 
@@ -208,7 +204,7 @@ struct SendChallengeView: View {
                                     .font(.system(size: 16))
                                     .foregroundStyle(matchFormat == format ? .white.opacity(0.8) : Theme.sub)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.haptic)
                             .popover(isPresented: Binding(
                                 get: { formatInfoTarget == format },
                                 set: { if !$0 { formatInfoTarget = nil } }
@@ -224,7 +220,7 @@ struct SendChallengeView: View {
                         .background(matchFormat == format ? Theme.purple : Theme.bg)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
             }
 
@@ -265,13 +261,15 @@ struct SendChallengeView: View {
                 selectedLocation = SelectedLocation(name: name, coordinate: .init(latitude: lat, longitude: lng))
             }
 
-            // Map preview after selection
+            // Map preview after selection. interactionModes: [] disables
+            // MapKit's pan/zoom gestures so horizontal drags can't bleed
+            // into the parent ScrollView.
             if let loc = selectedLocation {
                 Map(position: .constant(.region(MKCoordinateRegion(
                     center: loc.coordinate,
                     latitudinalMeters: 1500,
                     longitudinalMeters: 1500
-                )))) {
+                ))), interactionModes: []) {
                     Marker(loc.name, coordinate: loc.coordinate)
                         .tint(Theme.purple)
                 }
@@ -328,7 +326,7 @@ struct SendChallengeView: View {
                                                 .stroke(ballsOption == opt ? Theme.purple : Theme.sub.opacity(0.2), lineWidth: 1)
                                         )
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.haptic)
                             }
                         }
                     }

@@ -23,13 +23,15 @@ enum TierMeta {
     }
 
     static func color(for tier: Int) -> Color {
+        // Ceramic glaze palette — each ball tier gets a distinct earthy tone
+        // that feels like a material progression: clay → moss → bronze.
         switch tier {
-        case 6: return Color(red: 0.80, green: 0.70, blue: 0.10)   // Yellow
-        case 5: return Color(red: 0.80, green: 0.70, blue: 0.10)   // Yellow
-        case 4: return Color(red: 0.30, green: 0.68, blue: 0.34)   // Green
-        case 3: return Color(red: 0.30, green: 0.68, blue: 0.34)   // Green
-        case 2: return Color(red: 0.90, green: 0.52, blue: 0.22)   // Orange
-        default: return Color(red: 0.90, green: 0.52, blue: 0.22)  // Orange
+        case 6: return Color(red: 161/255, green: 106/255, blue:  46/255)  // #A16A2E bronze
+        case 5: return Color(red: 161/255, green: 106/255, blue:  46/255)  // #A16A2E bronze
+        case 4: return Color(red: 122/255, green: 140/255, blue:  90/255)  // #7A8C5A sage-moss
+        case 3: return Color(red: 122/255, green: 140/255, blue:  90/255)  // #7A8C5A sage-moss
+        case 2: return Color(red: 166/255, green:  80/255, blue:  45/255)  // #A6502D russet
+        default: return Color(red: 166/255, green:  80/255, blue:  45/255) // #A6502D russet
         }
     }
 
@@ -81,6 +83,11 @@ struct LadderView: View {
     @State private var isLoading = false
     @State private var loadError: String?
     @State private var challengeTarget: NearbyPlayer?
+    /// Set to a non-nil message when the user taps Challenge on a player
+    /// outside their adjacent-tier window. Drives an alert that explains the
+    /// safety rule (T1↔T2, T3↔T4, T5↔T6 only). Preserves the rule while
+    /// keeping the button visible so users aren't left guessing.
+    @State private var ineligibleAlert: String? = nil
 
     // City browsing — nil = my home city
     @State private var browseCity: String? = nil
@@ -204,6 +211,16 @@ struct LadderView: View {
         return browse.lowercased() != myCity.lowercased()
     }
 
+    /// Is the user browsing a gender ladder other than their own?
+    /// Each gender has its own independent ladder — cross-gender matches don't affect ranking.
+    private var isBrowsingOtherGender: Bool {
+        guard let gf = genderFilter,
+              let myGender = myProfile?.gender,
+              !gf.isEmpty, !myGender.isEmpty
+        else { return false }
+        return gf.lowercased() != myGender.lowercased()
+    }
+
     /// Players in the active city for the selected tier, sorted by rating.
     /// Each tier is a completely separate ladder numbered 1 through N.
     /// If browsing a tier you're not in, you won't appear.
@@ -223,7 +240,7 @@ struct LadderView: View {
         if let gf = genderFilter {
             cityFiltered = cityFiltered.filter { ($0.gender ?? "").lowercased() == gf.lowercased() }
         }
-        let sorted = cityFiltered.sorted { $0.rating > $1.rating }
+        let sorted = cityFiltered.ladderSorted()
         // Center around my position if I'm in this tier in my home city
         let imInThisTier = sorted.contains(where: { $0.id == myProfile?.id })
         if !isBrowsingOtherCity, imInThisTier, let me = myProfile {
@@ -249,7 +266,7 @@ struct LadderView: View {
         if let gf = genderFilter {
             cityAll = cityAll.filter { ($0.gender ?? "").lowercased() == gf.lowercased() }
         }
-        let sorted = cityAll.sorted { $0.rating > $1.rating }
+        let sorted = cityAll.ladderSorted()
         return sorted.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
     }
 
@@ -268,6 +285,15 @@ struct LadderView: View {
         NavigationStack {
             VStack(spacing: 0) {
 
+                // Custom header — avatar in top right without Liquid Glass pill
+                VoleeHeader(title: "Ladder", trailing: {
+                    Button { showMyProfile = true } label: {
+                        AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 36, name: myProfile?.display_name)
+                            .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                    }
+                    .buttonStyle(.haptic)
+                })
+
                 // Combined info card
                 ladderInfoCard
                     .padding(.horizontal, 18)
@@ -284,7 +310,7 @@ struct LadderView: View {
                 .padding(.bottom, 8)
 
                 ZStack {
-                    Theme.bg.ignoresSafeArea()
+                    Theme.bgGradient.ignoresSafeArea()
 
                     if isLoading && players.isEmpty {
                         ProgressView("Loading rankings…")
@@ -296,37 +322,16 @@ struct LadderView: View {
                     }
                 }
             }
-            .background(Theme.bg)
-            .navigationTitle("Ladder")
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showMyProfile = true } label: {
-                        AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 30, name: myProfile?.display_name)
-                            .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
-                    }
-                    .buttonStyle(.plain)
-                }
             }
         }
         .sheet(isPresented: $showMyProfile) {
             if let uid = userId {
                 NavigationStack {
                     PlayerProfileView(playerId: uid, auth: auth)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button { showMyProfile = false } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(Theme.sub)
-                                        .padding(4)
-                                        .background(Theme.card)
-                                        .clipShape(Circle())
-                                }
-                            }
-                        }
                 }
             }
         }
@@ -344,10 +349,23 @@ struct LadderView: View {
                 SendChallengeView(player: player, myUserId: uid) { }
             }
         }
+        // Surfaces the tier-adjacency rule when a user taps Challenge on a
+        // non-adjacent player. Keeps the button visible everywhere instead of
+        // hiding it silently and leaving the user wondering.
+        .alert("Different Tier",
+               isPresented: Binding(
+                get: { ineligibleAlert != nil },
+                set: { if !$0 { ineligibleAlert = nil } })
+        ) {
+            Button("OK", role: .cancel) { ineligibleAlert = nil }
+        } message: {
+            Text(ineligibleAlert ?? "")
+        }
         .sheet(isPresented: $showCityBrowser) {
             CityBrowserSheet(
                 allCities: allCities,
                 myCity: myCity,
+                myTier: myProfile?.tier,
                 browseCity: $browseCity,
                 browseTier: $browseTier,
                 searchQuery: $cityBrowserQuery,
@@ -445,7 +463,7 @@ struct LadderView: View {
                             color: btColor
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 } else if tier > 0 {
                     Button { showTierInfoSheet = true } label: {
                         LadderInfoChip(
@@ -454,23 +472,18 @@ struct LadderView: View {
                             color: Theme.sub
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
 
-                // Gender filter chip — tap to switch between Boys / Girls ladders
+                // Gender filter chip — display-only. Per CLAUDE.md, gender
+                // can only be changed via the Browse sheet (CityBrowserSheet),
+                // not by tapping the chip on the ladder itself.
                 if let gf = genderFilter {
-                    Button {
-                        withAnimation(.spring(duration: 0.2)) {
-                            genderFilter = (gf.lowercased() == "boys") ? "Girls" : "Boys"
-                        }
-                    } label: {
-                        LadderInfoChip(
-                            icon: "person.fill",
-                            text: gf.capitalized,
-                            color: Theme.purple
-                        )
-                    }
-                    .buttonStyle(.plain)
+                    LadderInfoChip(
+                        icon: "person.fill",
+                        text: gf.capitalized,
+                        color: Theme.purple
+                    )
                 }
 
                 // Age group filter chip (only if profile has an age range set)
@@ -484,7 +497,7 @@ struct LadderView: View {
                             color: filterByAgeGroup ? Theme.gold : Theme.sub
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
 
                 Spacer()
@@ -521,13 +534,23 @@ struct LadderView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
 
-                    // Unranked notice when browsing another city
-                    if isBrowsingOtherCity {
+                    // Unranked notice when browsing another city or another gender ladder
+                    if isBrowsingOtherCity || isBrowsingOtherGender {
+                        let message: String = {
+                            let ladderLabel = (genderFilter?.lowercased() == "girls") ? "girls" : "boys"
+                            if isBrowsingOtherCity && isBrowsingOtherGender {
+                                return "Challenges on the \(ladderLabel) ladder won't affect your ranking."
+                            } else if isBrowsingOtherCity {
+                                return "Challenges here won't affect your home city ranking."
+                            } else {
+                                return "Challenges on the \(ladderLabel) ladder won't affect your ranking."
+                            }
+                        }()
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle.fill")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.gold)
-                            Text("Challenges here won't affect your home city ranking.")
+                            Text(message)
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.text.opacity(0.80))
                         }
@@ -543,12 +566,12 @@ struct LadderView: View {
                     // Player list
                     rankListNew(ladderPlayers)
                         .padding(.horizontal, 18)
-                        .padding(.top, isBrowsingOtherCity ? 0 : 8)
+                        .padding(.top, (isBrowsingOtherCity || isBrowsingOtherGender) ? 0 : 8)
 
-                    Spacer(minLength: 24)
+                    Spacer(minLength: 100)
                 }
             }
-            .refreshable { await loadPlayers() }
+            .refreshableNonCancelling { await loadPlayers() }
         }
     }
 
@@ -557,23 +580,30 @@ struct LadderView: View {
     @ViewBuilder
     private func rankListNew(_ list: [Profile]) -> some View {
         // Rank = position within the gender-filtered list (each gender ladder is independent)
-        let sortedAll = list.sorted { $0.rating > $1.rating }
+        let sortedAll = list.ladderSorted()
         VStack(spacing: 5) {
             ForEach(list) { player in
                 let rank = (sortedAll.firstIndex(where: { $0.id == player.id }) ?? 0) + 1
-                let eligible = canChallenge(player: player)
-                NavigationLink(value: player.id) {
-                    LadderRow(
-                        player: player,
-                        rank: rank,
-                        isMe: player.id == userId,
-                        canChallenge: eligible,
-                        onChallenge: (player.id != userId && eligible) ? {
-                            challengeTarget = makeNearbyPlayer(player)
-                        } : nil
-                    )
+                // Row card stays full-width; the Challenge chip overlays on
+                // the trailing edge. The row's internal Spacer guarantees
+                // the chip lands on empty space, not on content. The chip
+                // is a real Button so taps on it fire its action; taps
+                // anywhere else on the row hit the NavigationLink underneath.
+                ZStack(alignment: .trailing) {
+                    NavigationLink(value: player.id) {
+                        LadderRow(
+                            player: player,
+                            rank: rank,
+                            isMe: player.id == userId
+                        )
+                    }
+                    .buttonStyle(.haptic)
+
+                    if player.id != userId {
+                        InlineChallengeChip { handleChallengeTap(player: player) }
+                            .padding(.trailing, 10)
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -614,10 +644,25 @@ struct LadderView: View {
     private func canChallenge(player: Profile) -> Bool {
         guard let myTier = myProfile?.tier, player.id != userId else { return false }
         let playerTier = player.tier ?? 0
-        // Only allow challenges within same ball-type tier pair: (1,2), (3,4), (5,6)
-        let lo = min(myTier, playerTier)
-        let hi = max(myTier, playerTier)
-        return (lo == 1 && hi <= 2) || (lo == 3 && hi <= 4) || (lo == 5 && hi <= 6)
+        // Only allow challenges within the same tier pair: (1,2), (3,4), (5,6).
+        // (tier-1)/2 maps T1,T2 → 0; T3,T4 → 1; T5,T6 → 2 — same pair-id ⇒ ok.
+        // (Old form OR'd `lo == 1/3/5` which silently failed when BOTH players
+        // were T2/T4/T6: lo became 2/4/6 and matched none of the clauses, so
+        // same-tier challenges in the upper half of any pair were blocked.)
+        return (myTier - 1) / 2 == (playerTier - 1) / 2
+    }
+
+    /// Tap handler for an inline Challenge button. Routes to the normal flow
+    /// if the player is in an adjacent tier; otherwise surfaces a brief alert
+    /// explaining the safety rule rather than silently no-op'ing.
+    private func handleChallengeTap(player: Profile) {
+        if canChallenge(player: player) {
+            challengeTarget = makeNearbyPlayer(player)
+        } else {
+            let myTier   = myProfile?.tier ?? 0
+            let theirTier = player.tier ?? 0
+            ineligibleAlert = "You can only challenge players in your tier or one adjacent tier (T1↔T2, T3↔T4, T5↔T6). You're T\(myTier); they're T\(theirTier)."
+        }
     }
 
     // MARK: - Search Results
@@ -638,10 +683,24 @@ struct LadderView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach(searchResults) { profile in
-                        NavigationLink(value: profile.id) {
-                            LadderSearchRow(profile: profile, isMe: profile.id == userId)
+                        // Same overlay pattern as the main ladder list — the
+                        // row card stays full-width and the chip sits on top
+                        // of the trailing edge.
+                        ZStack(alignment: .trailing) {
+                            NavigationLink(value: profile.id) {
+                                LadderSearchRow(
+                                    profile: profile,
+                                    isMe: profile.id == userId,
+                                    showChevron: profile.id == userId
+                                )
+                            }
+                            .buttonStyle(.haptic)
+
+                            if profile.id != userId {
+                                InlineChallengeChip { handleChallengeTap(player: profile) }
+                                    .padding(.trailing, 12)
+                            }
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -756,21 +815,29 @@ private struct TierSection: View {
                 )
             }
 
-            // Players in tier
+            // Players in tier — NavigationLink + Challenge button as siblings
+            // so the inline button actually fires (a Button nested inside a
+            // .haptic NavigationLink gets absorbed and just navigates).
             VStack(spacing: 7) {
                 ForEach(Array(players.enumerated()), id: \.element.id) { idx, player in
                     let isMe = player.id == userId
                     let eligible = canChallengePlayer(player)
-                    NavigationLink(value: player.id) {
-                        TierLadderRow(
-                            player: player,
-                            tierRank: idx + 1,
-                            isMe: isMe,
-                            tierColor: tierColor,
-                            onChallenge: (!isMe && eligible) ? { onChallenge(player) } : nil
-                        )
+                    HStack(spacing: 6) {
+                        NavigationLink(value: player.id) {
+                            TierLadderRow(
+                                player: player,
+                                tierRank: idx + 1,
+                                isMe: isMe,
+                                tierColor: tierColor
+                            )
+                        }
+                        .buttonStyle(.haptic)
+
+                        if !isMe && eligible {
+                            Button("Challenge") { onChallenge(player) }
+                                .buttonStyle(.voleeChip())
+                        }
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.leading, 8)
@@ -797,7 +864,6 @@ private struct TierLadderRow: View {
     let tierRank: Int
     let isMe: Bool
     let tierColor: Color
-    let onChallenge: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -831,23 +897,12 @@ private struct TierLadderRow: View {
                             .clipShape(Capsule())
                     }
                 }
+                if let utr = player.utr {
+                    UTRPill(utr: utr)
+                }
             }
 
             Spacer()
-
-            if !isMe {
-                if let onChallenge {
-                    Button(action: onChallenge) {
-                        Text("Challenge")
-                            .font(.system(size: 12, weight: .semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .foregroundStyle(tierColor)
-                            .background(tierColor.opacity(0.10))
-                            .clipShape(Capsule())
-                    }
-                }
-            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -898,7 +953,7 @@ private struct LadderSearchBar: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -908,12 +963,15 @@ private struct LadderSearchBar: View {
 private struct LadderSearchRow: View {
     let profile: Profile
     let isMe: Bool
+    /// Hidden when a Challenge chip overlays this row, so the two affordances
+    /// don't stack on top of each other on the trailing edge.
+    var showChevron: Bool = true
 
     var body: some View {
         HStack(spacing: 14) {
             AvatarView(url: profile.avatar_url, size: 44, name: profile.display_name)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(profile.display_name)
                         .font(.system(size: 16, weight: .semibold))
@@ -928,7 +986,10 @@ private struct LadderSearchRow: View {
                             .clipShape(Capsule())
                     }
                 }
-                HStack(spacing: 8) {
+                // Search results span tiers, so the tier pill stays here as
+                // the disambiguator. (On per-tier ladders the pill is dropped
+                // because every row is the same tier — redundant.)
+                HStack(spacing: 6) {
                     if let tier = profile.tier {
                         Text("Tier \(tier) · \(TierMeta.name(for: tier))")
                             .font(.system(size: 11, weight: .semibold))
@@ -938,21 +999,26 @@ private struct LadderSearchRow: View {
                             .background(TierMeta.color(for: tier).opacity(0.10))
                             .clipShape(Capsule())
                     }
+                    if let utr = profile.utr {
+                        UTRPill(utr: utr)
+                    }
                 }
             }
 
             Spacer()
 
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.sub)
+            if showChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+            }
         }
         .padding(14)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -1006,11 +1072,34 @@ private struct MyRankCard: View {
     let total: Int
     var accentColor: Color = Theme.purple
 
+    /// For top-3 ranks, override the generic accent with an earthy metallic
+    /// tone so the whole card (circle + tinted bg + border + icon) reads as
+    /// "on the podium" without any emoji.
+    private var effectiveAccent: Color {
+        switch rank {
+        case 1: return Theme.ochre
+        case 2: return Theme.sageMute
+        case 3: return Theme.gold
+        default: return accentColor
+        }
+    }
+
+    private var podiumIcon: String? {
+        switch rank {
+        case 1: return "crown.fill"
+        case 2: return "rosette"
+        case 3: return "rosette"
+        default: return nil
+        }
+    }
+
     var body: some View {
+        let accent = effectiveAccent
+
         HStack(spacing: 14) {
             ZStack {
                 Circle()
-                    .fill(accentColor)
+                    .fill(accent)
                     .frame(width: 44, height: 44)
                 Text("#\(rank)")
                     .font(.system(size: 15, weight: .bold))
@@ -1028,30 +1117,23 @@ private struct MyRankCard: View {
 
             Spacer()
 
-            if rank <= 3 {
-                Text(rankLabel)
-                    .font(.system(size: 24))
+            // Podium flourish for top 3 — subtle SF Symbol in the metal color
+            // replaces the emoji medal. Reads as tournament-y without clashing.
+            if let symbol = podiumIcon {
+                Image(systemName: symbol)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(accent)
             }
         }
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(accentColor.opacity(0.08))
+                .fill(accent.opacity(0.08))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(accentColor.opacity(0.25), lineWidth: 1)
+                .stroke(accent.opacity(0.45), lineWidth: 1.25)
         )
-    }
-
-
-    private var rankLabel: String {
-        switch rank {
-        case 1: return "🥇"
-        case 2: return "🥈"
-        case 3: return "🥉"
-        default: return ""
-        }
     }
 }
 
@@ -1061,91 +1143,100 @@ private struct LadderRow: View {
     let player: Profile
     let rank: Int
     let isMe: Bool
-    let canChallenge: Bool
-    let onChallenge: (() -> Void)?
-
-    private var tierColor: Color { TierMeta.color(for: player.tier ?? 1) }
 
     var body: some View {
         HStack(spacing: 10) {
-            // Rank number
-            Group {
-                if rank <= 3 {
-                    Text(medal)
-                        .font(.system(size: 16))
-                } else {
-                    Text("\(rank)")
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Theme.sub)
-                }
-            }
-            .frame(width: 26, alignment: .center)
+            RankBadge(rank: rank)
 
             AvatarView(url: player.avatar_url, size: 30, name: player.display_name)
 
-            HStack(spacing: 6) {
-                Text(player.display_name)
-                    .font(.system(size: 14, weight: isMe ? .bold : .semibold))
-                    .foregroundStyle(isMe ? Theme.purple : Theme.text)
-                    .lineLimit(1)
-                if isMe {
-                    Text("YOU")
-                        .font(.system(size: 9, weight: .heavy))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Theme.purple)
-                        .clipShape(Capsule())
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(player.display_name)
+                        .font(.system(size: 14, weight: isMe ? .bold : .semibold))
+                        .foregroundStyle(isMe ? Theme.purple : Theme.text)
+                        .lineLimit(1)
+                    if isMe {
+                        Text("YOU")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Theme.purple)
+                            .clipShape(Capsule())
+                    }
+                }
+                if let utr = player.utr {
+                    UTRPill(utr: utr)
                 }
             }
 
             Spacer()
-
-            // Tier badge
-            let tier = player.tier ?? 1
-            HStack(spacing: 3) {
-                Image(systemName: TierMeta.icon(for: tier))
-                    .font(.system(size: 9, weight: .bold))
-                Text("T\(tier)")
-                    .font(.system(size: 10, weight: .bold))
-            }
-            .foregroundStyle(tierColor)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .background(tierColor.opacity(0.12))
-            .clipShape(Capsule())
-
-            if !isMe, let onChallenge {
-                Button(action: onChallenge) {
-                    Text("Challenge")
-                        .font(.system(size: 11, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .foregroundStyle(Theme.purple)
-                        .background(Theme.purple.opacity(0.10))
-                        .clipShape(Capsule())
-                }
-            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(
+            // Keep the row on the same cream card for everyone. "You" is
+            // expressed via a mauve border + the YOU pill, not a tier wash
+            // (yellow/green fills read as ugly against the cream bg).
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(isMe ? tierColor.opacity(0.12) : Theme.card)
+                .fill(Theme.card)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(isMe ? tierColor.opacity(0.5) : Theme.gold.opacity(0.25), lineWidth: isMe ? 2 : 1)
+                .stroke(isMe ? Theme.purple.opacity(0.75) : Theme.gold.opacity(0.25),
+                        lineWidth: isMe ? 1.75 : 1)
         )
     }
 
-    private var medal: String {
-        switch rank {
-        case 1: return "🥇"
-        case 2: return "🥈"
-        case 3: return "🥉"
-        default: return ""
+}
+
+// MARK: - Inline Challenge Chip
+//
+// Slightly smaller than the global .voleeChip() style — designed to sit on
+// top of a ladder row card without dominating it. Used as an overlay on the
+// trailing edge of the row's NavigationLink so the row keeps its full width
+// while the chip remains independently tappable.
+
+private struct InlineChallengeChip: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text("Challenge")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Theme.purple.opacity(0.12))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.purple.opacity(0.25), lineWidth: 0.75))
         }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - UTR Pill
+//
+// Compact "UTR 8.2" pill shown next to a player's name on the ladder. Renders
+// nothing when utr is nil — keeps the row clean for players who haven't set
+// one. UTR is always rendered with one decimal place (matches PlayerProfileView).
+
+private struct UTRPill: View {
+    let utr: Double
+    var body: some View {
+        HStack(spacing: 3) {
+            Text("UTR")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(Theme.purple)
+            Text(String(format: "%.1f", utr))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.text)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Theme.purple.opacity(0.10))
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(Theme.purple.opacity(0.25), lineWidth: 0.75))
     }
 }
 
@@ -1177,11 +1268,23 @@ private struct LadderInfoChip: View {
 private struct CityBrowserSheet: View {
     let allCities: [String]
     let myCity: String
+    let myTier: Int?
     @Binding var browseCity: String?
     @Binding var browseTier: Int?
     @Binding var searchQuery: String
     @Binding var genderFilter: String?
     @Environment(\.dismiss) private var dismiss
+
+    // Staged selections — only committed to the bound filters on Confirm.
+    @State private var stagedCity: String?
+    @State private var stagedTier: Int?
+    @State private var stagedGender: String?
+    @State private var didInit = false
+
+    // Custom pickers replace SwiftUI Menu (which has Liquid Glass popovers
+    // on iOS 26 that clash with the earth palette).
+    @State private var showTierPicker = false
+    @State private var showGenderPicker = false
 
     private let allTiers = Array(1...6)
 
@@ -1194,6 +1297,10 @@ private struct CityBrowserSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Browse a City",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
                 // Search bar
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
@@ -1211,43 +1318,22 @@ private struct CityBrowserSheet: View {
                 .padding(12)
                 .background(Theme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
 
-                // Tier dropdown
+                // Tier + Gender filter row — custom pickers (sheets) instead of
+                // SwiftUI Menu to avoid iOS 26's Liquid Glass popover.
                 HStack {
                     Text("Tier")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.sub)
 
-                    Menu {
-                        Button {
-                            browseTier = nil
-                        } label: {
-                            if browseTier == nil {
-                                Label("All Tiers", systemImage: "checkmark")
-                            } else {
-                                Text("All Tiers")
-                            }
-                        }
-                        Divider()
-                        ForEach(allTiers, id: \.self) { tier in
-                            Button {
-                                browseTier = tier
-                            } label: {
-                                if browseTier == tier {
-                                    Label("T\(tier) · \(TierMeta.name(for: tier))", systemImage: "checkmark")
-                                } else {
-                                    Text("T\(tier) · \(TierMeta.name(for: tier))")
-                                }
-                            }
-                        }
-                    } label: {
+                    Button { showTierPicker = true } label: {
                         HStack(spacing: 5) {
-                            let tc = browseTier.map { TierMeta.color(for: $0) } ?? Theme.purple
-                            Text(browseTier.map { "T\($0) · \(TierMeta.name(for: $0))" } ?? "All Tiers")
+                            let tc = stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple
+                            Text(stagedTier.map { "T\($0) · \(TierMeta.name(for: $0))" } ?? "All Tiers")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(tc)
                             Image(systemName: "chevron.up.chevron.down")
@@ -1256,35 +1342,16 @@ private struct CityBrowserSheet: View {
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background((browseTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.10))
+                        .background((stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.10))
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10)
-                            .stroke((browseTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.3), lineWidth: 1))
+                            .stroke((stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.3), lineWidth: 1))
                     }
+                    .buttonStyle(.haptic)
 
-                    // Gender filter
-                    Menu {
-                        Button {
-                            genderFilter = "Boys"
-                        } label: {
-                            if genderFilter?.lowercased() == "boys" {
-                                Label("Boys", systemImage: "checkmark")
-                            } else {
-                                Text("Boys")
-                            }
-                        }
-                        Button {
-                            genderFilter = "Girls"
-                        } label: {
-                            if genderFilter?.lowercased() == "girls" {
-                                Label("Girls", systemImage: "checkmark")
-                            } else {
-                                Text("Girls")
-                            }
-                        }
-                    } label: {
+                    Button { showGenderPicker = true } label: {
                         HStack(spacing: 5) {
-                            Text(genderFilter?.capitalized ?? "All")
+                            Text(stagedGender?.capitalized ?? "All")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(Theme.purple)
                             Image(systemName: "chevron.up.chevron.down")
@@ -1298,78 +1365,193 @@ private struct CityBrowserSheet: View {
                         .overlay(RoundedRectangle(cornerRadius: 10)
                             .stroke(Theme.purple.opacity(0.3), lineWidth: 1))
                     }
+                    .buttonStyle(.haptic)
 
                     Spacer()
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 8)
 
-                List {
-                    if !myCity.isEmpty && searchQuery.isEmpty {
-                        Section("YOUR CITY") {
-                            Button {
-                                browseCity = nil
-                                dismiss()
-                            } label: {
-                                HStack {
-                                    Image(systemName: "house.fill")
-                                        .foregroundStyle(Theme.purple)
-                                        .frame(width: 20)
-                                    Text(myCity)
-                                        .foregroundStyle(Theme.text)
-                                    Spacer()
-                                    if browseCity == nil {
-                                        Image(systemName: "checkmark")
-                                            .foregroundStyle(Theme.purple)
-                                            .font(.system(size: 13, weight: .semibold))
-                                    }
-                                }
-                            }
-                            .listRowBackground(browseCity == nil ? Theme.purple.opacity(0.06) : nil)
+                // Custom scroll of bordered cream rows. Using a native List gave us
+                // iOS's system-grey grouped background which clashed hard with the
+                // earth palette. This matches every other list in the app.
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        if !myCity.isEmpty && searchQuery.isEmpty {
+                            CityBrowserSectionHeader(text: "YOUR CITY")
+                            CityBrowserRow(
+                                icon: "house.fill",
+                                iconColor: Theme.purple,
+                                title: myCity,
+                                isSelected: stagedCity == nil
+                            ) { stagedCity = nil }
                         }
-                    }
 
-                    Section("ALL CITIES") {
+                        CityBrowserSectionHeader(text: "ALL CITIES")
+                            .padding(.top, 4)
+
                         if otherCities.isEmpty {
                             Text("No cities found")
                                 .foregroundStyle(Theme.sub)
                                 .font(.system(size: 14))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 8)
                         } else {
                             ForEach(otherCities, id: \.self) { city in
-                                Button {
-                                    browseCity = city
-                                    dismiss()
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "mappin.circle")
-                                            .foregroundStyle(Theme.sub)
-                                            .frame(width: 20)
-                                        Text(city)
-                                            .foregroundStyle(Theme.text)
-                                        Spacer()
-                                        if browseCity == city {
-                                            Image(systemName: "checkmark")
-                                                .foregroundStyle(Theme.purple)
-                                                .font(.system(size: 13, weight: .semibold))
-                                        }
-                                    }
-                                }
-                                .listRowBackground(browseCity == city ? Theme.purple.opacity(0.06) : nil)
+                                CityBrowserRow(
+                                    icon: "mappin.circle.fill",
+                                    iconColor: Theme.teal,
+                                    title: city,
+                                    isSelected: stagedCity == city
+                                ) { stagedCity = city }
                             }
                         }
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 8)
                 }
-                .listStyle(.insetGrouped)
+
+                // Apply button — filters don't take effect until this is tapped.
+                Button {
+                    browseCity = stagedCity
+                    browseTier = stagedTier
+                    genderFilter = stagedGender
+                    dismiss()
+                } label: {
+                    Text("Apply Filters")
+                }
+                .buttonStyle(.voleePrimary)
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
             }
-            .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Browse a City")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .onAppear {
+                guard !didInit else { return }
+                stagedCity = browseCity
+                stagedTier = browseTier
+                stagedGender = genderFilter
+                didInit = true
+            }
+            .sheet(isPresented: $showTierPicker) {
+                PickerSheet(title: "Tier", selected: stagedTier) {
+                    PickerOptionRow(
+                        label: "All Tiers",
+                        color: Theme.purple,
+                        isSelected: stagedTier == nil
+                    ) {
+                        stagedTier = nil
+                        showTierPicker = false
+                    }
+                    ForEach(allTiers, id: \.self) { tier in
+                        PickerOptionRow(
+                            label: "T\(tier) · \(TierMeta.name(for: tier))" + (tier == myTier ? "  (Yours)" : ""),
+                            color: TierMeta.color(for: tier),
+                            isSelected: stagedTier == tier
+                        ) {
+                            stagedTier = tier
+                            showTierPicker = false
+                        }
+                    }
                 }
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showGenderPicker) {
+                PickerSheet(title: "Ladder", selected: stagedGender) {
+                    PickerOptionRow(
+                        label: "Boys",
+                        color: Theme.purple,
+                        isSelected: stagedGender?.lowercased() == "boys"
+                    ) {
+                        stagedGender = "Boys"
+                        showGenderPicker = false
+                    }
+                    PickerOptionRow(
+                        label: "Girls",
+                        color: Theme.purple,
+                        isSelected: stagedGender?.lowercased() == "girls"
+                    ) {
+                        stagedGender = "Girls"
+                        showGenderPicker = false
+                    }
+                }
+                .presentationDetents([.height(260)])
+                .presentationDragIndicator(.visible)
             }
         }
+    }
+}
+
+// MARK: - Earth-palette Picker Sheet (replaces SwiftUI Menu popovers)
+
+/// Generic picker sheet used in place of `Menu` to avoid iOS 26 Liquid Glass
+/// popovers. Pass a list of PickerOptionRow children as content.
+private struct PickerSheet<Content: View, Value>: View {
+    let title: String
+    let selected: Value?
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: title,
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                ScrollView {
+                    VStack(spacing: 8) {
+                        content()
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 8)
+                    .padding(.bottom, 20)
+                }
+            }
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+}
+
+private struct PickerOptionRow: View {
+    let label: String
+    let color: Color
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(color)
+                    .frame(width: 10, height: 10)
+                Text(label)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(color)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected ? color.opacity(0.10) : Theme.card)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(isSelected ? color.opacity(0.5) : Theme.gold.opacity(0.5),
+                            lineWidth: isSelected ? 1.25 : 1)
+            )
+        }
+        .buttonStyle(.haptic)
     }
 }
 
@@ -1380,22 +1562,27 @@ private struct TierInfoSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     private let tiers: [(tier: Int, name: String, ball: String, who: String, color: Color)] = [
-        (1, "Orange Recreational", "🟠", "Beginner, playing for fun", Color(red: 0.90, green: 0.52, blue: 0.22)),
-        (2, "Orange Competitive",  "🟠", "Beginner, tournament players", Color(red: 0.90, green: 0.52, blue: 0.22)),
-        (3, "Green Recreational",  "🟢", "Intermediate, playing for fun", Color(red: 0.30, green: 0.68, blue: 0.34)),
-        (4, "Green Competitive",   "🟢", "Intermediate, tournament players", Color(red: 0.30, green: 0.68, blue: 0.34)),
-        (5, "Yellow Recreational", "🎾", "Advanced, playing for fun", Color(red: 0.80, green: 0.70, blue: 0.10)),
-        (6, "Yellow Competitive",  "🎾", "Advanced, tournament players", Color(red: 0.80, green: 0.70, blue: 0.10)),
+        (1, "Orange Recreational", "🟠", "Beginner, playing for fun", Color(red: 166/255, green:  80/255, blue:  45/255)),
+        (2, "Orange Competitive",  "🟠", "Beginner, tournament players", Color(red: 166/255, green:  80/255, blue:  45/255)),
+        (3, "Green Recreational",  "🟢", "Intermediate, playing for fun", Color(red: 122/255, green: 140/255, blue:  90/255)),
+        (4, "Green Competitive",   "🟢", "Intermediate, tournament players", Color(red: 122/255, green: 140/255, blue:  90/255)),
+        (5, "Yellow Recreational", "🎾", "Advanced, playing for fun", Color(red: 161/255, green: 106/255, blue:  46/255)),
+        (6, "Yellow Competitive",  "🎾", "Advanced, tournament players", Color(red: 161/255, green: 106/255, blue:  46/255)),
     ]
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    Text("Challenge Eligibility")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Tiers",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                ScrollView {
+                    VStack(spacing: 16) {
+                        Text("Challenge Eligibility")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
                     Text("You can challenge players in your tier or the adjacent tier that shares the same ball type.")
                         .font(.system(size: 14))
@@ -1438,14 +1625,106 @@ private struct TierInfoSheet: View {
                     }
                 }
                 .padding(20)
-            }
-            .background(Theme.bg.ignoresSafeArea())
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
                 }
             }
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
         }
+    }
+}
+
+// MARK: - City Browser Row (shared look for the city picker)
+
+private struct CityBrowserRow: View {
+    let icon: String
+    let iconColor: Color
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 14))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 20)
+                Text(title)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.purple)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isSelected ? Theme.purple.opacity(0.08) : Theme.card)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(isSelected ? Theme.purple.opacity(0.45) : Theme.gold.opacity(0.25),
+                            lineWidth: isSelected ? 1.25 : 1)
+            )
+        }
+        .buttonStyle(.haptic)
+    }
+}
+
+private struct CityBrowserSectionHeader: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .tracking(1.2)
+            .foregroundStyle(Theme.sub)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+    }
+}
+
+// MARK: - Rank Badge (replaces emoji medals)
+
+/// Top-3 ranks get an earthy metallic filled circle; ranks 4+ get a plain
+/// monospaced number. No emojis — the badge carries tournament feel while
+/// staying inside the earth palette.
+struct RankBadge: View {
+    let rank: Int
+    var size: CGFloat = 26
+    var badgeDiameter: CGFloat = 22
+
+    private var metalColor: Color? {
+        switch rank {
+        case 1: return Theme.ochre       // earthy gold
+        case 2: return Theme.sageMute    // warm taupe (silver-equivalent)
+        case 3: return Theme.gold        // clay (bronze-equivalent)
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let metal = metalColor {
+                ZStack {
+                    Circle().fill(metal)
+                    Circle()
+                        .stroke(Color.white.opacity(0.35), lineWidth: 0.75)
+                        .padding(1.5)
+                    Text("\(rank)")
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: badgeDiameter, height: badgeDiameter)
+            } else {
+                Text("\(rank)")
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.sub)
+            }
+        }
+        .frame(width: size, alignment: .center)
     }
 }

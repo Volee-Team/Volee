@@ -41,14 +41,10 @@ struct LocationPermissionDeniedView: View {
                     Image(systemName: "gear")
                         .font(.system(size: 14, weight: .semibold))
                     Text("Open Settings")
-                        .font(.system(size: 15, weight: .semibold))
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 28)
-                .padding(.vertical, 12)
-                .background(Theme.purple)
-                .clipShape(Capsule())
             }
+            .buttonStyle(.voleePrimary)
+            .padding(.horizontal, 40)
 
             Text("After enabling, return to Volee and pull to refresh.")
                 .font(.system(size: 12))

@@ -22,16 +22,76 @@ struct PlayerProfileView: View {
     @State private var showConversation = false
     @State private var showEditProfile = false
     @State private var hasActiveChallenge = false
+    @State private var showReportSheet = false
+    @State private var showBlockConfirm = false
+    @State private var showUnblockConfirm = false
+    /// About starts collapsed — the Q&A cards were dominating the profile
+    /// scroll. Tapping the section header toggles.
+    @State private var aboutExpanded = false
 
     @EnvironmentObject private var notificationManager: InAppNotificationManager
+    @EnvironmentObject private var blockManager: BlockManager
 
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
     private let friendshipRepo = FriendshipRepository()
 
     private var isMe: Bool { playerId == auth.userId }
+    private var isBlockedByMe: Bool { blockManager.isBlockedByMe(playerId) }
+
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        VStack(spacing: 0) {
+            // Custom header replaces system nav bar — back + edit/settings
+            // actions without Liquid Glass pills on iOS 26.
+            VoleeHeader(
+                title: "Profile",
+                leading: { VoleeBackButton { dismiss() } },
+                trailing: {
+                    if isMe {
+                        HStack(spacing: 18) {
+                            Button { showEditProfile = true } label: {
+                                Image(systemName: "pencil")
+                                    .font(.system(size: 19, weight: .medium))
+                                    .foregroundStyle(Theme.purple)
+                            }
+                            .buttonStyle(.haptic)
+                            NavigationLink {
+                                SettingsView(auth: auth)
+                            } label: {
+                                Image(systemName: "gearshape")
+                                    .font(.system(size: 19, weight: .medium))
+                                    .foregroundStyle(Theme.purple)
+                            }
+                        }
+                    }
+                }
+            )
+
+            bodyContent
+        }
+        .background(Theme.bgGradient.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showEditProfile) {
+            if let profile {
+                EditProfileView(auth: auth, currentProfile: profile) {
+                    Task { await loadData() }
+                }
+            }
+        }
+        .task { await loadData() }
+        .sheet(item: $challengeTarget) { player in
+            if let uid = auth.userId {
+                SendChallengeView(player: player, myUserId: uid) {
+                    // challenge sent
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var bodyContent: some View {
         Group {
             if loading {
                 ProgressView("Loading profile...")
@@ -41,12 +101,44 @@ struct PlayerProfileView: View {
                     VStack(alignment: .leading, spacing: 18) {
 
                         // MARK: Profile Header
+                        // Layout (per design pass):
+                        //   Avatar
+                        //   Display name
+                        //   Tier name pill (e.g. "Yellow Competitive") — sits
+                        //     ABOVE the UTR/ladder line so the player's level
+                        //     reads first.
+                        //   UTR / Ladder line (e.g. "UTR 4.69 · 14U Girls") —
+                        //     yellow players show their age-group bucket;
+                        //     others show their gender ladder label.
+                        //   City (small mappin pill)
+                        //   Managed-by + bio.
                         VStack(spacing: 10) {
                             AvatarView(url: profile.avatar_url, size: 80, name: profile.display_name)
 
                             Text(profile.display_name)
                                 .font(.system(size: 26, weight: .semibold, design: .serif))
                                 .foregroundStyle(Theme.text)
+
+                            // Tier name pill — always shown when we know the
+                            // tier, on every profile (not just self).
+                            if let tier = profile.tier {
+                                let tierColor = TierMeta.color(for: tier)
+                                Text(TierMeta.name(for: tier))
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(tierColor)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(tierColor.opacity(0.12))
+                                    .clipShape(Capsule())
+                                    .overlay(Capsule().stroke(tierColor.opacity(0.35), lineWidth: 1))
+                            }
+
+                            // UTR + ladder identifier on a single line.
+                            if !ladderSubtitle.isEmpty {
+                                Text(ladderSubtitle)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Theme.text.opacity(0.85))
+                            }
 
                             if let city = profile.city, !city.isEmpty {
                                 HStack(spacing: 4) {
@@ -57,13 +149,6 @@ struct PlayerProfileView: View {
                                         .font(.system(size: 13, weight: .medium))
                                         .foregroundStyle(Theme.sub)
                                 }
-                            }
-
-                            if let bio = profile.bio, !bio.isEmpty {
-                                Text(bio)
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(Theme.sub)
-                                    .multilineTextAlignment(.center)
                             }
 
                             // Managed by badge
@@ -82,42 +167,11 @@ struct PlayerProfileView: View {
                                 .overlay(Capsule().stroke(Theme.gold.opacity(0.3), lineWidth: 1))
                             }
 
-                            // UTR Badge
-                            if let utr = profile.utr {
-                                HStack(spacing: 6) {
-                                    Text("UTR")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(Theme.purple)
-                                    Text(String(format: "%.1f", utr))
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(Theme.text)
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Theme.purple.opacity(0.08))
-                                .clipShape(Capsule())
-                                .overlay(
-                                    Capsule()
-                                        .stroke(Theme.purple.opacity(0.2), lineWidth: 1)
-                                )
-                            }
-
-                            // My Account info
-                            if isMe {
-                                HStack(spacing: 8) {
-                                    if let tier = profile.tier {
-                                        let tierColor = TierMeta.color(for: tier)
-                                        Text("Tier \(tier) · \(TierMeta.name(for: tier))")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(tierColor)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 5)
-                                            .background(tierColor.opacity(0.12))
-                                            .clipShape(Capsule())
-                                    }
-                                }
-                                .padding(.top, 2)
-
+                            if let bio = profile.bio, !bio.isEmpty {
+                                Text(bio)
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(Theme.sub)
+                                    .multilineTextAlignment(.center)
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -126,6 +180,7 @@ struct PlayerProfileView: View {
                         // MARK: Action Buttons
                         if !isMe {
                             actionButtons
+                            safetyActions
                         }
 
                         // Gold divider
@@ -135,13 +190,12 @@ struct PlayerProfileView: View {
                             .padding(.vertical, 2)
 
                         // MARK: Stats Card
+                        // Wins / Losses only — no win rate (per CLAUDE.md).
                         VStack(spacing: 14) {
                             HStack(spacing: 0) {
                                 StatColumn(value: "\(wins)", label: "WINS")
                                 GoldDivider()
                                 StatColumn(value: "\(losses)", label: "LOSSES")
-                                GoldDivider()
-                                StatColumn(value: winRate, label: "WIN RATE")
                             }
 
                             Rectangle()
@@ -164,6 +218,7 @@ struct PlayerProfileView: View {
                         .padding(16)
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         .overlay(
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
                                 .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
@@ -190,48 +245,69 @@ struct PlayerProfileView: View {
                             }
                         }
 
-                        // MARK: Profile Questions
+                        // MARK: Profile Questions — current compact set (3).
+                        // Legacy fields (favorite_shot, known_for, biggest_moment)
+                        // are no longer surfaced here.
                         let hingeAnswers: [(String, String?)] = [
-                            ("My favorite shot is…", profile.favorite_shot),
-                            ("On the court I'm known for…", profile.known_for),
-                            ("My biggest match moment was…", profile.biggest_moment),
                             ("When I'm not playing tennis, I…", profile.outside_tennis),
+                            ("My favorite tennis player is…",   profile.favorite_player),
+                            ("Other sports I play…",            profile.other_sports),
                         ]
                         let filledAnswers = hingeAnswers.filter { $0.1 != nil && !$0.1!.isEmpty }
 
                         if !filledAnswers.isEmpty {
-                            ProfileSectionHeader(title: "About")
-                            VStack(spacing: 10) {
-                                ForEach(filledAnswers, id: \.0) { prompt, answer in
-                                    HStack(alignment: .top, spacing: 12) {
-                                        Image(systemName: "quote.bubble.fill")
-                                            .font(.system(size: 14))
-                                            .foregroundStyle(Theme.purple.opacity(0.6))
-                                            .padding(.top, 2)
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(prompt)
-                                                .font(.system(size: 11, weight: .semibold))
-                                                .foregroundStyle(Theme.sub)
-                                                .tracking(0.5)
-                                            Text(answer!)
-                                                .font(.system(size: 15))
-                                                .foregroundStyle(Theme.text)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                        }
-                                        Spacer()
-                                    }
-                                    .padding(14)
-                                    .background(Theme.card)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
-                                    )
+                            // Collapsed by default — tap header to expand.
+                            // Q&A cards were eating most of the profile scroll
+                            // even when they weren't being read.
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) { aboutExpanded.toggle() }
+                                Haptics.selection()
+                            } label: {
+                                HStack {
+                                    ProfileSectionHeader(title: "About")
+                                    Spacer()
+                                    Image(systemName: aboutExpanded ? "chevron.up" : "chevron.down")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Theme.sub)
                                 }
+                            }
+                            .buttonStyle(.haptic)
+
+                            if aboutExpanded {
+                                VStack(spacing: 10) {
+                                    ForEach(filledAnswers, id: \.0) { prompt, answer in
+                                        HStack(alignment: .top, spacing: 12) {
+                                            Image(systemName: "quote.bubble.fill")
+                                                .font(.system(size: 14))
+                                                .foregroundStyle(Theme.purple.opacity(0.6))
+                                                .padding(.top, 2)
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(prompt)
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                    .foregroundStyle(Theme.sub)
+                                                    .tracking(0.5)
+                                                Text(answer!)
+                                                    .font(.system(size: 15))
+                                                    .foregroundStyle(Theme.text)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                            }
+                                            Spacer()
+                                        }
+                                        .padding(14)
+                                        .background(Theme.card)
+                                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                                        )
+                                    }
+                                }
+                                .transition(.opacity.combined(with: .move(edge: .top)))
                             }
                         }
 
-                        Spacer(minLength: 32)
+                        Spacer(minLength: 100)
                     }
                     .padding(.horizontal, 18)
                 }
@@ -241,59 +317,104 @@ struct PlayerProfileView: View {
                         .foregroundStyle(Theme.sub)
                     Button("Retry") { Task { await loadData() } }
                         .foregroundStyle(Theme.purple)
+                        .buttonStyle(.haptic)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Theme.bg)
-        .navigationTitle(profile?.display_name ?? "Profile")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if isMe {
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 14) {
-                        // Edit profile — circular pencil icon
-                        Button { showEditProfile = true } label: {
-                            Image(systemName: "pencil")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Theme.purple)
-                        }
-                        // Settings — gear icon
-                        NavigationLink {
-                            SettingsView(auth: auth)
-                        } label: {
-                            Image(systemName: "gearshape")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Theme.purple)
-                        }
-                    }
-                }
-            }
-        }
-        .sheet(isPresented: $showEditProfile) {
-            if let profile {
-                EditProfileView(auth: auth, currentProfile: profile) {
-                    Task { await loadData() }
-                }
-            }
-        }
-        .task { await loadData() }
-        .sheet(item: $challengeTarget) { player in
-            if let uid = auth.userId {
-                SendChallengeView(player: player, myUserId: uid) {
-                    // challenge sent
-                }
-            }
-        }
-        // navigationDestination for UUID is registered on the parent NavigationStack
     }
 
     // MARK: - Action Buttons
 
+    /// Report + block. Separate row so the primary Challenge/Message actions
+    /// stay clean. These are safety fallbacks, not everyday actions.
     @ViewBuilder
+    private var safetyActions: some View {
+        HStack(spacing: 10) {
+            Button {
+                showReportSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "flag.fill")
+                        .font(.system(size: 12))
+                    Text("Report")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(Theme.sub)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.sub.opacity(0.25), lineWidth: 1))
+            }
+            .buttonStyle(.haptic)
+
+            Button {
+                if isBlockedByMe {
+                    showUnblockConfirm = true
+                } else {
+                    showBlockConfirm = true
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isBlockedByMe ? "hand.raised.slash.fill" : "hand.raised.fill")
+                        .font(.system(size: 12))
+                    Text(isBlockedByMe ? "Unblock" : "Block")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(Theme.terracotta)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Theme.terracotta.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.terracotta.opacity(0.30), lineWidth: 1))
+            }
+            .buttonStyle(.haptic(.rigid))
+        }
+        .alert("Block \(profile?.display_name ?? "this player")?",
+               isPresented: $showBlockConfirm) {
+            Button("Cancel", role: .cancel) { }
+            Button("Block", role: .destructive) {
+                Task {
+                    guard let uid = auth.userId else { return }
+                    await blockManager.block(blockerId: uid, blockedId: playerId)
+                    Haptics.notification(.success)
+                }
+            }
+        } message: {
+            Text("They won't be able to message you. You won't see each other in nearby players. You can unblock from Settings.")
+        }
+        .alert("Unblock \(profile?.display_name ?? "this player")?",
+               isPresented: $showUnblockConfirm) {
+            Button("Cancel", role: .cancel) { }
+            Button("Unblock") {
+                Task {
+                    guard let uid = auth.userId else { return }
+                    await blockManager.unblock(blockerId: uid, blockedId: playerId)
+                    Haptics.notification(.success)
+                }
+            }
+        } message: {
+            Text("They'll be able to message you again and show up in your feeds.")
+        }
+        .sheet(isPresented: $showReportSheet) {
+            if let uid = auth.userId {
+                ReportUserSheet(
+                    reporterId: uid,
+                    reportedId: playerId,
+                    reportedName: profile?.display_name ?? "this player"
+                ) {
+                    // Refresh block state in case "Also block" was on
+                    Task { await blockManager.load(userId: uid) }
+                }
+            }
+        }
+    }
+
     private var actionButtons: some View {
         VStack(spacing: 10) {
-            // Challenge + Message row
+            // Challenge + Message row — voleePrimary + voleeTinted; the
+            // styles size to their HStack half-width via their own maxWidth.
             HStack(spacing: 10) {
                 Button {
                     guard let profile else { return }
@@ -313,13 +434,8 @@ struct PlayerProfileView: View {
                             .font(.system(size: 13))
                         Text("Challenge")
                     }
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(.white)
-                    .background(Theme.purple)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .buttonStyle(.voleePrimary)
 
                 if canMessage {
                     NavigationLink {
@@ -339,12 +455,18 @@ struct PlayerProfileView: View {
                             Text("Message")
                         }
                         .font(.system(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
                         .foregroundStyle(Theme.purple)
-                        .background(Theme.purple.opacity(0.10))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .padding(.horizontal, 16)
+                        .background(Theme.purple.opacity(0.14))
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Theme.purple.opacity(0.40), lineWidth: 1)
+                        )
                     }
+                    .buttonStyle(.haptic)
                 }
             }
 
@@ -369,13 +491,8 @@ struct PlayerProfileView: View {
                             .font(.system(size: 13))
                         Text("Remove Friend")
                     }
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .foregroundStyle(.red)
-                    .background(.red.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .buttonStyle(.voleeTinted(.destructive))
             } else if friendship.isPending {
                 if friendship.user_id == auth.userId {
                     // We sent the request
@@ -393,33 +510,15 @@ struct PlayerProfileView: View {
                 } else {
                     // They sent the request — show accept
                     HStack(spacing: 10) {
-                        Button {
+                        Button("Accept Friend Request") {
                             Task { await acceptFriend(friendship) }
-                        } label: {
-                            Text("Accept Friend Request")
-                                .font(.system(size: 14, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .foregroundStyle(.white)
-                                .background(Theme.purple)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
+                        .buttonStyle(.voleePrimary)
 
-                        Button {
+                        Button("Decline") {
                             Task { await declineFriend(friendship) }
-                        } label: {
-                            Text("Decline")
-                                .font(.system(size: 14, weight: .semibold))
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 12)
-                                .foregroundStyle(Theme.text)
-                                .background(Theme.bg)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                                )
                         }
+                        .buttonStyle(.voleeTinted(.destructive))
                     }
                 }
             }
@@ -432,17 +531,8 @@ struct PlayerProfileView: View {
                         .font(.system(size: 13))
                     Text("Add Friend")
                 }
-                .font(.system(size: 14, weight: .semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .foregroundStyle(Theme.text)
-                .background(Theme.bg)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
-                )
             }
+            .buttonStyle(.voleeTinted(.neutral))
         }
     }
 
@@ -453,18 +543,34 @@ struct PlayerProfileView: View {
 
     // MARK: - Helpers
 
+    /// "UTR 4.69 · 14U Girls" for yellow players, "T3 Boys" for others.
+    /// Hidden if there's nothing meaningful to show.
+    private var ladderSubtitle: String {
+        guard let profile else { return "" }
+        let isYellow = (profile.tier ?? 0) >= 5
+        let bucket: String? = isYellow ? profile.age_group : profile.tier.map { "T\($0)" }
+        let gender = profile.gender ?? ""
+        let ladderTag: String = {
+            switch (bucket, gender.isEmpty) {
+            case (let b?, false): return "\(b) \(gender)"
+            case (let b?, true):  return b
+            case (nil, false):    return "\(gender) Ladder"
+            default:              return ""
+            }
+        }()
+        if let utr = profile.utr {
+            let utrStr = String(format: "%.2f", utr)
+            return ladderTag.isEmpty ? "UTR \(utrStr)" : "UTR \(utrStr) · \(ladderTag)"
+        }
+        return ladderTag
+    }
+
     private var wins: Int {
         matches.filter { $0.winner == playerId }.count
     }
 
     private var losses: Int {
         matches.filter { $0.winner != playerId }.count
-    }
-
-    private var winRate: String {
-        let total = wins + losses
-        guard total > 0 else { return "--" }
-        return "\(Int(Double(wins) / Double(total) * 100))%"
     }
 
     private func opponentName(for match: Match) -> String {
@@ -664,9 +770,9 @@ private struct ProfileMatchRow: View {
         HStack(spacing: 12) {
             Text(isWin ? "W" : "L")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(isWin ? .green : .red)
+                .foregroundStyle(isWin ? Theme.sage : Theme.terracotta)
                 .frame(width: 28, height: 28)
-                .background((isWin ? Color.green : Color.red).opacity(0.12))
+                .background((isWin ? Theme.sage : Theme.terracotta).opacity(0.12))
                 .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 2) {
@@ -703,10 +809,10 @@ private struct ProfileMatchRow: View {
                         Text(ordinal(rankChange.before) + " → " + ordinal(rankChange.after))
                             .font(.system(size: 11, weight: .semibold))
                     }
-                    .foregroundStyle(improved ? .green : changed ? .red : Theme.sub)
+                    .foregroundStyle(improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background((improved ? Color.green : changed ? Color.red : Theme.sub).opacity(0.12))
+                    .background((improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub).opacity(0.12))
                     .clipShape(Capsule())
                 }
             }
@@ -714,9 +820,10 @@ private struct ProfileMatchRow: View {
         .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 

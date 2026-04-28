@@ -1,0 +1,272 @@
+# Volee — Project Context
+
+iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage + Realtime + RPC). Image loading via Kingfisher.
+
+---
+
+## Database
+
+Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift fetch code. Never assume a table exists.
+
+* **`public.profiles`** — user profiles. No `lat`/`lng` here — coordinates are in `player_locations`.
+* **`public.player_locations`** — one row per user: `user_id`, `location` (PostGIS `geography`), `updated_at`. Written via `upsert_player_location` RPC. There is **NO** `user_locations` table.
+* **`public.challenges`** — all match data. Open matches use `challenge_type = 'open'`. The legacy `open_challenges` table exists with 0 rows and is unused.
+* **`challenges.status`** values: `pending`, `accepted`, `declined`, `completed`, `counter_offered`, `cancelled`, `score_pending`, `no_show`.
+* **`profiles.no_show_count`** — integer default 0, incremented via `increment_no_show` RPC.
+* **SQL is applied directly via `mcp__supabase__apply_migration`.** Never ask the user to run SQL manually. Save canonical copies to `supabase/rpc/` or `supabase/migrations/` after applying.
+
+---
+
+## Terminology
+
+* Always say **ladder**, never "league" or "V-rating".
+* Always say **Boys ladder** / **Girls ladder**, never "boys league".
+* Tiers are shown as display names only — **never show the raw 100–700 rating number in UI**.
+* Tier display names: T1=Orange Recreational, T2=Orange Competitive, T3=Green Recreational, T4=Green Competitive, T5=Yellow Recreational, T6=Yellow Competitive.
+
+---
+
+## Tier & Ladder System
+
+* 6 tiers (T1–T6), each spanning 100 rating points backend-side. The 100–700 number is never shown.
+* **Each tier's ladder is completely separate.** T5 and T6 are independent ladders — ranked 1 through N players each. Never mix them.
+* **Boys and girls ladders are completely separate.** There can be a #1 boy and a #1 girl. No combined gender ladder exists.
+* Position labels within a tier: **Low / Mid / High** (not beginner/intermediate/advanced).
+* **Orange Ball players (T1/T2):** Do not show Low/Mid/High picker — place them based on years of experience and playing background during onboarding.
+* **T6 players:** Skip the "how much match experience do you have" onboarding question — it's obvious.
+* Rank on home screen and profile = local ladder position (e.g. "#3 in Atlanta Boys T5").
+
+---
+
+## Safety Rules
+
+* Players can only challenge or message users in **adjacent tiers**: T1↔T2, T3↔T4, T5↔T6. Never broaden this.
+* "Suggested friends in your area" must also respect this same tier adjacency rule.
+* **Messaging is gated:** users can DM only when they have an active scheduled match OR an accepted friend request. Do not loosen this — it's a safety rule for junior players.
+
+---
+
+## Gender Ladders
+
+* Default: user lands on their own gender's ladder.
+* They can browse the opposite gender's ladder but it won't affect their ranking.
+* When browsing the opposite gender, show banner: `"Challenges on the boys/girls ladder won't affect your ranking."` (use `genderFilter` to pick boys/girls).
+* When browsing another city, show a similar banner.
+* Gender selector lives in the browse/filter UI, not as a clickable element on the ladder itself.
+* Users can change their gender in their profile later.
+* No boy/girl icons or logos anywhere in the app (removed — was considered sexist).
+
+---
+
+## Challenges — Direct
+
+* **Time AND location are required** to send a direct challenge. Block the send button until both are filled.
+* Pending tab shows **both sent and received** pending challenges. Badge counts both.
+* After accepting a challenge, both players should get the option to message each other.
+* A match reminder can be set after accepting. Reminder presets in `MatchReminderSheet`: **2 days before**, **1 day before**, **Night before** (inline time picker, default 8 PM), **Morning of** (inline time picker, default 9 AM), and **Custom** (full date+time picker, clamped to ≤ matchDate). Multi-select, single rounded card. Picker only renders for selected rows.
+* **Cannot report the result until after the scheduled date/time.**
+* Suggesting a new time = counter offer. The counter offer sheet is called **"Edit Time/Location"** (not "Suggest New Time", not "Change Time/Location"). It lets the proposer enter a new time AND a new location (with map UI). Uses `ChallengeRepository.rescheduleChallenge(id:newDate:locationName:locationLat:locationLng:)`.
+* When a time/location change is proposed, it goes to **pending** for the OTHER player to accept — it should NOT stay in upcoming for the sender.
+* The counter offer should only be sent to the OTHER person, not also to yourself.
+* Either player can cancel a challenge, including after it's been accepted.
+* When a match is cancelled, the other player gets a notification and an action center item to dismiss.
+* Don't allow sending more than one friend request to the same person.
+
+---
+
+## Challenges — Open
+
+* Time and location are **optional**. Do not gate the Post button on either. Only block while a send is in flight.
+* On the open challenges browse page: button says **"Details"** (not "I'm in").
+* From the open challenge details page: user can click on the poster's profile.
+* Location shows on a map in the details view.
+
+---
+
+## Score Reporting & Results
+
+* In the score proposal UI: if user selects "I won", don't allow them to enter a losing score, and vice versa.
+* If the opponent does NOT review/confirm the score within 24 hours, it is automatically accepted.
+* Completing a match should update wins/losses and ladder position in the profile immediately.
+* Wins/losses in profile = **career totals** (not seasonal).
+* Past matches show: final score, ranked or unranked label, and how it affected ladder position (e.g. "5th → 3rd").
+* Ladder position update rule: beat someone ranked above you → your new rating = their rating + 1. That's it. No more complicated formula for now.
+* 5 minutes after a match's scheduled start time: move it to "past" with a button to enter the score. Show a clear action center notification to score the match.
+* Score confirmation notification must fire when the other player confirms.
+* If someone proposes a score, the other player gets a notification.
+
+---
+
+## Home Screen Layout (in order)
+
+1. Top info board (tier, record, city)
+2. Upcoming matches (max 3)
+3. Open matches nearby (max 3)
+4. Recent results (max 3)
+
+* No streak anywhere in the app.
+* No win rate on the profile.
+* Record label = **"Season 1 Ladder Record"**.
+* Action center shows anything requiring the user's action (pending challenges, score proposals, time change requests, cancellations to dismiss, etc.).
+
+---
+
+## Onboarding
+
+* Ask for **first name** then **last name** separately (required, red asterisk).
+* Home city is required (red asterisk). City picker shows only real cities (Atlanta, Charlotte, etc.) — not neighborhoods like "Downtown ATL" or "Atlantic Station Atlanta".
+* Ball selection screen: show age ranges (e.g. "recommended up to age 10"), NOT beginner/intermediate/advanced labels.
+* "Which ladder will you be playing in? Boys / Girls" — not "gender".
+* Playing motivation options: "I play for fun, exercise, and enjoy meeting new players" vs "I compete to improve my level and prepare for tournament play".
+* Low/Mid/High position picker (not beginner/int/adv). Orange ball (T1/T2) players skip this — placed by experience.
+* T6 players skip the match experience question.
+* Tutorial: no V-ratings, no raw rating numbers. Show tiers. Say "anyone in your tier can pick up an open challenge."
+* User can re-watch the tutorial later from settings.
+* User can view the privacy policy later from settings.
+* Tier placement screen shows all 6 tiers with descriptions to help the player self-place.
+
+---
+
+## City Normalization
+
+"Atlanta GA", "atlanta US", "Atlanta EEUU", "Downtown ATL", "EAV Atl", "Atlantic Station Atlanta" must all resolve to **"Atlanta"**. See `LadderView.normalizeCity(_:)` for the implementation. City browser shows only canonical city names.
+
+---
+
+## Notifications
+
+* Push notifications for: new challenge received, challenge accepted, challenge cancelled, counter offer received, counter offer accepted, score proposed, score confirmed, friend request received, friend request accepted, time/location change proposed.
+* **No push notifications when the user is IN the app** — use in-app banners/action center only.
+* When out of the app: send push notification to notification center.
+* Badge on app icon updates for pending items.
+* Badges on tabs disappear immediately after the user reads/acts on them.
+* No phantom notifications for cancelled matches.
+
+---
+
+## Writing & Copy
+
+* **Minimal everywhere.** Cool, concise, easy to skim. Short sentences, no walls of text.
+* No em-dash explainers stitching three thoughts together. One thought per line.
+* Button labels: 1–2 words. Section headers: 1–3 words.
+* Replace "Your opponent will need to confirm the score before ratings are updated." with "Auto-accepts in 24h if they don't respond." style copy.
+* If a sentence has more than one comma or one em-dash, rewrite it.
+
+---
+
+## UI Rules
+
+* **`AvatarView` (KFImage):** Never use `.cancelOnDisappear(true)` in scroll lists — avatars won't reload when rows scroll back into view.
+* **Pull-to-refresh:** Filter out `CancellationError` / `NSURLErrorCancelled` before setting `loadError`. See `isCancellationError(_:)` in `ChallengesView.swift`.
+* **Pending tab badge:** Counts `pendingChallenges.count` (sent + received).
+* **AppStorage / per-user keys:** Use suffix `_<uuid>`. On sign-out clear generic keys, keep per-user ones.
+* Keyboard should dismiss easily everywhere. Pay attention to `.dismissesKeyboard` / `onTapGesture` patterns.
+* Location search field label: **"Search for a court, club, or city"**. Use the same location UI component everywhere (city/area toggle + specific court search with map preview).
+* When time/location is updated on an accepted challenge, show a small popup: **"Match details updated"**.
+* Best of 3 icon: tennis court (not soccer field).
+* Distance filter options: **5, 15, 50 miles**.
+* No boy/girl gender icons on the ladder browse tab.
+* Tier pill on home screen: fits on one line.
+* On ladder view, tier shown as just "T5" — tappable to see full description.
+* "View/Edit Details" button on challenge cards: text vertically centered, visually smooth/rounded as part of the card.
+* No paywall. `PaywallView` and `SubscriptionManager` were deleted. Do not reintroduce any subscription gate.
+* No `$30/month` or any pricing UI anywhere in the app.
+
+---
+
+## Known Bugs (likely stale — verify before fixing)
+
+* Ladder position not updating correctly after a win — should be: beat someone above you → your rating = their rating + 1.
+* Set match reminder button on upcoming challenges does nothing.
+* Navigating to someone's profile from challenge detail still buggy (sometimes requires pressing Back first).
+* Counter offer being sent to both parties (should only go to the other person).
+* Suggested time change: stays in Upcoming for sender.
+* Score confirmation notifications not firing.
+* Badges not disappearing immediately after reading a message.
+* Feedback form SQL error: "couldn't send feedback, please try again."
+* "Dismiss" button for cancelled match notifications does nothing.
+* Can't get out of keyboard when proposing a score.
+* Browse filter in ladder needs a "Confirm" / "Apply" button.
+* Profile still only showing 1 recent match even when multiple have been played.
+
+---
+
+## Match Formats
+
+* `bestOf3`, `proSet`, `fast4` → **ranked**.
+* `unstructured` → **unranked** (activity points only, ladder position unchanged).
+* Never mention "V-rating" in any format description or anywhere in the UI.
+
+---
+
+## Build & Run
+
+* Xcode project: `Volee.xcodeproj`, scheme `Volee`.
+* Build target: **iPhone 17** simulator (`-destination 'platform=iOS Simulator,name=iPhone 17'`). iPhone 15 is not installed.
+* iOS deployment target: iOS 26.0. Use `@Observable`, `NavigationStack`, `.refreshable` freely.
+
+### First-time setup on a new machine
+
+1. Copy `Local.xcconfig.example` → `Local.xcconfig` (the latter is gitignored).
+2. Open `Local.xcconfig` and fill in your `DEVELOPMENT_TEAM` (Xcode → Settings → Accounts → your Apple ID → Team ID column) and `PRODUCT_BUNDLE_IDENTIFIER` (e.g. `com.your-name.volee`).
+3. Open the project in Xcode. Signing should pick up your team automatically; the values in `project.pbxproj` are overridden by your `Local.xcconfig`.
+
+This is why pulling someone else's commits no longer hijacks your bundle ID / team — every developer keeps their own xcconfig locally.
+
+### Test with two players from one Mac
+
+Run `./scripts/run-two-sims.sh` — boots two simulators, builds Volee, installs on both, launches both, tiles them left/right. Sign in as a different account on each to play challenges against yourself.
+
+Override the device pair: `./scripts/run-two-sims.sh "iPhone 17" "iPhone 16e"`.
+
+---
+
+## Auth
+
+* Sign-in field accepts **email or username**. Username is resolved server-side via `get_email_for_username` RPC, then the email is handed to `supabase.auth.signIn`.
+* Sign-up requires email, **username (min 3 chars, unique)**, and password. Username gets written to `profiles.username` (citext, unique) immediately after the auth account is created.
+* `bootstrapped` flag on `AuthViewModel` is what `ContentView` waits on before showing AuthView — kills the launch flash.
+* Splash shown during bootstrap: `SplashView` (just "Volee" centered on `Theme.bg`).
+
+---
+
+## Reusable Components
+
+* **`HapticButtonStyle` (`.haptic`, `.haptic(.medium)`, `.haptic(.rigid)`)** — drop-in for `.plain` that fires a pre-warmed haptic on press AND scales the label down 3% so taps feel responsive. Generators are cached in `HapticEngine` to kill cold-start latency.
+* **`BackButton { dismiss() }`** — chevron + "Back" toolbar button. Use in every sheet's `ToolbarItem(placement: .cancellationAction)`. Replaces the old `Button("Cancel") { dismiss() }` pattern.
+* **`Haptics.impact(.medium)` / `.notification(.success)` / `.selection()`** — fire haptics from code (e.g., score confirmed).
+
+---
+
+## Repo Layout
+
+```
+Volee/
+├── CLAUDE.md                ← this file (auto-loaded every session)
+├── .mcp.json                ← Supabase MCP token (gitignored)
+├── Volee.xcodeproj
+├── Volee/                   Swift source
+│   ├── Data/                Repositories (all Supabase queries)
+│   ├── ViewModels/
+│   ├── Views/
+│   │   └── Components/
+│   └── Models/
+└── supabase/
+    ├── schema/              Live table DDL (pulled 2026-04-22)
+    ├── rpc/                 Live RPC function bodies (pulled 2026-04-22)
+    ├── migrations/          Applied migrations (chronological)
+    └── functions/           Edge functions
+```
+
+Active development: `21-more-updates` branch. `main` = deployable.
+
+---
+
+## Working Style
+
+* Tone: senior CS professor. Direct, no fluff, no product pitches.
+* Respond to numbered feedback (`1)`, `2)`, ...) with the same numbered structure — drop nothing.
+* Before touching any DB query: check live schema via MCP or read `supabase/schema/`.
+* Apply SQL via `mcp__supabase__apply_migration` — never ask user to run SQL manually.
+* After any schema change: update the relevant `supabase/schema/` or `supabase/rpc/` file.
+* When in doubt about a column or RPC signature: query the live DB, don't guess.

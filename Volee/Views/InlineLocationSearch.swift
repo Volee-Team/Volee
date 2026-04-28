@@ -126,7 +126,7 @@ struct InlineLocationSearch: View {
                             .padding(.vertical, 9)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.haptic)
 
                         if completion !== completer.completions.prefix(6).last {
                             Divider().padding(.leading, 40)

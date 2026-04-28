@@ -151,10 +151,16 @@ struct ReportMatchView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bg.ignoresSafeArea()
-                ScrollView {
-                    VStack(spacing: 20) {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Report Result",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
+                    ScrollView {
+                        VStack(spacing: 20) {
+                        // (scroll + keyboard toolbar handle dismissal below)
 
                         // Match header
                         VStack(spacing: 6) {
@@ -222,41 +228,51 @@ struct ReportMatchView: View {
                         }
 
                         // Submit
-                        Button(action: { Task { await submit() } }) {
+                        Button {
+                            Task { await submit() }
+                        } label: {
                             HStack {
                                 if isSubmitting {
                                     ProgressView().tint(.white)
                                 } else {
                                     Image(systemName: "paperplane.fill")
                                     Text("Propose Score")
-                                        .font(.headline)
                                 }
                             }
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(isSubmitting || !isScoreValid ? Theme.purple.opacity(0.5) : Theme.purple)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
+                        .buttonStyle(.voleePrimary)
                         .disabled(isSubmitting || !isScoreValid)
+                        .opacity((isSubmitting || !isScoreValid) ? 0.5 : 1.0)
                         .padding(.top, 4)
 
-                        Text("Your opponent will need to confirm the score before ratings are updated.")
+                        Text("Your opponent has 24 hours to confirm. After that the score is automatically accepted and ratings update.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)
 
                         Spacer(minLength: 20)
+                        }
+                        .padding()
                     }
-                    .padding()
+                    .scrollDismissesKeyboard(.interactively)
                 }
             }
-            .navigationTitle("Report Result")
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                // Numeric keyboards don't have a return key — add a Done
+                // button so users can dismiss after entering scores.
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                        to: nil, from: nil, for: nil)
+                    }
+                    .foregroundStyle(Theme.purple)
                 }
+            }
+            .onTapGesture {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                to: nil, from: nil, for: nil)
             }
         }
         .task { await loadCities() }
@@ -307,6 +323,7 @@ struct ReportMatchView: View {
                 Text("\(opponentName) Won").tag(false)
             }
             .pickerStyle(.segmented)
+            .sensoryFeedback(.selection, trigger: iWon)
         }
         .padding()
         .background(Theme.card)

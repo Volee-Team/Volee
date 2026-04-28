@@ -19,6 +19,9 @@ struct ChallengeRepository {
         let message: String?
         let status: String
         let scheduled_for: Date?
+        /// Open-challenge time-range upper bound (nil for direct challenges
+        /// and legacy single-point open challenges).
+        let scheduled_for_end: Date?
         let location_name: String?
         let location_lat: Double?
         let location_lng: Double?
@@ -31,6 +34,7 @@ struct ChallengeRepository {
         let balls_provided: String?
         let court_info: String?
         let advice: String?
+        let rating_window: Int?  // open-challenge skill restriction (V-rating points; nil = unrestricted)
     }
 
     private struct CounterOfferUpdate: Encodable, Sendable {
@@ -50,6 +54,9 @@ struct ChallengeRepository {
         let proposed_score: String
         let proposed_winner: String
         let proposed_by: String
+        // Explicitly null so a new proposal clears the prior dispute marker
+        // and the "Score Disputed" pill goes away on both players' cards.
+        let score_disputed_at: Date?
     }
 
     private struct DisputeScoreUpdate: Encodable, Sendable {
@@ -57,6 +64,9 @@ struct ChallengeRepository {
         let proposed_score: String?
         let proposed_winner: String?
         let proposed_by: String?
+        // Stamp the dispute moment so MainView can detect the transition
+        // (proposer -> opponent disputed) and render the persistent pill.
+        let score_disputed_at: Date
     }
 
     // MARK: - Direct Challenge
@@ -76,6 +86,7 @@ struct ChallengeRepository {
         courtInfo: String? = nil,
         advice: String? = nil
     ) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         let payload = ChallengeInsert(
             from_user: fromUser.uuidString,
             to_user: toUser.uuidString,
@@ -83,6 +94,7 @@ struct ChallengeRepository {
             message: message,
             status: "pending",
             scheduled_for: scheduledFor,
+            scheduled_for_end: nil,  // direct challenges always use a single time
             location_name: locationName,
             location_lat: locationLat,
             location_lng: locationLng,
@@ -94,7 +106,8 @@ struct ChallengeRepository {
             guest_fee: guestFee,
             balls_provided: ballsProvided,
             court_info: courtInfo,
-            advice: advice
+            advice: advice,
+            rating_window: nil  // direct challenges don't have a visibility window
         )
         try await supabase
             .from("challenges")
@@ -109,6 +122,7 @@ struct ChallengeRepository {
         sport: String,
         message: String?,
         scheduledFor: Date?,
+        scheduledForEnd: Date? = nil,
         locationName: String?,
         locationLat: Double?,
         locationLng: Double?,
@@ -119,8 +133,10 @@ struct ChallengeRepository {
         guestFee: String? = nil,
         ballsProvided: String? = nil,
         courtInfo: String? = nil,
-        advice: String? = nil
+        advice: String? = nil,
+        ratingWindow: Int? = nil
     ) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         let payload = ChallengeInsert(
             from_user: fromUser.uuidString,
             to_user: nil,
@@ -128,6 +144,7 @@ struct ChallengeRepository {
             message: message,
             status: "pending",
             scheduled_for: scheduledFor,
+            scheduled_for_end: scheduledForEnd,
             location_name: locationName,
             location_lat: locationLat,
             location_lng: locationLng,
@@ -139,7 +156,8 @@ struct ChallengeRepository {
             guest_fee: guestFee,
             balls_provided: ballsProvided,
             court_info: courtInfo,
-            advice: advice
+            advice: advice,
+            rating_window: ratingWindow
         )
         try await supabase
             .from("challenges")
@@ -147,16 +165,29 @@ struct ChallengeRepository {
             .execute()
     }
 
-    /// Accept an open challenge via SECURITY DEFINER RPC (bypasses RLS)
-    /// SQL: see SQL_MIGRATIONS_REQUIRED.md — accept_open_challenge function
-    func acceptOpenChallenge(id: UUID, acceptingUser: UUID) async throws {
+    /// Accept an open challenge via SECURITY DEFINER RPC (bypasses RLS).
+    ///
+    /// `chosenTime` lets the accepter pick a specific moment inside the
+    /// poster's available window (range challenges). When supplied, the
+    /// RPC locks `scheduled_for` to that time and clears
+    /// `scheduled_for_end` — the match becomes a normal single-time
+    /// scheduled match from here on. When nil, the existing
+    /// scheduled_for/scheduled_for_end on the row are preserved.
+    func acceptOpenChallenge(
+        id: UUID,
+        acceptingUser: UUID,
+        chosenTime: Date? = nil
+    ) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct AcceptOpenParams: Encodable, Sendable {
             let p_challenge_id: String
             let p_user_id: String
+            let p_chosen_time: Date?
         }
         let params = AcceptOpenParams(
             p_challenge_id: id.uuidString,
-            p_user_id: acceptingUser.uuidString
+            p_user_id: acceptingUser.uuidString,
+            p_chosen_time: chosenTime
         )
         try await supabase
             .rpc("accept_open_challenge", params: params)
@@ -187,22 +218,104 @@ struct ChallengeRepository {
             .value
     }
 
+    /// In-memory filter for already-fetched open challenges. Use when the
+    /// caller already has a `[UUID: Int]` map of poster ratings (e.g. from
+    /// a prior `fetchRankedProfiles` call) — avoids a redundant DB round
+    /// trip just to evaluate visibility.
+    static func visibleOpenChallenges(
+        _ challenges: [Challenge],
+        viewerId: UUID,
+        viewerRating: Int,
+        posterRatings: [UUID: Int]
+    ) -> [Challenge] {
+        challenges.filter { c in
+            if c.from_user == viewerId { return true }
+            guard let window = c.rating_window else { return true }
+            guard let posterRating = posterRatings[c.from_user] else { return true }
+            return abs(posterRating - viewerRating) <= window
+        }
+    }
+
+    /// Open challenges filtered for a specific viewer's V-rating. Posts with
+    /// `rating_window` set are hidden from viewers whose rating differs from
+    /// the poster's by more than that many points. Posts without a window
+    /// pass through unchanged. The viewer always sees their own posts.
+    ///
+    /// We do the rating comparison client-side so the raw rating number
+    /// never leaks through a server-side query the way it would via RLS.
+    func fetchOpenChallengesVisibleTo(viewerId: UUID, viewerRating: Int) async throws -> [Challenge] {
+        let challenges = try await fetchOpenChallenges()
+
+        // Posts with a window need a poster rating to evaluate; non-windowed
+        // posts and the viewer's own posts pass through with no extra fetch.
+        let windowedPosters = Set(
+            challenges.compactMap { c -> UUID? in
+                guard c.rating_window != nil, c.from_user != viewerId else { return nil }
+                return c.from_user
+            }
+        )
+        guard !windowedPosters.isEmpty else { return challenges }
+
+        let posterProfiles = try await ProfileRepository()
+            .fetchProfiles(ids: Array(windowedPosters))
+        let posterRatings = posterProfiles.mapValues(\.rating)
+
+        return challenges.filter { c in
+            // Always show your own posts.
+            if c.from_user == viewerId { return true }
+            // No window → visible to everyone in the existing tier scope.
+            guard let window = c.rating_window else { return true }
+            // Missing poster rating (deleted profile?) — fail open rather
+            // than hide a legit post.
+            guard let posterRating = posterRatings[c.from_user] else { return true }
+            return abs(posterRating - viewerRating) <= window
+        }
+    }
+
     // MARK: - Actions
 
-    /// Directly updates `scheduled_for` without changing the challenge status.
-    /// Used when the original sender wants to adjust their pending challenge time.
-    func rescheduleChallenge(id: UUID, newDate: Date) async throws {
+    /// Directly updates `scheduled_for` (and optionally location) without changing the
+    /// challenge status. Used when the original sender wants to adjust their own pending
+    /// challenge before the recipient has accepted.
+    func rescheduleChallenge(
+        id: UUID,
+        newDate: Date,
+        locationName: String? = nil,
+        locationLat: Double? = nil,
+        locationLng: Double? = nil
+    ) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct RescheduleUpdate: Encodable, Sendable {
             let scheduled_for: Date
+            let location_name: String?
+            let location_lat: Double?
+            let location_lng: Double?
         }
-        try await supabase
-            .from("challenges")
-            .update(RescheduleUpdate(scheduled_for: newDate))
-            .eq("id", value: id.uuidString)
-            .execute()
+        // Only overwrite location columns when caller actually provided a new location.
+        // (A nil locationName means "leave existing location alone.")
+        if locationName != nil {
+            try await supabase
+                .from("challenges")
+                .update(RescheduleUpdate(
+                    scheduled_for: newDate,
+                    location_name: locationName,
+                    location_lat: locationLat,
+                    location_lng: locationLng
+                ))
+                .eq("id", value: id.uuidString)
+                .execute()
+        } else {
+            struct TimeOnlyUpdate: Encodable, Sendable { let scheduled_for: Date }
+            try await supabase
+                .from("challenges")
+                .update(TimeOnlyUpdate(scheduled_for: newDate))
+                .eq("id", value: id.uuidString)
+                .execute()
+        }
     }
 
     func acceptChallenge(id: UUID) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         try await supabase
             .from("challenges")
             .update(["status": "accepted"])
@@ -211,6 +324,7 @@ struct ChallengeRepository {
     }
 
     func declineChallenge(id: UUID) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         try await supabase
             .from("challenges")
             .update(["status": "declined"])
@@ -220,6 +334,7 @@ struct ChallengeRepository {
 
     /// Hard-deletes a challenge row (used to dismiss a cancellation notice after reading it)
     func deleteChallenge(id: UUID) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         try await supabase
             .from("challenges")
             .delete()
@@ -228,6 +343,7 @@ struct ChallengeRepository {
     }
 
     func cancelChallenge(id: UUID, cancelledBy: UUID) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct CancelUpdate: Encodable, Sendable {
             let status: String
             let cancelled_by: String
@@ -241,18 +357,30 @@ struct ChallengeRepository {
 
     /// Sends a counter offer via SECURITY DEFINER RPC (works for both first counter and counter-counter)
     /// SQL: see SQL_MIGRATIONS_REQUIRED.md — counter_challenge function
-    func counterOfferChallenge(id: UUID, newDate: Date, message: String?, location: String? = nil) async throws {
+    func counterOfferChallenge(
+        id: UUID,
+        newDate: Date,
+        message: String?,
+        location: String? = nil,
+        locationLat: Double? = nil,
+        locationLng: Double? = nil
+    ) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct CounterParams: Encodable, Sendable {
             let p_challenge_id: String
             let p_new_date: Date
             let p_message: String?
             let p_location: String?
+            let p_location_lat: Double?
+            let p_location_lng: Double?
         }
         let params = CounterParams(
             p_challenge_id: id.uuidString,
             p_new_date: newDate,
             p_message: message,
-            p_location: location
+            p_location: location,
+            p_location_lat: locationLat,
+            p_location_lng: locationLng
         )
         try await supabase
             .rpc("counter_challenge", params: params)
@@ -261,6 +389,7 @@ struct ChallengeRepository {
 
     /// Decline a counter offer — reverts the challenge back to "accepted" and clears the counter fields.
     func declineCounterOffer(id: UUID) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct DeclineCounterUpdate: Encodable, Sendable {
             let status: String
             let counter_offer_date: String?
@@ -284,6 +413,7 @@ struct ChallengeRepository {
     /// Accept a counter offer via SECURITY DEFINER RPC (bypasses RLS so either participant can accept).
     /// Falls back to direct update if the RPC hasn't been deployed yet.
     func acceptCounterOffer(id: UUID, counterDate: Date) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct AcceptCounterParams: Encodable, Sendable {
             let p_challenge_id: String
         }
@@ -297,21 +427,57 @@ struct ChallengeRepository {
             #if DEBUG
             print("accept_counter_challenge RPC unavailable, using direct fallback: \(error)")
             #endif
+            // Fallback: fetch the counter_offer location fields first, then write
+            // them into the main location fields + clear the counter fields in
+            // one UPDATE. Two round-trips, but correct. The RPC above does this
+            // atomically with COALESCE — that's preferred.
+            struct CounterLocationRow: Decodable, Sendable {
+                let counter_offer_location: String?
+                let counter_offer_location_lat: Double?
+                let counter_offer_location_lng: Double?
+                let location_name: String?
+                let location_lat: Double?
+                let location_lng: Double?
+            }
+            let rows: [CounterLocationRow] = (try? await supabase
+                .from("challenges")
+                .select("counter_offer_location,counter_offer_location_lat,counter_offer_location_lng,location_name,location_lat,location_lng")
+                .eq("id", value: id.uuidString)
+                .limit(1)
+                .execute()
+                .value) ?? []
+            let row = rows.first
+            // Prefer the countered location; fall back to the existing location
+            // so a time-only counter doesn't wipe an existing location.
+            let newLocationName = row?.counter_offer_location ?? row?.location_name
+            let newLocationLat  = row?.counter_offer_location_lat ?? row?.location_lat
+            let newLocationLng  = row?.counter_offer_location_lng ?? row?.location_lng
+
             struct AcceptCounterUpdate: Encodable, Sendable {
                 let status: String
                 let scheduled_for: Date
-                let counter_offer_date: String?  // clear the counter fields
+                let location_name: String?
+                let location_lat: Double?
+                let location_lng: Double?
+                let counter_offer_date: String?
                 let counter_offer_message: String?
                 let counter_offer_location: String?
+                let counter_offer_location_lat: Double?
+                let counter_offer_location_lng: Double?
             }
             try await supabase
                 .from("challenges")
                 .update(AcceptCounterUpdate(
                     status: "accepted",
                     scheduled_for: counterDate,
+                    location_name: newLocationName,
+                    location_lat: newLocationLat,
+                    location_lng: newLocationLng,
                     counter_offer_date: nil,
                     counter_offer_message: nil,
-                    counter_offer_location: nil
+                    counter_offer_location: nil,
+                    counter_offer_location_lat: nil,
+                    counter_offer_location_lng: nil
                 ))
                 .eq("id", value: id.uuidString)
                 .execute()
@@ -323,11 +489,13 @@ struct ChallengeRepository {
     /// Player proposes a score — sets challenge to "score_pending" with proposed fields.
     /// Ratings are NOT updated yet.
     func proposeScore(challengeId: UUID, winner: UUID, score: String, proposedBy: UUID) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         let payload = ProposeScoreUpdate(
             status: "score_pending",
             proposed_score: score,
             proposed_winner: winner.uuidString,
-            proposed_by: proposedBy.uuidString
+            proposed_by: proposedBy.uuidString,
+            score_disputed_at: nil  // clears any prior dispute marker
         )
         try await supabase
             .from("challenges")
@@ -339,11 +507,13 @@ struct ChallengeRepository {
     /// The non-proposing player disputes the score — resets challenge to "accepted"
     /// so both players can try again.
     func disputeScore(challengeId: UUID) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         let payload = DisputeScoreUpdate(
             status: "accepted",
             proposed_score: nil,
             proposed_winner: nil,
-            proposed_by: nil
+            proposed_by: nil,
+            score_disputed_at: Date()
         )
         try await supabase
             .from("challenges")
@@ -358,6 +528,7 @@ struct ChallengeRepository {
     /// the opponent's no_show_count. Players with 3+ no-shows are flagged.
     /// SQL: ALTER TABLE profiles ADD COLUMN IF NOT EXISTS no_show_count integer NOT NULL DEFAULT 0;
     func reportNoShow(challengeId: UUID) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct NoShowUpdate: Encodable, Sendable { let status: String }
         // Mark challenge as cancelled (no-show)
         try await supabase

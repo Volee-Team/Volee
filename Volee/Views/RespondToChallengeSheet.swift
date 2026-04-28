@@ -30,10 +30,10 @@ struct RespondToChallengeSheet: View {
     @State private var isSubmitting = false
     @State private var submitError: String? = nil
 
-    // Notification reminders
-    @State private var remindDayBefore = true
-    @State private var remindMorningOf = true
-    @State private var remindHoursBefore: Double = 1  // slider: 0 = off, 1-12 hours
+    // Notification reminders — shared 5-preset picker (see MatchReminderPicker.swift).
+    // Initialized in init() because the customDate default depends on the
+    // challenge's scheduled_for, which we can't reach from a stored property.
+    @State private var reminderPrefs: ReminderPrefs
 
     enum ResponseMode: String, CaseIterable {
         case accept  = "Accept"
@@ -41,6 +41,22 @@ struct RespondToChallengeSheet: View {
         case counter = "Counter"
 
         var label: String { rawValue }
+    }
+
+    // Explicit init so we can seed reminderPrefs against the challenge's
+    // scheduled_for (the customDate default needs it). Signature mirrors the
+    // previous synthesized memberwise init — call sites stay as-is.
+    init(challenge: Challenge,
+         opponentName: String,
+         myUserId: UUID,
+         onResponded: @escaping () -> Void) {
+        self.challenge = challenge
+        self.opponentName = opponentName
+        self.myUserId = myUserId
+        self.onResponded = onResponded
+
+        let anchor = challenge.scheduled_for ?? Date().addingTimeInterval(86_400)
+        _reminderPrefs = State(initialValue: .default(for: anchor))
     }
 
     private let repo = ChallengeRepository()
@@ -62,8 +78,13 @@ struct RespondToChallengeSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Respond",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+                ScrollView {
+                    VStack(spacing: 24) {
 
                     // Header
                     VStack(spacing: 6) {
@@ -124,7 +145,7 @@ struct RespondToChallengeSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.gold.opacity(0.07))
                         .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     }
 
                     // Mode picker
@@ -150,6 +171,7 @@ struct RespondToChallengeSheet: View {
                     .padding(4)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
                             .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
@@ -186,38 +208,27 @@ struct RespondToChallengeSheet: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    // Submit button
+                    // Submit button — picks its semantic role (positive/destructive/warning)
+                    // from the selected response mode so the submit matches the mode pill.
                     Button(action: submit) {
-                        Group {
-                            if isSubmitting {
-                                ProgressView().tint(.white)
-                            } else {
-                                Text(buttonLabel)
-                                    .font(.system(size: 16, weight: .semibold))
-                            }
+                        if isSubmitting {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text(buttonLabel)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .foregroundStyle(.white)
-                        .background(modeColor(mode))
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
-                    .disabled(isSubmitting || (mode == .counter && counterDate < Date()))
+                    .buttonStyle(.voleePrimary(modeRole(mode)))
+                    .disabled(isSubmitting)
+                    .opacity(isSubmitting ? 0.6 : 1.0)
 
                     Spacer(minLength: 20)
                 }
-                .padding(20)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Respond")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { dismiss() }
-                        .foregroundStyle(Theme.sub)
+                    .padding(20)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showCounterLocationPicker) {
                 LocationPickerView(selectedLocation: $counterSelectedLocation)
             }
@@ -261,11 +272,11 @@ struct RespondToChallengeSheet: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .stroke(selectedPreset == preset
-                                        ? modeColor(mode).opacity(0.35) : Theme.gold.opacity(0.35),
+                                        ? modeColor(mode).opacity(0.35) : Theme.gold.opacity(0.5),
                                         lineWidth: 1)
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.haptic)
                 }
 
                 // Custom message
@@ -281,10 +292,11 @@ struct RespondToChallengeSheet: View {
                         .padding(12)
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .stroke(customMessage.isEmpty
-                                        ? Theme.gold.opacity(0.35) : modeColor(mode).opacity(0.35),
+                                        ? Theme.gold.opacity(0.5) : modeColor(mode).opacity(0.35),
                                         lineWidth: 1)
                         )
                         .onChange(of: customMessage) { _, newValue in
@@ -296,80 +308,23 @@ struct RespondToChallengeSheet: View {
     }
 
     // MARK: - Reminder Section
+    //
+    // Shared 5-preset picker (Components/MatchReminderPicker.swift). Same UI
+    // and scheduling behavior as the post-accept "Set Match Reminder" button
+    // on upcoming challenges.
 
+    @ViewBuilder
     private var reminderSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("MATCH REMINDERS")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-                .tracking(1.2)
+        if let matchDate = challenge.scheduled_for {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("MATCH REMINDERS")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
 
-            VStack(spacing: 0) {
-                reminderToggle("Day before (9 AM)", icon: "calendar.badge.clock", isOn: $remindDayBefore)
-                Divider().padding(.leading, 44)
-                reminderToggle("Morning of match (9 AM)", icon: "sun.horizon.fill", isOn: $remindMorningOf)
-            }
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
-            )
-
-            // Hours-before slider
-            VStack(spacing: 8) {
-                HStack {
-                    Image(systemName: "clock.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.purple)
-                        .frame(width: 24)
-                    Text(remindHoursBefore > 0
-                         ? "\(Int(remindHoursBefore)) hour\(Int(remindHoursBefore) == 1 ? "" : "s") before"
-                         : "No reminder before match")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.text)
-                    Spacer()
-                }
-
-                Slider(value: $remindHoursBefore, in: 0...12, step: 1)
-                    .tint(Theme.purple)
-
-                HStack {
-                    Text("Off")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub)
-                    Spacer()
-                    Text("12h")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
-            )
-        }
-    }
-
-    private func reminderToggle(_ label: String, icon: String, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.purple)
-                    .frame(width: 24)
-                Text(label)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.text)
+                MatchReminderPicker(matchDate: matchDate, prefs: $reminderPrefs)
             }
         }
-        .tint(Theme.purple)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
     }
 
     // MARK: - Counter Section
@@ -393,6 +348,7 @@ struct RespondToChallengeSheet: View {
                 .padding(12)
                 .background(Theme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14)
                         .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
@@ -423,11 +379,14 @@ struct RespondToChallengeSheet: View {
                             }
                         }
 
+                        // interactionModes: [] disables MapKit's pan/zoom
+                        // gestures so horizontal drags can't bleed into the
+                        // parent ScrollView.
                         Map(position: .constant(.region(MKCoordinateRegion(
                             center: loc.coordinate,
                             latitudinalMeters: 1500,
                             longitudinalMeters: 1500
-                        )))) {
+                        ))), interactionModes: []) {
                             Marker(loc.name, coordinate: loc.coordinate)
                                 .tint(Theme.gold)
                         }
@@ -465,9 +424,10 @@ struct RespondToChallengeSheet: View {
                     .padding(12)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
-                            .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                            .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                     )
             }
         }
@@ -483,11 +443,22 @@ struct RespondToChallengeSheet: View {
         }
     }
 
+    /// Color used for the active response-mode pill + submit button.
+    /// Mapped to the semantic role so the whole app speaks one palette.
     private func modeColor(_ m: ResponseMode) -> Color {
         switch m {
-        case .accept:  return Color(red: 0.20, green: 0.65, blue: 0.35)   // Muted green
-        case .decline: return Color(red: 0.78, green: 0.25, blue: 0.25)   // Muted red
-        case .counter: return Color(red: 0.88, green: 0.52, blue: 0.15)   // Orange
+        case .accept:  return Theme.sage
+        case .decline: return Theme.terracotta
+        case .counter: return Theme.ochre
+        }
+    }
+
+    /// Semantic role for the current response mode — feeds voleePrimary.
+    private func modeRole(_ m: ResponseMode) -> VoleeTintRole {
+        switch m {
+        case .accept:  return .positive
+        case .decline: return .destructive
+        case .counter: return .warning
         }
     }
 
@@ -528,16 +499,25 @@ struct RespondToChallengeSheet: View {
                                              color: Theme.sub)
 
                 case .counter:
+                    if counterDate <= Date() {
+                        submitError = "Please pick a future date and time."
+                        isSubmitting = false
+                        return
+                    }
                     let msg = counterMessage.trimmingCharacters(in: .whitespacesAndNewlines)
                     // Use the map-picked location name if available, otherwise fall back
-                    // to any typed text in the old counterLocation field
+                    // to any typed text in the old counterLocation field. Lat/lng
+                    // come from the map picker and are carried through so the
+                    // main challenge location updates properly when accepted.
                     let loc = counterSelectedLocation?.name
                         ?? counterLocation.trimmingCharacters(in: .whitespacesAndNewlines)
                     try await repo.counterOfferChallenge(
                         id: challenge.id,
                         newDate: counterDate,
                         message: msg.isEmpty ? nil : msg,
-                        location: loc.isEmpty ? nil : loc
+                        location: loc.isEmpty ? nil : loc,
+                        locationLat: counterSelectedLocation?.coordinate.latitude,
+                        locationLng: counterSelectedLocation?.coordinate.longitude
                     )
                     notificationManager.show(icon: "calendar.badge.clock",
                                              title: "Counter Offer Sent",
@@ -559,60 +539,15 @@ struct RespondToChallengeSheet: View {
 
     // MARK: - Match Reminders
 
+    /// Delegates to the shared scheduler in ReminderPrefs so the at-accept
+    /// flow and the post-accept "Set Match Reminder" sheet schedule the same
+    /// notifications using the same stable IDs.
     private func scheduleMatchReminders(matchDate: Date) {
-        let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            guard granted else { return }
-
-            var reminders: [(id: String, date: Date, title: String, body: String)] = []
-
-            if remindDayBefore {
-                let dayBefore = Calendar.current.date(byAdding: .day, value: -1, to: matchDate)!
-                let morning = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: dayBefore)!
-                reminders.append((
-                    id: "reminder_day_\(challenge.id.uuidString)",
-                    date: morning,
-                    title: "Match Tomorrow",
-                    body: "Your match against \(opponentName) is tomorrow. Get ready!"
-                ))
-            }
-
-            if remindMorningOf {
-                let morningOf = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: matchDate)!
-                reminders.append((
-                    id: "reminder_morning_\(challenge.id.uuidString)",
-                    date: morningOf,
-                    title: "Match Day!",
-                    body: "You're playing \(opponentName) today. Good luck! 🎾"
-                ))
-            }
-
-            let hours = Int(remindHoursBefore)
-            if hours > 0 {
-                let beforeDate = matchDate.addingTimeInterval(-Double(hours) * 3600)
-                reminders.append((
-                    id: "reminder_hours_\(challenge.id.uuidString)",
-                    date: beforeDate,
-                    title: hours == 1 ? "Match in 1 Hour" : "Match in \(hours) Hours",
-                    body: "Your match against \(opponentName) starts in \(hours) hour\(hours == 1 ? "" : "s")."
-                ))
-            }
-
-            for reminder in reminders where reminder.date > Date() {
-                let content = UNMutableNotificationContent()
-                content.title = reminder.title
-                content.body = reminder.body
-                content.sound = .default
-
-                let comps = Calendar.current.dateComponents(
-                    [.year, .month, .day, .hour, .minute],
-                    from: reminder.date
-                )
-                let trigger = UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-                let request = UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger)
-                center.add(request)
-            }
-        }
+        reminderPrefs.schedule(
+            challengeId: challenge.id,
+            opponentName: opponentName,
+            matchDate: matchDate
+        )
     }
 
     // MARK: - Score Entry Reminder

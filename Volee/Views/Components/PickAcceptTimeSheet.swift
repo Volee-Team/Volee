@@ -14,10 +14,16 @@ import SwiftUI
 struct PickAcceptTimeSheet: View {
     let challenge: Challenge
     let posterName: String
-    /// Receives the chosen moment when the user taps Accept. Implementations
-    /// should call `acceptOpenChallenge(id:acceptingUser:chosenTime:)` with
-    /// this value, then refresh whatever list the user came from.
-    var onAccept: (Date) async -> Void
+    let acceptingUserId: UUID
+    /// Called AFTER the accept network call completes (success or failure).
+    /// Failure is surfaced via the `error` argument so the caller can show
+    /// it on whatever surface they came from. We deliberately do NOT pass
+    /// the chosen Date through a closure here — that path was clobbering
+    /// the value somewhere between the View struct's `accept()` and the
+    /// caller's closure body, surfacing as Date 0 (2001-01-01) on the
+    /// wire. Calling the repository directly from within the sheet
+    /// removes the closure chain entirely.
+    var onCompleted: (_ error: String?) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -30,12 +36,16 @@ struct PickAcceptTimeSheet: View {
     @State private var isAccepting = false
     @State private var error: String?
 
+    private let repo = ChallengeRepository()
+
     init(challenge: Challenge,
          posterName: String,
-         onAccept: @escaping (Date) async -> Void) {
+         acceptingUserId: UUID,
+         onCompleted: @escaping (_ error: String?) -> Void) {
         self.challenge = challenge
         self.posterName = posterName
-        self.onAccept = onAccept
+        self.acceptingUserId = acceptingUserId
+        self.onCompleted = onCompleted
 
         // Clamp the initial value INSIDE the poster's window. SwiftUI's
         // `in: range` only restricts what the picker UI lets the user
@@ -178,47 +188,33 @@ struct PickAcceptTimeSheet: View {
         isAccepting = true
         defer { isAccepting = false }
 
-        // Source of truth: the challenge's window. If for any reason
-        // the @State chosenTime is garbage (Date 0 from a State init
-        // race, broken binding, etc. — the user hit this and we got
-        // "2001-01-01T00:00:00Z" sent over the wire), fall back to the
-        // start of the window. This makes it physically impossible to
-        // send a value outside the poster's range, regardless of what
-        // SwiftUI did internally.
+        // Sanity-check chosenTime. If @State is garbage (Date 0 etc.),
+        // snap to the start of the window. Then clamp inside [start, end].
         let safeStart = challenge.scheduled_for ?? Date()
         let safeEnd   = challenge.scheduled_for_end ?? safeStart.addingTimeInterval(3600)
-
-        // "Plausible" = within a year of the window in either direction.
-        // Anything outside that window is clearly broken state, not a
-        // user-intentional pick.
         let plausibleLower = safeStart.addingTimeInterval(-365 * 24 * 3600)
         let plausibleUpper = safeEnd.addingTimeInterval(365 * 24 * 3600)
-        let trusted: Date = {
-            if chosenTime > plausibleLower && chosenTime < plausibleUpper {
-                return chosenTime
-            }
-            return safeStart  // bogus state → snap to start of window
-        }()
-
+        let trusted = (chosenTime > plausibleLower && chosenTime < plausibleUpper) ? chosenTime : safeStart
         let clamped = min(max(trusted, safeStart), safeEnd)
 
-        #if DEBUG
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
-        print("""
-        [PickAcceptTimeSheet] accept() values:
-          chosenTime  = \(f.string(from: chosenTime)) (epoch=\(chosenTime.timeIntervalSince1970))
-          safeStart   = \(f.string(from: safeStart)) (epoch=\(safeStart.timeIntervalSince1970))
-          safeEnd     = \(f.string(from: safeEnd)) (epoch=\(safeEnd.timeIntervalSince1970))
-          trusted     = \(f.string(from: trusted)) (chosenTime within plausible window? \(chosenTime > plausibleLower && chosenTime < plausibleUpper))
-          clamped     = \(f.string(from: clamped))
-          challenge.scheduled_for     = \(challenge.scheduled_for.map { f.string(from: $0) } ?? "nil")
-          challenge.scheduled_for_end = \(challenge.scheduled_for_end.map { f.string(from: $0) } ?? "nil")
-        """)
-        #endif
-        await onAccept(clamped)
-        dismiss()
+        // Hit the repository directly. The previous architecture passed
+        // `clamped` through a closure parameter back to the parent view,
+        // which somewhere in SwiftUI's re-render cycle was clobbering
+        // the Date value to 2001-01-01 (Date 0) before it reached the
+        // network call. Calling the repo from inside the sheet keeps the
+        // value in this stack frame end-to-end — no closure, no parent
+        // re-render, no value flip.
+        do {
+            try await repo.acceptOpenChallenge(
+                id: challenge.id,
+                acceptingUser: acceptingUserId,
+                chosenTime: clamped
+            )
+            onCompleted(nil)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+            onCompleted(error.localizedDescription)
+        }
     }
 }

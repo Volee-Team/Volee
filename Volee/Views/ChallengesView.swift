@@ -370,8 +370,20 @@ struct ChallengesView: View {
             PickAcceptTimeSheet(
                 challenge: challenge,
                 posterName: profiles[challenge.from_user] ?? "Player",
-                onAccept: { time in
-                    await acceptOpenAt(challenge, time: time)
+                acceptingUserId: userId ?? UUID(),
+                onCompleted: { err in
+                    if let err {
+                        loadError = err
+                    } else {
+                        loadError = nil
+                        Task {
+                            await loadChallenges()
+                            notificationManager.show(icon: "bolt.fill",
+                                                     title: "You're In!",
+                                                     message: "Match locked in. Check your schedule.",
+                                                     color: Theme.purple)
+                        }
+                    }
                 }
             )
         }

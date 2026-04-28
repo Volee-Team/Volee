@@ -363,8 +363,14 @@ struct HomeView: View {
                 PickAcceptTimeSheet(
                     challenge: challenge,
                     posterName: challengeProfiles[challenge.from_user] ?? "Player",
-                    onAccept: { time in
-                        await acceptOpenAt(challenge, time: time)
+                    acceptingUserId: auth.userId ?? UUID(),
+                    onCompleted: { err in
+                        if let err {
+                            loadError = err
+                        } else {
+                            loadError = nil
+                            Task { await loadData() }
+                        }
                     }
                 )
             }

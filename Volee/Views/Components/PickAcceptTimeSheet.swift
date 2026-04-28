@@ -177,7 +177,14 @@ struct PickAcceptTimeSheet: View {
     private func accept() async {
         isAccepting = true
         defer { isAccepting = false }
-        await onAccept(chosenTime)
+        // Belt-and-suspenders clamp. The init already pre-clamps and the
+        // picker's `in:` range constrains the UI, but neither of those
+        // catches the case where the bound @State holds a value the
+        // picker UI silently corrected. Forcing the value back inside
+        // [lower, upper] right before the network call makes it
+        // impossible to send an out-of-window time on Accept.
+        let clamped = min(max(chosenTime, lowerBound), upperBound)
+        await onAccept(clamped)
         dismiss()
     }
 }

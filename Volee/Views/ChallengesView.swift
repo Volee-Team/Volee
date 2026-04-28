@@ -1063,6 +1063,7 @@ struct ChallengesView: View {
         guard let uid = userId else { return }
         do {
             try await repo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
+            loadError = nil
             await loadChallenges()
             // Single notification — banner at top only (avoid toast + banner double-up)
             notificationManager.show(icon: "bolt.fill",
@@ -1086,6 +1087,9 @@ struct ChallengesView: View {
                 acceptingUser: uid,
                 chosenTime: time
             )
+            // Successful accept — clear any sticky error from a previous
+            // failed attempt so the red banner doesn't stay around.
+            loadError = nil
             await loadChallenges()
             notificationManager.show(icon: "bolt.fill",
                                      title: "You're In!",

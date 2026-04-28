@@ -808,6 +808,7 @@ struct HomeView: View {
         guard let uid = auth.userId else { return }
         do {
             try await challengeRepo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
+            loadError = nil
             await loadData()
         } catch { loadError = error.localizedDescription }
     }
@@ -823,6 +824,7 @@ struct HomeView: View {
                 acceptingUser: uid,
                 chosenTime: time
             )
+            loadError = nil
             await loadData()
         } catch { loadError = error.localizedDescription }
     }

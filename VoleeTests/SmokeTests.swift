@@ -222,6 +222,52 @@ final class ChallengeCardTintTests: XCTestCase {
     }
 }
 
+// MARK: - UTC ISO8601 helper (regression for the open-challenge accept bug)
+//
+// The Supabase Swift SDK was emitting Date as a TZ-stripped local string
+// ("2026-04-29T10:00:00") which PG re-interpreted as UTC, shifting the
+// user's intent by 4 hours. We bypass the SDK by hand-formatting a
+// canonical UTC string. This test pins the format so any future
+// formatter regression (or someone "improving" it back to ISO8601DateFormatter)
+// surfaces immediately.
+
+final class UTCISO8601Tests: XCTestCase {
+
+    /// Build a Date from UTC components so the test isn't sensitive to
+    /// hardcoded epoch values (which I keep getting wrong).
+    private func utc(_ year: Int, _ month: Int, _ day: Int,
+                     _ hour: Int = 0, _ minute: Int = 0) -> Date {
+        var c = DateComponents()
+        c.year = year; c.month = month; c.day = day
+        c.hour = hour; c.minute = minute; c.second = 0
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        return cal.date(from: c)!
+    }
+
+    func testFormatsKnown2026DateCorrectly() {
+        XCTAssertEqual(
+            ChallengeRepository.utcISO8601String(from: utc(2026, 4, 29, 14, 0)),
+            "2026-04-29T14:00:00Z"
+        )
+    }
+
+    func testFormatsReferenceDate() {
+        // Foundation reference date = 2001-01-01 00:00:00 UTC
+        XCTAssertEqual(
+            ChallengeRepository.utcISO8601String(from: Date(timeIntervalSinceReferenceDate: 0)),
+            "2001-01-01T00:00:00Z"
+        )
+    }
+
+    func testFormatsAfternoonUTC() {
+        XCTAssertEqual(
+            ChallengeRepository.utcISO8601String(from: utc(2026, 4, 29, 18, 0)),
+            "2026-04-29T18:00:00Z"
+        )
+    }
+}
+
 // MARK: - Age helpers (regression for parent-guardian gating)
 
 final class AgeHelperTests: XCTestCase {

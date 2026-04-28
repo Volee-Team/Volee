@@ -214,10 +214,14 @@ struct ChallengeRepository {
     /// Format `date` as an unambiguous UTC ISO8601 string PostgreSQL will
     /// always parse the same way regardless of how the SDK might otherwise
     /// encode `Date`. e.g. local 10:00 AM EDT → "2026-04-29T14:00:00Z".
-    private static func utcISO8601String(from date: Date) -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
+    /// Uses POSIX DateFormatter (not ISO8601DateFormatter) — deterministic
+    /// and unit-testable across iOS versions.
+    static func utcISO8601String(from date: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'"
         return f.string(from: date)
     }
 

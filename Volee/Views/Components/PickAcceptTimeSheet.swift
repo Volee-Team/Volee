@@ -177,13 +177,47 @@ struct PickAcceptTimeSheet: View {
     private func accept() async {
         isAccepting = true
         defer { isAccepting = false }
-        // Belt-and-suspenders clamp. The init already pre-clamps and the
-        // picker's `in:` range constrains the UI, but neither of those
-        // catches the case where the bound @State holds a value the
-        // picker UI silently corrected. Forcing the value back inside
-        // [lower, upper] right before the network call makes it
-        // impossible to send an out-of-window time on Accept.
-        let clamped = min(max(chosenTime, lowerBound), upperBound)
+
+        // Source of truth: the challenge's window. If for any reason
+        // the @State chosenTime is garbage (Date 0 from a State init
+        // race, broken binding, etc. — the user hit this and we got
+        // "2001-01-01T00:00:00Z" sent over the wire), fall back to the
+        // start of the window. This makes it physically impossible to
+        // send a value outside the poster's range, regardless of what
+        // SwiftUI did internally.
+        let safeStart = challenge.scheduled_for ?? Date()
+        let safeEnd   = challenge.scheduled_for_end ?? safeStart.addingTimeInterval(3600)
+
+        // "Plausible" = within a year of the window in either direction.
+        // Anything outside that window is clearly broken state, not a
+        // user-intentional pick.
+        let plausibleLower = safeStart.addingTimeInterval(-365 * 24 * 3600)
+        let plausibleUpper = safeEnd.addingTimeInterval(365 * 24 * 3600)
+        let trusted: Date = {
+            if chosenTime > plausibleLower && chosenTime < plausibleUpper {
+                return chosenTime
+            }
+            return safeStart  // bogus state → snap to start of window
+        }()
+
+        let clamped = min(max(trusted, safeStart), safeEnd)
+
+        #if DEBUG
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
+        print("""
+        [PickAcceptTimeSheet] accept() values:
+          chosenTime  = \(f.string(from: chosenTime)) (epoch=\(chosenTime.timeIntervalSince1970))
+          safeStart   = \(f.string(from: safeStart)) (epoch=\(safeStart.timeIntervalSince1970))
+          safeEnd     = \(f.string(from: safeEnd)) (epoch=\(safeEnd.timeIntervalSince1970))
+          trusted     = \(f.string(from: trusted)) (chosenTime within plausible window? \(chosenTime > plausibleLower && chosenTime < plausibleUpper))
+          clamped     = \(f.string(from: clamped))
+          challenge.scheduled_for     = \(challenge.scheduled_for.map { f.string(from: $0) } ?? "nil")
+          challenge.scheduled_for_end = \(challenge.scheduled_for_end.map { f.string(from: $0) } ?? "nil")
+        """)
+        #endif
         await onAccept(clamped)
         dismiss()
     }

@@ -173,25 +173,61 @@ struct ChallengeRepository {
     /// `scheduled_for_end` — the match becomes a normal single-time
     /// scheduled match from here on. When nil, the existing
     /// scheduled_for/scheduled_for_end on the row are preserved.
+    ///
+    /// Encoding note (this is what kept breaking Bug 1):
+    /// We DO NOT trust the Supabase Swift SDK's default Date encoding for
+    /// this RPC. Depending on the SDK's encoder configuration it can emit
+    /// `Date` as either an unambiguous ISO8601 with offset, or as a
+    /// timezone-stripped string that PostgreSQL re-interprets as UTC —
+    /// which silently shifts the user's local 10 AM into UTC 10 AM
+    /// (= 6 AM EDT), throwing the time hours outside the poster's window.
+    /// To remove the ambiguity entirely, we hand-format the chosen time
+    /// as an explicit-UTC ISO8601 string ("2026-04-29T14:00:00Z") and
+    /// declare the param as String. PostgreSQL's timestamptz column
+    /// parses that one canonical form correctly every time.
     func acceptOpenChallenge(
         id: UUID,
         acceptingUser: UUID,
         chosenTime: Date? = nil
     ) async throws {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
+
+        // Hand-format chosenTime as an explicit-UTC ISO8601 string. The
+        // SDK's default Date encoder strips the timezone, which the
+        // server then re-interprets as UTC and silently shifts the user's
+        // intent. See `utcISO8601String` and the unit tests in
+        // VoleeTests/SmokeTests.swift > UTCISO8601Tests.
+        let formatted: String? = chosenTime.map { date in
+            Self.utcISO8601String(from: date)
+        }
+
         struct AcceptOpenParams: Encodable, Sendable {
             let p_challenge_id: String
             let p_user_id: String
-            let p_chosen_time: Date?
+            let p_chosen_time: String?
         }
         let params = AcceptOpenParams(
             p_challenge_id: id.uuidString,
             p_user_id: acceptingUser.uuidString,
-            p_chosen_time: chosenTime
+            p_chosen_time: formatted
         )
         try await supabase
             .rpc("accept_open_challenge", params: params)
             .execute()
+    }
+
+    /// Format `date` as an unambiguous UTC ISO8601 string PostgreSQL will
+    /// always parse the same way regardless of how the SDK might otherwise
+    /// encode `Date`. e.g. local 10:00 AM EDT → "2026-04-29T14:00:00Z".
+    /// Uses POSIX DateFormatter (not ISO8601DateFormatter) — deterministic
+    /// and unit-testable across iOS versions.
+    static func utcISO8601String(from date: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        return f.string(from: date)
     }
 
     // MARK: - Fetch
@@ -387,7 +423,13 @@ struct ChallengeRepository {
             .execute()
     }
 
-    /// Decline a counter offer — reverts the challenge back to "accepted" and clears the counter fields.
+    /// Decline a counter offer outright — the whole challenge becomes
+    /// `declined` and the counter fields are cleared. Previously this
+    /// silently reverted to `accepted` with the original time, which read
+    /// to testers as "I declined but it accepted me anyway." If the
+    /// recipient wants to keep negotiating instead of dropping the match,
+    /// they should counter again (status stays `counter_offered` with new
+    /// values), not decline.
     func declineCounterOffer(id: UUID) async throws {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct DeclineCounterUpdate: Encodable, Sendable {
@@ -395,15 +437,19 @@ struct ChallengeRepository {
             let counter_offer_date: String?
             let counter_offer_message: String?
             let counter_offer_location: String?
+            let counter_offer_location_lat: Double?
+            let counter_offer_location_lng: Double?
             let counter_offer_by: String?
         }
         try await supabase
             .from("challenges")
             .update(DeclineCounterUpdate(
-                status: "accepted",
+                status: "declined",
                 counter_offer_date: nil,
                 counter_offer_message: nil,
                 counter_offer_location: nil,
+                counter_offer_location_lat: nil,
+                counter_offer_location_lng: nil,
                 counter_offer_by: nil
             ))
             .eq("id", value: id.uuidString)

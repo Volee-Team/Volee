@@ -14,10 +14,16 @@ import SwiftUI
 struct PickAcceptTimeSheet: View {
     let challenge: Challenge
     let posterName: String
-    /// Receives the chosen moment when the user taps Accept. Implementations
-    /// should call `acceptOpenChallenge(id:acceptingUser:chosenTime:)` with
-    /// this value, then refresh whatever list the user came from.
-    var onAccept: (Date) async -> Void
+    let acceptingUserId: UUID
+    /// Called AFTER the accept network call completes (success or failure).
+    /// Failure is surfaced via the `error` argument so the caller can show
+    /// it on whatever surface they came from. We deliberately do NOT pass
+    /// the chosen Date through a closure here — that path was clobbering
+    /// the value somewhere between the View struct's `accept()` and the
+    /// caller's closure body, surfacing as Date 0 (2001-01-01) on the
+    /// wire. Calling the repository directly from within the sheet
+    /// removes the closure chain entirely.
+    var onCompleted: (_ error: String?) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -30,15 +36,40 @@ struct PickAcceptTimeSheet: View {
     @State private var isAccepting = false
     @State private var error: String?
 
+    private let repo = ChallengeRepository()
+
     init(challenge: Challenge,
          posterName: String,
-         onAccept: @escaping (Date) async -> Void) {
+         acceptingUserId: UUID,
+         onCompleted: @escaping (_ error: String?) -> Void) {
         self.challenge = challenge
         self.posterName = posterName
-        self.onAccept = onAccept
+        self.acceptingUserId = acceptingUserId
+        self.onCompleted = onCompleted
 
+        // Clamp the initial value INSIDE the poster's window. SwiftUI's
+        // `in: range` only restricts what the picker UI lets the user
+        // scrub to — it does NOT clamp the bound @State. If we initialize
+        // chosenTime OUTSIDE the window (e.g. now=2pm and window=10am-2pm
+        // tomorrow → initial would default to 2pm today, which is way
+        // outside), the picker shows the in-range value but the @State
+        // still holds the out-of-range value. Then tapping Accept
+        // without scrubbing sends the bad value and the server rejects
+        // with "outside window" — which is exactly the bug Tara hit.
+        //
+        // Rule: prefer "now" if it falls inside the window (mid-window
+        // accept), else clamp to the start.
         let start = challenge.scheduled_for ?? Date()
-        let initial = max(start, Date())
+        let end   = challenge.scheduled_for_end ?? start.addingTimeInterval(3600)
+        let now   = Date()
+        let initial: Date
+        if now >= start && now <= end {
+            initial = now
+        } else if now < start {
+            initial = start
+        } else {
+            initial = end
+        }
         _chosenTime = State(initialValue: initial)
     }
 
@@ -156,7 +187,37 @@ struct PickAcceptTimeSheet: View {
     private func accept() async {
         isAccepting = true
         defer { isAccepting = false }
-        await onAccept(chosenTime)
-        dismiss()
+
+        // Sanity-check chosenTime. If @State is garbage (Date 0 etc.),
+        // snap to the start of the window. Then clamp inside [start, end].
+        let safeStart = challenge.scheduled_for ?? Date()
+        let safeEnd   = challenge.scheduled_for_end ?? safeStart.addingTimeInterval(3600)
+        let plausibleLower = safeStart.addingTimeInterval(-365 * 24 * 3600)
+        let plausibleUpper = safeEnd.addingTimeInterval(365 * 24 * 3600)
+        let trusted = (chosenTime > plausibleLower && chosenTime < plausibleUpper) ? chosenTime : safeStart
+        let clamped = min(max(trusted, safeStart), safeEnd)
+
+        // IMPORTANT — DO NOT refactor this to take an async closure that
+        // hands the Date back to the parent view. We tried that. It
+        // works for direct prints, but somewhere between
+        // `await onAccept(date)` here and the closure body executing in
+        // the parent, SwiftUI re-renders the view struct and the Date
+        // value is silently replaced with Date(0) (epoch 978307200,
+        // the Foundation reference date). Five rounds of fixes chasing
+        // that ghost. The architecture below — sheet calls the
+        // repository directly, parent learns success/failure via
+        // onCompleted — keeps the Date in this stack frame end-to-end.
+        do {
+            try await repo.acceptOpenChallenge(
+                id: challenge.id,
+                acceptingUser: acceptingUserId,
+                chosenTime: clamped
+            )
+            onCompleted(nil)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+            onCompleted(error.localizedDescription)
+        }
     }
 }

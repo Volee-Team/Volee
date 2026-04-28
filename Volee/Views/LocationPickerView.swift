@@ -8,6 +8,7 @@
 import SwiftUI
 import MapKit
 import Combine
+import UIKit
 
 struct SelectedLocation: Equatable {
     let name: String
@@ -172,6 +173,18 @@ struct LocationPickerView: View {
     }
 
     private func selectCompletion(_ completion: MKLocalSearchCompletion) async {
+        // Tap-to-pick implies the user is done typing. Drop the keyboard
+        // first so the iOS autocorrect bar (which testers were mistaking
+        // for our autocomplete) gets out of the way of the Confirm button.
+        // Doing this BEFORE the await prevents the keyboard from sticking
+        // around for the network round-trip.
+        await MainActor.run {
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil, from: nil, for: nil
+            )
+        }
+
         isResolving = true
         defer { isResolving = false }
 

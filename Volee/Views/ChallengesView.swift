@@ -133,6 +133,16 @@ struct ChallengesView: View {
 
     private func sortedFilteredOpen(_ list: [Challenge]) -> [Challenge] {
         var result = list
+        // Hide posts whose end is within the next hour — practically
+        // unrunnable, and they were the source of the "I tapped accept
+        // and it said outside window" UX failure (because by the time
+        // the user tapped, the picker default was past the end).
+        let oneHourFromNow = Date().addingTimeInterval(3600)
+        result = result.filter { c in
+            let endTime = c.scheduled_for_end ?? c.scheduled_for
+            if let endTime, endTime < oneHourFromNow { return false }
+            return true
+        }
         // Filter by rating window
         if let window = openRatingWindow, let myRating = myProfile?.rating {
             result = result.filter {
@@ -205,6 +215,7 @@ struct ChallengesView: View {
                             }
                         }
                         .buttonStyle(.haptic)
+                        .accessibilityIdentifier("challengeTab_\(label)")
                     }
                 }
                 .padding(.horizontal, 18)
@@ -359,8 +370,20 @@ struct ChallengesView: View {
             PickAcceptTimeSheet(
                 challenge: challenge,
                 posterName: profiles[challenge.from_user] ?? "Player",
-                onAccept: { time in
-                    await acceptOpenAt(challenge, time: time)
+                acceptingUserId: userId ?? UUID(),
+                onCompleted: { err in
+                    if let err {
+                        loadError = err
+                    } else {
+                        loadError = nil
+                        Task {
+                            await loadChallenges()
+                            notificationManager.show(icon: "bolt.fill",
+                                                     title: "You're In!",
+                                                     message: "Match locked in. Check your schedule.",
+                                                     color: Theme.purple)
+                        }
+                    }
                 }
             )
         }
@@ -379,6 +402,11 @@ struct ChallengesView: View {
             ForEach(received) { c in
                 let acceptCB: (() -> Void)? = c.isCounterOffered ? { Task { await acceptCounter(c) } } : nil
                 let declineCB: (() -> Void)? = c.isCounterOffered ? { Task { await declineCounter(c) } } : nil
+                // Counter Again reuses the same RespondToChallengeSheet — its
+                // counter form will UPDATE the existing counter row with new
+                // values (the counter_challenge RPC is idempotent in that
+                // sense), and counter_offer_by flips to whoever submitted last.
+                let counterAgainCB: (() -> Void)? = c.isCounterOffered ? { respondTarget = c } : nil
                 NavigationLink {
                     ChallengeDetailView(
                         challenge: c,
@@ -401,7 +429,8 @@ struct ChallengesView: View {
                         isReceived: true,
                         onRespond: { respondTarget = c },
                         onAcceptCounter: acceptCB,
-                        onDeclineCounter: declineCB
+                        onDeclineCounter: declineCB,
+                        onCounterAgain: counterAgainCB
                     )
                 }
                 .buttonStyle(.haptic)
@@ -1034,9 +1063,9 @@ struct ChallengesView: View {
             try await repo.declineCounterOffer(id: challenge.id)
             await loadChallenges()
             notificationManager.show(icon: "xmark.circle.fill",
-                                     title: "Time Change Declined",
-                                     message: "Keeping the original match time.",
-                                     color: Theme.sub)
+                                     title: "Challenge Declined",
+                                     message: "The match has been declined.",
+                                     color: Theme.terracotta)
         } catch {
             if !isCancellationError(error) { loadError = error.localizedDescription }
         }
@@ -1046,6 +1075,7 @@ struct ChallengesView: View {
         guard let uid = userId else { return }
         do {
             try await repo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
+            loadError = nil
             await loadChallenges()
             // Single notification — banner at top only (avoid toast + banner double-up)
             notificationManager.show(icon: "bolt.fill",
@@ -1061,23 +1091,9 @@ struct ChallengesView: View {
     /// accepter. RPC validates the time falls inside the poster's window
     /// and locks scheduled_for to it (clearing scheduled_for_end so the
     /// match looks like a normal scheduled match from here on).
-    private func acceptOpenAt(_ challenge: Challenge, time: Date) async {
-        guard let uid = userId else { return }
-        do {
-            try await repo.acceptOpenChallenge(
-                id: challenge.id,
-                acceptingUser: uid,
-                chosenTime: time
-            )
-            await loadChallenges()
-            notificationManager.show(icon: "bolt.fill",
-                                     title: "You're In!",
-                                     message: "Match locked in. Check your schedule.",
-                                     color: Theme.purple)
-        } catch {
-            if !isCancellationError(error) { loadError = error.localizedDescription }
-        }
-    }
+    // Range-open-challenge accept now happens inside PickAcceptTimeSheet
+    // directly — the sheet calls the repository and reports success/failure
+    // via its onCompleted callback (see `.sheet(item: $pickTimeTarget)`).
 }
 
 // MARK: - Completed Challenge Row (with ranking changes)
@@ -1238,6 +1254,11 @@ private struct ChallengeRow: View {
     var onRespond: (() -> Void)? = nil
     var onAcceptCounter: (() -> Void)? = nil
     var onDeclineCounter: (() -> Void)? = nil
+    /// Re-opens the counter sheet so the recipient can propose yet another
+    /// time/location instead of having to choose between accepting the
+    /// counter and dropping the match entirely. Per tester request: three
+    /// options on a counter — Accept / Counter Again / Decline.
+    var onCounterAgain: (() -> Void)? = nil
     /// When true, bottom corners are squared off to connect to a footer button below
     var hasFooter: Bool = false
 
@@ -1329,16 +1350,27 @@ private struct ChallengeRow: View {
                     .buttonStyle(.voleePrimary)
             }
 
-            // Counter offer accept/decline — show to whoever received the counter (either player)
+            // Counter offer triple: Accept / Counter Again / Decline.
+            // Decline now actually declines the whole challenge (was
+            // silently reverting to "accepted with original time," which
+            // confused testers). Counter Again reopens the counter sheet
+            // so the recipient can propose a different time/location
+            // without dropping the match.
             if challenge.isCounterOffered && (onAcceptCounter != nil || onDeclineCounter != nil) {
-                HStack(spacing: 10) {
+                VStack(spacing: 8) {
                     if let onAcceptCounter {
                         Button("Accept new time", action: onAcceptCounter)
                             .buttonStyle(.voleePrimary)
                     }
-                    if let onDeclineCounter {
-                        Button("Decline", action: onDeclineCounter)
-                            .buttonStyle(.voleeTinted(.destructive))
+                    HStack(spacing: 8) {
+                        if let onCounterAgain {
+                            Button("Counter again", action: onCounterAgain)
+                                .buttonStyle(.voleeTinted(.warning))
+                        }
+                        if let onDeclineCounter {
+                            Button("Decline", action: onDeclineCounter)
+                                .buttonStyle(.voleeTinted(.destructive))
+                        }
                     }
                 }
             }

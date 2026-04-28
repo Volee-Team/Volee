@@ -188,7 +188,17 @@ struct HomeView: View {
                             }
 
                             // MARK: Open Challenges Nearby (max 3)
-                            let othersOpen = openChallenges.filter { $0.from_user != auth.userId }
+                            // Hide expired posts AND posts with < 1 hour
+                            // left in their window. Sub-hour windows are
+                            // unlikely to actually get a match arranged
+                            // and just clutter the home screen.
+                            let oneHourFromNow = Date().addingTimeInterval(3600)
+                            let othersOpen = openChallenges.filter { c in
+                                guard c.from_user != auth.userId else { return false }
+                                let endTime = c.scheduled_for_end ?? c.scheduled_for
+                                if let endTime, endTime < oneHourFromNow { return false }
+                                return true
+                            }
                             if !othersOpen.isEmpty {
                                 Rectangle()
                                     .fill(Theme.gold.opacity(0.5))
@@ -353,8 +363,14 @@ struct HomeView: View {
                 PickAcceptTimeSheet(
                     challenge: challenge,
                     posterName: challengeProfiles[challenge.from_user] ?? "Player",
-                    onAccept: { time in
-                        await acceptOpenAt(challenge, time: time)
+                    acceptingUserId: auth.userId ?? UUID(),
+                    onCompleted: { err in
+                        if let err {
+                            loadError = err
+                        } else {
+                            loadError = nil
+                            Task { await loadData() }
+                        }
                     }
                 )
             }
@@ -798,24 +814,14 @@ struct HomeView: View {
         guard let uid = auth.userId else { return }
         do {
             try await challengeRepo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
+            loadError = nil
             await loadData()
         } catch { loadError = error.localizedDescription }
     }
 
-    /// Accepts a range open challenge with a specific time chosen by the
-    /// accepter. The RPC validates that `time` falls inside the poster's
-    /// window and locks `scheduled_for` to it (clearing the range marker).
-    private func acceptOpenAt(_ challenge: Challenge, time: Date) async {
-        guard let uid = auth.userId else { return }
-        do {
-            try await challengeRepo.acceptOpenChallenge(
-                id: challenge.id,
-                acceptingUser: uid,
-                chosenTime: time
-            )
-            await loadData()
-        } catch { loadError = error.localizedDescription }
-    }
+    // Range-open-challenge accept now happens inside PickAcceptTimeSheet
+    // directly — the sheet calls the repository and reports success/failure
+    // via its onCompleted callback (see `.sheet(item: $pickTimeTarget)`).
 
     /// Refresh data silently (no loading spinner) — used by the background poll.
     private func silentRefresh() async {

@@ -606,6 +606,7 @@ struct SettingsView: View {
                 Task { await auth.signOut() }
             }
             .buttonStyle(.voleePrimary(.destructive))
+            .accessibilityIdentifier("settings_signOut")
         }
         .padding(12)
         .background(Theme.card)

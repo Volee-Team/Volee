@@ -26,6 +26,42 @@ final class AuthViewModel: ObservableObject {
 
     func loadSession() async {
         session = try? await supabase.auth.session
+
+        // UI test hooks — DEBUG-only so this code can never reach a
+        // TestFlight or App Store build.
+        //
+        //   VOLEE_UI_TEST_SIGNOUT=1  → force a clean signed-out state
+        //                              before bootstrap (for auth-screen
+        //                              tests).
+        //   VOLEE_UI_TEST_EMAIL +    → auto-sign-in as the named account
+        //   VOLEE_UI_TEST_PWD          (for signed-in feature tests). Also
+        //                              pre-marks the privacy-consent +
+        //                              tutorial flags so the test lands
+        //                              straight on MainView.
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
+        if env["VOLEE_UI_TEST_SIGNOUT"] == "1" {
+            try? await supabase.auth.signOut()
+            session = nil
+        } else if let testEmail = env["VOLEE_UI_TEST_EMAIL"],
+                  let testPwd   = env["VOLEE_UI_TEST_PWD"],
+                  !testEmail.isEmpty, !testPwd.isEmpty {
+            // Sign out any leftover session first so we're guaranteed to
+            // land as the test user.
+            try? await supabase.auth.signOut()
+            do {
+                _ = try await supabase.auth.signIn(email: testEmail, password: testPwd)
+                session = try? await supabase.auth.session
+                if let uid = userId {
+                    UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
+                    UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
+                }
+            } catch {
+                print("[UI Test] Auto-signin failed:", error)
+            }
+        }
+        #endif
+
         if let uid = userId {
             InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
         }

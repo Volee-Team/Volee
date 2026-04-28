@@ -133,14 +133,14 @@ struct ChallengesView: View {
 
     private func sortedFilteredOpen(_ list: [Challenge]) -> [Challenge] {
         var result = list
-        // Drop expired posts — once the poster's end time (or single
-        // scheduled time, for legacy non-range posts) is in the past, the
-        // post is dead. The poster sees their own posts elsewhere; this
-        // is the browse-surface filter.
-        let now = Date()
+        // Hide posts whose end is within the next hour — practically
+        // unrunnable, and they were the source of the "I tapped accept
+        // and it said outside window" UX failure (because by the time
+        // the user tapped, the picker default was past the end).
+        let oneHourFromNow = Date().addingTimeInterval(3600)
         result = result.filter { c in
             let endTime = c.scheduled_for_end ?? c.scheduled_for
-            if let endTime, endTime < now { return false }
+            if let endTime, endTime < oneHourFromNow { return false }
             return true
         }
         // Filter by rating window
@@ -215,6 +215,7 @@ struct ChallengesView: View {
                             }
                         }
                         .buttonStyle(.haptic)
+                        .accessibilityIdentifier("challengeTab_\(label)")
                     }
                 }
                 .padding(.horizontal, 18)
@@ -1050,8 +1051,8 @@ struct ChallengesView: View {
             try await repo.declineCounterOffer(id: challenge.id)
             await loadChallenges()
             notificationManager.show(icon: "xmark.circle.fill",
-                                     title: "Match Declined",
-                                     message: "Match declined. To keep negotiating, use Counter Again next time.",
+                                     title: "Challenge Declined",
+                                     message: "The match has been declined.",
                                      color: Theme.terracotta)
         } catch {
             if !isCancellationError(error) { loadError = error.localizedDescription }

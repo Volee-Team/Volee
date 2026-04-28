@@ -37,8 +37,29 @@ struct PickAcceptTimeSheet: View {
         self.posterName = posterName
         self.onAccept = onAccept
 
+        // Clamp the initial value INSIDE the poster's window. SwiftUI's
+        // `in: range` only restricts what the picker UI lets the user
+        // scrub to — it does NOT clamp the bound @State. If we initialize
+        // chosenTime OUTSIDE the window (e.g. now=2pm and window=10am-2pm
+        // tomorrow → initial would default to 2pm today, which is way
+        // outside), the picker shows the in-range value but the @State
+        // still holds the out-of-range value. Then tapping Accept
+        // without scrubbing sends the bad value and the server rejects
+        // with "outside window" — which is exactly the bug Tara hit.
+        //
+        // Rule: prefer "now" if it falls inside the window (mid-window
+        // accept), else clamp to the start.
         let start = challenge.scheduled_for ?? Date()
-        let initial = max(start, Date())
+        let end   = challenge.scheduled_for_end ?? start.addingTimeInterval(3600)
+        let now   = Date()
+        let initial: Date
+        if now >= start && now <= end {
+            initial = now
+        } else if now < start {
+            initial = start
+        } else {
+            initial = end
+        }
         _chosenTime = State(initialValue: initial)
     }
 

@@ -880,11 +880,26 @@ private struct DOBStep: View {
                         .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                 )
 
-                Text("If you're under 18, we'll ask for a parent or guardian's name on the next screen.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.text.opacity(0.8))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 8)
+                VStack(spacing: 4) {
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("Under 18")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Theme.purple)
+                        Text("→ U12, U14, etc. We'll ask for a parent or guardian.")
+                            .foregroundStyle(Theme.text.opacity(0.8))
+                    }
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("18+")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Theme.purple)
+                        Text("→ USTA NTRP leagues (2.0 – 5.0+).")
+                            .foregroundStyle(Theme.text.opacity(0.8))
+                    }
+                }
+                .font(.caption)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
             }
             .padding(.horizontal)
 
@@ -1407,7 +1422,7 @@ private struct AdultGenderStep: View {
                     .animation(.spring(duration: 0.25), value: selection)
                 }
 
-                Text("Adult ladders are separate from junior ladders. Match-ups stay within your NTRP range.")
+                Text("Adult ladders are separate from junior ladders. Any 18+ player can challenge any other 18+ player.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.75))
                     .multilineTextAlignment(.center)
@@ -1451,7 +1466,7 @@ private struct NTRPSourceStep: View {
                         icon: "checkmark.seal.fill",
                         tint: Theme.purple,
                         title: "I have a USTA rating",
-                        subtitle: "Enter your existing NTRP (1.5–7.0).",
+                        subtitle: "Enter your existing NTRP (2.0–5.0+).",
                         bullets: []
                     ) { onPickedOfficial() }
 
@@ -1621,9 +1636,11 @@ private struct NTRPNumericStep: View {
                     )
                     .padding(.horizontal)
 
-                Text("Must be 1.5–7.0 in 0.5 increments.")
+                Text("Must be 2.0–5.0 in 0.5 steps. Pick 5.0 for any rating above 5.0.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.78))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
             }
 
             Spacer()
@@ -1699,7 +1716,7 @@ private struct NTRPDescriptionsStep: View {
 //
 // Shown after the user picks (or types) their NTRP. Mirrors the junior
 // TierResultStep — replaces the 6-tier "Volee Tiers" pill stack with the
-// 12 USTA NTRP buckets (1.5 → 7.0). Highlights the user's bucket with a
+// 7 USTA NTRP buckets (2.0 → 5.0+). Highlights the user's bucket with a
 // "YOU" badge.
 
 private struct AdultNTRPResultStep: View {
@@ -1713,23 +1730,20 @@ private struct AdultNTRPResultStep: View {
         let blurb: String
     }
 
+    // Trimmed to the 7-bucket NTRP set (Apr 2026). 5.0 is the ceiling
+    // and renders as "5.0+" — anyone above 5.0 lives in this bucket.
     private let buckets: [BucketEntry] = [
-        BucketEntry(value: 1.5, label: "USTA 1.5", blurb: "New player just starting out."),
-        BucketEntry(value: 2.0, label: "USTA 2.0", blurb: "Very new — learning basic strokes."),
-        BucketEntry(value: 2.5, label: "USTA 2.5", blurb: "Beginner with limited consistency."),
-        BucketEntry(value: 3.0, label: "USTA 3.0", blurb: "Developing player, short rallies."),
-        BucketEntry(value: 3.5, label: "USTA 3.5", blurb: "Intermediate, directional control."),
-        BucketEntry(value: 4.0, label: "USTA 4.0", blurb: "Solid, dependable strokes."),
-        BucketEntry(value: 4.5, label: "USTA 4.5", blurb: "Advanced — can dictate play."),
-        BucketEntry(value: 5.0, label: "USTA 5.0", blurb: "High-level competitor."),
-        BucketEntry(value: 5.5, label: "USTA 5.5", blurb: "Sectional / national level."),
-        BucketEntry(value: 6.0, label: "USTA 6.0", blurb: "Top-tier competitor."),
-        BucketEntry(value: 6.5, label: "USTA 6.5", blurb: "Pre-pro level."),
-        BucketEntry(value: 7.0, label: "USTA 7.0", blurb: "Pro / world-class.")
+        BucketEntry(value: 2.0, label: "USTA 2.0",  blurb: "Very new — learning basic strokes."),
+        BucketEntry(value: 2.5, label: "USTA 2.5",  blurb: "Beginner with limited consistency."),
+        BucketEntry(value: 3.0, label: "USTA 3.0",  blurb: "Developing player, short rallies."),
+        BucketEntry(value: 3.5, label: "USTA 3.5",  blurb: "Intermediate, directional control."),
+        BucketEntry(value: 4.0, label: "USTA 4.0",  blurb: "Solid, dependable strokes."),
+        BucketEntry(value: 4.5, label: "USTA 4.5",  blurb: "Advanced — can dictate play."),
+        BucketEntry(value: 5.0, label: "USTA 5.0+", blurb: "High-level competitor (sectional / national / pro).")
     ]
 
     private var pickedLabel: String {
-        "USTA \(String(format: "%.1f", pickedNTRP))"
+        "USTA \(NTRP.label(for: pickedNTRP))"
     }
 
     var body: some View {
@@ -1753,7 +1767,10 @@ private struct AdultNTRPResultStep: View {
                 // language as the junior tier list.
                 VStack(spacing: 0) {
                     ForEach(buckets, id: \.value) { entry in
-                        let isMe = abs(entry.value - pickedNTRP) < 0.001
+                        // sameBucket so legacy NTRP values (5.5, 6.0…) still
+                        // light up the 5.0+ row. Plain == was hiding the YOU
+                        // badge for any user above the cap.
+                        let isMe = NTRP.sameBucket(entry.value, pickedNTRP)
                         HStack(spacing: 12) {
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(Theme.purple)
@@ -1789,7 +1806,9 @@ private struct AdultNTRPResultStep: View {
                         .padding(.vertical, 10)
                         .background(isMe ? Theme.purple.opacity(0.10) : Color.clear)
 
-                        if entry.value < 7.0 {
+                        // No divider after the 5.0+ ceiling — it's the last
+                        // row in the trimmed bucket set.
+                        if entry.value < 5.0 - 1e-6 {
                             Divider().padding(.leading, 56)
                         }
                     }
@@ -1831,7 +1850,7 @@ private struct AdultNTRPResultStep: View {
                         Text("Who can you challenge?")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Theme.text)
-                        Text("You can challenge players within ±0.5 NTRP of your rating.")
+                        Text("Any 18+ player. Cross-bracket matches with juniors require a friend connection.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)

@@ -246,6 +246,15 @@ struct ChallengeRepository {
 
     /// Fetch open challenges (for the open challenge board)
     func fetchOpenChallenges() async throws -> [Challenge] {
+        // Sweep expired open challenges before reading. The RPC marks any
+        // pending open post whose available window has ended as cancelled,
+        // so the SELECT below never returns a dead post. `try?` because
+        // the cleanup is best-effort — if RLS or a transient error blocks
+        // it, we still want to return the live posts. Idempotent + cheap
+        // (single UPDATE … WHERE), safe to call on every fetch.
+        struct Empty: Encodable, Sendable {}
+        try? await supabase.rpc("expire_old_open_challenges", params: Empty()).execute()
+
         return try await supabase
             .from("challenges")
             .select()

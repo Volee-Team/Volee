@@ -160,23 +160,27 @@ final class NTRPTests: XCTestCase {
     }
 
     func testBucketValidation() {
-        XCTAssertTrue(NTRP.isValidBucket(1.5))
+        // Apr 2026 bucket set: 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0
+        // (5.0 is the ceiling and renders as "5.0+" in the UI.)
+        XCTAssertTrue(NTRP.isValidBucket(2.0))
         XCTAssertTrue(NTRP.isValidBucket(3.5))
-        XCTAssertTrue(NTRP.isValidBucket(7.0))
+        XCTAssertTrue(NTRP.isValidBucket(5.0))
         XCTAssertFalse(NTRP.isValidBucket(3.3),  "3.3 is not a 0.5 step")
-        XCTAssertFalse(NTRP.isValidBucket(1.0),  "1.0 is below the 1.5 floor")
-        XCTAssertFalse(NTRP.isValidBucket(8.0),  "8.0 is above the 7.0 ceiling")
+        XCTAssertFalse(NTRP.isValidBucket(1.5),  "1.5 is below the 2.0 floor")
+        XCTAssertFalse(NTRP.isValidBucket(5.5),  "5.5 is above the 5.0 ceiling — collapses to 5.0+")
+        XCTAssertFalse(NTRP.isValidBucket(7.0),  "7.0 is above the 5.0 ceiling")
     }
 
-    func testAdultAdjacencyIsHalfStep() {
-        // Same bucket OK
-        XCTAssertTrue(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 3.5))
-        // One step up or down OK
-        XCTAssertTrue(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 4.0))
-        XCTAssertTrue(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 3.0))
-        // Two steps too far
-        XCTAssertFalse(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 4.5))
-        XCTAssertFalse(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 2.5))
+    /// Cap-aware bucket equality: anyone rated ≥5.0 belongs to the same
+    /// "5.0+" bucket. Pins behavior so future migrations that adjust the
+    /// rating column don't accidentally bucket 5.5 into a phantom row.
+    func testSameBucketCeiling() {
+        XCTAssertTrue(NTRP.sameBucket(5.0, 5.5))
+        XCTAssertTrue(NTRP.sameBucket(5.5, 6.0))
+        XCTAssertTrue(NTRP.sameBucket(7.0, 5.0))
+        XCTAssertTrue(NTRP.sameBucket(3.5, 3.5))
+        XCTAssertFalse(NTRP.sameBucket(4.5, 5.0))
+        XCTAssertFalse(NTRP.sameBucket(3.0, 3.5))
     }
 }
 

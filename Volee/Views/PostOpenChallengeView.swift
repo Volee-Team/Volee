@@ -450,6 +450,22 @@ struct PostOpenChallengeView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.sub.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
+
+                // Auto-expiration notice. Server runs
+                // expire_old_open_challenges() at the top of every fetch,
+                // so the post disappears for everyone the moment its
+                // window ends — no one wastes time tapping into a dead
+                // listing.
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "hourglass")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.gold)
+                        .padding(.top, 1)
+                    Text("This post auto-expires after the last available minute. After that it stops showing up for anyone.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding()

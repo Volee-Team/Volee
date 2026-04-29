@@ -1225,10 +1225,11 @@ private struct LadderPositionBadge: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            // Ladder icon replaces "list.number" + "Ladder:" text — the
-            // visual conveys the meaning, so we don't need the word too.
-            Image(systemName: "ladder")
-                .font(.system(size: 11, weight: .bold))
+            // Ladder emoji — see the matching note in HomeView; the SF
+            // Symbol named "ladder" doesn't exist on iOS, so we render the
+            // 🪜 character instead.
+            Text("🪜")
+                .font(.system(size: 11))
             if changed {
                 Image(systemName: improved ? "arrow.up" : "arrow.down")
                     .font(.system(size: 10, weight: .bold))
@@ -1824,7 +1825,10 @@ struct OpenChallengeRespondSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
 
-                    // Accept button
+                    // Accept button — leads into the pick-time sheet for
+                    // range challenges (or a direct accept for single-time
+                    // posts), so the label reads as the next step the user
+                    // actually takes.
                     Button {
                         isAccepting = true
                         Task {
@@ -1837,8 +1841,8 @@ struct OpenChallengeRespondSheet: View {
                             if isAccepting {
                                 ProgressView().tint(.white)
                             } else {
-                                Image(systemName: "hand.raised.fill")
-                                Text("I'm In!")
+                                Image(systemName: "clock.fill")
+                                Text("Select Match Time")
                             }
                         }
                     }

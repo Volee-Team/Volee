@@ -32,6 +32,18 @@ struct MainView: View {
     // sign-in (hasInitializedDiffs gate).
     @State private var previousIncomingPendingIds: Set<UUID> = []
     @State private var previousMyProposalAwaitingIds: Set<UUID> = []
+    /// IDs of challenges I sent that were still pending on the previous
+    /// poll. If any drop into `declined` status on the next poll, that's
+    /// "my challenge got declined" → notification.
+    @State private var previousMyOutgoingPendingIds: Set<UUID> = []
+    /// IDs of challenges where I posted the counter offer. If any flip to
+    /// `accepted` (counter accepted) or `declined` (counter declined) on
+    /// the next poll, fire the corresponding notification.
+    @State private var previousMyCounterOfferIds: Set<UUID> = []
+    /// IDs of challenges currently in counter_offered state where the
+    /// counter was sent by SOMEONE ELSE (i.e. a counter waiting on me).
+    /// Used to detect newly-arrived counters per-challenge.
+    @State private var previousIncomingCounterIds: Set<UUID> = []
     @State private var hasInitializedDiffs = false
 
     @StateObject private var notificationManager = InAppNotificationManager.shared
@@ -401,6 +413,36 @@ struct MainView: View {
             }
             let currentMyProposalIds = Set(currentMyProposals.map(\.id))
 
+            // "Challenges I sent that are still pending" — used to detect
+            // when one of them transitions to declined (sender needs the
+            // notification, recipient doesn't).
+            let currentMyOutgoingPendingIds = Set(
+                challenges.filter { $0.isPending && $0.from_user == uid && !$0.isOpenChallenge }
+                          .map(\.id)
+            )
+
+            // "Challenges where I posted the counter" — when one of these
+            // flips to accepted or declined, the counter sender (me) needs
+            // a notification. After decline, counter_offer_by gets cleared
+            // server-side (see ChallengeRepository.declineCounterOffer),
+            // so we can ONLY detect via the prior-poll snapshot — not from
+            // current state. That's why this is a Set tracked across polls.
+            let currentMyCounterOfferIds = Set(
+                challenges.filter { $0.isCounterOffered && $0.counter_offer_by == uid }
+                          .map(\.id)
+            )
+
+            // "Counter offers waiting on me" — somebody else's counter on
+            // a challenge I'm a participant in. Fires the per-challenge
+            // banner when a new one arrives.
+            let currentIncomingCounters = challenges.filter { c in
+                guard c.isCounterOffered else { return false }
+                guard c.from_user == uid || c.to_user == uid else { return false }
+                if let by = c.counter_offer_by { return by != uid }
+                return c.from_user == uid    // legacy rows w/o counter_offer_by
+            }
+            let currentIncomingCounterIds = Set(currentIncomingCounters.map(\.id))
+
             if hasInitializedDiffs {
                 // 1. New incoming pending challenges
                 let newIncomingIds = currentIncomingIds.subtracting(previousIncomingPendingIds)
@@ -446,10 +488,123 @@ struct MainView: View {
                         }
                     }
                 }
+
+                // 3. My pending challenge got declined. Anything that was
+                //    in `previousMyOutgoingPendingIds` and is now declined
+                //    means the recipient declined while I was waiting.
+                //    Works for declines at any depth in the counter chain
+                //    too — once declined, the row no longer shows pending,
+                //    so it falls out of the previous set.
+                let droppedFromMyPending = previousMyOutgoingPendingIds
+                    .subtracting(currentMyOutgoingPendingIds)
+                if !droppedFromMyPending.isEmpty {
+                    let declinedRows = challenges.filter {
+                        droppedFromMyPending.contains($0.id) && $0.isDeclined
+                    }
+                    if !declinedRows.isEmpty {
+                        let opponentIds = Array(Set(declinedRows.compactMap(\.to_user)))
+                        let nameMap = (try? await profileRepo.fetchProfiles(ids: opponentIds)) ?? [:]
+                        for c in declinedRows {
+                            let opponentId = c.to_user ?? UUID()
+                            let name = nameMap[opponentId]?.display_name ?? "Your opponent"
+                            notificationManager.notifyChallengeDeclined(by: name)
+                            notificationManager.scheduleLocalNotification(
+                                title: "Challenge Declined",
+                                body: "\(name) declined your challenge.",
+                                identifier: "challenge_declined_\(c.id.uuidString)",
+                                type: "challenge_declined",
+                                extraInfo: ["challengeId": c.id.uuidString]
+                            )
+                        }
+                    }
+                }
+
+                // 4. NEW counter offer waiting on me. Per-challenge banner
+                //    so the user sees who countered and on which match.
+                let newIncomingCounterIds = currentIncomingCounterIds
+                    .subtracting(previousIncomingCounterIds)
+                if !newIncomingCounterIds.isEmpty {
+                    let newCounters = currentIncomingCounters.filter {
+                        newIncomingCounterIds.contains($0.id)
+                    }
+                    let counterByIds = Array(Set(newCounters.compactMap(\.counter_offer_by)))
+                    let nameMap = (try? await profileRepo.fetchProfiles(ids: counterByIds)) ?? [:]
+                    for c in newCounters {
+                        let byId = c.counter_offer_by ?? UUID()
+                        let name = nameMap[byId]?.display_name ?? "Your opponent"
+                        notificationManager.show(
+                            icon: "arrow.triangle.2.circlepath",
+                            title: "Match Details Updated",
+                            message: "\(name) suggested a change. Tap to review.",
+                            color: Theme.ochre
+                        )
+                        notificationManager.scheduleLocalNotification(
+                            title: "Match Details Updated",
+                            body: "\(name) suggested a change to your match.",
+                            identifier: "counter_offered_\(c.id.uuidString)",
+                            type: "counter_offer",
+                            extraInfo: ["challengeId": c.id.uuidString]
+                        )
+                    }
+                }
+
+                // 5. My counter got accepted/declined. Same prior-snapshot
+                //    trick: the row used to be in previousMyCounterOfferIds
+                //    and now it's accepted (good) or declined (sad), with
+                //    counter_offer_by potentially nulled by the server.
+                let droppedFromMyCounters = previousMyCounterOfferIds
+                    .subtracting(currentMyCounterOfferIds)
+                if !droppedFromMyCounters.isEmpty {
+                    let droppedRows = challenges.filter { droppedFromMyCounters.contains($0.id) }
+                    let acceptedCounter = droppedRows.filter { $0.isAccepted }
+                    let declinedCounter = droppedRows.filter { $0.isDeclined }
+
+                    if !acceptedCounter.isEmpty {
+                        let oppIds = Array(Set(acceptedCounter.map { $0.from_user == uid ? $0.to_user : $0.from_user }.compactMap { $0 }))
+                        let nameMap = (try? await profileRepo.fetchProfiles(ids: oppIds)) ?? [:]
+                        for c in acceptedCounter {
+                            let oppId = (c.from_user == uid ? c.to_user : c.from_user) ?? UUID()
+                            let name = nameMap[oppId]?.display_name ?? "Your opponent"
+                            notificationManager.show(
+                                icon: "checkmark.circle.fill",
+                                title: "Match Details Confirmed",
+                                message: "\(name) accepted your suggested change.",
+                                color: Theme.sage
+                            )
+                            notificationManager.scheduleLocalNotification(
+                                title: "Match Details Confirmed",
+                                body: "\(name) accepted your suggested change.",
+                                identifier: "counter_accepted_\(c.id.uuidString)",
+                                type: "counter_accepted",
+                                extraInfo: ["challengeId": c.id.uuidString]
+                            )
+                        }
+                    }
+
+                    if !declinedCounter.isEmpty {
+                        let oppIds = Array(Set(declinedCounter.map { $0.from_user == uid ? $0.to_user : $0.from_user }.compactMap { $0 }))
+                        let nameMap = (try? await profileRepo.fetchProfiles(ids: oppIds)) ?? [:]
+                        for c in declinedCounter {
+                            let oppId = (c.from_user == uid ? c.to_user : c.from_user) ?? UUID()
+                            let name = nameMap[oppId]?.display_name ?? "Your opponent"
+                            notificationManager.notifyChallengeDeclined(by: name)
+                            notificationManager.scheduleLocalNotification(
+                                title: "Match Declined",
+                                body: "\(name) declined your suggested change.",
+                                identifier: "counter_declined_\(c.id.uuidString)",
+                                type: "challenge_declined",
+                                extraInfo: ["challengeId": c.id.uuidString]
+                            )
+                        }
+                    }
+                }
             }
 
             previousIncomingPendingIds = currentIncomingIds
             previousMyProposalAwaitingIds = currentMyProposalIds
+            previousMyOutgoingPendingIds = currentMyOutgoingPendingIds
+            previousMyCounterOfferIds = currentMyCounterOfferIds
+            previousIncomingCounterIds = currentIncomingCounterIds
             hasInitializedDiffs = true
         } catch {
             #if DEBUG

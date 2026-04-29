@@ -93,8 +93,13 @@ struct LadderView: View {
     @State private var browseCity: String? = nil
     @State private var browseTier: Int? = nil   // nil = all tiers when browsing (juniors)
     @State private var browseNTRP: Double? = nil  // nil = my own bucket (adults). Non-nil when browsing other adult NTRP buckets.
+    /// Age bracket override. nil = my own bracket (default). true = browsing 18+
+    /// (adult NTRP ladders). false = browsing under-18 (junior tiered ladders).
+    /// Set from the Browse sheet so users can see ladders on the other side
+    /// without having to switch accounts. Cross-bracket challenges remain
+    /// blocked — see canChallenge(_:).
+    @State private var browseAdult: Bool? = nil
     @State private var showCityBrowser = false
-    @State private var cityBrowserQuery = ""
     @State private var showMyProfile = false
 
     // Search
@@ -109,7 +114,19 @@ struct LadderView: View {
     @State private var genderFilter: String? = nil  // "Boys" / "Girls" — defaults to user's own gender
     @State private var showTierInfoSheet = false
 
+    // Friendship gate (Apr 2026 policy):
+    //   - Adult ↔ adult: open, no friendship required
+    //   - Anyone under 18 involved: must be accepted friends
+    // friendshipsByOther is keyed by the OTHER user's id so we can answer
+    // "what's my relationship with this player?" in O(1) without a network
+    // call from the ladder row tap handler.
+    @State private var friendshipsByOther: [UUID: Friendship] = [:]
+    /// When non-nil, the actionable "Add as friend before challenging" alert
+    /// is shown for this player. Cleared by Cancel or Send Request.
+    @State private var friendRequestTarget: Profile? = nil
+
     private let repo = ProfileRepository()
+    private let friendshipRepo = FriendshipRepository()
     private var userId: UUID? { auth.userId }
 
     // MARK: - Season
@@ -212,6 +229,21 @@ struct LadderView: View {
         return browse.lowercased() != myCity.lowercased()
     }
 
+    /// Bracket currently being viewed. Defaults to the user's own bracket
+    /// when no override is set, so existing flows keep their previous behavior.
+    private var activeAdult: Bool {
+        if let ba = browseAdult { return ba }
+        return myProfile?.isAdult ?? false
+    }
+
+    /// Is the user browsing a different age bracket than their own?
+    /// Used to surface the unranked banner and a bracket pill, and to suppress
+    /// the user's rank chip (you can't have a rank on a ladder you're not on).
+    private var isBrowsingOtherBracket: Bool {
+        guard let me = myProfile, let ba = browseAdult else { return false }
+        return ba != me.isAdult
+    }
+
     /// Is the user browsing a gender ladder other than their own?
     /// Each gender has its own independent ladder — cross-gender matches don't affect ranking.
     private var isBrowsingOtherGender: Bool {
@@ -236,19 +268,23 @@ struct LadderView: View {
         var cityFiltered = players.filter {
             Self.normalizeCity($0.city ?? "").lowercased() == normActive
         }
-        // System isolation — keep adults with adults, juniors with juniors.
-        if let me = myProfile {
-            cityFiltered = cityFiltered.filter { $0.isAdult == me.isAdult }
-        }
-        // Bucket filter: adults filter by NTRP (browseNTRP override → my own
-        // bucket); juniors filter by tier.
-        if let me = myProfile, me.isAdult {
-            let bucket = browseNTRP ?? me.ntrp
-            if let bucket {
-                cityFiltered = cityFiltered.filter { $0.ntrp == bucket }
+        // Bracket isolation — adults and juniors are on different ladders.
+        // The user can browse the OTHER bracket via `browseAdult`; cross-
+        // bracket challenges remain blocked in canChallenge(_:).
+        cityFiltered = cityFiltered.filter { $0.isAdult == activeAdult }
+        // Bucket filter: 18+ uses NTRP, under-18 uses tier. Fallback to the
+        // user's own bucket only when browsing their own bracket — when
+        // browsing the OTHER side they may not have a counterpart bucket.
+        if activeAdult {
+            let myNTRP = (myProfile?.isAdult == true) ? myProfile?.ntrp : nil
+            if let bucket = browseNTRP ?? myNTRP {
+                cityFiltered = cityFiltered.filter { ($0.ntrp).map { NTRP.sameBucket($0, bucket) } ?? false }
             }
-        } else if let bt = browseTier {
-            cityFiltered = cityFiltered.filter { $0.tier == bt }
+        } else {
+            let myT = (myProfile?.isAdult == false) ? myProfile?.tier : nil
+            if let bt = browseTier ?? myT {
+                cityFiltered = cityFiltered.filter { $0.tier == bt }
+            }
         }
         if filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
             cityFiltered = cityFiltered.filter { $0.age_range == myAge }
@@ -273,19 +309,22 @@ struct LadderView: View {
     /// so the rank shown in the info card matches the displayed list.
     private var myRankInCity: Int? {
         guard let uid = userId else { return nil }
+        // Browsing the other bracket means you're not on this ladder.
+        if isBrowsingOtherBracket { return nil }
         let normMyCity = Self.normalizeCity(myCity).lowercased()
         var cityAll = players
             .filter { Self.normalizeCity($0.city ?? "").lowercased() == normMyCity }
-        if let me = myProfile {
-            cityAll = cityAll.filter { $0.isAdult == me.isAdult }
-        }
-        if let me = myProfile, me.isAdult {
-            let bucket = browseNTRP ?? me.ntrp
-            if let bucket {
-                cityAll = cityAll.filter { $0.ntrp == bucket }
+        cityAll = cityAll.filter { $0.isAdult == activeAdult }
+        if activeAdult {
+            let myNTRP = (myProfile?.isAdult == true) ? myProfile?.ntrp : nil
+            if let bucket = browseNTRP ?? myNTRP {
+                cityAll = cityAll.filter { ($0.ntrp).map { NTRP.sameBucket($0, bucket) } ?? false }
             }
-        } else if let bt = browseTier {
-            cityAll = cityAll.filter { $0.tier == bt }
+        } else {
+            let myT = (myProfile?.isAdult == false) ? myProfile?.tier : nil
+            if let bt = browseTier ?? myT {
+                cityAll = cityAll.filter { $0.tier == bt }
+            }
         }
         // Gender filter — must match the ladder view's gender filter
         if let gf = genderFilter {
@@ -361,7 +400,13 @@ struct LadderView: View {
             }
         }
         .task {
-            await loadPlayers()
+            // Run player + friendship loads concurrently so the friend gate
+            // is ready as soon as players render. Sequential awaits left a
+            // small window where tapping Challenge surfaced "Add as Friend?"
+            // for actual friends.
+            async let players: () = loadPlayers()
+            async let friends: () = loadFriendships()
+            _ = await (players, friends)
             // Default bucket filter to my own — tier for juniors, NTRP for adults.
             if let me = myProfile {
                 if me.isAdult {
@@ -373,6 +418,13 @@ struct LadderView: View {
             // Default gender filter to player's own ladder (Boys/Girls or Mens/Womens)
             if genderFilter == nil { genderFilter = myProfile?.gender }
         }
+        .onAppear {
+            // Refresh the friend cache when the user returns to this tab —
+            // they may have just accepted a request in the Social tab and
+            // the cached map would otherwise still say "not friends" until
+            // the next app launch.
+            Task { await loadFriendships() }
+        }
         .onChange(of: sportFilter) { _, _ in Task { await loadPlayers() } }
         .onChange(of: searchQuery) { _, newValue in performSearch(newValue) }
         .sheet(item: $challengeTarget) { player in
@@ -380,10 +432,10 @@ struct LadderView: View {
                 SendChallengeView(player: player, myUserId: uid) { }
             }
         }
-        // Surfaces the tier-adjacency rule when a user taps Challenge on a
-        // non-adjacent player. Keeps the button visible everywhere instead of
-        // hiding it silently and leaving the user wondering.
-        .alert("Different Tier",
+        // Reused for short informational alerts about challenge eligibility
+        // (e.g., "friend request already pending"). The actionable
+        // "Add as friend?" prompt uses friendRequestTarget below instead.
+        .alert("Heads up",
                isPresented: Binding(
                 get: { ineligibleAlert != nil },
                 set: { if !$0 { ineligibleAlert = nil } })
@@ -392,16 +444,38 @@ struct LadderView: View {
         } message: {
             Text(ineligibleAlert ?? "")
         }
+        // Friend-required gate for any challenge involving a junior. Shows a
+        // 2-button alert: Cancel or Send Request. Sending fires the friendship
+        // RPC, optimistically caches a pending row, and surfaces a follow-up
+        // info alert via ineligibleAlert.
+        .alert(
+            "Add as Friend?",
+            isPresented: Binding(
+                get: { friendRequestTarget != nil },
+                set: { if !$0 { friendRequestTarget = nil } }
+            ),
+            presenting: friendRequestTarget
+        ) { player in
+            Button("Cancel", role: .cancel) { friendRequestTarget = nil }
+            Button("Send Request") {
+                let target = player
+                friendRequestTarget = nil
+                Task { await sendFriendRequestForChallenge(to: target) }
+            }
+        } message: { player in
+            Text("You must add \(player.display_name) as a friend before challenging them.")
+        }
         .sheet(isPresented: $showCityBrowser) {
             CityBrowserSheet(
                 allCities: allCities,
                 myCity: myCity,
                 myTier: myProfile?.tier,
                 myNTRP: myProfile?.ntrp,
+                myIsAdult: myProfile?.isAdult ?? false,
                 browseCity: $browseCity,
                 browseTier: $browseTier,
                 browseNTRP: $browseNTRP,
-                searchQuery: $cityBrowserQuery,
+                browseAdult: $browseAdult,
                 genderFilter: $genderFilter
             )
         }
@@ -421,16 +495,17 @@ struct LadderView: View {
         // the same system isolation as `ladderPlayers`).
         let tierFilteredCount: Int = {
             var cityPlayers = players.filter { Self.normalizeCity($0.city ?? "").lowercased() == normMyCity }
-            if let me {
-                cityPlayers = cityPlayers.filter { $0.isAdult == me.isAdult }
-            }
-            if let me, me.isAdult {
-                let bucket = browseNTRP ?? me.ntrp
-                if let bucket {
-                    cityPlayers = cityPlayers.filter { $0.ntrp == bucket }
+            cityPlayers = cityPlayers.filter { $0.isAdult == activeAdult }
+            if activeAdult {
+                let myNTRP = (me?.isAdult == true) ? me?.ntrp : nil
+                if let bucket = browseNTRP ?? myNTRP {
+                    cityPlayers = cityPlayers.filter { ($0.ntrp).map { NTRP.sameBucket($0, bucket) } ?? false }
                 }
-            } else if let bt = browseTier {
-                cityPlayers = cityPlayers.filter { $0.tier == bt }
+            } else {
+                let myT = (me?.isAdult == false) ? me?.tier : nil
+                if let bt = browseTier ?? myT {
+                    cityPlayers = cityPlayers.filter { $0.tier == bt }
+                }
             }
             return cityPlayers.count
         }()
@@ -477,15 +552,22 @@ struct LadderView: View {
 
             // Row 2: rank · season · tier — all in one line
             HStack(spacing: 0) {
-                // Rank (within tier)
-                if !isBrowsingOtherCity, let rank = myRankInCity, tierFilteredCount > 0 {
+                // Rank (within tier). Hidden when browsing another bracket —
+                // you don't have a rank on a ladder you're not on.
+                if !isBrowsingOtherCity, !isBrowsingOtherBracket, let rank = myRankInCity, tierFilteredCount > 0 {
                     LadderInfoChip(
                         icon: "list.number",
                         text: "#\(rank) of \(tierFilteredCount)",
                         color: Theme.purple
                     )
-                } else if !isBrowsingOtherCity {
+                } else if !isBrowsingOtherCity, !isBrowsingOtherBracket {
                     LadderInfoChip(icon: "list.number", text: "Unranked", color: Theme.sub)
+                } else if isBrowsingOtherBracket {
+                    LadderInfoChip(
+                        icon: "person.crop.rectangle.stack.fill",
+                        text: activeAdult ? "18+" : "Under 18",
+                        color: Theme.gold
+                    )
                 }
 
                 // Season
@@ -495,37 +577,37 @@ struct LadderView: View {
                     color: Theme.purple
                 )
 
-                // Bucket chip — NTRP for adults, tier for juniors. Tapping
-                // adults' chip is a no-op for v1 (no NTRP info sheet yet).
-                //
-                // The displayed bucket follows the active filter
-                // (`browseNTRP`), falling back to the user's own NTRP when
-                // no filter is set. Reading `me.ntrp` directly was the bug
-                // — the chip stayed pinned to the user's own bucket even
-                // after they switched the browse filter to another one.
-                if let me, me.isAdult,
-                   let activeNTRP = browseNTRP ?? me.ntrp {
-                    LadderInfoChip(
-                        icon: "figure.tennis",
-                        text: "NTRP \(String(format: "%.1f", activeNTRP))",
-                        color: Theme.purple
-                    )
-                } else if let bt = browseTier {
+                // Bucket chip — NTRP for the 18+ bracket, tier for under 18.
+                // Follows `activeAdult` (so cross-bracket browsing flips the
+                // chip type). Falls back to the user's own bucket only when
+                // browsing their own bracket — otherwise we render "All NTRPs"
+                // / "All Tiers" to match the unfiltered list below.
+                if activeAdult {
+                    let myNTRP = (me?.isAdult == true) ? me?.ntrp : nil
+                    if let activeNTRP = browseNTRP ?? myNTRP {
+                        LadderInfoChip(
+                            icon: "figure.tennis",
+                            text: "NTRP \(NTRP.label(for: activeNTRP))",
+                            color: Theme.purple
+                        )
+                    } else {
+                        LadderInfoChip(
+                            icon: "figure.tennis",
+                            text: "All NTRPs",
+                            color: Theme.sub
+                        )
+                    }
+                } else {
+                    // Tier is required when viewing under-18 — no "All
+                    // Tiers" path. Defensive fallback to T1.
+                    let myT = (me?.isAdult == false) ? me?.tier : nil
+                    let bt = browseTier ?? myT ?? 1
                     let btColor = TierMeta.color(for: bt)
                     Button { showTierInfoSheet = true } label: {
                         LadderInfoChip(
                             icon: TierMeta.icon(for: bt),
                             text: "T\(bt)",
                             color: btColor
-                        )
-                    }
-                    .buttonStyle(.haptic)
-                } else if tier > 0 {
-                    Button { showTierInfoSheet = true } label: {
-                        LadderInfoChip(
-                            icon: "person.3.fill",
-                            text: "All",
-                            color: Theme.sub
                         )
                     }
                     .buttonStyle(.haptic)
@@ -590,9 +672,14 @@ struct LadderView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
 
-                    // Unranked notice when browsing another city or another gender ladder
-                    if isBrowsingOtherCity || isBrowsingOtherGender {
+                    // Unranked notice when browsing another city, another
+                    // gender ladder, or another age bracket.
+                    if isBrowsingOtherCity || isBrowsingOtherGender || isBrowsingOtherBracket {
                         let message: String = {
+                            if isBrowsingOtherBracket {
+                                let bracketLabel = activeAdult ? "18+" : "under-18"
+                                return "Viewing the \(bracketLabel) ladder. Cross-bracket matches aren't allowed."
+                            }
                             let ladderLabel = (genderFilter?.lowercased() == "girls") ? "girls" : "boys"
                             if isBrowsingOtherCity && isBrowsingOtherGender {
                                 return "Challenges on the \(ladderLabel) ladder won't affect your ranking."
@@ -622,7 +709,7 @@ struct LadderView: View {
                     // Player list
                     rankListNew(ladderPlayers)
                         .padding(.horizontal, 18)
-                        .padding(.top, (isBrowsingOtherCity || isBrowsingOtherGender) ? 0 : 8)
+                        .padding(.top, (isBrowsingOtherCity || isBrowsingOtherGender || isBrowsingOtherBracket) ? 0 : 8)
 
                     Spacer(minLength: 100)
                 }
@@ -696,42 +783,82 @@ struct LadderView: View {
     // MARK: - Challenge Eligibility
 
     /// Whether `player` is challengeable from this ladder browse.
-    /// Three rules in order:
-    ///   1. Cross-system blocked — adults and juniors don't see each other
-    ///      here at all (see `ladderPlayers`); guard kept so any future code
-    ///      path that bypasses the filter also fails closed.
-    ///   2. Adult ↔ adult: ±0.5 NTRP adjacency (same bucket or one step).
-    ///   3. Junior ↔ junior: existing tier-pair rule (T1↔T2, T3↔T4, T5↔T6).
-    /// Cross-city matches (within the same system) will be flagged as
-    /// unranked in SendChallengeView.
+    /// Apr 2026 policy:
+    ///   - Both adults (18+): allowed unconditionally.
+    ///   - Anyone under 18 involved (junior↔junior, junior↔adult): requires
+    ///     an accepted friendship in either direction.
+    /// Cross-city matches still go through but flag unranked downstream.
     private func canChallenge(player: Profile) -> Bool {
         guard let me = myProfile, player.id != userId else { return false }
-        if me.isAdult != player.isAdult { return false }
-
-        if me.isAdult, let myN = me.ntrp, let theirN = player.ntrp {
-            return NTRP.canChallenge(myNTRP: myN, theirNTRP: theirN)
-        }
-        if let myTier = me.tier, let theirTier = player.tier {
-            return (myTier - 1) / 2 == (theirTier - 1) / 2
-        }
-        return false
+        if me.isAdult && player.isAdult { return true }
+        return friendshipsByOther[player.id]?.isAccepted == true
     }
 
-    /// Tap handler for an inline Challenge button. Routes to the normal flow
-    /// if the player is eligible; otherwise surfaces a brief alert explaining
-    /// the rule rather than silently no-op'ing.
+    /// Tap handler for an inline Challenge button. If the player is
+    /// challengeable, routes to the normal flow. If not, picks the right
+    /// prompt based on existing friendship state — actionable "Add as Friend?"
+    /// when no relationship, informational alert when a request is already
+    /// pending in either direction.
     private func handleChallengeTap(player: Profile) {
-        if canChallenge(player: player) {
+        guard let me = myProfile, player.id != userId else { return }
+        // Both adults — open challenge, no friend gate.
+        if me.isAdult && player.isAdult {
             challengeTarget = makeNearbyPlayer(player)
-        } else if let me = myProfile, me.isAdult != player.isAdult {
-            ineligibleAlert = "Adult and junior ladders are separate. Use direct search to set up an unranked friendly with a player on the other side."
-        } else if let me = myProfile, me.isAdult,
-                  let myN = me.ntrp, let theirN = player.ntrp {
-            ineligibleAlert = "Adults can only challenge players within ±0.5 NTRP. You're \(String(format: "%.1f", myN)); they're \(String(format: "%.1f", theirN))."
+            return
+        }
+        // Anyone under 18 → friendship required.
+        let f = friendshipsByOther[player.id]
+        if f?.isAccepted == true {
+            challengeTarget = makeNearbyPlayer(player)
+            return
+        }
+        if let f, f.isPending {
+            if f.user_id == userId {
+                ineligibleAlert = "Friend request already sent. You can challenge \(player.display_name) once they accept."
+            } else {
+                ineligibleAlert = "\(player.display_name) sent you a friend request. Accept it from your Friends tab to challenge them."
+            }
         } else {
-            let myTier   = myProfile?.tier ?? 0
-            let theirTier = player.tier ?? 0
-            ineligibleAlert = "You can only challenge players in your tier or one adjacent tier (T1↔T2, T3↔T4, T5↔T6). You're T\(myTier); they're T\(theirTier)."
+            // No relationship yet → surface the actionable prompt.
+            friendRequestTarget = player
+        }
+    }
+
+    // MARK: - Friendship loading
+
+    /// One-shot load of every friendship involving me, keyed by the OTHER
+    /// user's id so the ladder row tap handler can answer "are we friends?"
+    /// in O(1). Re-runs on .task and after Send Request completes.
+    private func loadFriendships() async {
+        guard let uid = userId else { return }
+        let all = (try? await friendshipRepo.fetchMyFriends(userId: uid)) ?? []
+        var byOther: [UUID: Friendship] = [:]
+        for f in all {
+            let other = f.user_id == uid ? f.friend_id : f.user_id
+            byOther[other] = f
+        }
+        friendshipsByOther = byOther
+    }
+
+    /// Fires the friend-request RPC for `player` and surfaces a follow-up
+    /// info alert. Optimistically inserts a pending Friendship into the local
+    /// cache so a second tap on the same player shows "request already sent".
+    private func sendFriendRequestForChallenge(to player: Profile) async {
+        guard let uid = userId else { return }
+        do {
+            try await friendshipRepo.sendFriendRequest(fromUser: uid, toUser: player.id)
+            // Optimistic local pending row so the gate immediately reflects
+            // "I sent a request" instead of allowing another Send Request tap.
+            friendshipsByOther[player.id] = Friendship(
+                id: UUID(),
+                user_id: uid,
+                friend_id: player.id,
+                status: "pending",
+                created_at: Date()
+            )
+            ineligibleAlert = "Friend request sent to \(player.display_name). You can challenge them once they accept."
+        } catch {
+            ineligibleAlert = "Couldn't send friend request. \(error.localizedDescription)"
         }
     }
 
@@ -815,194 +942,12 @@ struct LadderView: View {
     }
 }
 
-// MARK: - Tier Section
-
-private struct TierSection: View {
-    let tier: Int
-    let players: [Profile]
-    let userId: UUID?
-    let myProfile: Profile?
-    var showHeader: Bool = true
-    var onChallenge: (Profile) -> Void
-
-    private var tierColor: Color { TierMeta.color(for: tier) }
-    private var tierName: String  { TierMeta.name(for: tier) }
-    private var tierIcon: String  { TierMeta.icon(for: tier) }
-    private var isMyTier: Bool    { myProfile?.tier == tier }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-
-            // Tier header (hidden when used inside tiersContent which has its own header)
-            if showHeader {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(tierColor.opacity(0.15))
-                            .frame(width: 40, height: 40)
-                        Image(systemName: tierIcon)
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(tierColor)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text("Tier \(tier)")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(tierColor)
-                            if isMyTier {
-                                Text("YOUR TIER")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(tierColor)
-                                    .clipShape(Capsule())
-                            }
-                        }
-                        Text(tierName)
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(Theme.text)
-                    }
-
-                    Spacer()
-
-                    (Text("\(players.count)")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(tierColor)
-                    + Text(" players")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.sub))
-                }
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(isMyTier ? tierColor.opacity(0.10) : tierColor.opacity(0.05))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(tierColor.opacity(isMyTier ? 0.35 : 0.18), lineWidth: isMyTier ? 1.5 : 1)
-                )
-            }
-
-            // Players in tier — NavigationLink + Challenge button as siblings
-            // so the inline button actually fires (a Button nested inside a
-            // .haptic NavigationLink gets absorbed and just navigates).
-            VStack(spacing: 7) {
-                ForEach(Array(players.enumerated()), id: \.element.id) { idx, player in
-                    let isMe = player.id == userId
-                    let eligible = canChallengePlayer(player)
-                    HStack(spacing: 6) {
-                        NavigationLink(value: player.id) {
-                            TierLadderRow(
-                                player: player,
-                                tierRank: idx + 1,
-                                isMe: isMe,
-                                tierColor: tierColor
-                            )
-                        }
-                        .buttonStyle(.haptic)
-
-                        if !isMe && eligible {
-                            Button("Challenge") { onChallenge(player) }
-                                .buttonStyle(.voleeChip())
-                        }
-                    }
-                }
-            }
-            .padding(.leading, 8)
-        }
-    }
-
-    private func canChallengePlayer(_ player: Profile) -> Bool {
-        guard let me = myProfile, player.id != userId else { return false }
-        // Cross-system: never eligible from this proximity-based check.
-        if me.isAdult != player.isAdult { return false }
-        // Adults: same ±0.5 NTRP adjacency rule used by canChallenge above.
-        if me.isAdult, let myN = me.ntrp, let theirN = player.ntrp {
-            return NTRP.canChallenge(myNTRP: myN, theirNTRP: theirN)
-        }
-        let myTier = me.tier ?? 1
-        let theirTier = player.tier ?? 1
-        if myTier == theirTier { return true }
-        let myTierMin = (myTier - 1) * 100 + 100
-        let myTierMax = myTierMin + 99
-        if theirTier == myTier + 1 && me.rating >= myTierMax - 14 { return true }
-        if theirTier == myTier - 1 && me.rating <= myTierMin + 14 { return true }
-        return false
-    }
-}
-
-// MARK: - Tier Ladder Row
-
-private struct TierLadderRow: View {
-    let player: Profile
-    let tierRank: Int
-    let isMe: Bool
-    let tierColor: Color
-
-    var body: some View {
-        HStack(spacing: 12) {
-            // Rank within tier
-            Group {
-                if tierRank <= 3 {
-                    Text(medal)
-                        .font(.system(size: 18))
-                } else {
-                    Text("\(tierRank)")
-                        .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Theme.sub)
-                }
-            }
-            .frame(width: 28, alignment: .center)
-
-            AvatarView(url: player.avatar_url, size: 36, name: player.display_name)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(player.display_name)
-                        .font(.system(size: 15, weight: isMe ? .bold : .semibold))
-                        .foregroundStyle(isMe ? tierColor : Theme.text)
-                    if isMe {
-                        Text("YOU")
-                            .font(.system(size: 10, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(tierColor)
-                            .clipShape(Capsule())
-                    }
-                }
-                if let utr = player.utr {
-                    UTRPill(utr: utr)
-                }
-            }
-
-            Spacer()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(isMe ? tierColor.opacity(0.14) : Theme.card)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .stroke(isMe ? tierColor.opacity(0.5) : Theme.gold.opacity(0.10), lineWidth: isMe ? 2 : 1)
-        )
-    }
-
-    private var medal: String {
-        switch tierRank {
-        case 1: return "🥇"
-        case 2: return "🥈"
-        case 3: return "🥉"
-        default: return ""
-        }
-    }
-}
-
 // MARK: - Ladder Search Bar
+//
+// Note: TierSection + TierLadderRow used to live here for a multi-tier list
+// view; both were unused after the single-tier ladder UI shipped. Removed
+// April 2026 along with the matching `NTRP.canChallenge` helper they were
+// the last consumers of.
 
 private struct LadderSearchBar: View {
     @Binding var query: String
@@ -1346,10 +1291,14 @@ private struct CityBrowserSheet: View {
     let myCity: String
     let myTier: Int?
     let myNTRP: Double?
+    /// The user's actual bracket (passed in instead of derived from myNTRP
+    /// so it works even when the user has no NTRP set yet).
+    let myIsAdult: Bool
     @Binding var browseCity: String?
     @Binding var browseTier: Int?
     @Binding var browseNTRP: Double?
-    @Binding var searchQuery: String
+    /// nil = use my own bracket. true = browse 18+. false = browse under 18.
+    @Binding var browseAdult: Bool?
     @Binding var genderFilter: String?
     @Environment(\.dismiss) private var dismiss
 
@@ -1358,10 +1307,15 @@ private struct CityBrowserSheet: View {
     @State private var stagedTier: Int?
     @State private var stagedNTRP: Double?
     @State private var stagedGender: String?
+    /// Staged bracket. Always non-nil (defaults to my own). When applied, we
+    /// translate "same as my bracket" back to nil so the parent's
+    /// browseAdult stays clean.
+    @State private var stagedAdult: Bool = false
     @State private var didInit = false
 
     // Custom pickers replace SwiftUI Menu (which has Liquid Glass popovers
     // on iOS 26 that clash with the earth palette).
+    @State private var showCityPicker = false
     @State private var showTierPicker = false
     @State private var showNTRPPicker = false
     @State private var showGenderPicker = false
@@ -1370,158 +1324,89 @@ private struct CityBrowserSheet: View {
     /// 12 USTA NTRP buckets, ascending. Used for the adult bucket picker.
     private let allNTRPBuckets: [Double] = NTRP.allBuckets
 
-    /// True when this user is on the adult NTRP ladder. Drives which
-    /// bucket picker (tier vs NTRP) and which gender labels are shown.
-    private var isAdult: Bool { myNTRP != nil }
+    /// Drives which bucket picker (tier vs NTRP) and which gender labels show.
+    /// Reads from the staged bracket so flipping the toggle live-updates the
+    /// pickers without an Apply roundtrip.
+    private var isAdult: Bool { stagedAdult }
 
-    private var otherCities: [String] {
-        let filtered = allCities.filter { $0.lowercased() != myCity.lowercased() }
-        guard !searchQuery.isEmpty else { return filtered }
-        return filtered.filter { $0.lowercased().contains(searchQuery.lowercased()) }
+    /// Display value for the Tier/NTRP filter row.
+    private var bucketValue: String {
+        if isAdult {
+            if let n = stagedNTRP { return "USTA \(NTRP.label(for: n))" }
+            return "All NTRPs"
+        } else {
+            // Tier is required when browsing under-18 (no "All Tiers"
+            // option). Fallback to T1 only as a paranoid default.
+            let t = stagedTier ?? 1
+            return "T\(t) · \(TierMeta.name(for: t))"
+        }
     }
+
+    /// Display value for the City filter row.
+    private var cityValue: String {
+        if let c = stagedCity, !c.isEmpty { return c }
+        return myCity.isEmpty ? "Pick a city" : "\(myCity) · Home"
+    }
+
+    /// Tinting hint — gold when the user is browsing somewhere other than home.
+    private var cityIsHome: Bool { stagedCity == nil || stagedCity?.lowercased() == myCity.lowercased() }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 VoleeHeader(
-                    title: "Browse a City",
+                    title: "Browse",
                     leading: { VoleeBackButton { dismiss() } }
                 )
-                // Search bar
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(Theme.sub)
-                    TextField("Search cities...", text: $searchQuery)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.words)
-                    if !searchQuery.isEmpty {
-                        Button { searchQuery = "" } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(Theme.sub)
-                        }
-                    }
-                }
-                .padding(12)
-                .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
-                .padding(.horizontal, 18)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
 
-                // Bucket + Gender filter row — adults see the NTRP picker
-                // (1.5–7.0), juniors see the tier picker (T1–T6).
-                HStack {
-                    Text(isAdult ? "NTRP" : "Tier")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
-
-                    if isAdult {
-                        Button { showNTRPPicker = true } label: {
-                            HStack(spacing: 5) {
-                                Text(stagedNTRP.map { "USTA \(String(format: "%.1f", $0))" } ?? "Pick NTRP")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(Theme.purple)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Theme.purple)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Theme.purple.opacity(0.10))
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10)
-                                .stroke(Theme.purple.opacity(0.3), lineWidth: 1))
-                        }
-                        .buttonStyle(.haptic)
-                    } else {
-                        Button { showTierPicker = true } label: {
-                            HStack(spacing: 5) {
-                                let tc = stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple
-                                Text(stagedTier.map { "T\($0) · \(TierMeta.name(for: $0))" } ?? "All Tiers")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(tc)
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(tc)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background((stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.10))
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10)
-                                .stroke((stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.3), lineWidth: 1))
-                        }
-                        .buttonStyle(.haptic)
-                    }
-
-                    Button { showGenderPicker = true } label: {
-                        HStack(spacing: 5) {
-                            Text(stagedGender ?? "All")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.purple)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Theme.purple)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Theme.purple.opacity(0.10))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10)
-                            .stroke(Theme.purple.opacity(0.3), lineWidth: 1))
-                    }
-                    .buttonStyle(.haptic)
-
-                    Spacer()
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
-
-                // Custom scroll of bordered cream rows. Using a native List gave us
-                // iOS's system-grey grouped background which clashed hard with the
-                // earth palette. This matches every other list in the app.
                 ScrollView {
-                    LazyVStack(spacing: 8) {
-                        if !myCity.isEmpty && searchQuery.isEmpty {
-                            CityBrowserSectionHeader(text: "YOUR CITY")
-                            CityBrowserRow(
-                                icon: "house.fill",
+                    VStack(spacing: 18) {
+                        // Bracket — front and center as a 2-segment toggle so
+                        // the most consequential decision is also the most
+                        // glanceable. Tinted gold when off your own bracket.
+                        bracketSection
+
+                        // Filter rows — settings-style, uniform, all on Theme.card
+                        // with chevron + value. Each opens a focused picker.
+                        VStack(spacing: 10) {
+                            FilterRow(
+                                icon: isAdult ? "figure.tennis" : TierMeta.icon(for: stagedTier ?? 1),
+                                iconColor: !isAdult ? TierMeta.color(for: stagedTier ?? myTier ?? 1) : Theme.purple,
+                                label: isAdult ? "NTRP" : "Tier",
+                                value: bucketValue,
+                                action: { isAdult ? (showNTRPPicker = true) : (showTierPicker = true) }
+                            )
+
+                            FilterRow(
+                                icon: "person.fill",
                                 iconColor: Theme.purple,
-                                title: myCity,
-                                isSelected: stagedCity == nil
-                            ) { stagedCity = nil }
-                        }
+                                label: "Gender",
+                                value: stagedGender ?? "All",
+                                action: { showGenderPicker = true }
+                            )
 
-                        CityBrowserSectionHeader(text: "ALL CITIES")
-                            .padding(.top, 4)
-
-                        if otherCities.isEmpty {
-                            Text("No cities found")
-                                .foregroundStyle(Theme.sub)
-                                .font(.system(size: 14))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 8)
-                        } else {
-                            ForEach(otherCities, id: \.self) { city in
-                                CityBrowserRow(
-                                    icon: "mappin.circle.fill",
-                                    iconColor: Theme.teal,
-                                    title: city,
-                                    isSelected: stagedCity == city
-                                ) { stagedCity = city }
-                            }
+                            FilterRow(
+                                icon: cityIsHome ? "house.fill" : "mappin.circle.fill",
+                                iconColor: cityIsHome ? Theme.purple : Theme.gold,
+                                label: "City",
+                                value: cityValue,
+                                action: { showCityPicker = true }
+                            )
                         }
+                        .padding(.horizontal, 18)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 8)
+                    .padding(.top, 16)
+                    .padding(.bottom, 24)
                 }
 
                 // Apply button — filters don't take effect until this is tapped.
                 Button {
                     browseCity = stagedCity
-                    if isAdult {
+                    // Only persist a bracket override when it differs from the
+                    // user's own — keeps `browseAdult == nil` semantically clean
+                    // ("I'm on my own ladder, no override").
+                    browseAdult = (stagedAdult == myIsAdult) ? nil : stagedAdult
+                    if stagedAdult {
                         browseNTRP = stagedNTRP
                     } else {
                         browseTier = stagedTier
@@ -1541,21 +1426,33 @@ private struct CityBrowserSheet: View {
             .onAppear {
                 guard !didInit else { return }
                 stagedCity = browseCity
-                stagedTier = browseTier
+                stagedTier = browseTier ?? myTier
                 stagedNTRP = browseNTRP ?? myNTRP
                 stagedGender = genderFilter
+                stagedAdult = browseAdult ?? myIsAdult
+                // Under-18 bracket requires a specific tier — never nil.
+                // Default to T1 if we couldn't derive one (e.g., adult
+                // viewing under-18 for the first time). Picker no longer
+                // offers an "All Tiers" option, so stagedTier must be real.
+                if !stagedAdult && stagedTier == nil { stagedTier = 1 }
                 didInit = true
             }
+            .sheet(isPresented: $showCityPicker) {
+                BrowseCityPickerSheet(
+                    allCities: allCities,
+                    myCity: myCity,
+                    selected: stagedCity
+                ) { picked in
+                    stagedCity = picked  // nil means "home city"
+                }
+            }
             .sheet(isPresented: $showTierPicker) {
+                // No "All Tiers" option — each tier is its own ladder per
+                // CLAUDE.md ("Each tier's ladder is completely separate"),
+                // so mixing them in one view isn't meaningful. Caller code
+                // guarantees stagedTier is always set when this picker
+                // opens (see onAppear and switchBracket).
                 PickerSheet(title: "Tier", selected: stagedTier) {
-                    PickerOptionRow(
-                        label: "All Tiers",
-                        color: Theme.purple,
-                        isSelected: stagedTier == nil
-                    ) {
-                        stagedTier = nil
-                        showTierPicker = false
-                    }
                     ForEach(allTiers, id: \.self) { tier in
                         PickerOptionRow(
                             label: "T\(tier) · \(TierMeta.name(for: tier))" + (tier == myTier ? "  (Yours)" : ""),
@@ -1570,17 +1467,19 @@ private struct CityBrowserSheet: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
             }
-            // Adult NTRP picker — 12 buckets, 1.5 → 7.0 in 0.5 steps. Junior
-            // ladders are intentionally absent: cross-system browsing isn't
-            // meaningful (different rating math) and would just confuse.
+            // Adult NTRP picker — 7 buckets, 2.0 → 5.0+. Junior ladders are
+            // intentionally absent: cross-system browsing isn't meaningful
+            // (different rating math) and would just confuse.
             .sheet(isPresented: $showNTRPPicker) {
                 PickerSheet(title: "NTRP", selected: stagedNTRP) {
                     ForEach(allNTRPBuckets, id: \.self) { ntrp in
-                        let isMine = (myNTRP.map { abs($0 - ntrp) < 0.001 } ?? false)
+                        let isMine = (myNTRP.map { NTRP.sameBucket($0, ntrp) } ?? false)
                         PickerOptionRow(
-                            label: "USTA \(String(format: "%.1f", ntrp))" + (isMine ? "  (Yours)" : ""),
+                            label: "USTA \(NTRP.label(for: ntrp))" + (isMine ? "  (Yours)" : ""),
                             color: Theme.purple,
-                            isSelected: stagedNTRP.map { abs($0 - ntrp) < 0.001 } ?? false
+                            // sameBucket so a legacy stagedNTRP > 5.0 still
+                            // shows the checkmark on the 5.0+ row.
+                            isSelected: stagedNTRP.map { NTRP.sameBucket($0, ntrp) } ?? false
                         ) {
                             stagedNTRP = ntrp
                             showNTRPPicker = false
@@ -1608,6 +1507,251 @@ private struct CityBrowserSheet: View {
                 .presentationDetents([.height(260)])
                 .presentationDragIndicator(.visible)
             }
+        }
+    }
+
+    /// Two-segment bracket toggle. Inline (not a sheet) because there are only
+    /// two options and switching brackets fundamentally rearranges the rest of
+    /// the form — the user should see the change instantly.
+    private var bracketSection: some View {
+        let off = (stagedAdult != myIsAdult)
+        let activeTint: Color = off ? Theme.gold : Theme.purple
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("BRACKET")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.2)
+                .foregroundStyle(Theme.sub)
+                .padding(.horizontal, 18)
+
+            HStack(spacing: 0) {
+                bracketSegment(label: "18+", isSelected: stagedAdult == true, tint: activeTint) {
+                    if !stagedAdult { switchBracket(toAdult: true) }
+                }
+                Divider()
+                    .frame(width: 1)
+                    .background(Theme.gold.opacity(0.25))
+                bracketSegment(label: "Under 18", isSelected: stagedAdult == false, tint: activeTint) {
+                    if stagedAdult { switchBracket(toAdult: false) }
+                }
+            }
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Theme.gold.opacity(0.30), lineWidth: 1)
+            )
+            .padding(.horizontal, 18)
+
+            if off {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.gold)
+                    Text("Browsing the other bracket. Cross-bracket matches aren't allowed.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
+                .padding(.horizontal, 18)
+            }
+        }
+    }
+
+    /// Single segment of the bracket toggle. Filled tint when selected.
+    private func bracketSegment(label: String, isSelected: Bool, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(isSelected ? .white : Theme.sub)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(isSelected ? tint : Color.clear)
+        }
+        .buttonStyle(.haptic)
+    }
+
+    /// Flip the staged bracket. Bucket pickers are mutually exclusive across
+    /// brackets (NTRP for adults, tier for juniors), so we reset the inactive
+    /// bucket and translate gender across naming conventions where possible.
+    /// Stays in `staged*` only — nothing commits until Apply.
+    private func switchBracket(toAdult: Bool) {
+        stagedAdult = toAdult
+        if toAdult {
+            // Moving to 18+. Drop tier (juniors-only). Default NTRP to mine
+            // when I'm an adult, else leave nil = "All NTRPs".
+            stagedTier = nil
+            if stagedNTRP == nil { stagedNTRP = myIsAdult ? myNTRP : nil }
+        } else {
+            // Moving to under-18. Drop NTRP (adults-only). Tier picker no
+            // longer has "All Tiers" — must always commit to a real tier.
+            // Default to my tier (juniors) or T1 (adults browsing under-18).
+            stagedNTRP = nil
+            if stagedTier == nil {
+                stagedTier = (!myIsAdult ? myTier : nil) ?? 1
+            }
+        }
+        // Translate gender labels when the underlying meaning carries over.
+        if let g = stagedGender?.lowercased() {
+            if toAdult {
+                if g == "boys" { stagedGender = "Mens" }
+                else if g == "girls" { stagedGender = "Womens" }
+            } else {
+                if g == "mens" { stagedGender = "Boys" }
+                else if g == "womens" { stagedGender = "Girls" }
+            }
+        }
+    }
+}
+
+// MARK: - Filter Row
+
+/// Settings-style row used in the Browse sheet. Left icon + label, right
+/// value + chevron. Tapping the whole row triggers `action`. All filters in
+/// the Browse sheet use this so the form reads as one coherent list.
+private struct FilterRow: View {
+    let icon: String
+    let iconColor: Color
+    let label: String
+    let value: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 22, alignment: .center)
+                Text(label)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                Spacer(minLength: 8)
+                Text(value)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.sub.opacity(0.6))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.haptic)
+    }
+}
+
+// MARK: - Browse City Picker Sheet (search + scrollable list)
+
+/// Dedicated city picker for the Browse sheet. Owns its own search state —
+/// clears every time you reopen, so search context never leaks across
+/// sessions. Selecting a city commits and dismisses; the parent's stagedCity
+/// binding is updated through the onPick callback.
+///
+/// Named "Browse" to avoid colliding with the city picker used during
+/// onboarding (Views/CityPickerView.swift).
+private struct BrowseCityPickerSheet: View {
+    let allCities: [String]
+    let myCity: String
+    let selected: String?
+    let onPick: (String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var searchQuery = ""
+
+    private var filteredCities: [String] {
+        let others = allCities.filter { $0.lowercased() != myCity.lowercased() }
+        guard !searchQuery.isEmpty else { return others }
+        return others.filter { $0.lowercased().contains(searchQuery.lowercased()) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "City",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+
+                // Search bar — matches the search style used elsewhere in
+                // the app (cream card, gold border, magnifying glass icon).
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(Theme.sub)
+                    TextField("Search cities…", text: $searchQuery)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.words)
+                    if !searchQuery.isEmpty {
+                        Button { searchQuery = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(Theme.sub)
+                        }
+                        .buttonStyle(.haptic)
+                    }
+                }
+                .padding(12)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        // Home city pinned at top (only when not searching).
+                        if !myCity.isEmpty && searchQuery.isEmpty {
+                            CityBrowserSectionHeader(text: "YOUR CITY")
+                            CityBrowserRow(
+                                icon: "house.fill",
+                                iconColor: Theme.purple,
+                                title: myCity,
+                                isSelected: selected == nil
+                            ) {
+                                onPick(nil)
+                                dismiss()
+                            }
+                        }
+
+                        if !filteredCities.isEmpty {
+                            CityBrowserSectionHeader(text: searchQuery.isEmpty ? "ALL CITIES" : "RESULTS")
+                                .padding(.top, 4)
+                            ForEach(filteredCities, id: \.self) { city in
+                                CityBrowserRow(
+                                    icon: "mappin.circle.fill",
+                                    iconColor: Theme.teal,
+                                    title: city,
+                                    isSelected: selected == city
+                                ) {
+                                    onPick(city)
+                                    dismiss()
+                                }
+                            }
+                        } else if !searchQuery.isEmpty {
+                            VStack(spacing: 8) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 24))
+                                    .foregroundStyle(Theme.sub.opacity(0.4))
+                                Text("No cities found")
+                                    .foregroundStyle(Theme.sub)
+                                    .font(.system(size: 14))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 32)
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 8)
+                }
+            }
+            .background(Theme.bgGradient.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }

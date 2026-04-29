@@ -62,20 +62,23 @@ struct ChallengeDetailView: View {
     private let matchRepo = MatchRepository()
     private let challengeRepo = ChallengeRepository()
 
-    /// Inline pencil shown next to the time and location cards when the
-    /// current user can suggest a change. Tapping it opens the
-    /// time-change sheet (the same sheet used by the old bottom button).
-    private var editPencil: some View {
+    /// Inline "Edit" chip shown next to the time and location card titles
+    /// when the current user can suggest a change. Tapping opens the
+    /// time-change sheet (same sheet used by the old bottom CTA). Text
+    /// label instead of a pencil glyph — readable at a glance, more
+    /// obvious as a tap target.
+    private var editChip: some View {
         Button {
             showTimeChangeSheet = true
         } label: {
-            Image(systemName: "pencil")
+            Text("Edit")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.purple)
-                .padding(7)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
                 .background(Theme.purple.opacity(0.10))
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Theme.purple.opacity(0.25), lineWidth: 1))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.purple.opacity(0.25), lineWidth: 1))
         }
         .buttonStyle(.haptic)
     }
@@ -332,7 +335,7 @@ struct ChallengeDetailView: View {
                     }()
                     DetailCard(
                         title: cardTitle,
-                        trailing: canSuggestTimeChange ? AnyView(editPencil) : nil
+                        trailing: canSuggestTimeChange ? AnyView(editChip) : nil
                     ) {
                         HStack(spacing: 8) {
                             Image(systemName: "calendar")
@@ -367,7 +370,7 @@ struct ChallengeDetailView: View {
                 // Same pencil pattern as the time card above.
                 DetailCard(
                     title: "Location",
-                    trailing: canSuggestTimeChange ? AnyView(editPencil) : nil
+                    trailing: canSuggestTimeChange ? AnyView(editChip) : nil
                 ) {
                     locationSection
                 }
@@ -898,7 +901,7 @@ struct ChallengeDetailView: View {
             }
 
             // The bottom "Edit Time/Location" CTA was replaced by inline
-            // pencil buttons on the time and location cards (see editPencil
+            // "Edit" chips on the time and location cards (see editChip
             // / canSuggestTimeChange above). The sender's pending-action
             // row keeps the Message and Cancel buttons but no longer needs
             // a redundant edit affordance here.
@@ -1196,11 +1199,11 @@ private struct RankingRow: View {
             Spacer()
 
             HStack(spacing: 6) {
-                // Ladder icon to anchor the row visually as a ladder-rank
-                // change (not a generic up/down arrow elsewhere).
-                Image(systemName: "ladder")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub)
+                // Ladder emoji — see HomeView/ChallengesView for the why.
+                // SF Symbol "ladder" doesn't exist; 🪜 ships with the OS
+                // and reads correctly at this size.
+                Text("🪜")
+                    .font(.system(size: 13))
                 if changed {
                     Image(systemName: improved ? "arrow.up" : "arrow.down")
                         .font(.system(size: 12, weight: .bold))

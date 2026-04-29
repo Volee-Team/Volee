@@ -99,8 +99,13 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 
 ## Safety Rules
 
-* Players can only challenge or message users in **adjacent tiers**: T1↔T2, T3↔T4, T5↔T6. Never broaden this.
-* "Suggested friends in your area" must also respect this same tier adjacency rule.
+* **Challenge eligibility (Apr 2026 policy — supersedes the old tier-adjacency rule):**
+  * **Both adults (18+):** open. Any 18+ user can challenge any other 18+ user. No NTRP-adjacency check.
+  * **Anyone under 18 involved** (junior↔junior OR junior↔adult): **must be accepted friends** in either direction. The friend gate replaces the old T1↔T2 / T3↔T4 / T5↔T6 tier-adjacency rule for juniors. A T1 friend CAN challenge a T6 friend.
+  * When the gate fails, the UI shows an **"Add as Friend?"** alert with a **Send Request** button (`LadderView.handleChallengeTap`, `PlayerProfileView.handleChallengeTap`). Don't silently no-op.
+  * When a friend request is already pending, surface an info alert ("Friend request already sent." / "They sent you a request — accept it from Friends.") instead of the actionable prompt.
+  * Friendship state is loaded once into a `[UUID: Friendship]` cache keyed by the OTHER user's id, so the tap handler can check in O(1) without a network round-trip.
+* "Suggested friends in your area" — discovery list still scoped to a sensible radius/age range; the friend gate applies once a junior tries to actually challenge.
 * **Messaging is gated:** users can DM only when they have an active scheduled match OR an accepted friend request. Do not loosen this — it's a safety rule for junior players.
 
 ---

@@ -214,7 +214,7 @@ struct ProfileSetupView: View {
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(Theme.sub)
                                 .tracking(1.2)
-                            Text(String(format: "%.1f", ntrp))
+                            Text(NTRP.label(for: ntrp))
                                 .font(.system(size: 17, weight: .bold))
                                 .foregroundStyle(Theme.purple)
                         }

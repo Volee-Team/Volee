@@ -20,6 +20,11 @@ struct SocialView: View {
     @State private var friendProfiles: [UUID: Profile] = [:]
     @State private var requests: [Friendship] = []
     @State private var requestProfiles: [UUID: Profile] = [:]
+    /// Outgoing pending friend requests (people *I* asked, who haven't
+    /// responded yet). Surfaced in the Requests tab so the user can see
+    /// what they've sent and cancel anything they fired off by accident.
+    @State private var sentRequests: [Friendship] = []
+    @State private var sentRequestProfiles: [UUID: Profile] = [:]
     @State private var searchQuery = ""
     @State private var searchResults: [Profile] = []
     @State private var searchTask: Task<Void, Never>?
@@ -381,7 +386,9 @@ struct SocialView: View {
 
     @ViewBuilder
     private var requestsTab: some View {
-        if requests.isEmpty {
+        // Two sections: incoming (people asking ME) and sent (people I'M
+        // waiting on). Empty state only when BOTH lists are empty.
+        if requests.isEmpty && sentRequests.isEmpty {
             VStack(spacing: 12) {
                 Image(systemName: "person.badge.clock")
                     .font(.system(size: 32))
@@ -393,14 +400,36 @@ struct SocialView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(requests) { f in
-                        if let profile = requestProfiles[f.user_id] {
-                            FriendRequestRow(
-                                profile: profile,
-                                onAccept: { Task { await acceptRequest(f) } },
-                                onDecline: { Task { await declineRequest(f) } }
-                            )
+                VStack(alignment: .leading, spacing: 14) {
+
+                    // Incoming requests — action required
+                    if !requests.isEmpty {
+                        SectionHeader(title: "Incoming")
+                        VStack(spacing: 8) {
+                            ForEach(requests) { f in
+                                if let profile = requestProfiles[f.user_id] {
+                                    FriendRequestRow(
+                                        profile: profile,
+                                        onAccept: { Task { await acceptRequest(f) } },
+                                        onDecline: { Task { await declineRequest(f) } }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Sent requests — waiting on the other person
+                    if !sentRequests.isEmpty {
+                        SectionHeader(title: "Sent")
+                        VStack(spacing: 8) {
+                            ForEach(sentRequests) { f in
+                                if let profile = sentRequestProfiles[f.friend_id] {
+                                    SentRequestRow(
+                                        profile: profile,
+                                        onCancel: { Task { await cancelSentRequest(f) } }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -434,9 +463,15 @@ struct SocialView: View {
             friendProfiles = profiles
             alreadyFriendIds = Set(friendIds)
 
-            // Persist sent requests across sessions — prevents spamming friend requests
-            let sentRequests = try await friendshipRepo.fetchSentPendingRequests(userId: uid)
-            friendRequestsSent = Set(sentRequests.map { $0.friend_id }).union(alreadyFriendIds)
+            // Persist sent requests across sessions — prevents spamming
+            // friend requests AND drives the "Sent" section in the
+            // Requests tab so the user sees who they're waiting on.
+            let sentRequestRows = try await friendshipRepo.fetchSentPendingRequests(userId: uid)
+            friendRequestsSent = Set(sentRequestRows.map { $0.friend_id }).union(alreadyFriendIds)
+            sentRequests = sentRequestRows
+            sentRequestProfiles = try await profileRepo.fetchProfiles(
+                ids: sentRequestRows.map { $0.friend_id }
+            )
 
             let pendingRequests = try await friendshipRepo.fetchPendingRequests(userId: uid)
             let requestorIds = pendingRequests.map { $0.user_id }
@@ -534,6 +569,25 @@ struct SocialView: View {
         } catch {
             #if DEBUG
             print("Decline request error: \(error)")
+            #endif
+        }
+    }
+
+    /// Cancel an outgoing friend request. Re-uses `declineFriendRequest`
+    /// because both flows just delete the pending row by id; the
+    /// friendship row doesn't carry direction metadata that would change
+    /// the SQL.
+    private func cancelSentRequest(_ f: Friendship) async {
+        do {
+            try await friendshipRepo.declineFriendRequest(id: f.id)
+            // Optimistic local drop so the row disappears immediately;
+            // loadData() reconciles right after.
+            sentRequests.removeAll { $0.id == f.id }
+            friendRequestsSent.remove(f.friend_id)
+            await loadData()
+        } catch {
+            #if DEBUG
+            print("Cancel sent request error: \(error)")
             #endif
         }
     }
@@ -748,6 +802,59 @@ private struct FriendRow: View {
         case 2: return Color(red: 0.97, green: 0.55, blue: 0.20)
         default: return Color(red: 0.58, green: 0.58, blue: 0.62)
         }
+    }
+}
+
+// MARK: - Friend Request Row
+
+// MARK: - Sent Request Row
+//
+// Mirror of FriendRequestRow for the OUTGOING side. Lighter visual
+// weight (no Accept/Decline pair) — name + "Request sent" pill + a
+// destructive Cancel chip on the right. Tapping the row navigates to
+// the player profile, same as incoming.
+
+private struct SentRequestRow: View {
+    let profile: Profile
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            NavigationLink(value: profile.id) {
+                HStack(spacing: 14) {
+                    AvatarView(url: profile.avatar_url, size: 44, name: profile.display_name)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(profile.display_name)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        HStack(spacing: 5) {
+                            Image(systemName: "clock")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text("Request sent")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(Theme.gold)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Theme.gold.opacity(0.12))
+                        .clipShape(Capsule())
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.haptic)
+
+            Button("Cancel", action: onCancel)
+                .buttonStyle(.voleeChip(.destructive))
+        }
+        .padding(14)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
+        )
     }
 }
 

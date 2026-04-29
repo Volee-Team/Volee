@@ -12,6 +12,9 @@ struct PlayerProfileView: View {
     @ObservedObject var auth: AuthViewModel
 
     @State private var profile: Profile?
+    /// My own profile — needed to evaluate the bracket-based challenge gate
+    /// (both adults → open, anyone under 18 → friendship required).
+    @State private var myProfile: Profile?
     @State private var matches: [Match] = []
     @State private var opponentNames: [UUID: String] = [:]
     @State private var ladderPosition: Int?
@@ -25,6 +28,13 @@ struct PlayerProfileView: View {
     @State private var showReportSheet = false
     @State private var showBlockConfirm = false
     @State private var showUnblockConfirm = false
+    /// Drives the actionable "Add as Friend?" alert when the user taps
+    /// Challenge but the friendship gate fails.
+    @State private var showAddFriendForChallenge = false
+    /// Drives a generic info alert ("request already sent", confirmation,
+    /// etc.) — kept separate from showAddFriendForChallenge so we never have
+    /// two competing alert bindings on the same view.
+    @State private var challengeGateInfo: String? = nil
     /// About starts collapsed — the Q&A cards were dominating the profile
     /// scroll. Tapping the section header toggles.
     @State private var aboutExpanded = false
@@ -81,6 +91,11 @@ struct PlayerProfileView: View {
             }
         }
         .task { await loadData() }
+        // Refresh the friendship + active-challenge state every time this
+        // view re-appears (e.g., user switched to Social tab, accepted a
+        // request, switched back). .task only re-runs on view-identity
+        // change; .onAppear fires on every visibility transition.
+        .onAppear { Task { await refreshDynamicState() } }
         .sheet(item: $challengeTarget) { player in
             if let uid = auth.userId {
                 SendChallengeView(player: player, myUserId: uid) {
@@ -123,7 +138,7 @@ struct PlayerProfileView: View {
                             // for juniors. Adults never carry a tier so the
                             // adult branch wins whenever ntrp is set.
                             if let n = profile.ntrp {
-                                Text("NTRP \(String(format: "%.1f", n))")
+                                Text("NTRP \(NTRP.label(for: n))")
                                     .font(.system(size: 13, weight: .bold))
                                     .foregroundStyle(Theme.purple)
                                     .padding(.horizontal, 12)
@@ -219,7 +234,7 @@ struct PlayerProfileView: View {
                                 let bucketLabel: String = {
                                     if let n = profile.ntrp {
                                         let g = profile.gender ?? ""
-                                        let ntrp = String(format: "%.1f", n)
+                                        let ntrp = NTRP.label(for: n)
                                         return g.isEmpty ? "NTRP \(ntrp)" : "\(g) NTRP \(ntrp)"
                                     }
                                     if let t = profile.tier { return "T\(t) \(TierMeta.name(for: t))" }
@@ -430,6 +445,30 @@ struct PlayerProfileView: View {
                 }
             }
         }
+        // Friend-required gate for any challenge involving a junior. Shows a
+        // 2-button alert: Cancel or Send Request. After Send Request, a
+        // follow-up confirmation surfaces via challengeGateInfo.
+        .alert("Add as Friend?", isPresented: $showAddFriendForChallenge) {
+            Button("Cancel", role: .cancel) { showAddFriendForChallenge = false }
+            Button("Send Request") {
+                showAddFriendForChallenge = false
+                Task { await sendFriendRequestForChallenge() }
+            }
+        } message: {
+            Text("You must add \(profile?.display_name ?? "this player") as a friend before challenging them.")
+        }
+        // Generic info alert — used for "request already sent", "they sent
+        // you a request", and the post-Send Request confirmation. Kept
+        // separate from showAddFriendForChallenge so the two never compete
+        // for the same alert binding.
+        .alert("Heads up", isPresented: Binding(
+            get: { challengeGateInfo != nil },
+            set: { if !$0 { challengeGateInfo = nil } }
+        )) {
+            Button("OK", role: .cancel) { challengeGateInfo = nil }
+        } message: {
+            Text(challengeGateInfo ?? "")
+        }
     }
 
     private var actionButtons: some View {
@@ -438,17 +477,7 @@ struct PlayerProfileView: View {
             // styles size to their HStack half-width via their own maxWidth.
             HStack(spacing: 10) {
                 Button {
-                    guard let profile else { return }
-                    challengeTarget = NearbyPlayer(
-                        id: profile.id,
-                        display_name: profile.display_name,
-                        sport: profile.sport,
-                        rating: profile.rating,
-                        avatar_url: profile.avatar_url,
-                        distance_miles: 0,
-                        tier: profile.tier,
-                        gender: profile.gender
-                    )
+                    handleChallengeTap()
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "bolt.fill")
@@ -569,7 +598,7 @@ struct PlayerProfileView: View {
     private var ladderSubtitle: String {
         guard let profile else { return "" }
         if let n = profile.ntrp {
-            let ntrp = String(format: "%.1f", n)
+            let ntrp = NTRP.label(for: n)
             let gender = profile.gender ?? ""
             return gender.isEmpty ? "NTRP \(ntrp)" : "NTRP \(ntrp) · \(gender)"
         }
@@ -648,7 +677,10 @@ struct PlayerProfileView: View {
             // is implicit — an adult's `ntrp == playerNTRP` filter excludes
             // every junior (who has ntrp NULL) and vice versa.
             let bucketMatches: (Profile) -> Bool = { other in
-                if let n = playerNTRP { return other.ntrp == n }
+                if let n = playerNTRP {
+                    // 5.0+ ceiling: anyone ≥5.0 lives in the same bucket.
+                    return (other.ntrp).map { NTRP.sameBucket($0, n) } ?? false
+                }
                 if let t = playerTier { return other.tier == t }
                 return true
             }
@@ -671,20 +703,37 @@ struct PlayerProfileView: View {
         }
         loading = false
 
-        // Load friendship status & check for active challenges
-        if !isMe, let uid = auth.userId {
-            friendshipLoading = true
-            friendship = try? await friendshipRepo.fetchFriendship(userId: uid, otherId: playerId)
-            friendshipLoading = false
+        // Load MY profile so we can evaluate the challenge gate (we need
+        // myProfile.isAdult; profile here is the OTHER player). Cached
+        // across re-appears — only the dynamic state below refetches.
+        if !isMe, let uid = auth.userId, myProfile == nil {
+            myProfile = try? await profileRepo.fetchMyProfile(userId: uid)
+        }
 
-            // Check if there's a scheduled/accepted challenge between these two players
-            let challengeRepo = ChallengeRepository()
-            if let myChallenges = try? await challengeRepo.fetchMyChallenges(userId: uid) {
-                hasActiveChallenge = myChallenges.contains { c in
-                    let isMatch = (c.from_user == playerId || c.to_user == playerId)
-                    let isActive = (c.status == "accepted" || c.status == "pending")
-                    return isMatch && isActive
-                }
+        // Friendship + active-challenge state are factored into
+        // refreshDynamicState() so .onAppear can re-pull them on tab
+        // switch without refetching the stable profile + match history.
+        await refreshDynamicState()
+    }
+
+    /// Re-pulls the bits of state that can change while this view stays
+    /// mounted: friendship status (someone may have accepted in another
+    /// tab) and the active-challenge gate that unlocks messaging. Called
+    /// from `loadData()` and `.onAppear`. Static profile/match data
+    /// is intentionally NOT refetched here — it doesn't change on a
+    /// time scale that warrants the round-trip.
+    private func refreshDynamicState() async {
+        guard !isMe, let uid = auth.userId else { return }
+        friendshipLoading = true
+        friendship = try? await friendshipRepo.fetchFriendship(userId: uid, otherId: playerId)
+        friendshipLoading = false
+
+        let challengeRepo = ChallengeRepository()
+        if let myChallenges = try? await challengeRepo.fetchMyChallenges(userId: uid) {
+            hasActiveChallenge = myChallenges.contains { c in
+                let isMatch = (c.from_user == playerId || c.to_user == playerId)
+                let isActive = (c.status == "accepted" || c.status == "pending")
+                return isMatch && isActive
             }
         }
     }
@@ -752,6 +801,56 @@ struct PlayerProfileView: View {
             #endif
         }
         friendshipLoading = false
+    }
+
+    // MARK: - Challenge Gate
+
+    /// Apr 2026 policy: both adults → open; anyone under 18 → friendship
+    /// required. Opens the SendChallengeView sheet when allowed; otherwise
+    /// surfaces either the actionable Add-as-Friend alert or an info alert
+    /// describing the existing friendship state.
+    private func handleChallengeTap() {
+        guard let profile, let me = myProfile else { return }
+        // Both adults — no friend gate.
+        if me.isAdult && profile.isAdult {
+            openChallengeSheet(for: profile)
+            return
+        }
+        // Anyone under 18 → friendship required.
+        if friendship?.isAccepted == true {
+            openChallengeSheet(for: profile)
+            return
+        }
+        if let f = friendship, f.isPending {
+            if f.user_id == auth.userId {
+                challengeGateInfo = "Friend request already sent. You can challenge \(profile.display_name) once they accept."
+            } else {
+                challengeGateInfo = "\(profile.display_name) sent you a friend request. Accept it from your Friends tab to challenge them."
+            }
+        } else {
+            showAddFriendForChallenge = true
+        }
+    }
+
+    private func openChallengeSheet(for p: Profile) {
+        challengeTarget = NearbyPlayer(
+            id: p.id,
+            display_name: p.display_name,
+            sport: p.sport,
+            rating: p.rating,
+            avatar_url: p.avatar_url,
+            distance_miles: 0,
+            tier: p.tier,
+            gender: p.gender
+        )
+    }
+
+    /// Wrapper used by the Add-as-Friend alert. Reuses the existing
+    /// `sendFriendRequest()` action and surfaces a follow-up confirmation.
+    private func sendFriendRequestForChallenge() async {
+        await sendFriendRequest()
+        let name = profile?.display_name ?? "them"
+        challengeGateInfo = "Friend request sent to \(name). You can challenge them once they accept."
     }
 }
 
@@ -835,11 +934,12 @@ private struct ProfileMatchRow: View {
                     let improved = rankChange.after < rankChange.before
                     let changed = rankChange.after != rankChange.before
                     HStack(spacing: 3) {
-                        // Match the ladder-icon language used by the home
-                        // and challenges rank-delta pills (HomeView,
-                        // LadderPositionBadge in ChallengesView).
-                        Image(systemName: "ladder")
-                            .font(.system(size: 10, weight: .bold))
+                        // Ladder emoji — match the rank-delta pill language
+                        // used in HomeView, ChallengesView, and the detail
+                        // view. See HomeView for why we use 🪜 not an SF
+                        // Symbol here.
+                        Text("🪜")
+                            .font(.system(size: 10))
                         if changed {
                             Image(systemName: improved ? "arrow.up" : "arrow.down")
                                 .font(.system(size: 9, weight: .bold))

@@ -25,11 +25,12 @@ extension Profile {
     var isAdult: Bool { ntrp != nil }
 
     /// Display label for the NTRP value, e.g. "3.5" or "5.0+". Nil for juniors.
+    /// The 5.0 bucket is rendered as "5.0+" because it's the ceiling — anyone
+    /// at or above 5.0 lives in the same bucket. Use this everywhere we
+    /// render NTRP labels so the "+" suffix stays consistent.
     var ntrpDisplayValue: String? {
         guard let n = ntrp else { return nil }
-        // Self-rate caps at 5.0; anything above came from the official entry.
-        // Both render with one decimal for visual consistency.
-        return String(format: "%.1f", n)
+        return NTRP.label(for: n)
     }
 }
 
@@ -37,14 +38,26 @@ extension Profile {
 
 enum NTRP {
 
-    /// Valid NTRP bucket values (12 total: 1.5, 2.0, ..., 7.0).
-    /// Order matches the descriptions wall a self-rater scrolls through.
-    static let allBuckets: [Double] = stride(from: 1.5, through: 7.0, by: 0.5).map { $0 }
+    /// Valid NTRP bucket values (7 total: 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0).
+    /// 5.0 is the ceiling and represents "5.0 and above" — anyone with a
+    /// rating ≥ 5.0 lives here. Order matches the descriptions wall a
+    /// self-rater scrolls through.
+    static let allBuckets: [Double] = [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
 
     /// Self-rate buckets the user can pick from the descriptions wall.
-    /// 5.0+ is a single ceiling — anything genuinely above 5.0 needs a real
-    /// USTA rating, entered via the numeric field.
-    static let selfRateBuckets: [Double] = [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
+    /// Identical to `allBuckets` now that 5.0+ is the ceiling — kept as a
+    /// distinct symbol so call sites that explicitly want "self-rate options"
+    /// stay readable.
+    static let selfRateBuckets: [Double] = allBuckets
+
+    /// Display label for an NTRP bucket value. The 5.0 bucket renders as
+    /// "5.0+" so the cap is obvious; everything else is a plain "X.X".
+    /// Use this anywhere we surface a bucket to the user — onboarding,
+    /// browse pickers, profile chips, etc.
+    static func label(for value: Double) -> String {
+        if value >= 5.0 - 1e-6 { return "5.0+" }
+        return String(format: "%.1f", value)
+    }
 
     /// Initial internal rating for a brand-new adult who picked `ntrp` in
     /// onboarding. Matches the bucket midpoint by construction (NTRP × 100).
@@ -53,28 +66,33 @@ enum NTRP {
     }
 
     /// Recompute the NTRP bucket from a continuous rating. Floors to the
-    /// nearest 0.5 step and clamps to [1.5, 7.0] so the bucket label always
-    /// matches an entry in `allBuckets`.
+    /// nearest 0.5 step and clamps to [2.0, 5.0] so the bucket label always
+    /// matches an entry in `allBuckets`. Anything ≥ 5.0 collapses to 5.0
+    /// (the "5.0+" bucket).
     static func bucket(forRating rating: Int) -> Double {
         let raw = (Double(rating) / 50.0).rounded(.down) * 0.5
-        return min(7.0, max(1.5, raw))
+        return min(5.0, max(2.0, raw))
     }
 
-    /// True if `value` is a valid NTRP bucket (1.5–7.0 in 0.5 steps).
+    /// True if `value` is a valid NTRP bucket (one of `allBuckets`).
     /// Used to gate the "I have a USTA rating" numeric input.
     static func isValidBucket(_ value: Double) -> Bool {
-        guard value >= 1.5, value <= 7.0 else { return false }
-        // value * 2 should be a whole number (1.5*2=3, 2.0*2=4, ...).
-        let doubled = value * 2
-        return doubled == doubled.rounded()
+        allBuckets.contains { abs($0 - value) < 1e-6 }
     }
 
-    /// Adult ↔ adult challenge adjacency. Mirrors the junior tier-pair rule
-    /// (T5↔T6 etc.) — adults can challenge anyone within ±0.5 NTRP. Same
-    /// bucket is always allowed; one step up or down is allowed too.
-    static func canChallenge(myNTRP: Double, theirNTRP: Double) -> Bool {
-        abs(myNTRP - theirNTRP) <= 0.5 + 1e-6
+    /// Adult ↔ adult bucket equality with cap-aware semantics. Two values
+    /// are in the same bucket if they round to the same step OR both sit
+    /// at the 5.0+ ceiling. Used by the browse filter so a player rated
+    /// 5.5 still shows up under "5.0+".
+    static func sameBucket(_ a: Double, _ b: Double) -> Bool {
+        if a >= 5.0 - 1e-6 && b >= 5.0 - 1e-6 { return true }
+        return abs(a - b) < 1e-6
     }
+
+    // canChallenge(myNTRP:theirNTRP:) was removed April 2026 along with the
+    // ±0.5 adjacency rule it enforced. Eligibility is now: any 18+ can
+    // challenge any other 18+; otherwise an accepted friendship is required.
+    // See LadderView.canChallenge / PlayerProfileView.handleChallengeTap.
 }
 
 // MARK: - Self-rate description copy

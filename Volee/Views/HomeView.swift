@@ -20,6 +20,12 @@ struct HomeView: View {
     @State private var ladderPosition: Int?
     @State private var challenges: [Challenge] = []
     @State private var challengeProfiles: [UUID: String] = [:]
+    /// Poster home cities, keyed by user id. Used to evaluate "is this open
+    /// challenge actually nearby?" when the challenge itself has no city or
+    /// location set — we fall back to the poster's home city as a proxy.
+    /// Without this, the home screen's "Open Challenges Nearby" section
+    /// happily showed posts from other cities.
+    @State private var posterCities: [UUID: String] = [:]
     @State private var openChallenges: [Challenge] = []
     @State private var loading = true
     @State private var loadError: String?
@@ -188,17 +194,11 @@ struct HomeView: View {
                             }
 
                             // MARK: Open Challenges Nearby (max 3)
-                            // Hide expired posts AND posts with < 1 hour
-                            // left in their window. Sub-hour windows are
-                            // unlikely to actually get a match arranged
-                            // and just clutter the home screen.
-                            let oneHourFromNow = Date().addingTimeInterval(3600)
-                            let othersOpen = openChallenges.filter { c in
-                                guard c.from_user != auth.userId else { return false }
-                                let endTime = c.scheduled_for_end ?? c.scheduled_for
-                                if let endTime, endTime < oneHourFromNow { return false }
-                                return true
-                            }
+                            // Filtered by nearbyOpenChallenges() — see that
+                            // method for the city-matching rules. Inlining
+                            // the closure here was tripping the SwiftUI
+                            // ViewBuilder type-checker.
+                            let othersOpen = nearbyOpenChallenges()
                             if !othersOpen.isEmpty {
                                 Rectangle()
                                     .fill(Theme.gold.opacity(0.5))
@@ -619,7 +619,7 @@ struct HomeView: View {
                 if let n = profile.ntrp {
                     HomeInfoChip(
                         icon: "figure.tennis",
-                        text: "NTRP \(String(format: "%.1f", n))",
+                        text: "NTRP \(NTRP.label(for: n))",
                         color: Theme.purple
                     )
                         .lineLimit(1)
@@ -852,6 +852,39 @@ struct HomeView: View {
         }
     }
 
+    /// Open challenges to surface in the home screen's "Nearby" section.
+    /// Three filters layered:
+    ///   1. Not mine.
+    ///   2. End time > 1h from now — sub-hour windows are unlikely to
+    ///      actually get a match arranged and clutter the home screen.
+    ///   3. Same city as me. Source priority: `challenge.city` →
+    ///      `location_name` (parsed via LadderView.normalizeCity) →
+    ///      poster's home city. If none resolves OR I have no city set,
+    ///      hide rather than mislabel as nearby.
+    /// Extracted from the body to keep the SwiftUI ViewBuilder type-checker
+    /// happy — inline it and the body stops compiling in reasonable time.
+    private func nearbyOpenChallenges() -> [Challenge] {
+        let oneHourFromNow = Date().addingTimeInterval(3600)
+        let myCityNorm = LadderView.normalizeCity(profile?.city ?? "").lowercased()
+        guard !myCityNorm.isEmpty else { return [] }
+        return openChallenges.filter { c in
+            if c.from_user == auth.userId { return false }
+            if let endTime = c.scheduled_for_end ?? c.scheduled_for,
+               endTime < oneHourFromNow { return false }
+            let cityNorm: String
+            if let cc = c.city, !cc.isEmpty {
+                cityNorm = LadderView.normalizeCity(cc).lowercased()
+            } else if let loc = c.location_name, !loc.isEmpty {
+                cityNorm = LadderView.normalizeCity(loc).lowercased()
+            } else if let pc = posterCities[c.from_user], !pc.isEmpty {
+                cityNorm = LadderView.normalizeCity(pc).lowercased()
+            } else {
+                return false
+            }
+            return cityNorm == myCityNorm
+        }
+    }
+
     private func loadData() async {
         await loadData(showSpinner: true)
     }
@@ -881,7 +914,10 @@ struct HomeView: View {
             // Bucket match: adults filter by ntrp (which excludes juniors,
             // who have ntrp NULL); juniors filter by tier.
             let bucketMatches: (Profile) -> Bool = { player in
-                if let n = myNTRP { return player.ntrp == n }
+                if let n = myNTRP {
+                    // 5.0+ ceiling: anyone ≥5.0 lives in the same bucket.
+                    return (player.ntrp).map { NTRP.sameBucket($0, n) } ?? false
+                }
                 if let t = myTier { return player.tier == t }
                 return true
             }
@@ -908,6 +944,12 @@ struct HomeView: View {
                 for (id, prof) in profiles {
                     if directIds.contains(id) || openIds.contains(id) {
                         challengeProfiles[id] = prof.display_name
+                    }
+                    // Cache each open-challenge poster's home city so the
+                    // "Nearby" filter has a fallback when the challenge
+                    // itself has no city/location attached.
+                    if openIds.contains(id), let c = prof.city, !c.isEmpty {
+                        posterCities[id] = c
                     }
                     if matchOppIds.contains(id) {
                         matchOpponentNames[id] = prof.display_name
@@ -1094,10 +1136,13 @@ private struct HomeMatchResultRow: View {
                 let improved = rc.after < rc.before
                 let changed = rc.after != rc.before
                 HStack(spacing: 4) {
-                    // Ladder icon — visual cue that this pill is about
-                    // ladder rank (so we don't need a "Ladder:" word).
-                    Image(systemName: "ladder")
-                        .font(.system(size: 11, weight: .bold))
+                    // Ladder emoji — `Image(systemName: "ladder")` rendered
+                    // as missing on every iOS we ship to (no SF Symbol with
+                    // that name), which is why the pill looked like just an
+                    // arrow. The 🪜 emoji ships in iOS 14.5+ and renders
+                    // crisp at this size.
+                    Text("🪜")
+                        .font(.system(size: 11))
                     if changed {
                         Image(systemName: improved ? "arrow.up" : "arrow.down")
                             .font(.system(size: 10, weight: .bold))
@@ -1829,8 +1874,13 @@ private struct HomeOpenChallengeRow: View {
 
             Spacer()
 
+            // "Details" instead of "Accept" — tapping opens the open
+                // challenge respond sheet where the user reviews the post
+                // and then commits via "Select Match Time". Accept here
+                // was misleading; you don't actually accept until the
+                // pick-time step.
             Button(action: onAccept) {
-                Text("Accept")
+                Text("Details")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)

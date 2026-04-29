@@ -23,6 +23,10 @@ private func formatBalls(_ raw: String, challengerName: String) -> String {
 struct ChallengesView: View {
     @ObservedObject var auth: AuthViewModel
     @EnvironmentObject private var notificationManager: InAppNotificationManager
+    /// Used by the Open tab's "Closest" sort. Nil-safe — when there's no
+    /// fix yet, the sort falls back to "Soonest" so order stays
+    /// deterministic instead of looking randomized.
+    @Environment(LocationManager.self) private var locationManager
 
     @State private var challenges: [Challenge] = []
     @State private var openChallenges: [Challenge] = []
@@ -73,8 +77,8 @@ struct ChallengesView: View {
     @State private var postChallengeCity: String = ""
 
     enum OpenSortOption: String, CaseIterable {
-        case soonest = "Soonest"
-        case newest = "Newest"
+        case soonest   = "Soonest"
+        case closest   = "Closest"
         case bestMatch = "Best Match"
     }
 
@@ -150,13 +154,31 @@ struct ChallengesView: View {
         switch openSortOption {
         case .soonest:
             result.sort { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
-        case .newest:
-            result.sort { ($0.created_at ?? .distantPast) > ($1.created_at ?? .distantPast) }
+        case .closest:
+            // Sort by distance from the user. Posts without coordinates
+            // (city-only or no location) sink to the end. If we don't have
+            // a fix yet, fall through to soonest so the order is at least
+            // deterministic instead of randomized.
+            if let me = locationManager.location {
+                result.sort { distance(from: me, to: $0) < distance(from: me, to: $1) }
+            } else {
+                result.sort { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
+            }
         case .bestMatch:
             let myRating = myProfile?.rating ?? 300
             result.sort { abs((posterProfiles[$0.from_user]?.rating ?? myRating) - myRating) < abs((posterProfiles[$1.from_user]?.rating ?? myRating) - myRating) }
         }
         return result
+    }
+
+    /// Distance from the user to an open challenge's posted location.
+    /// Returns +∞ for posts that don't have coordinates so they sort
+    /// after everything else under "Closest".
+    private func distance(from me: CLLocation, to challenge: Challenge) -> CLLocationDistance {
+        guard let lat = challenge.location_lat, let lng = challenge.location_lng else {
+            return .greatestFiniteMagnitude
+        }
+        return me.distance(from: CLLocation(latitude: lat, longitude: lng))
     }
 
     var body: some View {

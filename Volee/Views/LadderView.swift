@@ -497,10 +497,17 @@ struct LadderView: View {
 
                 // Bucket chip — NTRP for adults, tier for juniors. Tapping
                 // adults' chip is a no-op for v1 (no NTRP info sheet yet).
-                if let me, me.isAdult, let myN = me.ntrp {
+                //
+                // The displayed bucket follows the active filter
+                // (`browseNTRP`), falling back to the user's own NTRP when
+                // no filter is set. Reading `me.ntrp` directly was the bug
+                // — the chip stayed pinned to the user's own bucket even
+                // after they switched the browse filter to another one.
+                if let me, me.isAdult,
+                   let activeNTRP = browseNTRP ?? me.ntrp {
                     LadderInfoChip(
                         icon: "figure.tennis",
-                        text: "NTRP \(String(format: "%.1f", myN))",
+                        text: "NTRP \(String(format: "%.1f", activeNTRP))",
                         color: Theme.purple
                     )
                 } else if let bt = browseTier {

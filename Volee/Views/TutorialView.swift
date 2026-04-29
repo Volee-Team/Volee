@@ -365,50 +365,104 @@ private struct TutorialMessagingPage: View {
     }
 }
 
-// MARK: - Page 6 — Ranking & Seasons
+// MARK: - Page 6 — Tiers & Seasons
+//
+// Replaces the old "Ranking & Seasons" page. Old version showed a stats
+// card with "12W / 5L" + invented tier labels ("Elite/Solid/Rising") that
+// don't exist in the app. New page is an honest tier explainer using the
+// real names from OnboardingView's tier list, so onboarding and the
+// tutorial say the same thing.
 
 private struct TutorialRatingPage: View {
+    /// Mirrors OnboardingView.allTiers so the tutorial's tier copy stays
+    /// in lock-step with the source-of-truth list shown during signup.
+    private let tiers: [(tier: Int, name: String, ball: String, blurb: String, color: Color)] = [
+        (1, "Orange Recreational",  "🟠", "Beginner — playing for fun",        Color(red: 166/255, green:  80/255, blue:  45/255)),
+        (2, "Orange Competitive",   "🟠", "Beginner — tournament players",     Color(red: 166/255, green:  80/255, blue:  45/255)),
+        (3, "Green Recreational",   "🟢", "Intermediate — playing for fun",    Color(red: 122/255, green: 140/255, blue:  90/255)),
+        (4, "Green Competitive",    "🟢", "Intermediate — tournament players", Color(red: 122/255, green: 140/255, blue:  90/255)),
+        (5, "Yellow Recreational",  "🎾", "Advanced — playing for fun",        Color(red: 161/255, green: 106/255, blue:  46/255)),
+        (6, "Yellow Competitive",   "🎾", "Advanced — tournament players",     Color(red: 161/255, green: 106/255, blue:  46/255)),
+    ]
+
+    /// Tier the demo "you" sits in — drives the highlighted row.
+    private let myTier = 3
+
     var body: some View {
         TutorialPageShell(
-            title: "Ranking & Seasons",
-            subtitle: "Win matches to climb the ladder. Tiers group players by skill — beat players above you to rise faster. Seasons run 4 months, then the ladder soft-resets."
+            title: "Tiers & Seasons",
+            subtitle: "Six tiers, grouped by ball color. You only play players in your color — beat someone above you to climb. Seasons run 4 months, then the ladder soft-resets."
         ) {
-            VStack(spacing: 12) {
-                // Rank / tier / record card
-                HStack(spacing: 0) {
-                    MockStatCol(value: "#4", label: "RANK", color: Theme.gold)
-                    Rectangle().fill(Theme.gold.opacity(0.4)).frame(width: 1, height: 50)
-                    MockStatCol(value: "Tier 3", label: "TIER", color: Theme.purple)
-                    Rectangle().fill(Theme.gold.opacity(0.4)).frame(width: 1, height: 50)
-                    MockStatCol(value: "12W / 5L", label: "RECORD", color: Theme.text)
-                }
-                .padding(.vertical, 14)
-                .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.3), lineWidth: 1))
-
-                // Tier breakdown mini-rows
-                ForEach([("Tier 5 · Elite", Theme.gold), ("Tier 3 · Solid", Theme.purple), ("Tier 1 · Rising", Theme.sub)], id: \.0) { label, color in
-                    HStack(spacing: 10) {
-                        Circle()
-                            .fill(color.opacity(0.18))
-                            .frame(width: 10, height: 10)
-                        Text(label)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.sub)
-                        Spacer()
-                        Image(systemName: "chevron.up")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(color)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            VStack(spacing: 6) {
+                ForEach(tiers, id: \.tier) { entry in
+                    TutorialTierRow(
+                        tier: entry.tier,
+                        name: entry.name,
+                        ball: entry.ball,
+                        blurb: entry.blurb,
+                        color: entry.color,
+                        isMine: entry.tier == myTier
+                    )
                 }
             }
             .padding(.horizontal, 4)
         }
+    }
+}
+
+/// Single tier row in the tutorial's tier list. The row the demo player
+/// belongs to (`isMine == true`) gets a "You" pill + tinted border so the
+/// reader can see "where they'd land" at a glance.
+private struct TutorialTierRow: View {
+    let tier: Int
+    let name: String
+    let ball: String
+    let blurb: String
+    let color: Color
+    let isMine: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(ball)
+                .font(.system(size: 16))
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    if isMine {
+                        Text("You")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(color)
+                            .clipShape(Capsule())
+                    }
+                }
+                Text(blurb)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.sub)
+            }
+            Spacer()
+            Text("T\(tier)")
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(color.opacity(0.12))
+                .clipShape(Capsule())
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(isMine ? color.opacity(0.10) : Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(isMine ? color.opacity(0.5) : Theme.gold.opacity(0.18),
+                        lineWidth: isMine ? 1.5 : 1)
+        )
     }
 }
 
@@ -522,21 +576,8 @@ private struct MockBubble: View {
     }
 }
 
-private struct MockStatCol: View {
-    let value: String
-    let label: String
-    let color: Color
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(color)
-            Text(label)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-                .tracking(0.8)
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
+// MockStatCol previously rendered the tutorial's "RANK / TIER / RECORD"
+// stat card. Removed along with the W/L mock when page 6 was rewritten as
+// a tier explainer (see TutorialRatingPage). Keep the file lean — if a
+// future page needs a stat column, recreate it inline rather than reviving
+// a leftover helper.

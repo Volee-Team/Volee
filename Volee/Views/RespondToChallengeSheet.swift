@@ -111,7 +111,7 @@ struct RespondToChallengeSheet: View {
                                     Image(systemName: "calendar")
                                         .font(.system(size: 13))
                                         .foregroundStyle(Theme.gold)
-                                    Text(counterDate, style: .date)
+                                    Text(VoleeDate.day(counterDate))
                                         .font(.system(size: 14, weight: .medium))
                                     Text(counterDate, style: .time)
                                         .font(.system(size: 14, weight: .medium))

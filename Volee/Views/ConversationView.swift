@@ -22,9 +22,26 @@ struct ConversationView: View {
     @State private var pollTimer: Timer?
     @State private var navigateToProfile = false
 
+    /// Messaging gate per CLAUDE.md's safety rule: users can only DM when
+    /// they're already friends or have an active match together. We check
+    /// both on appear; nil = still loading, true = open the input bar,
+    /// false = render the "Add as friend first" banner instead.
+    @State private var canMessage: Bool? = nil
+    /// Tracks whether we've already sent a friend request from this view —
+    /// drives the "Request sent" confirmation copy under the gate banner.
+    @State private var friendRequestSent = false
+    /// Drives the keyboard reliably. Tapping the input bar's outer container
+    /// (or the TextField itself) sets this true; SwiftUI focuses the field
+    /// and the keyboard comes up. Without this fallback, in some iOS 26
+    /// layouts the TextField's hit-testing failed silently and the keyboard
+    /// never appeared.
+    @FocusState private var inputFocused: Bool
+
     @Environment(\.dismiss) private var dismiss
 
     private let messageRepo = MessageRepository()
+    private let friendshipRepo = FriendshipRepository()
+    private let challengeRepo = ChallengeRepository()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -69,44 +86,17 @@ struct ConversationView: View {
                 }
             }
 
-            // Input bar
-            VStack(spacing: 4) {
-                if let err = sendError {
-                    Text(err)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.red)
-                        .padding(.horizontal, 14)
-                }
-                HStack(spacing: 10) {
-                    TextField("Message...", text: $newMessage, axis: .vertical)
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1...4)
-                        .padding(10)
-                        .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 20))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 20)
-                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
-                        )
-
-                    Button {
-                        Task { await sendMessage() }
-                    } label: {
-                        Image(systemName: isSending ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(
-                                newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                    ? Theme.sub.opacity(0.3)
-                                    : Theme.purple
-                            )
-                    }
-                    .disabled(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+            // Input bar OR friend-gate banner. Gate per CLAUDE.md: DMs are
+            // only unlocked once the two users are friends OR have an
+            // active match scheduled. Until `canMessage` resolves we show
+            // nothing (the chat already loaded above).
+            Group {
+                switch canMessage {
+                case .some(true):  inputBar
+                case .some(false): gateBanner
+                case .none:        EmptyView()
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Theme.bgGradient.ignoresSafeArea())
         }
         .background(Theme.bgGradient.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -114,8 +104,156 @@ struct ConversationView: View {
             await loadMessages()
             isLoading = false
         }
+        .task { await checkMessagingEligibility() }
         .onAppear { startPolling() }
         .onDisappear { stopPolling() }
+    }
+
+    // MARK: - Input bar (only when canMessage == true)
+
+    private var inputBar: some View {
+        VStack(spacing: 4) {
+            if let err = sendError {
+                Text(err)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 14)
+            }
+            HStack(spacing: 10) {
+                TextField("Message...", text: $newMessage, axis: .vertical)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1...4)
+                    .padding(10)
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20)
+                            .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
+                    )
+                    // Bind the field to @FocusState so we can force the
+                    // keyboard up reliably. SwiftUI on iOS 26 sometimes
+                    // refused to surface the keyboard on a fresh tap,
+                    // even though the TextField was unobstructed; the
+                    // explicit FocusState binding fixes that.
+                    .focused($inputFocused)
+                    .submitLabel(.send)
+                    .onSubmit { Task { await sendMessage() } }
+                    // Wider tap area: anywhere on the rounded card focuses
+                    // the field. Matches Messages.app behavior.
+                    .contentShape(RoundedRectangle(cornerRadius: 20))
+                    .onTapGesture { inputFocused = true }
+
+                Button {
+                    Task { await sendMessage() }
+                } label: {
+                    Image(systemName: isSending ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
+                        .font(.system(size: 32))
+                        .foregroundStyle(
+                            newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? Theme.sub.opacity(0.3)
+                                : Theme.purple
+                        )
+                }
+                .disabled(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Theme.bgGradient.ignoresSafeArea())
+    }
+
+    // MARK: - Gate banner (only when canMessage == false)
+
+    private var gateBanner: some View {
+        VStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.purple)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Add \(partnerName) as a friend to message them")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("To keep junior players safe, DMs are only open once you're friends or have a match scheduled together.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+
+            if friendRequestSent {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.sage)
+                    Text("Friend request sent")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.sage)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Theme.sage.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            } else {
+                Button {
+                    Task { await sendFriendRequest() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.badge.plus")
+                        Text("Add \(partnerName) as Friend")
+                    }
+                }
+                .buttonStyle(.voleePrimary)
+            }
+        }
+        .padding(14)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Theme.bgGradient.ignoresSafeArea())
+    }
+
+    // MARK: - Eligibility check
+    //
+    // Resolves the messaging gate. We check the friendship row first
+    // (cheap), then fall back to the active-challenge probe. Either one
+    // unlocks the input bar.
+    private func checkMessagingEligibility() async {
+        // Defensive: never gate yourself out of your own thread.
+        guard partnerId != myUserId else { canMessage = true; return }
+
+        // Friends?
+        if let friendship = try? await friendshipRepo.fetchFriendship(userId: myUserId, otherId: partnerId),
+           friendship.isAccepted {
+            canMessage = true
+            return
+        }
+        // Active match together?
+        if let active = try? await challengeRepo.hasActiveChallengeBetween(userA: myUserId, userB: partnerId),
+           active {
+            canMessage = true
+            return
+        }
+        canMessage = false
+    }
+
+    private func sendFriendRequest() async {
+        do {
+            try await friendshipRepo.sendFriendRequest(fromUser: myUserId, toUser: partnerId)
+            friendRequestSent = true
+        } catch {
+            // Reuse the existing send-error surface so the user sees a
+            // single failure path; don't add a second error swimlane.
+            sendError = "Couldn't send friend request. Try again."
+            #if DEBUG
+            print("sendFriendRequest error: \(error)")
+            #endif
+        }
     }
 
     // MARK: - Data

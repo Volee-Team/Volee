@@ -178,6 +178,7 @@
   },
   "active": "ae965100f4fd129c",
   "lastOpenFiles": [
+    "supabase/migrations/2026_04_28_accept_open_challenge_with_end.sql",
     "supabase/schema/reports_and_blocks.sql",
     "Volee/Views/BlockedPlayersView.swift",
     "Volee/Views/ReportUserSheet.swift",
@@ -188,7 +189,6 @@
     "supabase/migrations/2026_04_24_matches_public_read.sql",
     "supabase/migrations/2026_04_24_counter_offer_location_lat_lng.sql",
     "Volee/Views/Components/VoleeHeader.swift",
-    "Local~.xcconfig",
     "CLAUDE.md"
   ]
 }

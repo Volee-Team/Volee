@@ -55,11 +55,12 @@ struct ChallengesView: View {
     // Toast
     @State private var toast: ToastData? = nil
 
-    // Open challenges sort/filter
+    // Open challenges sort/filter. The skill-range ("rating window") filter
+    // was removed — players don't think in V-rating points and the filter
+    // hid otherwise-valid matches without telling them why. Distance-based
+    // alerts stay (see MatchAlertConfigSheet below).
     @State private var openSortOption: OpenSortOption = .soonest
-    @State private var showOpenFilter = false
     @State private var showAlertConfig = false
-    @State private var openRatingWindow: Int? = nil // nil = any, 50/100/200
 
     // Full profile cache for open challenge posters
     @State private var posterProfiles: [UUID: Profile] = [:]
@@ -67,7 +68,7 @@ struct ChallengesView: View {
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
     @AppStorage("challengeAlertsEnabled") private var alertsEnabled = false
     @AppStorage("challengeAlertMiles") private var alertMiles: Double = 10
-    @AppStorage("challengeAlertRatingWindow") private var alertRatingWindow: Int = 50
+    // alertRatingWindow removed — see MatchAlertConfigSheet below.
     @State private var knownOpenIds: Set<UUID> = []
     @State private var postChallengeCity: String = ""
 
@@ -143,13 +144,8 @@ struct ChallengesView: View {
             if let endTime, endTime < oneHourFromNow { return false }
             return true
         }
-        // Filter by rating window
-        if let window = openRatingWindow, let myRating = myProfile?.rating {
-            result = result.filter {
-                let posterRating = posterProfiles[$0.from_user]?.rating ?? myRating
-                return abs(posterRating - myRating) <= window
-            }
-        }
+        // Skill-range filter removed — see explanatory comment at the
+        // openSortOption declaration above.
         // Sort
         switch openSortOption {
         case .soonest:
@@ -318,14 +314,10 @@ struct ChallengesView: View {
                 }
             }
         }
-        .sheet(isPresented: $showOpenFilter) {
-            OpenFilterSheet(ratingWindow: $openRatingWindow)
-        }
         .sheet(isPresented: $showAlertConfig) {
             MatchAlertConfigSheet(
                 alertsEnabled: $alertsEnabled,
-                alertMiles: $alertMiles,
-                alertRatingWindow: $alertRatingWindow
+                alertMiles: $alertMiles
             )
         }
         .sheet(item: $respondTarget) { challenge in
@@ -697,11 +689,9 @@ struct ChallengesView: View {
 
     private func shouldAlert(for challenge: Challenge) -> Bool {
         guard alertsEnabled else { return false }
-        if alertRatingWindow > 0, let myRating = myProfile?.rating {
-            let posterRating = posterProfiles[challenge.from_user]?.rating ?? myRating
-            if abs(posterRating - myRating) > alertRatingWindow { return false }
-        }
-        // Distance filtering would require location access; skipped for now
+        // Skill-window check removed; alerts now fire purely on enable +
+        // (eventually) distance. Distance filter requires the user's
+        // location and stays a TODO.
         return true
     }
 
@@ -778,22 +768,10 @@ struct ChallengesView: View {
                             .clipShape(Capsule())
                         }
 
-                        // Filter button
-                        Button {
-                            showOpenFilter = true
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "slider.horizontal.3")
-                                    .font(.system(size: 11, weight: .semibold))
-                                Text(openRatingWindow.map { "±\($0) V" } ?? "Filter")
-                                    .font(.system(size: 12, weight: .semibold))
-                            }
-                            .foregroundStyle(openRatingWindow != nil ? .white : Theme.purple)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(openRatingWindow != nil ? Theme.purple : Theme.purple.opacity(0.10))
-                            .clipShape(Capsule())
-                        }
+                        // Skill-range filter button removed. The list now
+                        // shows every open challenge in scope — players
+                        // judge fit by reading the format, location, and
+                        // poster's tier on the card itself.
 
                         Spacer()
 
@@ -1050,7 +1028,7 @@ struct ChallengesView: View {
             try await repo.acceptCounterOffer(id: challenge.id, counterDate: date)
             await loadChallenges()
             notificationManager.show(icon: "checkmark.circle.fill",
-                                     title: "New Time Confirmed",
+                                     title: "Match Details Confirmed",
                                      message: "Match with \(opponentName) is set.",
                                      color: Theme.purple)
         } catch {
@@ -1181,7 +1159,7 @@ private struct CompletedChallengeRow: View {
                 HStack(spacing: 4) {
                     Image(systemName: "calendar")
                         .font(.system(size: 11))
-                    Text(date, style: .date)
+                    Text(VoleeDate.day(date))
                 }
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.sub)
@@ -1304,7 +1282,7 @@ private struct ChallengeRow: View {
                 HStack(spacing: 4) {
                     Image(systemName: "calendar")
                         .font(.system(size: 11))
-                    Text(date, style: .date)
+                    Text(VoleeDate.day(date))
                     Text("at")
                     Text(date, style: .time)
                 }
@@ -1319,14 +1297,14 @@ private struct ChallengeRow: View {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.gold)
-                        Text("Counter offer proposed")
+                        Text("Match details updated")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Theme.gold)
                     }
                     HStack(spacing: 4) {
                         Image(systemName: "calendar")
                             .font(.system(size: 11))
-                        Text(counterDate, style: .date)
+                        Text(VoleeDate.day(counterDate))
                         Text("at")
                         Text(counterDate, style: .time)
                     }
@@ -1498,7 +1476,7 @@ private struct OpenChallengeCard: View {
                 HStack(spacing: 4) {
                     Image(systemName: "calendar")
                         .font(.system(size: 11))
-                    Text(date, style: .date)
+                    Text(VoleeDate.day(date))
                     if let endDate = challenge.scheduled_for_end {
                         Text(date, style: .time)
                         Text("–")
@@ -1758,20 +1736,21 @@ struct OpenChallengeRespondSheet: View {
                         DetailRow2(icon: "mappin.circle.fill", label: "Location", value: loc)
                     }
 
-                    // Date/time — range form when scheduled_for_end is set
-                    // ("Sat Apr 27, 10:00 AM – 2:00 PM"), point form otherwise.
+                    // Date/time — uses VoleeDate so the row reads
+                    // "Today, 10:00 AM – 2:00 PM" / "Mon, Apr 29 at 6:30 PM"
+                    // depending on range vs single point. Never includes year.
                     if let date = challenge.scheduled_for {
                         let value: String = {
                             if let endDate = challenge.scheduled_for_end {
-                                return date.formatted(date: .abbreviated, time: .shortened)
-                                     + " – "
-                                     + endDate.formatted(date: .omitted, time: .shortened)
+                                return VoleeDate.dayAndRange(start: date, end: endDate)
                             }
-                            return date.formatted(date: .abbreviated, time: .shortened)
+                            return VoleeDate.dayAndTime(date)
                         }()
                         DetailRow2(
                             icon: "calendar",
-                            label: challenge.hasTimeRange ? "Available" : "Scheduled",
+                            // "Available" until accepted (poster's window),
+                            // then "Scheduled" once the match locks in.
+                            label: (challenge.hasTimeRange && !challenge.isAccepted) ? "Available" : "Scheduled",
                             value: value
                         )
                     }
@@ -1890,62 +1869,14 @@ struct DetailRow2: View {
 
 // MARK: - Open Filter Sheet
 
-private struct OpenFilterSheet: View {
-    @Binding var ratingWindow: Int?
-    @Environment(\.dismiss) private var dismiss
-
-    private let options: [(label: String, value: Int?)] = [
-        ("Any skill level", nil),
-        ("Close match (±20)", 20),
-        ("Similar level (±50)", 50),
-        ("Nearby level (±100)", 100),
-        ("Open range (±200)", 200),
-    ]
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                VoleeHeader(
-                    title: "Filter Challenges",
-                    leading: { VoleeBackButton { dismiss() } }
-                )
-                List {
-                    Section("SKILL RANGE") {
-                        ForEach(options, id: \.label) { option in
-                            Button {
-                                ratingWindow = option.value
-                                dismiss()
-                            } label: {
-                                HStack {
-                                    Text(option.label)
-                                        .foregroundStyle(Theme.text)
-                                    Spacer()
-                                    if ratingWindow == option.value {
-                                        Image(systemName: "checkmark")
-                                            .foregroundStyle(Theme.purple)
-                                            .font(.system(size: 13, weight: .semibold))
-                                    }
-                                }
-                            }
-                            .listRowBackground(ratingWindow == option.value ? Theme.purple.opacity(0.06) : nil)
-                        }
-                    }
-                }
-                .listStyle(.insetGrouped)
-                .scrollContentBackground(.hidden)
-            }
-            .background(Theme.bgGradient.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
-        }
-    }
-}
+// OpenFilterSheet (skill-range filter on the open tab) was removed — see
+// the comment at `openSortOption` in the parent struct.
 
 // MARK: - Match Alert Config Sheet
 
 private struct MatchAlertConfigSheet: View {
     @Binding var alertsEnabled: Bool
     @Binding var alertMiles: Double
-    @Binding var alertRatingWindow: Int
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -1982,20 +1913,10 @@ private struct MatchAlertConfigSheet: View {
                         }
                     }
 
-                    Section("SKILL RANGE") {
-                        ForEach([(0, "Any skill level"), (20, "Close match (±20)"), (50, "Similar level (±50)"), (100, "Nearby level (±100)")], id: \.0) { (window, label) in
-                            Button { alertRatingWindow = window } label: {
-                                HStack {
-                                    Text(label).foregroundStyle(Theme.text)
-                                    Spacer()
-                                    if alertRatingWindow == window {
-                                        Image(systemName: "checkmark").foregroundStyle(Theme.purple).font(.system(size: 13, weight: .semibold))
-                                    }
-                                }
-                            }
-                            .listRowBackground(alertRatingWindow == window ? Theme.purple.opacity(0.06) : nil)
-                        }
-                    }
+                    // SKILL RANGE section removed — alerts now fire purely on
+                    // distance. Players don't think in V-rating points; the
+                    // skill window was hiding otherwise-valid alerts without
+                    // explanation.
                 }
                 }
                 .listStyle(.insetGrouped)

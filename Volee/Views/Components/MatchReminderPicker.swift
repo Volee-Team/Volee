@@ -230,7 +230,7 @@ struct MatchReminderPicker: View {
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(isFuture ? Theme.text : Theme.sub)
                         Text(isFuture
-                             ? fireDate.formatted(date: .abbreviated, time: .shortened)
+                             ? VoleeDate.dayAndTime(fireDate)
                              : "Already passed")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)

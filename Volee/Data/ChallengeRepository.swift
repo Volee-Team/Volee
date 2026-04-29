@@ -188,28 +188,30 @@ struct ChallengeRepository {
     func acceptOpenChallenge(
         id: UUID,
         acceptingUser: UUID,
-        chosenTime: Date? = nil
+        chosenTime: Date? = nil,
+        chosenEndTime: Date? = nil
     ) async throws {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
 
-        // Hand-format chosenTime as an explicit-UTC ISO8601 string. The
+        // Hand-format both timestamps as explicit-UTC ISO8601 strings. The
         // SDK's default Date encoder strips the timezone, which the
         // server then re-interprets as UTC and silently shifts the user's
         // intent. See `utcISO8601String` and the unit tests in
         // VoleeTests/SmokeTests.swift > UTCISO8601Tests.
-        let formatted: String? = chosenTime.map { date in
-            Self.utcISO8601String(from: date)
-        }
+        let formattedStart: String? = chosenTime.map { Self.utcISO8601String(from: $0) }
+        let formattedEnd:   String? = chosenEndTime.map { Self.utcISO8601String(from: $0) }
 
         struct AcceptOpenParams: Encodable, Sendable {
             let p_challenge_id: String
             let p_user_id: String
             let p_chosen_time: String?
+            let p_chosen_end_time: String?
         }
         let params = AcceptOpenParams(
             p_challenge_id: id.uuidString,
             p_user_id: acceptingUser.uuidString,
-            p_chosen_time: formatted
+            p_chosen_time: formattedStart,
+            p_chosen_end_time: formattedEnd
         )
         try await supabase
             .rpc("accept_open_challenge", params: params)
@@ -270,6 +272,24 @@ struct ChallengeRepository {
             guard let posterRating = posterRatings[c.from_user] else { return true }
             return abs(posterRating - viewerRating) <= window
         }
+    }
+
+    /// True when there's any "active" (non-terminal) challenge between two
+    /// users — pending, accepted, counter-offered, or score-pending. Used as
+    /// one of the two gates that unlock DMs (the other being an accepted
+    /// friendship) per CLAUDE.md's "messaging is gated" rule.
+    func hasActiveChallengeBetween(userA: UUID, userB: UUID) async throws -> Bool {
+        let a = userA.uuidString
+        let b = userB.uuidString
+        let rows: [Challenge] = try await supabase
+            .from("challenges")
+            .select()
+            .or("and(from_user.eq.\(a),to_user.eq.\(b)),and(from_user.eq.\(b),to_user.eq.\(a))")
+            .in("status", values: ["pending", "accepted", "counter_offered", "score_pending"])
+            .limit(1)
+            .execute()
+            .value
+        return !rows.isEmpty
     }
 
     /// Open challenges filtered for a specific viewer's V-rating. Posts with

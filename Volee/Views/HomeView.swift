@@ -731,11 +731,11 @@ struct HomeView: View {
         return challengeProfiles[opponentId] ?? "Player"
     }
 
+    /// Action-item subtitle formatter — delegates to VoleeDate so action
+    /// rows match the rest of the app ("Today at 3:00 PM" / "Mon, Apr 29
+    /// at 3:00 PM"; never includes year).
     private func formatted(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        return f.string(from: date)
+        VoleeDate.dayAndTime(date)
     }
 
 
@@ -1060,7 +1060,7 @@ private struct HomeMatchResultRow: View {
                             .foregroundStyle(Theme.sub)
                     }
                     if let date = match.played_at {
-                        Text(date, format: .dateTime.month(.abbreviated).day())
+                        Text(VoleeDate.day(date))
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                     }
@@ -1632,7 +1632,7 @@ private struct HomeChallengeRow: View {
                     Image(systemName: "calendar")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.purple)
-                    Text(date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                    Text(VoleeDate.dayAndTime(date))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.sub)
                     if challenge.isAccepted && date > Date() {
@@ -1658,10 +1658,10 @@ private struct HomeChallengeRow: View {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.gold)
-                    Text("Counter:")
+                    Text("Updated:")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.gold)
-                    Text(counterDate, style: .date)
+                    Text(VoleeDate.day(counterDate))
                     Text("at")
                     Text(counterDate, style: .time)
                 }
@@ -1786,7 +1786,7 @@ private struct HomeOpenChallengeRow: View {
                     HStack(spacing: 4) {
                         Image(systemName: "calendar")
                             .font(.system(size: 11))
-                        Text(date, style: .date)
+                        Text(VoleeDate.day(date))
                         // Range form: "10:00 AM – 2:00 PM". Single point: "at 10:00 AM".
                         if let endDate = challenge.scheduled_for_end {
                             Text(date, style: .time)

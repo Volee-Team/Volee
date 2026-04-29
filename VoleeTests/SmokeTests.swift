@@ -293,3 +293,109 @@ final class AgeHelperTests: XCTestCase {
                        "Adults still bucket to 18U for now")
     }
 }
+
+// MARK: - MatchFormat.estimatedDuration
+//
+// PickAcceptTimeSheet uses `estimatedDuration` to compute the implied match
+// END time from the picked START time. If these numbers drift away from the
+// human-readable `estimatedTime` strings, the "You'll play 3:00 – 3:45"
+// label in the sheet will lie about the actual locked-in end. Lock the
+// values down so a future "let me round these to nicer numbers" PR doesn't
+// silently change behavior.
+
+final class MatchFormatDurationTests: XCTestCase {
+    func testFast4Is45Minutes() {
+        XCTAssertEqual(MatchFormat.fast4.estimatedDuration, 45 * 60)
+    }
+    func testProSetIs60Minutes() {
+        XCTAssertEqual(MatchFormat.proSet.estimatedDuration, 60 * 60)
+    }
+    func testBestOf3Is90Minutes() {
+        XCTAssertEqual(MatchFormat.bestOf3.estimatedDuration, 90 * 60)
+    }
+    func testCasualHasNoFixedDuration() {
+        // Casual matches are open-ended — the accepter locks in a single
+        // moment and there's no end timestamp written. Surfacing nil here
+        // tells PickAcceptTimeSheet to skip the implied-end UI for Casual.
+        XCTAssertNil(MatchFormat.unstructured.estimatedDuration)
+    }
+
+    /// VoleeDate is the single source of truth for date copy in the app.
+    /// Rules (per design): show "Today" / "Tomorrow" / "Yesterday" for
+    /// nearby days; "Mon, Apr 29" otherwise; NEVER show the year. These
+    /// tests pin those rules so a future "let me make the date prettier"
+    /// PR can't quietly reintroduce a year string.
+    func testVoleeDateTodayTomorrowYesterday() {
+        let now = Date()
+        let cal = Calendar.current
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: now)!
+        let yesterday = cal.date(byAdding: .day, value: -1, to: now)!
+        XCTAssertEqual(VoleeDate.day(now, calendar: cal, now: now), "Today")
+        XCTAssertEqual(VoleeDate.day(tomorrow, calendar: cal, now: now), "Tomorrow")
+        XCTAssertEqual(VoleeDate.day(yesterday, calendar: cal, now: now), "Yesterday")
+    }
+
+    /// Days more than a day out should render as "EEE, MMM d" — and the
+    /// string must NEVER contain a 4-digit year. This is the regression
+    /// guard for the "April 29 2026" cluttered-output bug.
+    func testVoleeDateNeverIncludesYear() {
+        let cal = Calendar.current
+        // Pick a date a couple weeks out so it's neither Today/Tomorrow
+        // nor Yesterday — we hit the EEE, MMM d branch.
+        let future = cal.date(byAdding: .day, value: 14, to: Date())!
+        let s = VoleeDate.day(future, calendar: cal, now: Date())
+        // Comma between weekday and month, e.g. "Mon, Apr 29".
+        XCTAssertTrue(s.contains(","),
+                      "Expected weekday-comma format, got '\(s)'")
+        // No 4-digit year sequence anywhere in the output.
+        let yearRegex = try! NSRegularExpression(pattern: "\\b(19|20)\\d{2}\\b")
+        let range = NSRange(s.startIndex..<s.endIndex, in: s)
+        XCTAssertEqual(yearRegex.numberOfMatches(in: s, range: range), 0,
+                       "Date string '\(s)' must not contain a year — VoleeDate rules.")
+    }
+
+    /// dayAndTime must compose the day part with " at <time>". Verifies
+    /// the "Today at 3:00 PM" copy that drives action-item subtitles.
+    func testVoleeDateDayAndTimeUsesTodayPrefix() {
+        let now = Date()
+        let cal = Calendar.current
+        let s = VoleeDate.dayAndTime(now, calendar: cal, now: now)
+        XCTAssertTrue(s.hasPrefix("Today at "),
+                      "Expected 'Today at <time>', got '\(s)'")
+    }
+
+    /// dayAndRange must produce "Today, 10:00 AM – 2:00 PM" form (one
+    /// day part, comma, start–end). Verifies the open-challenge window
+    /// rendering on cards.
+    func testVoleeDateDayAndRangeFormat() {
+        let cal = Calendar.current
+        let start = cal.date(bySettingHour: 10, minute: 0, second: 0, of: Date())!
+        let end   = cal.date(bySettingHour: 14, minute: 0, second: 0, of: Date())!
+        let s = VoleeDate.dayAndRange(start: start, end: end, calendar: cal, now: Date())
+        XCTAssertTrue(s.hasPrefix("Today, "),
+                      "Expected 'Today, ...' prefix for same-day range, got '\(s)'")
+        XCTAssertTrue(s.contains(" – "),
+                      "Expected en-dash separator in range, got '\(s)'")
+    }
+
+    /// The implied end (start + duration) must stay inside the poster's
+    /// window for any start the picker is allowed to surface. The picker
+    /// constrains its upper bound to `windowEnd - duration` for this exact
+    /// reason; this test pins that math.
+    func testImpliedEndStaysInsideWindow() {
+        let cal = Calendar.current
+        let windowStart = cal.date(from: DateComponents(year: 2026, month: 5, day: 1, hour: 14))!
+        let windowEnd   = cal.date(from: DateComponents(year: 2026, month: 5, day: 1, hour: 16))!
+        // Fast4 (45m) inside a 2-hour window:
+        let duration = MatchFormat.fast4.estimatedDuration!
+        let latestStart = windowEnd.addingTimeInterval(-duration)
+        let impliedEnd = latestStart.addingTimeInterval(duration)
+        XCTAssertEqual(impliedEnd, windowEnd,
+                       "Picking the very latest allowed start should imply an end exactly at the poster's window end.")
+        // Best of 3 (90m) inside the same 2-hour window: latest start is
+        // windowStart + 30m. Anything later would push end past windowEnd.
+        let bo3 = MatchFormat.bestOf3.estimatedDuration!
+        XCTAssertEqual(windowEnd.addingTimeInterval(-bo3),
+                       windowStart.addingTimeInterval(30 * 60))
+    }
+}

@@ -781,7 +781,7 @@ private struct ProfileMatchRow: View {
                     .foregroundStyle(Theme.text)
 
                 if let date = match.played_at {
-                    Text(date, format: .dateTime.month(.abbreviated).day().year())
+                    Text(VoleeDate.day(date))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.sub)
                 }

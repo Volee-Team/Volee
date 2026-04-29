@@ -320,15 +320,25 @@ struct ChallengeDetailView: View {
                 // directly — replaces the old bottom "Edit Time/Location"
                 // CTA so the affordance lives next to what it edits.
                 if let date = challenge.scheduled_for {
+                    // Title disambiguates "still being chosen" vs "locked in":
+                    //   pending + range → "Available" (poster's window of options)
+                    //   accepted + range → "Match Time" (narrowed to format duration)
+                    //   no range          → "Scheduled For" (single point)
+                    let cardTitle: String = {
+                        if challenge.hasTimeRange {
+                            return challenge.isAccepted ? "Match Time" : "Available"
+                        }
+                        return "Scheduled For"
+                    }()
                     DetailCard(
-                        title: challenge.hasTimeRange ? "Available" : "Scheduled For",
+                        title: cardTitle,
                         trailing: canSuggestTimeChange ? AnyView(editPencil) : nil
                     ) {
                         HStack(spacing: 8) {
                             Image(systemName: "calendar")
                                 .foregroundStyle(Theme.purple)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(date, style: .date)
+                                Text(VoleeDate.day(date))
                                     .font(.system(size: 15, weight: .medium))
                                 if let endDate = challenge.scheduled_for_end {
                                     HStack(spacing: 4) {
@@ -397,7 +407,7 @@ struct ChallengeDetailView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.triangle.2.circlepath")
                                 .foregroundStyle(Theme.ochre)
-                            Text("New time requested")
+                            Text("Match details updated")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(Theme.text)
                         }
@@ -406,7 +416,7 @@ struct ChallengeDetailView: View {
                             Image(systemName: "calendar")
                                 .foregroundStyle(Theme.purple)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(counterDate, style: .date)
+                                Text(VoleeDate.day(counterDate))
                                     .font(.system(size: 15, weight: .medium))
                                 Text(counterDate, style: .time)
                                     .font(.system(size: 14))
@@ -513,7 +523,7 @@ struct ChallengeDetailView: View {
                                 Image(systemName: "clock")
                                     .foregroundStyle(Theme.sub)
                                 if let scheduled = challenge.scheduled_for {
-                                    Text("Enter score after \(scheduled.formatted(date: .abbreviated, time: .shortened))")
+                                    Text("Enter score after \(VoleeDate.dayAndTime(scheduled))")
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(Theme.sub)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -1091,7 +1101,7 @@ struct MatchReminderSheet: View {
                             Text("vs \(opponentName)")
                                 .font(.system(size: 20, weight: .bold))
                                 .foregroundStyle(Theme.text)
-                            Text(matchDate.formatted(date: .abbreviated, time: .shortened))
+                            Text(VoleeDate.dayAndTime(matchDate))
                                 .font(.system(size: 15))
                                 .foregroundStyle(Theme.sub)
                         }

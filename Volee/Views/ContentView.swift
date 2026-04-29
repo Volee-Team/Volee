@@ -17,13 +17,18 @@ struct ContentView: View {
     @State private var checkError: String? = nil
     @State private var hasAgreedToTerms = false
 
-    // Passed from onboarding → profile setup
-    @State private var pendingTier: Int = 1
+    // Passed from onboarding → profile setup. Either the junior fields
+    // (tier, vRating, ageGroup, utr) are set, or the adult fields (ntrp,
+    // ntrpSource) are set — never both. ProfileSetupView branches on
+    // `pendingNTRPSource != nil` to pick its rendering.
+    @State private var pendingTier: Int? = nil
     @State private var pendingVRating: Int = 100
     @State private var pendingGender: String = ""
     @State private var pendingDOB: Date = Date()
     @State private var pendingAgeGroup: String? = nil
     @State private var pendingUTR: Double? = nil
+    @State private var pendingNTRP: Double? = nil
+    @State private var pendingNTRPSource: String? = nil
 
     private let repo = ProfileRepository()
 
@@ -57,19 +62,23 @@ struct ContentView: View {
                         gender: pendingGender,
                         dateOfBirth: pendingDOB,
                         ageGroup: pendingAgeGroup,
-                        utrFromOnboarding: pendingUTR
+                        utrFromOnboarding: pendingUTR,
+                        ntrp: pendingNTRP,
+                        ntrpSource: pendingNTRPSource
                     ) {
                         needsProfileSetup = false
                         hasProfile = true
                     }
                 } else if hasProfile == false {
-                    OnboardingView(auth: auth) { tier, vRating, gender, dob, ageGroup, utr in
+                    OnboardingView(auth: auth) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
                         pendingTier = tier
                         pendingVRating = vRating
                         pendingGender = gender
                         pendingDOB = dob
                         pendingAgeGroup = ageGroup
                         pendingUTR = utr
+                        pendingNTRP = ntrp
+                        pendingNTRPSource = ntrpSource
                         needsProfileSetup = true
                     }
                 } else {

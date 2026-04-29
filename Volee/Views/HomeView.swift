@@ -188,7 +188,17 @@ struct HomeView: View {
                             }
 
                             // MARK: Open Challenges Nearby (max 3)
-                            let othersOpen = openChallenges.filter { $0.from_user != auth.userId }
+                            // Hide expired posts AND posts with < 1 hour
+                            // left in their window. Sub-hour windows are
+                            // unlikely to actually get a match arranged
+                            // and just clutter the home screen.
+                            let oneHourFromNow = Date().addingTimeInterval(3600)
+                            let othersOpen = openChallenges.filter { c in
+                                guard c.from_user != auth.userId else { return false }
+                                let endTime = c.scheduled_for_end ?? c.scheduled_for
+                                if let endTime, endTime < oneHourFromNow { return false }
+                                return true
+                            }
                             if !othersOpen.isEmpty {
                                 Rectangle()
                                     .fill(Theme.gold.opacity(0.5))
@@ -353,8 +363,14 @@ struct HomeView: View {
                 PickAcceptTimeSheet(
                     challenge: challenge,
                     posterName: challengeProfiles[challenge.from_user] ?? "Player",
-                    onAccept: { time in
-                        await acceptOpenAt(challenge, time: time)
+                    acceptingUserId: auth.userId ?? UUID(),
+                    onCompleted: { err in
+                        if let err {
+                            loadError = err
+                        } else {
+                            loadError = nil
+                            Task { await loadData() }
+                        }
                     }
                 )
             }
@@ -590,14 +606,24 @@ struct HomeView: View {
         let tierColor = TierMeta.color(for: tier)
 
         VStack(spacing: 12) {
-            // Header: Season + Tier + City
+            // Header: Season + Bucket + City
             HStack(spacing: 0) {
                 HomeInfoChip(
                     icon: "calendar.badge.clock",
                     text: "Season \(currentSeasonNumber) · \(daysUntilReset)d left",
                     color: Theme.purple
                 )
-                if tier > 0 {
+                // Bucket chip — NTRP for adults, tier for juniors. Adults
+                // never carry a junior tier so the adult branch wins on
+                // any profile with ntrp set.
+                if let n = profile.ntrp {
+                    HomeInfoChip(
+                        icon: "figure.tennis",
+                        text: "NTRP \(String(format: "%.1f", n))",
+                        color: Theme.purple
+                    )
+                        .lineLimit(1)
+                } else if tier > 0 {
                     HomeInfoChip(
                         icon: TierMeta.icon(for: tier),
                         text: "T\(tier)",
@@ -715,11 +741,11 @@ struct HomeView: View {
         return challengeProfiles[opponentId] ?? "Player"
     }
 
+    /// Action-item subtitle formatter — delegates to VoleeDate so action
+    /// rows match the rest of the app ("Today at 3:00 PM" / "Mon, Apr 29
+    /// at 3:00 PM"; never includes year).
     private func formatted(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        return f.string(from: date)
+        VoleeDate.dayAndTime(date)
     }
 
 
@@ -798,24 +824,14 @@ struct HomeView: View {
         guard let uid = auth.userId else { return }
         do {
             try await challengeRepo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
+            loadError = nil
             await loadData()
         } catch { loadError = error.localizedDescription }
     }
 
-    /// Accepts a range open challenge with a specific time chosen by the
-    /// accepter. The RPC validates that `time` falls inside the poster's
-    /// window and locks `scheduled_for` to it (clearing the range marker).
-    private func acceptOpenAt(_ challenge: Challenge, time: Date) async {
-        guard let uid = auth.userId else { return }
-        do {
-            try await challengeRepo.acceptOpenChallenge(
-                id: challenge.id,
-                acceptingUser: uid,
-                chosenTime: time
-            )
-            await loadData()
-        } catch { loadError = error.localizedDescription }
-    }
+    // Range-open-challenge accept now happens inside PickAcceptTimeSheet
+    // directly — the sheet calls the repository and reports success/failure
+    // via its onCompleted callback (see `.sheet(item: $pickTimeTarget)`).
 
     /// Refresh data silently (no loading spinner) — used by the background poll.
     private func silentRefresh() async {
@@ -855,15 +871,25 @@ struct HomeView: View {
             let oc = try await openTask
 
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
-            // Tier + gender specific rank — filter to same city, tier, AND gender
+            // Bucket + gender specific rank. Adults filter by ntrp (which
+            // implicitly excludes juniors since juniors have ntrp NULL);
+            // juniors filter by tier as before.
             let myCity = p?.city ?? ""
             let myTier = p?.tier
+            let myNTRP = p?.ntrp
             let myGender = p?.gender
+            // Bucket match: adults filter by ntrp (which excludes juniors,
+            // who have ntrp NULL); juniors filter by tier.
+            let bucketMatches: (Profile) -> Bool = { player in
+                if let n = myNTRP { return player.ntrp == n }
+                if let t = myTier { return player.tier == t }
+                return true
+            }
             let tierRanked = ranked
                 .filter {
                     ($0.city ?? "").lowercased() == myCity.lowercased() && !myCity.isEmpty
-                    && (myTier == nil || $0.tier == myTier)
                     && (myGender == nil || ($0.gender ?? "") == (myGender ?? ""))
+                    && bucketMatches($0)
                 }
                 .ladderSorted()
             let pos = tierRanked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }
@@ -1054,7 +1080,7 @@ private struct HomeMatchResultRow: View {
                             .foregroundStyle(Theme.sub)
                     }
                     if let date = match.played_at {
-                        Text(date, format: .dateTime.month(.abbreviated).day())
+                        Text(VoleeDate.day(date))
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                     }
@@ -1626,7 +1652,7 @@ private struct HomeChallengeRow: View {
                     Image(systemName: "calendar")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.purple)
-                    Text(date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                    Text(VoleeDate.dayAndTime(date))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.sub)
                     if challenge.isAccepted && date > Date() {
@@ -1652,10 +1678,10 @@ private struct HomeChallengeRow: View {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.gold)
-                    Text("Counter:")
+                    Text("Updated:")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.gold)
-                    Text(counterDate, style: .date)
+                    Text(VoleeDate.day(counterDate))
                     Text("at")
                     Text(counterDate, style: .time)
                 }
@@ -1780,7 +1806,7 @@ private struct HomeOpenChallengeRow: View {
                     HStack(spacing: 4) {
                         Image(systemName: "calendar")
                             .font(.system(size: 11))
-                        Text(date, style: .date)
+                        Text(VoleeDate.day(date))
                         // Range form: "10:00 AM – 2:00 PM". Single point: "at 10:00 AM".
                         if let endDate = challenge.scheduled_for_end {
                             Text(date, style: .time)

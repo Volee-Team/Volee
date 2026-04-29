@@ -66,6 +66,24 @@ enum MatchFormat: String, CaseIterable, Codable {
     var isRanked: Bool {
         self != .unstructured
     }
+
+    /// Typical match length used to compute the IMPLIED end time when an
+    /// accepter picks a start moment inside an open-challenge window.
+    /// Numbers stay in sync with `estimatedTime`'s human-readable strings:
+    ///   • bestOf3 → 90 min
+    ///   • proSet  → 60 min   (the high end of "~45–60 min" — better to
+    ///                          over-reserve than collide with the next slot)
+    ///   • fast4   → 45 min
+    ///   • unstructured → nil (no fixed duration; accepter just locks in a
+    ///                          single moment, no end timestamp written)
+    var estimatedDuration: TimeInterval? {
+        switch self {
+        case .bestOf3:      return 90 * 60
+        case .proSet:       return 60 * 60
+        case .fast4:        return 45 * 60
+        case .unstructured: return nil
+        }
+    }
 }
 
 enum ChallengeType: String, Codable {

@@ -44,6 +44,9 @@ struct SettingsView: View {
     @State private var variantSwitchError: String?
     @State private var variantSwitchedAt: Date?
 
+    // Family plan sheet
+    @State private var showFamilySheet = false
+
     private let feedbackRepo = FeedbackRepository()
     private let profileRepo = ProfileRepository()
 
@@ -58,6 +61,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     accountSection
+                    familyPlanSection
                     ladderVariantSection
                     feedbackSection
                     notificationsSection
@@ -78,6 +82,9 @@ struct SettingsView: View {
             Button("OK", role: .cancel) { }
         } message: {
             Text("Enable notifications in iOS Settings → Volee to get match alerts.")
+        }
+        .sheet(isPresented: $showFamilySheet) {
+            FamilyManagementView(auth: auth)
         }
         .alert("Switch Ladder Variant?",
                isPresented: $showSwitchConfirm,
@@ -241,6 +248,39 @@ struct SettingsView: View {
             targetTier: target,
             targetName: ProfileRepository.tierName(for: target)
         )
+    }
+
+    // MARK: - Family Plan Section
+
+    private var familyPlanSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(icon: "person.3.fill", title: "Family Plan")
+
+            Button { showFamilySheet = true } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "house.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.purple)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Manage your family")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text("Share one Volee subscription with up to 6 accounts.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                }
+                .padding(12)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            }
+            .buttonStyle(.haptic)
+        }
     }
 
     private var ladderVariantSection: some View {
@@ -606,6 +646,7 @@ struct SettingsView: View {
                 Task { await auth.signOut() }
             }
             .buttonStyle(.voleePrimary(.destructive))
+            .accessibilityIdentifier("settings_signOut")
         }
         .padding(12)
         .background(Theme.card)

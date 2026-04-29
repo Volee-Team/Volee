@@ -13,7 +13,7 @@ struct ProfileUpsert: Encodable {
     let display_name: String
     let sport: String
     let rating: Int        // V-Rating (100–700)
-    let tier: Int          // Volee Tier 1–6
+    let tier: Int?         // Junior tier (1–6). Null for adult NTRP profiles.
     let bio: String?
     let avatar_url: String?
     let utr: Double?
@@ -26,13 +26,59 @@ struct ProfileUpsert: Encodable {
     let outside_tennis: String?
     let favorite_player: String?
     let other_sports: String?
-    let gender: String?    // "Boys" or "Girls" ladder
+    let gender: String?    // 'Boys'/'Girls' (juniors) | 'Mens'/'Womens' (adults)
     /// ISO `yyyy-MM-dd` (DATE column on the server). Encode as a string so
     /// PostgREST takes it without timezone gymnastics.
     let date_of_birth: String?
     /// Yellow-ball-only age bucket: "12U" / "14U" / "16U" / "18U". Null for
     /// orange/green tiers.
     let age_group: String?
+    // Adult ladder fields. Mutually exclusive with tier — either tier is set
+    // (junior) or ntrp/ntrp_source is set (adult), never both. ntrp is a
+    // denormalized cache of bucket(forRating: rating); recomputed on each
+    // upsert so it stays in sync with the rating column.
+    let ntrp: Double?
+    let ntrp_source: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, display_name, sport, rating, tier, bio, avatar_url, utr
+        case age_range, city, parent_name
+        case outside_tennis, favorite_player, other_sports
+        case gender, date_of_birth, age_group, ntrp, ntrp_source
+    }
+
+    /// Custom encode that ALWAYS emits `tier`, `ntrp`, and `ntrp_source` —
+    /// even when nil — so PostgREST writes a real NULL instead of falling
+    /// back to the column DEFAULT (which would silently set tier=1 on adult
+    /// upserts and leave the profile in a "T1 mens" half-state). Other
+    /// Optional fields keep the standard omit-nil behaviour so partial
+    /// updates don't clobber existing values.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(display_name, forKey: .display_name)
+        try c.encode(sport, forKey: .sport)
+        try c.encode(rating, forKey: .rating)
+        try c.encodeIfPresent(bio, forKey: .bio)
+        try c.encodeIfPresent(avatar_url, forKey: .avatar_url)
+        try c.encodeIfPresent(utr, forKey: .utr)
+        try c.encodeIfPresent(age_range, forKey: .age_range)
+        try c.encodeIfPresent(city, forKey: .city)
+        try c.encodeIfPresent(parent_name, forKey: .parent_name)
+        try c.encodeIfPresent(outside_tennis, forKey: .outside_tennis)
+        try c.encodeIfPresent(favorite_player, forKey: .favorite_player)
+        try c.encodeIfPresent(other_sports, forKey: .other_sports)
+        try c.encodeIfPresent(gender, forKey: .gender)
+        try c.encodeIfPresent(date_of_birth, forKey: .date_of_birth)
+        try c.encodeIfPresent(age_group, forKey: .age_group)
+        // The three side-determining fields: explicit null when absent.
+        if let tier { try c.encode(tier, forKey: .tier) }
+        else        { try c.encodeNil(forKey: .tier) }
+        if let ntrp { try c.encode(ntrp, forKey: .ntrp) }
+        else        { try c.encodeNil(forKey: .ntrp) }
+        if let ntrp_source { try c.encode(ntrp_source, forKey: .ntrp_source) }
+        else               { try c.encodeNil(forKey: .ntrp_source) }
+    }
 }
 
 struct ProfileRepository {
@@ -81,7 +127,7 @@ struct ProfileRepository {
         sport: String,
         bio: String?,
         avatarUrl: String? = nil,
-        tier: Int = 1,
+        tier: Int? = nil,           // ignored — recomputed from vRating for juniors
         vRating: Int = 100,
         utr: Double? = nil,
         ageRange: String? = nil,
@@ -92,10 +138,16 @@ struct ProfileRepository {
         favoritePlayer: String? = nil,
         otherSports: String? = nil,
         dateOfBirth: Date? = nil,
-        ageGroup: String? = nil
+        ageGroup: String? = nil,
+        ntrpSource: String? = nil   // 'usta_official' | 'self_rated' — non-nil = adult
     ) async throws {
-        // Always compute tier from V-Rating so it stays consistent
-        let computedTier = ProfileRepository.tierFromRating(vRating)
+        // Junior: recompute tier from V-Rating, ntrp stays null.
+        // Adult:  tier stays null, recompute ntrp bucket from V-Rating so the
+        //         denormalized display label always matches the live rating.
+        let isAdult = (ntrpSource != nil)
+        let finalTier: Int?       = isAdult ? nil : ProfileRepository.tierFromRating(vRating)
+        let finalNTRP: Double?    = isAdult ? NTRP.bucket(forRating: vRating) : nil
+
         let dobString: String? = dateOfBirth.map {
             // PostgREST DATE column wants ISO yyyy-MM-dd, locale-independent.
             let f = DateFormatter()
@@ -110,7 +162,7 @@ struct ProfileRepository {
             display_name: displayName,
             sport: sport.lowercased(),
             rating: vRating,
-            tier: computedTier,
+            tier: finalTier,
             bio: bio,
             avatar_url: avatarUrl,
             utr: utr,
@@ -122,7 +174,9 @@ struct ProfileRepository {
             other_sports: otherSports,
             gender: gender.flatMap { $0.isEmpty ? nil : $0 },
             date_of_birth: dobString,
-            age_group: ageGroup
+            age_group: ageGroup,
+            ntrp: finalNTRP,
+            ntrp_source: ntrpSource
         )
 
         try await supabase

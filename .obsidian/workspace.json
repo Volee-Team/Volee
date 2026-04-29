@@ -178,17 +178,17 @@
   },
   "active": "ae965100f4fd129c",
   "lastOpenFiles": [
+    "tests/sql/report_match_result_buckets.sql",
+    "tests/sql/profiles_ntrp_constraints.sql",
+    "supabase/migrations/2026_04_28_report_match_result_ntrp_branch.sql",
+    "supabase/migrations/2026_04_28_profiles_ntrp_for_adult_ladder.sql",
+    "Volee/Models/Profile+Adult.swift",
+    "supabase/migrations/2026_04_28_accept_open_challenge_with_end.sql",
     "supabase/schema/reports_and_blocks.sql",
     "Volee/Views/BlockedPlayersView.swift",
     "Volee/Views/ReportUserSheet.swift",
     "Volee/ViewModels/BlockManager.swift",
     "Volee/Data/SafetyRepository.swift",
-    "supabase/migrations/2026_04_24_reports_and_blocks.sql",
-    "supabase/migrations/2026_04_24_feedback_table.sql",
-    "supabase/migrations/2026_04_24_matches_public_read.sql",
-    "supabase/migrations/2026_04_24_counter_offer_location_lat_lng.sql",
-    "Volee/Views/Components/VoleeHeader.swift",
-    "Local~.xcconfig",
     "CLAUDE.md"
   ]
 }

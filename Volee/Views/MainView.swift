@@ -542,5 +542,9 @@ struct VoleeTabBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Accessibility ID = stable handle for XCUITest. Includes the
+        // visible label so a tester reading test failures can map "tab_Home"
+        // back to the Home button without thinking.
+        .accessibilityIdentifier("tab_\(label)")
     }
 }

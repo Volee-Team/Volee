@@ -130,6 +130,7 @@ struct AuthView: View {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                                 )
+                                .accessibilityIdentifier("auth_emailOrUsername")
                         }
 
                         // Username (sign-up only). Becomes their login ID on the
@@ -173,6 +174,7 @@ struct AuthView: View {
                                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                                         .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                                 )
+                                .accessibilityIdentifier("auth_password")
 
                             // Password requirements — only shown during sign-up so we
                             // tell the user up front what makes a valid password
@@ -222,6 +224,7 @@ struct AuthView: View {
                         .buttonStyle(.voleePrimary)
                         .disabled(!canSubmit)
                         .opacity(canSubmit ? 1.0 : 0.5)
+                        .accessibilityIdentifier("auth_submit")
 
                         // Toggle hint
                         Button {

@@ -64,7 +64,9 @@ final class ProfileDecodingTests: XCTestCase {
           "no_show_count": 0,
           "date_of_birth": "2007-02-14",
           "age_group": "18U",
-          "username": null
+          "username": null,
+          "ntrp": null,
+          "ntrp_source": null
         }
         """.data(using: .utf8)!
 
@@ -72,6 +74,8 @@ final class ProfileDecodingTests: XCTestCase {
         XCTAssertEqual(profile.display_name, "Sarah Bella")
         XCTAssertEqual(profile.date_of_birth, "2007-02-14")
         XCTAssertEqual(profile.age_group, "18U")
+        XCTAssertNil(profile.ntrp, "Junior profile should have ntrp = null")
+        XCTAssertFalse(profile.isAdult)
     }
 
     /// Profile with a NULL date_of_birth (older accounts before the column existed).
@@ -90,12 +94,89 @@ final class ProfileDecodingTests: XCTestCase {
           "parent_name": null,
           "outside_tennis": null, "favorite_player": null, "other_sports": null,
           "gender": null, "no_show_count": 0,
-          "date_of_birth": null, "age_group": null, "username": null
+          "date_of_birth": null, "age_group": null, "username": null,
+          "ntrp": null, "ntrp_source": null
         }
         """.data(using: .utf8)!
 
         let profile = try decoder.decode(Profile.self, from: json)
         XCTAssertNil(profile.date_of_birth)
+    }
+
+    /// Adult profile: tier null, ntrp + ntrp_source set, gender = Mens/Womens.
+    /// Pins the decode path used for the new NTRP ladder.
+    func testProfileDecodesAdultNTRPRow() throws {
+        let json = """
+        {
+          "id": "11111111-2222-3333-4444-555555555555",
+          "display_name": "Adam Adult",
+          "sport": "tennis",
+          "rating": 350,
+          "tier": null,
+          "bio": null, "avatar_url": null, "utr": null,
+          "age_range": null, "city": "Atlanta",
+          "created_at": "2026-04-28T10:00:00+00:00",
+          "updated_at": "2026-04-28T10:00:00+00:00",
+          "parent_name": null,
+          "outside_tennis": null, "favorite_player": null, "other_sports": null,
+          "gender": "Mens", "no_show_count": 0,
+          "date_of_birth": "1990-06-12", "age_group": null, "username": "adam",
+          "ntrp": 3.5, "ntrp_source": "self_rated"
+        }
+        """.data(using: .utf8)!
+
+        let profile = try decoder.decode(Profile.self, from: json)
+        XCTAssertNil(profile.tier, "Adult profile should have tier = null")
+        XCTAssertEqual(profile.ntrp, 3.5)
+        XCTAssertEqual(profile.ntrp_source, "self_rated")
+        XCTAssertEqual(profile.gender, "Mens")
+        XCTAssertTrue(profile.isAdult)
+    }
+}
+
+// MARK: - NTRP math (regression for adult ladder rating ↔ bucket conversion)
+
+final class NTRPTests: XCTestCase {
+
+    func testStartingRatingMapsBucketTo50PointSlots() {
+        // NTRP × 100 = rating. Each bucket spans 50 rating points.
+        XCTAssertEqual(NTRP.startingRating(forNTRP: 1.5), 150)
+        XCTAssertEqual(NTRP.startingRating(forNTRP: 3.5), 350)
+        XCTAssertEqual(NTRP.startingRating(forNTRP: 7.0), 700)
+    }
+
+    func testBucketRecomputationFloorsToHalfStep() {
+        // Within a bucket: 350-399 all → 3.5
+        XCTAssertEqual(NTRP.bucket(forRating: 350), 3.5)
+        XCTAssertEqual(NTRP.bucket(forRating: 374), 3.5)
+        XCTAssertEqual(NTRP.bucket(forRating: 399), 3.5)
+        // Crossing into the next bucket: 400 → 4.0
+        XCTAssertEqual(NTRP.bucket(forRating: 400), 4.0)
+        // Below the 1.5 floor still clamps to 1.5
+        XCTAssertEqual(NTRP.bucket(forRating: 100), 1.5)
+        XCTAssertEqual(NTRP.bucket(forRating: 0), 1.5)
+        // Above 7.0 clamps to 7.0
+        XCTAssertEqual(NTRP.bucket(forRating: 1200), 7.0)
+    }
+
+    func testBucketValidation() {
+        XCTAssertTrue(NTRP.isValidBucket(1.5))
+        XCTAssertTrue(NTRP.isValidBucket(3.5))
+        XCTAssertTrue(NTRP.isValidBucket(7.0))
+        XCTAssertFalse(NTRP.isValidBucket(3.3),  "3.3 is not a 0.5 step")
+        XCTAssertFalse(NTRP.isValidBucket(1.0),  "1.0 is below the 1.5 floor")
+        XCTAssertFalse(NTRP.isValidBucket(8.0),  "8.0 is above the 7.0 ceiling")
+    }
+
+    func testAdultAdjacencyIsHalfStep() {
+        // Same bucket OK
+        XCTAssertTrue(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 3.5))
+        // One step up or down OK
+        XCTAssertTrue(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 4.0))
+        XCTAssertTrue(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 3.0))
+        // Two steps too far
+        XCTAssertFalse(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 4.5))
+        XCTAssertFalse(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 2.5))
     }
 }
 
@@ -122,7 +203,8 @@ final class LadderSortTests: XCTestCase {
             age_range: nil, city: "Atlanta", created_at: nil, updated_at: nil,
             parent_name: nil, outside_tennis: nil, favorite_player: nil,
             other_sports: nil, gender: "Boys", no_show_count: 0,
-            date_of_birth: nil, age_group: nil, username: nil
+            date_of_birth: nil, age_group: nil, username: nil,
+            ntrp: nil, ntrp_source: nil
         )
     }
 
@@ -291,5 +373,111 @@ final class AgeHelperTests: XCTestCase {
         XCTAssertEqual(yellowAgeGroup(forDOB: cal.date(byAdding: .year, value: -17, to: now)!), "18U")
         XCTAssertEqual(yellowAgeGroup(forDOB: cal.date(byAdding: .year, value: -25, to: now)!), "18U",
                        "Adults still bucket to 18U for now")
+    }
+}
+
+// MARK: - MatchFormat.estimatedDuration
+//
+// PickAcceptTimeSheet uses `estimatedDuration` to compute the implied match
+// END time from the picked START time. If these numbers drift away from the
+// human-readable `estimatedTime` strings, the "You'll play 3:00 – 3:45"
+// label in the sheet will lie about the actual locked-in end. Lock the
+// values down so a future "let me round these to nicer numbers" PR doesn't
+// silently change behavior.
+
+final class MatchFormatDurationTests: XCTestCase {
+    func testFast4Is45Minutes() {
+        XCTAssertEqual(MatchFormat.fast4.estimatedDuration, 45 * 60)
+    }
+    func testProSetIs60Minutes() {
+        XCTAssertEqual(MatchFormat.proSet.estimatedDuration, 60 * 60)
+    }
+    func testBestOf3Is90Minutes() {
+        XCTAssertEqual(MatchFormat.bestOf3.estimatedDuration, 90 * 60)
+    }
+    func testCasualHasNoFixedDuration() {
+        // Casual matches are open-ended — the accepter locks in a single
+        // moment and there's no end timestamp written. Surfacing nil here
+        // tells PickAcceptTimeSheet to skip the implied-end UI for Casual.
+        XCTAssertNil(MatchFormat.unstructured.estimatedDuration)
+    }
+
+    /// VoleeDate is the single source of truth for date copy in the app.
+    /// Rules (per design): show "Today" / "Tomorrow" / "Yesterday" for
+    /// nearby days; "Mon, Apr 29" otherwise; NEVER show the year. These
+    /// tests pin those rules so a future "let me make the date prettier"
+    /// PR can't quietly reintroduce a year string.
+    func testVoleeDateTodayTomorrowYesterday() {
+        let now = Date()
+        let cal = Calendar.current
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: now)!
+        let yesterday = cal.date(byAdding: .day, value: -1, to: now)!
+        XCTAssertEqual(VoleeDate.day(now, calendar: cal, now: now), "Today")
+        XCTAssertEqual(VoleeDate.day(tomorrow, calendar: cal, now: now), "Tomorrow")
+        XCTAssertEqual(VoleeDate.day(yesterday, calendar: cal, now: now), "Yesterday")
+    }
+
+    /// Days more than a day out should render as "EEE, MMM d" — and the
+    /// string must NEVER contain a 4-digit year. This is the regression
+    /// guard for the "April 29 2026" cluttered-output bug.
+    func testVoleeDateNeverIncludesYear() {
+        let cal = Calendar.current
+        // Pick a date a couple weeks out so it's neither Today/Tomorrow
+        // nor Yesterday — we hit the EEE, MMM d branch.
+        let future = cal.date(byAdding: .day, value: 14, to: Date())!
+        let s = VoleeDate.day(future, calendar: cal, now: Date())
+        // Comma between weekday and month, e.g. "Mon, Apr 29".
+        XCTAssertTrue(s.contains(","),
+                      "Expected weekday-comma format, got '\(s)'")
+        // No 4-digit year sequence anywhere in the output.
+        let yearRegex = try! NSRegularExpression(pattern: "\\b(19|20)\\d{2}\\b")
+        let range = NSRange(s.startIndex..<s.endIndex, in: s)
+        XCTAssertEqual(yearRegex.numberOfMatches(in: s, range: range), 0,
+                       "Date string '\(s)' must not contain a year — VoleeDate rules.")
+    }
+
+    /// dayAndTime must compose the day part with " at <time>". Verifies
+    /// the "Today at 3:00 PM" copy that drives action-item subtitles.
+    func testVoleeDateDayAndTimeUsesTodayPrefix() {
+        let now = Date()
+        let cal = Calendar.current
+        let s = VoleeDate.dayAndTime(now, calendar: cal, now: now)
+        XCTAssertTrue(s.hasPrefix("Today at "),
+                      "Expected 'Today at <time>', got '\(s)'")
+    }
+
+    /// dayAndRange must produce "Today, 10:00 AM – 2:00 PM" form (one
+    /// day part, comma, start–end). Verifies the open-challenge window
+    /// rendering on cards.
+    func testVoleeDateDayAndRangeFormat() {
+        let cal = Calendar.current
+        let start = cal.date(bySettingHour: 10, minute: 0, second: 0, of: Date())!
+        let end   = cal.date(bySettingHour: 14, minute: 0, second: 0, of: Date())!
+        let s = VoleeDate.dayAndRange(start: start, end: end, calendar: cal, now: Date())
+        XCTAssertTrue(s.hasPrefix("Today, "),
+                      "Expected 'Today, ...' prefix for same-day range, got '\(s)'")
+        XCTAssertTrue(s.contains(" – "),
+                      "Expected en-dash separator in range, got '\(s)'")
+    }
+
+    /// The implied end (start + duration) must stay inside the poster's
+    /// window for any start the picker is allowed to surface. The picker
+    /// constrains its upper bound to `windowEnd - duration` for this exact
+    /// reason; this test pins that math.
+    func testImpliedEndStaysInsideWindow() {
+        let cal = Calendar.current
+        let windowStart = cal.date(from: DateComponents(year: 2026, month: 5, day: 1, hour: 14))!
+        let windowEnd   = cal.date(from: DateComponents(year: 2026, month: 5, day: 1, hour: 16))!
+        // Fast4 (45m) inside a 2-hour window:
+        let duration = MatchFormat.fast4.estimatedDuration!
+        let latestStart = windowEnd.addingTimeInterval(-duration)
+        let impliedEnd = latestStart.addingTimeInterval(duration)
+        XCTAssertEqual(impliedEnd, windowEnd,
+                       "Picking the very latest allowed start should imply an end exactly at the poster's window end.")
+        // Best of 3 (90m) inside the same 2-hour window: latest start is
+        // windowStart + 30m. Anything later would push end past windowEnd.
+        let bo3 = MatchFormat.bestOf3.estimatedDuration!
+        XCTAssertEqual(windowEnd.addingTimeInterval(-bo3),
+                       windowStart.addingTimeInterval(30 * 60))
     }
 }

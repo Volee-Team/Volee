@@ -119,9 +119,19 @@ struct PlayerProfileView: View {
                                 .font(.system(size: 26, weight: .semibold, design: .serif))
                                 .foregroundStyle(Theme.text)
 
-                            // Tier name pill — always shown when we know the
-                            // tier, on every profile (not just self).
-                            if let tier = profile.tier {
+                            // Placement pill — NTRP for adults, Volee tier
+                            // for juniors. Adults never carry a tier so the
+                            // adult branch wins whenever ntrp is set.
+                            if let n = profile.ntrp {
+                                Text("NTRP \(String(format: "%.1f", n))")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(Theme.purple)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Theme.purple.opacity(0.12))
+                                    .clipShape(Capsule())
+                                    .overlay(Capsule().stroke(Theme.purple.opacity(0.35), lineWidth: 1))
+                            } else if let tier = profile.tier {
                                 let tierColor = TierMeta.color(for: tier)
                                 Text(TierMeta.name(for: tier))
                                     .font(.system(size: 13, weight: .bold))
@@ -203,13 +213,24 @@ struct PlayerProfileView: View {
                                 .frame(height: 1)
 
                             if let pos = ladderPosition {
-                                let tierLabel = profile.tier.map { "T\($0) \(TierMeta.name(for: $0))" } ?? ""
+                                // Adults rank inside their NTRP bucket; juniors
+                                // inside their tier. Either label slots into the
+                                // same "#X in <city> <bucket> Ladder" sentence.
+                                let bucketLabel: String = {
+                                    if let n = profile.ntrp {
+                                        let g = profile.gender ?? ""
+                                        let ntrp = String(format: "%.1f", n)
+                                        return g.isEmpty ? "NTRP \(ntrp)" : "\(g) NTRP \(ntrp)"
+                                    }
+                                    if let t = profile.tier { return "T\(t) \(TierMeta.name(for: t))" }
+                                    return ""
+                                }()
                                 let cityLabel = LadderView.normalizeCity(profile.city ?? "Local")
                                 HStack(spacing: 6) {
                                     Image(systemName: "trophy.fill")
                                         .font(.system(size: 14))
                                         .foregroundStyle(Theme.gold)
-                                    Text("#\(pos) in \(cityLabel) \(tierLabel) Ladder")
+                                    Text("#\(pos) in \(cityLabel) \(bucketLabel) Ladder")
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundStyle(Theme.text)
                                 }
@@ -543,10 +564,15 @@ struct PlayerProfileView: View {
 
     // MARK: - Helpers
 
-    /// "UTR 4.69 · 14U Girls" for yellow players, "T3 Boys" for others.
-    /// Hidden if there's nothing meaningful to show.
+    /// "NTRP 3.5 · Mens" for adults, "UTR 4.69 · 14U Girls" for yellow
+    /// juniors, "T3 Boys" for the rest. Hidden if there's nothing to show.
     private var ladderSubtitle: String {
         guard let profile else { return "" }
+        if let n = profile.ntrp {
+            let ntrp = String(format: "%.1f", n)
+            let gender = profile.gender ?? ""
+            return gender.isEmpty ? "NTRP \(ntrp)" : "NTRP \(ntrp) · \(gender)"
+        }
         let isYellow = (profile.tier ?? 0) >= 5
         let bucket: String? = isYellow ? profile.age_group : profile.tier.map { "T\($0)" }
         let gender = profile.gender ?? ""
@@ -615,12 +641,21 @@ struct PlayerProfileView: View {
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
             let playerCity = LadderView.normalizeCity(p?.city ?? "").lowercased()
             let playerTier = p?.tier
+            let playerNTRP = p?.ntrp
             let playerGender = p?.gender
-            // Tier + gender specific ladder: rank only against same tier AND same gender
+            // Bucket + gender specific ladder: adults rank inside their
+            // NTRP bucket, juniors inside their tier. Same-system isolation
+            // is implicit — an adult's `ntrp == playerNTRP` filter excludes
+            // every junior (who has ntrp NULL) and vice versa.
+            let bucketMatches: (Profile) -> Bool = { other in
+                if let n = playerNTRP { return other.ntrp == n }
+                if let t = playerTier { return other.tier == t }
+                return true
+            }
             let tierRanked = ranked.filter {
                 LadderView.normalizeCity($0.city ?? "").lowercased() == playerCity
-                && (playerTier == nil || $0.tier == playerTier)
                 && (playerGender == nil || ($0.gender ?? "") == (playerGender ?? ""))
+                && bucketMatches($0)
             }
             let pos = playerCity.isEmpty ? nil
                     : tierRanked.firstIndex(where: { $0.id == playerId }).map { $0 + 1 }
@@ -781,7 +816,7 @@ private struct ProfileMatchRow: View {
                     .foregroundStyle(Theme.text)
 
                 if let date = match.played_at {
-                    Text(date, format: .dateTime.month(.abbreviated).day().year())
+                    Text(VoleeDate.day(date))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.sub)
                 }
@@ -800,8 +835,11 @@ private struct ProfileMatchRow: View {
                     let improved = rankChange.after < rankChange.before
                     let changed = rankChange.after != rankChange.before
                     HStack(spacing: 3) {
-                        Image(systemName: "list.number")
-                            .font(.system(size: 9, weight: .bold))
+                        // Match the ladder-icon language used by the home
+                        // and challenges rank-delta pills (HomeView,
+                        // LadderPositionBadge in ChallengesView).
+                        Image(systemName: "ladder")
+                            .font(.system(size: 10, weight: .bold))
                         if changed {
                             Image(systemName: improved ? "arrow.up" : "arrow.down")
                                 .font(.system(size: 9, weight: .bold))

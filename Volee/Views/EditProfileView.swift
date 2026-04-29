@@ -258,7 +258,7 @@ struct EditProfileView: View {
                 sport: currentProfile.sport,
                 bio: trim(bio),
                 avatarUrl: avatarUrl,
-                tier: currentProfile.tier ?? 1,
+                tier: currentProfile.tier,
                 vRating: currentProfile.rating,
                 utr: utrValue,
                 ageRange: currentProfile.age_range,
@@ -267,7 +267,10 @@ struct EditProfileView: View {
                 parentName: trim(parentName),
                 outsideTennis: trim(outsideTennis),
                 favoritePlayer: trim(favoritePlayer),
-                otherSports: trim(otherSports)
+                otherSports: trim(otherSports),
+                // Preserve the adult-vs-junior side. ntrp re-derives from
+                // rating inside upsertMyProfile; ntrp_source picks the path.
+                ntrpSource: currentProfile.ntrp_source
             )
             saveError = nil
             onSaved()

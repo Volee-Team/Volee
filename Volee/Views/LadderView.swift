@@ -91,7 +91,8 @@ struct LadderView: View {
 
     // City browsing — nil = my home city
     @State private var browseCity: String? = nil
-    @State private var browseTier: Int? = nil   // nil = all tiers when browsing
+    @State private var browseTier: Int? = nil   // nil = all tiers when browsing (juniors)
+    @State private var browseNTRP: Double? = nil  // nil = my own bucket (adults). Non-nil when browsing other adult NTRP buckets.
     @State private var showCityBrowser = false
     @State private var cityBrowserQuery = ""
     @State private var showMyProfile = false
@@ -239,9 +240,13 @@ struct LadderView: View {
         if let me = myProfile {
             cityFiltered = cityFiltered.filter { $0.isAdult == me.isAdult }
         }
-        // Bucket filter: adults pin to their NTRP bucket; juniors use tier.
-        if let me = myProfile, me.isAdult, let myN = me.ntrp {
-            cityFiltered = cityFiltered.filter { $0.ntrp == myN }
+        // Bucket filter: adults filter by NTRP (browseNTRP override → my own
+        // bucket); juniors filter by tier.
+        if let me = myProfile, me.isAdult {
+            let bucket = browseNTRP ?? me.ntrp
+            if let bucket {
+                cityFiltered = cityFiltered.filter { $0.ntrp == bucket }
+            }
         } else if let bt = browseTier {
             cityFiltered = cityFiltered.filter { $0.tier == bt }
         }
@@ -274,8 +279,11 @@ struct LadderView: View {
         if let me = myProfile {
             cityAll = cityAll.filter { $0.isAdult == me.isAdult }
         }
-        if let me = myProfile, me.isAdult, let myN = me.ntrp {
-            cityAll = cityAll.filter { $0.ntrp == myN }
+        if let me = myProfile, me.isAdult {
+            let bucket = browseNTRP ?? me.ntrp
+            if let bucket {
+                cityAll = cityAll.filter { $0.ntrp == bucket }
+            }
         } else if let bt = browseTier {
             cityAll = cityAll.filter { $0.tier == bt }
         }
@@ -354,9 +362,15 @@ struct LadderView: View {
         }
         .task {
             await loadPlayers()
-            // Default tier filter to my tier on first load
-            if browseTier == nil { browseTier = myProfile?.tier }
-            // Default gender filter to player's own gender (Boys/Girls ladders are separate)
+            // Default bucket filter to my own — tier for juniors, NTRP for adults.
+            if let me = myProfile {
+                if me.isAdult {
+                    if browseNTRP == nil { browseNTRP = me.ntrp }
+                } else {
+                    if browseTier == nil { browseTier = me.tier }
+                }
+            }
+            // Default gender filter to player's own ladder (Boys/Girls or Mens/Womens)
             if genderFilter == nil { genderFilter = myProfile?.gender }
         }
         .onChange(of: sportFilter) { _, _ in Task { await loadPlayers() } }
@@ -383,8 +397,10 @@ struct LadderView: View {
                 allCities: allCities,
                 myCity: myCity,
                 myTier: myProfile?.tier,
+                myNTRP: myProfile?.ntrp,
                 browseCity: $browseCity,
                 browseTier: $browseTier,
+                browseNTRP: $browseNTRP,
                 searchQuery: $cityBrowserQuery,
                 genderFilter: $genderFilter
             )
@@ -408,8 +424,11 @@ struct LadderView: View {
             if let me {
                 cityPlayers = cityPlayers.filter { $0.isAdult == me.isAdult }
             }
-            if let me, me.isAdult, let myN = me.ntrp {
-                cityPlayers = cityPlayers.filter { $0.ntrp == myN }
+            if let me, me.isAdult {
+                let bucket = browseNTRP ?? me.ntrp
+                if let bucket {
+                    cityPlayers = cityPlayers.filter { $0.ntrp == bucket }
+                }
             } else if let bt = browseTier {
                 cityPlayers = cityPlayers.filter { $0.tier == bt }
             }
@@ -481,7 +500,7 @@ struct LadderView: View {
                 if let me, me.isAdult, let myN = me.ntrp {
                     LadderInfoChip(
                         icon: "figure.tennis",
-                        text: String(format: "%.1f", myN),
+                        text: "NTRP \(String(format: "%.1f", myN))",
                         color: Theme.purple
                     )
                 } else if let bt = browseTier {
@@ -1319,8 +1338,10 @@ private struct CityBrowserSheet: View {
     let allCities: [String]
     let myCity: String
     let myTier: Int?
+    let myNTRP: Double?
     @Binding var browseCity: String?
     @Binding var browseTier: Int?
+    @Binding var browseNTRP: Double?
     @Binding var searchQuery: String
     @Binding var genderFilter: String?
     @Environment(\.dismiss) private var dismiss
@@ -1328,15 +1349,23 @@ private struct CityBrowserSheet: View {
     // Staged selections — only committed to the bound filters on Confirm.
     @State private var stagedCity: String?
     @State private var stagedTier: Int?
+    @State private var stagedNTRP: Double?
     @State private var stagedGender: String?
     @State private var didInit = false
 
     // Custom pickers replace SwiftUI Menu (which has Liquid Glass popovers
     // on iOS 26 that clash with the earth palette).
     @State private var showTierPicker = false
+    @State private var showNTRPPicker = false
     @State private var showGenderPicker = false
 
     private let allTiers = Array(1...6)
+    /// 12 USTA NTRP buckets, ascending. Used for the adult bucket picker.
+    private let allNTRPBuckets: [Double] = NTRP.allBuckets
+
+    /// True when this user is on the adult NTRP ladder. Drives which
+    /// bucket picker (tier vs NTRP) and which gender labels are shown.
+    private var isAdult: Bool { myNTRP != nil }
 
     private var otherCities: [String] {
         let filtered = allCities.filter { $0.lowercased() != myCity.lowercased() }
@@ -1373,35 +1402,55 @@ private struct CityBrowserSheet: View {
                 .padding(.top, 12)
                 .padding(.bottom, 8)
 
-                // Tier + Gender filter row — custom pickers (sheets) instead of
-                // SwiftUI Menu to avoid iOS 26's Liquid Glass popover.
+                // Bucket + Gender filter row — adults see the NTRP picker
+                // (1.5–7.0), juniors see the tier picker (T1–T6).
                 HStack {
-                    Text("Tier")
+                    Text(isAdult ? "NTRP" : "Tier")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.sub)
 
-                    Button { showTierPicker = true } label: {
-                        HStack(spacing: 5) {
-                            let tc = stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple
-                            Text(stagedTier.map { "T\($0) · \(TierMeta.name(for: $0))" } ?? "All Tiers")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(tc)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(tc)
+                    if isAdult {
+                        Button { showNTRPPicker = true } label: {
+                            HStack(spacing: 5) {
+                                Text(stagedNTRP.map { "USTA \(String(format: "%.1f", $0))" } ?? "Pick NTRP")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Theme.purple)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.purple)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Theme.purple.opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10)
+                                .stroke(Theme.purple.opacity(0.3), lineWidth: 1))
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background((stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.10))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10)
-                            .stroke((stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.3), lineWidth: 1))
+                        .buttonStyle(.haptic)
+                    } else {
+                        Button { showTierPicker = true } label: {
+                            HStack(spacing: 5) {
+                                let tc = stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple
+                                Text(stagedTier.map { "T\($0) · \(TierMeta.name(for: $0))" } ?? "All Tiers")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(tc)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(tc)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background((stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10)
+                                .stroke((stagedTier.map { TierMeta.color(for: $0) } ?? Theme.purple).opacity(0.3), lineWidth: 1))
+                        }
+                        .buttonStyle(.haptic)
                     }
-                    .buttonStyle(.haptic)
 
                     Button { showGenderPicker = true } label: {
                         HStack(spacing: 5) {
-                            Text(stagedGender?.capitalized ?? "All")
+                            Text(stagedGender ?? "All")
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(Theme.purple)
                             Image(systemName: "chevron.up.chevron.down")
@@ -1465,7 +1514,11 @@ private struct CityBrowserSheet: View {
                 // Apply button — filters don't take effect until this is tapped.
                 Button {
                     browseCity = stagedCity
-                    browseTier = stagedTier
+                    if isAdult {
+                        browseNTRP = stagedNTRP
+                    } else {
+                        browseTier = stagedTier
+                    }
                     genderFilter = stagedGender
                     dismiss()
                 } label: {
@@ -1482,6 +1535,7 @@ private struct CityBrowserSheet: View {
                 guard !didInit else { return }
                 stagedCity = browseCity
                 stagedTier = browseTier
+                stagedNTRP = browseNTRP ?? myNTRP
                 stagedGender = genderFilter
                 didInit = true
             }
@@ -1509,23 +1563,39 @@ private struct CityBrowserSheet: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
             }
+            // Adult NTRP picker — 12 buckets, 1.5 → 7.0 in 0.5 steps. Junior
+            // ladders are intentionally absent: cross-system browsing isn't
+            // meaningful (different rating math) and would just confuse.
+            .sheet(isPresented: $showNTRPPicker) {
+                PickerSheet(title: "NTRP", selected: stagedNTRP) {
+                    ForEach(allNTRPBuckets, id: \.self) { ntrp in
+                        let isMine = (myNTRP.map { abs($0 - ntrp) < 0.001 } ?? false)
+                        PickerOptionRow(
+                            label: "USTA \(String(format: "%.1f", ntrp))" + (isMine ? "  (Yours)" : ""),
+                            color: Theme.purple,
+                            isSelected: stagedNTRP.map { abs($0 - ntrp) < 0.001 } ?? false
+                        ) {
+                            stagedNTRP = ntrp
+                            showNTRPPicker = false
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
             .sheet(isPresented: $showGenderPicker) {
                 PickerSheet(title: "Ladder", selected: stagedGender) {
-                    PickerOptionRow(
-                        label: "Boys",
-                        color: Theme.purple,
-                        isSelected: stagedGender?.lowercased() == "boys"
-                    ) {
-                        stagedGender = "Boys"
-                        showGenderPicker = false
-                    }
-                    PickerOptionRow(
-                        label: "Girls",
-                        color: Theme.purple,
-                        isSelected: stagedGender?.lowercased() == "girls"
-                    ) {
-                        stagedGender = "Girls"
-                        showGenderPicker = false
+                    // Adults get Mens/Womens, juniors get Boys/Girls.
+                    let options: [String] = isAdult ? ["Mens", "Womens"] : ["Boys", "Girls"]
+                    ForEach(options, id: \.self) { option in
+                        PickerOptionRow(
+                            label: option,
+                            color: Theme.purple,
+                            isSelected: stagedGender?.lowercased() == option.lowercased()
+                        ) {
+                            stagedGender = option
+                            showGenderPicker = false
+                        }
                     }
                 }
                 .presentationDetents([.height(260)])

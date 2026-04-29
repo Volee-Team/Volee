@@ -606,14 +606,24 @@ struct HomeView: View {
         let tierColor = TierMeta.color(for: tier)
 
         VStack(spacing: 12) {
-            // Header: Season + Tier + City
+            // Header: Season + Bucket + City
             HStack(spacing: 0) {
                 HomeInfoChip(
                     icon: "calendar.badge.clock",
                     text: "Season \(currentSeasonNumber) · \(daysUntilReset)d left",
                     color: Theme.purple
                 )
-                if tier > 0 {
+                // Bucket chip — NTRP for adults, tier for juniors. Adults
+                // never carry a junior tier so the adult branch wins on
+                // any profile with ntrp set.
+                if let n = profile.ntrp {
+                    HomeInfoChip(
+                        icon: "figure.tennis",
+                        text: "NTRP \(String(format: "%.1f", n))",
+                        color: Theme.purple
+                    )
+                        .lineLimit(1)
+                } else if tier > 0 {
                     HomeInfoChip(
                         icon: TierMeta.icon(for: tier),
                         text: "T\(tier)",
@@ -861,15 +871,25 @@ struct HomeView: View {
             let oc = try await openTask
 
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
-            // Tier + gender specific rank — filter to same city, tier, AND gender
+            // Bucket + gender specific rank. Adults filter by ntrp (which
+            // implicitly excludes juniors since juniors have ntrp NULL);
+            // juniors filter by tier as before.
             let myCity = p?.city ?? ""
             let myTier = p?.tier
+            let myNTRP = p?.ntrp
             let myGender = p?.gender
+            // Bucket match: adults filter by ntrp (which excludes juniors,
+            // who have ntrp NULL); juniors filter by tier.
+            let bucketMatches: (Profile) -> Bool = { player in
+                if let n = myNTRP { return player.ntrp == n }
+                if let t = myTier { return player.tier == t }
+                return true
+            }
             let tierRanked = ranked
                 .filter {
                     ($0.city ?? "").lowercased() == myCity.lowercased() && !myCity.isEmpty
-                    && (myTier == nil || $0.tier == myTier)
                     && (myGender == nil || ($0.gender ?? "") == (myGender ?? ""))
+                    && bucketMatches($0)
                 }
                 .ladderSorted()
             let pos = tierRanked.firstIndex(where: { $0.id == uid }).map { $0 + 1 }

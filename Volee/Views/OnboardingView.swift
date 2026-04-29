@@ -224,6 +224,10 @@ struct OnboardingView: View {
     // Adult answers (used only when DOB indicates 18+)
     @State private var adultGender: String              = "Mens"
     @State private var ntrpInput: String                = ""
+    /// Set after the user picks (or types) their NTRP. Drives the result
+    /// summary screen so we can highlight which bucket they're in.
+    @State private var pickedNTRP: Double?              = nil
+    @State private var pickedNTRPSource: String?        = nil
 
     /// Total visible step counts for the progress dots. Juniors walk a 7-step
     /// path; adults take a shorter 4-step branch (DOB → Gender → 3 options →
@@ -301,11 +305,40 @@ struct OnboardingView: View {
                                     onPickedSelfRate: { step = 13 },
                                     onBack: { step = 10 })
             case 12: NTRPNumericStep(total: adultTotal, ntrpText: $ntrpInput,
-                                     onConfirm: { value in finishAdult(ntrp: value, source: "usta_official") },
+                                     onConfirm: { value in
+                                         pickedNTRP = value
+                                         pickedNTRPSource = "usta_official"
+                                         step = 14
+                                     },
                                      onBack: { step = 11 })
             case 13: NTRPDescriptionsStep(total: adultTotal,
-                                          onPicked: { value in finishAdult(ntrp: value, source: "self_rated") },
+                                          onPicked: { value in
+                                              pickedNTRP = value
+                                              pickedNTRPSource = "self_rated"
+                                              step = 14
+                                          },
                                           onBack: { step = 11 })
+            // Adult final summary — visualization of all NTRP buckets with
+            // "you are here" highlight. Mirrors the junior TierResultStep
+            // (case 9) so adults end on the same kind of confirmation screen
+            // before profile setup.
+            case 14:
+                if let n = pickedNTRP, let src = pickedNTRPSource {
+                    AdultNTRPResultStep(pickedNTRP: n, gender: adultGender) {
+                        finishAdult(ntrp: n, source: src)
+                    }
+                    .overlay(alignment: .topLeading) {
+                        BackChevron {
+                            // Send them back to whichever picker they came from.
+                            step = (src == "usta_official") ? 12 : 13
+                        }
+                        .padding(.leading, 16)
+                        .padding(.top, 8)
+                    }
+                } else {
+                    // Defensive fallback — should never happen.
+                    Color.clear.onAppear { step = 11 }
+                }
             default: EmptyView()
             }
         }
@@ -1392,6 +1425,10 @@ private struct AdultGenderStep: View {
 }
 
 // MARK: - Adult Step 2 of 4: Pick rating source (3 options)
+//
+// Order intentionally locked: existing rating → free self-rate → paid USTA
+// rating last. The two free paths sit on top so the flow doesn't look like
+// it's pushing the $44 option.
 
 private struct NTRPSourceStep: View {
     let total: Int
@@ -1399,9 +1436,9 @@ private struct NTRPSourceStep: View {
     var onPickedSelfRate: () -> Void
     var onBack: () -> Void
 
-    /// Where Option B sends users to start an official rating. Generic USTA
-    /// landing — refine if/when we get a deep link to the self-rate flow.
-    private let ustaURL = URL(string: "https://www.usta.com/en/home/play/adult-tennis/programs/national/ntrp.html")!
+    /// Lands on the USTA membership page. Users who tap "get an official
+    /// rating" need to join USTA first; we let them navigate from there.
+    private let ustaURL = URL(string: "https://www.usta.com/en/home/membership/all-plans.html")!
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1409,31 +1446,48 @@ private struct NTRPSourceStep: View {
 
             ScrollView {
                 VStack(spacing: 14) {
+                    // 1) Already have a USTA rating
                     SourceCard(
                         icon: "checkmark.seal.fill",
                         tint: Theme.purple,
                         title: "I have a USTA rating",
-                        subtitle: "Enter your existing NTRP (1.5–7.0)."
+                        subtitle: "Enter your existing NTRP (1.5–7.0).",
+                        bullets: []
                     ) { onPickedOfficial() }
 
+                    // 2) Self-rate (free) — second so the cheap path is right under "I already have one".
+                    SourceCard(
+                        icon: "person.fill.questionmark",
+                        tint: Theme.teal,
+                        title: "Self-rate",
+                        subtitle: nil,
+                        bullets: [
+                            "Self-rate your ability and get an unofficial USTA rating",
+                            "Free",
+                            "For use in the app",
+                            "Can't play in official USTA tournaments",
+                            "Can become a USTA member later anytime"
+                        ]
+                    ) { onPickedSelfRate() }
+
+                    // 3) Paid USTA rating — last so we're not steering users into the cost.
                     Link(destination: ustaURL) {
                         SourceCardBody(
                             icon: "arrow.up.forward.app.fill",
                             tint: Theme.gold,
-                            title: "Get an official USTA rating ($44)",
-                            subtitle: "Opens USTA. Come back here once you have a number."
+                            title: "Get an official USTA rating",
+                            subtitle: nil,
+                            bullets: [
+                                "Sends you to the website",
+                                "Play in USTA sectional events",
+                                "Obtain an official NTRP rating",
+                                "Costs $44"
+                            ]
                         )
                     }
                     .buttonStyle(.haptic)
 
-                    SourceCard(
-                        icon: "person.fill.questionmark",
-                        tint: Theme.teal,
-                        title: "Self-rate (free)",
-                        subtitle: "Pick the description that fits you best."
-                    ) { onPickedSelfRate() }
-
-                    Text("You'll be placed on a separate ladder with players at your NTRP level.")
+                    Text("You'll be placed on a ladder with players at your NTRP level.")
                         .font(.caption)
                         .foregroundStyle(Theme.text.opacity(0.75))
                         .multilineTextAlignment(.center)
@@ -1442,6 +1496,7 @@ private struct NTRPSourceStep: View {
                 }
                 .padding(.horizontal)
                 .padding(.top, 8)
+                .padding(.bottom, 24)
             }
         }
     }
@@ -1451,12 +1506,13 @@ private struct SourceCard: View {
     let icon: String
     let tint: Color
     let title: String
-    let subtitle: String
+    let subtitle: String?
+    let bullets: [String]
     var onTap: () -> Void
 
     var body: some View {
         Button(action: onTap) {
-            SourceCardBody(icon: icon, tint: tint, title: title, subtitle: subtitle)
+            SourceCardBody(icon: icon, tint: tint, title: title, subtitle: subtitle, bullets: bullets)
         }
         .buttonStyle(.haptic)
     }
@@ -1466,10 +1522,11 @@ private struct SourceCardBody: View {
     let icon: String
     let tint: Color
     let title: String
-    let subtitle: String
+    let subtitle: String?
+    let bullets: [String]
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(alignment: .top, spacing: 16) {
             Image(systemName: icon)
                 .font(.system(size: 24))
                 .foregroundStyle(tint)
@@ -1477,14 +1534,32 @@ private struct SourceCardBody: View {
                 .background(tint.opacity(0.10))
                 .clipShape(Circle())
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(title)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text(subtitle)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.text.opacity(0.78))
-                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.text.opacity(0.78))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !bullets.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(bullets, id: \.self) { bullet in
+                            HStack(alignment: .top, spacing: 6) {
+                                Text("•")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(tint)
+                                Text(bullet)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.text.opacity(0.85))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
+                }
             }
 
             Spacer(minLength: 0)
@@ -1492,6 +1567,7 @@ private struct SourceCardBody: View {
             Image(systemName: "chevron.right")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.sub)
+                .padding(.top, 14)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1615,6 +1691,160 @@ private struct NTRPDescriptionsStep: View {
                 .padding(.top, 8)
                 .padding(.bottom, 40)
             }
+        }
+    }
+}
+
+// MARK: - Adult Final Summary: USTA NTRP ladders visualization
+//
+// Shown after the user picks (or types) their NTRP. Mirrors the junior
+// TierResultStep — replaces the 6-tier "Volee Tiers" pill stack with the
+// 12 USTA NTRP buckets (1.5 → 7.0). Highlights the user's bucket with a
+// "YOU" badge.
+
+private struct AdultNTRPResultStep: View {
+    let pickedNTRP: Double
+    let gender: String              // "Mens" or "Womens"
+    var onContinue: () -> Void
+
+    private struct BucketEntry {
+        let value: Double
+        let label: String
+        let blurb: String
+    }
+
+    private let buckets: [BucketEntry] = [
+        BucketEntry(value: 1.5, label: "USTA 1.5", blurb: "New player just starting out."),
+        BucketEntry(value: 2.0, label: "USTA 2.0", blurb: "Very new — learning basic strokes."),
+        BucketEntry(value: 2.5, label: "USTA 2.5", blurb: "Beginner with limited consistency."),
+        BucketEntry(value: 3.0, label: "USTA 3.0", blurb: "Developing player, short rallies."),
+        BucketEntry(value: 3.5, label: "USTA 3.5", blurb: "Intermediate, directional control."),
+        BucketEntry(value: 4.0, label: "USTA 4.0", blurb: "Solid, dependable strokes."),
+        BucketEntry(value: 4.5, label: "USTA 4.5", blurb: "Advanced — can dictate play."),
+        BucketEntry(value: 5.0, label: "USTA 5.0", blurb: "High-level competitor."),
+        BucketEntry(value: 5.5, label: "USTA 5.5", blurb: "Sectional / national level."),
+        BucketEntry(value: 6.0, label: "USTA 6.0", blurb: "Top-tier competitor."),
+        BucketEntry(value: 6.5, label: "USTA 6.5", blurb: "Pre-pro level."),
+        BucketEntry(value: 7.0, label: "USTA 7.0", blurb: "Pro / world-class.")
+    ]
+
+    private var pickedLabel: String {
+        "USTA \(String(format: "%.1f", pickedNTRP))"
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                Spacer(minLength: 8)
+
+                VStack(spacing: 6) {
+                    Text("USTA NTRP Ladders")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Theme.text)
+
+                    Text("Based on your rating, here's where you fit.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.sub)
+                        .multilineTextAlignment(.center)
+                }
+
+                // Vertical bar of all 12 NTRP buckets. The user's bucket
+                // gets a tinted background + "YOU" badge — same visual
+                // language as the junior tier list.
+                VStack(spacing: 0) {
+                    ForEach(buckets, id: \.value) { entry in
+                        let isMe = abs(entry.value - pickedNTRP) < 0.001
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(Theme.purple)
+                                .frame(width: 4)
+
+                            Image(systemName: "figure.tennis")
+                                .font(.system(size: 16))
+                                .foregroundStyle(Theme.purple.opacity(0.85))
+                                .frame(width: 28)
+
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(entry.label)
+                                    .font(.system(size: 14, weight: isMe ? .bold : .medium))
+                                    .foregroundStyle(isMe ? Theme.purple : Theme.text)
+                                Text(entry.blurb)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(isMe ? Theme.purple.opacity(0.8) : Theme.sub)
+                            }
+
+                            Spacer()
+
+                            if isMe {
+                                Text("YOU")
+                                    .font(.system(size: 10, weight: .heavy))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Theme.purple)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(isMe ? Theme.purple.opacity(0.10) : Color.clear)
+
+                        if entry.value < 7.0 {
+                            Divider().padding(.leading, 56)
+                        }
+                    }
+                }
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+                )
+
+                // "You are here" callout
+                VStack(spacing: 4) {
+                    Text("You are here")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                        .tracking(0.8)
+                        .textCase(.uppercase)
+
+                    Text("\(gender) · \(pickedLabel)")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Theme.purple)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background(Theme.purple.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.purple.opacity(0.3), lineWidth: 1)
+                )
+
+                // Matchup eligibility
+                HStack(spacing: 10) {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundStyle(Theme.purple)
+                        .font(.system(size: 16))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Who can you challenge?")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                        Text("You can challenge players within ±0.5 NTRP of your rating.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(12)
+                .background(Theme.purple.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                NextButton(label: "Looks good · Set up my profile", action: onContinue)
+                    .padding(.bottom, 32)
+            }
+            .padding()
         }
     }
 }

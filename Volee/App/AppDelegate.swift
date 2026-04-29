@@ -4,7 +4,7 @@
 //
 
 import UIKit
-import UserNotifications
+import UserNotificationsx
 
 /// AppDelegate handles the APNs device token lifecycle.
 /// Registered via @UIApplicationDelegateAdaptor in VoleeApp.

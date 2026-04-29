@@ -58,6 +58,13 @@ struct Profile: Codable, Identifiable {
     // Optional in the model so old rows without one still decode. Server enforces
     // uniqueness via the citext unique index.
     let username: String?
+
+    // Adult ladder fields. A profile is EITHER junior (tier non-null, ntrp null)
+    // OR adult (tier null, ntrp non-null). The shared `rating` column above is
+    // the continuous internal score for both — bucketed to either tier or ntrp.
+    // See Profile+Adult.swift for helpers and the conversion math.
+    let ntrp: Double?
+    let ntrp_source: String?    // 'usta_official' | 'self_rated' | 'pending'
 }
 
 // MARK: - SQL migrations

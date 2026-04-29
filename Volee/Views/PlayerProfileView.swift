@@ -800,8 +800,11 @@ private struct ProfileMatchRow: View {
                     let improved = rankChange.after < rankChange.before
                     let changed = rankChange.after != rankChange.before
                     HStack(spacing: 3) {
-                        Image(systemName: "list.number")
-                            .font(.system(size: 9, weight: .bold))
+                        // Match the ladder-icon language used by the home
+                        // and challenges rank-delta pills (HomeView,
+                        // LadderPositionBadge in ChallengesView).
+                        Image(systemName: "ladder")
+                            .font(.system(size: 10, weight: .bold))
                         if changed {
                             Image(systemName: improved ? "arrow.up" : "arrow.down")
                                 .font(.system(size: 9, weight: .bold))

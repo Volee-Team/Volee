@@ -224,14 +224,25 @@ struct LadderView: View {
     /// Players in the active city for the selected tier, sorted by rating.
     /// Each tier is a completely separate ladder numbered 1 through N.
     /// If browsing a tier you're not in, you won't appear.
+    ///
+    /// Cross-system isolation: adults (NTRP) and juniors (tiered) live on
+    /// independent ladders and never see each other in the browse list.
+    /// Direct username search remains the only cross-system path (Phase 2b)
+    /// and forces matches to unranked.
     private var ladderPlayers: [Profile] {
         guard !activeCity.isEmpty else { return [] }
         let normActive = Self.normalizeCity(activeCity).lowercased()
         var cityFiltered = players.filter {
             Self.normalizeCity($0.city ?? "").lowercased() == normActive
         }
-        // Tier filter — each tier is its own independent ladder
-        if let bt = browseTier {
+        // System isolation — keep adults with adults, juniors with juniors.
+        if let me = myProfile {
+            cityFiltered = cityFiltered.filter { $0.isAdult == me.isAdult }
+        }
+        // Bucket filter: adults pin to their NTRP bucket; juniors use tier.
+        if let me = myProfile, me.isAdult, let myN = me.ntrp {
+            cityFiltered = cityFiltered.filter { $0.ntrp == myN }
+        } else if let bt = browseTier {
             cityFiltered = cityFiltered.filter { $0.tier == bt }
         }
         if filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
@@ -252,14 +263,20 @@ struct LadderView: View {
         return Array(sorted.prefix(100))
     }
 
-    /// Rank within the current tier ladder (not across all tiers)
+    /// Rank within the current tier ladder (not across all tiers).
+    /// Mirrors `ladderPlayers` filtering — including system isolation —
+    /// so the rank shown in the info card matches the displayed list.
     private var myRankInCity: Int? {
         guard let uid = userId else { return nil }
         let normMyCity = Self.normalizeCity(myCity).lowercased()
         var cityAll = players
             .filter { Self.normalizeCity($0.city ?? "").lowercased() == normMyCity }
-        // Each tier has its own independent ranking
-        if let bt = browseTier {
+        if let me = myProfile {
+            cityAll = cityAll.filter { $0.isAdult == me.isAdult }
+        }
+        if let me = myProfile, me.isAdult, let myN = me.ntrp {
+            cityAll = cityAll.filter { $0.ntrp == myN }
+        } else if let bt = browseTier {
             cityAll = cityAll.filter { $0.tier == bt }
         }
         // Gender filter — must match the ladder view's gender filter
@@ -384,10 +401,16 @@ struct LadderView: View {
         let tier = me?.tier ?? 0
         let tierColor = TierMeta.color(for: tier)
         let normMyCity = Self.normalizeCity(myCity).lowercased()
-        // Count players in the current tier ladder (not across all tiers)
+        // Count players in the current ladder (tier OR NTRP bucket — keep
+        // the same system isolation as `ladderPlayers`).
         let tierFilteredCount: Int = {
             var cityPlayers = players.filter { Self.normalizeCity($0.city ?? "").lowercased() == normMyCity }
-            if let bt = browseTier {
+            if let me {
+                cityPlayers = cityPlayers.filter { $0.isAdult == me.isAdult }
+            }
+            if let me, me.isAdult, let myN = me.ntrp {
+                cityPlayers = cityPlayers.filter { $0.ntrp == myN }
+            } else if let bt = browseTier {
                 cityPlayers = cityPlayers.filter { $0.tier == bt }
             }
             return cityPlayers.count
@@ -453,8 +476,15 @@ struct LadderView: View {
                     color: Theme.purple
                 )
 
-                // Tier chip — tap to see tier info
-                if let bt = browseTier {
+                // Bucket chip — NTRP for adults, tier for juniors. Tapping
+                // adults' chip is a no-op for v1 (no NTRP info sheet yet).
+                if let me, me.isAdult, let myN = me.ntrp {
+                    LadderInfoChip(
+                        icon: "figure.tennis",
+                        text: String(format: "%.1f", myN),
+                        color: Theme.purple
+                    )
+                } else if let bt = browseTier {
                     let btColor = TierMeta.color(for: bt)
                     Button { showTierInfoSheet = true } label: {
                         LadderInfoChip(
@@ -639,25 +669,39 @@ struct LadderView: View {
 
     // MARK: - Challenge Eligibility
 
-    /// Any player on the ladder can be challenged.
-    /// Cross-city matches will be flagged as unranked in SendChallengeView.
+    /// Whether `player` is challengeable from this ladder browse.
+    /// Three rules in order:
+    ///   1. Cross-system blocked — adults and juniors don't see each other
+    ///      here at all (see `ladderPlayers`); guard kept so any future code
+    ///      path that bypasses the filter also fails closed.
+    ///   2. Adult ↔ adult: ±0.5 NTRP adjacency (same bucket or one step).
+    ///   3. Junior ↔ junior: existing tier-pair rule (T1↔T2, T3↔T4, T5↔T6).
+    /// Cross-city matches (within the same system) will be flagged as
+    /// unranked in SendChallengeView.
     private func canChallenge(player: Profile) -> Bool {
-        guard let myTier = myProfile?.tier, player.id != userId else { return false }
-        let playerTier = player.tier ?? 0
-        // Only allow challenges within the same tier pair: (1,2), (3,4), (5,6).
-        // (tier-1)/2 maps T1,T2 → 0; T3,T4 → 1; T5,T6 → 2 — same pair-id ⇒ ok.
-        // (Old form OR'd `lo == 1/3/5` which silently failed when BOTH players
-        // were T2/T4/T6: lo became 2/4/6 and matched none of the clauses, so
-        // same-tier challenges in the upper half of any pair were blocked.)
-        return (myTier - 1) / 2 == (playerTier - 1) / 2
+        guard let me = myProfile, player.id != userId else { return false }
+        if me.isAdult != player.isAdult { return false }
+
+        if me.isAdult, let myN = me.ntrp, let theirN = player.ntrp {
+            return NTRP.canChallenge(myNTRP: myN, theirNTRP: theirN)
+        }
+        if let myTier = me.tier, let theirTier = player.tier {
+            return (myTier - 1) / 2 == (theirTier - 1) / 2
+        }
+        return false
     }
 
     /// Tap handler for an inline Challenge button. Routes to the normal flow
-    /// if the player is in an adjacent tier; otherwise surfaces a brief alert
-    /// explaining the safety rule rather than silently no-op'ing.
+    /// if the player is eligible; otherwise surfaces a brief alert explaining
+    /// the rule rather than silently no-op'ing.
     private func handleChallengeTap(player: Profile) {
         if canChallenge(player: player) {
             challengeTarget = makeNearbyPlayer(player)
+        } else if let me = myProfile, me.isAdult != player.isAdult {
+            ineligibleAlert = "Adult and junior ladders are separate. Use direct search to set up an unranked friendly with a player on the other side."
+        } else if let me = myProfile, me.isAdult,
+                  let myN = me.ntrp, let theirN = player.ntrp {
+            ineligibleAlert = "Adults can only challenge players within ±0.5 NTRP. You're \(String(format: "%.1f", myN)); they're \(String(format: "%.1f", theirN))."
         } else {
             let myTier   = myProfile?.tier ?? 0
             let theirTier = player.tier ?? 0
@@ -846,6 +890,12 @@ private struct TierSection: View {
 
     private func canChallengePlayer(_ player: Profile) -> Bool {
         guard let me = myProfile, player.id != userId else { return false }
+        // Cross-system: never eligible from this proximity-based check.
+        if me.isAdult != player.isAdult { return false }
+        // Adults: same ±0.5 NTRP adjacency rule used by canChallenge above.
+        if me.isAdult, let myN = me.ntrp, let theirN = player.ntrp {
+            return NTRP.canChallenge(myNTRP: myN, theirNTRP: theirN)
+        }
         let myTier = me.tier ?? 1
         let theirTier = player.tier ?? 1
         if myTier == theirTier { return true }

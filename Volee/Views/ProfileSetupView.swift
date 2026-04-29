@@ -11,7 +11,8 @@ import UIKit
 
 struct ProfileSetupView: View {
     @ObservedObject var auth: AuthViewModel
-    let tier: Int
+    /// Junior tier (1–6). Nil for adults — they're on the NTRP ladder.
+    let tier: Int?
     let vRating: Int
     let gender: String
     let dateOfBirth: Date
@@ -20,7 +21,13 @@ struct ProfileSetupView: View {
     /// UTR collected during onboarding (yellow players only). Pre-fills the
     /// UTR field below so the user can edit but doesn't have to retype.
     let utrFromOnboarding: Double?
+    /// Adult NTRP bucket (1.5–7.0 in 0.5 steps). Nil for juniors.
+    let ntrp: Double?
+    /// 'usta_official' | 'self_rated'. Non-nil drives the adult save path.
+    let ntrpSource: String?
     var onSaved: () -> Void
+
+    private var isAdult: Bool { ntrpSource != nil }
 
     @State private var firstName = ""
     @State private var lastName = ""
@@ -46,8 +53,9 @@ struct ProfileSetupView: View {
 
     /// Under-18 players must list a parent or guardian on the account before
     /// the profile can be created. Drives the red asterisk on the parent
-    /// field below and gates Continue.
-    private var requiresParentName: Bool { isMinor(dob: dateOfBirth) }
+    /// field below and gates Continue. Adults are by definition 18+ and
+    /// never see the parent field.
+    private var requiresParentName: Bool { !isAdult && isMinor(dob: dateOfBirth) }
 
     private var canSave: Bool {
         let nonEmpty = { (s: String) in !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -144,46 +152,50 @@ struct ProfileSetupView: View {
                             .padding(.horizontal, 2)
                     }
 
-                    // UTR Field
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("UTR (OPTIONAL)")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.sub)
-                            .tracking(1.2)
-
-                        HStack(spacing: 10) {
-                            TextField("e.g. 8.5", text: $utrString)
-                                .font(.system(size: 16))
-                                .foregroundStyle(Theme.text)
-                                .keyboardType(.decimalPad)
-                                .padding(14)
-                                .background(Theme.card)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
-                                )
-
-                            Text("Universal Tennis Rating")
-                                .font(.system(size: 12))
+                    // UTR Field — junior only. Adults use NTRP and don't
+                    // need a UTR alongside.
+                    if !isAdult {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("UTR (OPTIONAL)")
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Theme.sub)
+                                .tracking(1.2)
+
+                            HStack(spacing: 10) {
+                                TextField("e.g. 8.5", text: $utrString)
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Theme.text)
+                                    .keyboardType(.decimalPad)
+                                    .padding(14)
+                                    .background(Theme.card)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                                    )
+
+                                Text("Universal Tennis Rating")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.sub)
+                            }
                         }
                     }
 
                     SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about yourself…",
                                text: $bio, multiline: true)
 
-                    // Parent name — required for under-18 players, optional
-                    // otherwise. Required label drives the red asterisk and
-                    // Continue gating via canSave.
-                    SetupField(
-                        label: requiresParentName
-                            ? "PARENT / GUARDIAN NAME"
-                            : "PARENT / GUARDIAN NAME (OPTIONAL)",
-                        placeholder: "e.g. Sarah Johnson",
-                        text: $parentName,
-                        required: requiresParentName
-                    )
+                    // Parent name — required for under-18 juniors, optional
+                    // for adult juniors, hidden entirely for 18+ adults.
+                    if !isAdult {
+                        SetupField(
+                            label: requiresParentName
+                                ? "PARENT / GUARDIAN NAME"
+                                : "PARENT / GUARDIAN NAME (OPTIONAL)",
+                            placeholder: "e.g. Sarah Johnson",
+                            text: $parentName,
+                            required: requiresParentName
+                        )
+                    }
 
                     // Compact fun questions — one visible at a time via dropdown.
                     FunQuestionsPicker(
@@ -193,28 +205,50 @@ struct ProfileSetupView: View {
                     )
                 }
 
-                // MARK: Tier Summary (read-only reminder)
+                // MARK: Placement Summary (read-only reminder)
                 HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("YOUR VOLEE TIER")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Theme.sub)
-                            .tracking(1.2)
-                        Text("Tier \(tier)")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(Theme.purple)
-                    }
-
-                    Spacer()
-
-                    VStack(alignment: .trailing, spacing: 3) {
-                        Text("SKILL LEVEL")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Theme.sub)
-                            .tracking(1.2)
-                        Text(skillLevelLabel(for: vRating))
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.gold)
+                    if let ntrp {
+                        // Adult NTRP summary
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("YOUR NTRP")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Theme.sub)
+                                .tracking(1.2)
+                            Text(String(format: "%.1f", ntrp))
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(Theme.purple)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text("LADDER")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Theme.sub)
+                                .tracking(1.2)
+                            Text("\(gender) NTRP")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Theme.gold)
+                        }
+                    } else if let tier {
+                        // Junior tier summary (existing UI)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("YOUR VOLEE TIER")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Theme.sub)
+                                .tracking(1.2)
+                            Text("Tier \(tier)")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(Theme.purple)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text("SKILL LEVEL")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Theme.sub)
+                                .tracking(1.2)
+                            Text(skillLevelLabel(for: vRating))
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Theme.gold)
+                        }
                     }
                 }
                 .padding(16)
@@ -322,7 +356,8 @@ struct ProfileSetupView: View {
                 favoritePlayer: trim(favoritePlayer),
                 otherSports: trim(otherSports),
                 dateOfBirth: dateOfBirth,
-                ageGroup: ageGroup
+                ageGroup: ageGroup,
+                ntrpSource: ntrpSource
             )
             error = nil
             onSaved()

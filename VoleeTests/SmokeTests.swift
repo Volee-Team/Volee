@@ -64,7 +64,9 @@ final class ProfileDecodingTests: XCTestCase {
           "no_show_count": 0,
           "date_of_birth": "2007-02-14",
           "age_group": "18U",
-          "username": null
+          "username": null,
+          "ntrp": null,
+          "ntrp_source": null
         }
         """.data(using: .utf8)!
 
@@ -72,6 +74,8 @@ final class ProfileDecodingTests: XCTestCase {
         XCTAssertEqual(profile.display_name, "Sarah Bella")
         XCTAssertEqual(profile.date_of_birth, "2007-02-14")
         XCTAssertEqual(profile.age_group, "18U")
+        XCTAssertNil(profile.ntrp, "Junior profile should have ntrp = null")
+        XCTAssertFalse(profile.isAdult)
     }
 
     /// Profile with a NULL date_of_birth (older accounts before the column existed).
@@ -90,12 +94,89 @@ final class ProfileDecodingTests: XCTestCase {
           "parent_name": null,
           "outside_tennis": null, "favorite_player": null, "other_sports": null,
           "gender": null, "no_show_count": 0,
-          "date_of_birth": null, "age_group": null, "username": null
+          "date_of_birth": null, "age_group": null, "username": null,
+          "ntrp": null, "ntrp_source": null
         }
         """.data(using: .utf8)!
 
         let profile = try decoder.decode(Profile.self, from: json)
         XCTAssertNil(profile.date_of_birth)
+    }
+
+    /// Adult profile: tier null, ntrp + ntrp_source set, gender = Mens/Womens.
+    /// Pins the decode path used for the new NTRP ladder.
+    func testProfileDecodesAdultNTRPRow() throws {
+        let json = """
+        {
+          "id": "11111111-2222-3333-4444-555555555555",
+          "display_name": "Adam Adult",
+          "sport": "tennis",
+          "rating": 350,
+          "tier": null,
+          "bio": null, "avatar_url": null, "utr": null,
+          "age_range": null, "city": "Atlanta",
+          "created_at": "2026-04-28T10:00:00+00:00",
+          "updated_at": "2026-04-28T10:00:00+00:00",
+          "parent_name": null,
+          "outside_tennis": null, "favorite_player": null, "other_sports": null,
+          "gender": "Mens", "no_show_count": 0,
+          "date_of_birth": "1990-06-12", "age_group": null, "username": "adam",
+          "ntrp": 3.5, "ntrp_source": "self_rated"
+        }
+        """.data(using: .utf8)!
+
+        let profile = try decoder.decode(Profile.self, from: json)
+        XCTAssertNil(profile.tier, "Adult profile should have tier = null")
+        XCTAssertEqual(profile.ntrp, 3.5)
+        XCTAssertEqual(profile.ntrp_source, "self_rated")
+        XCTAssertEqual(profile.gender, "Mens")
+        XCTAssertTrue(profile.isAdult)
+    }
+}
+
+// MARK: - NTRP math (regression for adult ladder rating ↔ bucket conversion)
+
+final class NTRPTests: XCTestCase {
+
+    func testStartingRatingMapsBucketTo50PointSlots() {
+        // NTRP × 100 = rating. Each bucket spans 50 rating points.
+        XCTAssertEqual(NTRP.startingRating(forNTRP: 1.5), 150)
+        XCTAssertEqual(NTRP.startingRating(forNTRP: 3.5), 350)
+        XCTAssertEqual(NTRP.startingRating(forNTRP: 7.0), 700)
+    }
+
+    func testBucketRecomputationFloorsToHalfStep() {
+        // Within a bucket: 350-399 all → 3.5
+        XCTAssertEqual(NTRP.bucket(forRating: 350), 3.5)
+        XCTAssertEqual(NTRP.bucket(forRating: 374), 3.5)
+        XCTAssertEqual(NTRP.bucket(forRating: 399), 3.5)
+        // Crossing into the next bucket: 400 → 4.0
+        XCTAssertEqual(NTRP.bucket(forRating: 400), 4.0)
+        // Below the 1.5 floor still clamps to 1.5
+        XCTAssertEqual(NTRP.bucket(forRating: 100), 1.5)
+        XCTAssertEqual(NTRP.bucket(forRating: 0), 1.5)
+        // Above 7.0 clamps to 7.0
+        XCTAssertEqual(NTRP.bucket(forRating: 1200), 7.0)
+    }
+
+    func testBucketValidation() {
+        XCTAssertTrue(NTRP.isValidBucket(1.5))
+        XCTAssertTrue(NTRP.isValidBucket(3.5))
+        XCTAssertTrue(NTRP.isValidBucket(7.0))
+        XCTAssertFalse(NTRP.isValidBucket(3.3),  "3.3 is not a 0.5 step")
+        XCTAssertFalse(NTRP.isValidBucket(1.0),  "1.0 is below the 1.5 floor")
+        XCTAssertFalse(NTRP.isValidBucket(8.0),  "8.0 is above the 7.0 ceiling")
+    }
+
+    func testAdultAdjacencyIsHalfStep() {
+        // Same bucket OK
+        XCTAssertTrue(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 3.5))
+        // One step up or down OK
+        XCTAssertTrue(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 4.0))
+        XCTAssertTrue(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 3.0))
+        // Two steps too far
+        XCTAssertFalse(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 4.5))
+        XCTAssertFalse(NTRP.canChallenge(myNTRP: 3.5, theirNTRP: 2.5))
     }
 }
 
@@ -122,7 +203,8 @@ final class LadderSortTests: XCTestCase {
             age_range: nil, city: "Atlanta", created_at: nil, updated_at: nil,
             parent_name: nil, outside_tennis: nil, favorite_player: nil,
             other_sports: nil, gender: "Boys", no_show_count: 0,
-            date_of_birth: nil, age_group: nil, username: nil
+            date_of_birth: nil, age_group: nil, username: nil,
+            ntrp: nil, ntrp_source: nil
         )
     }
 

@@ -13,7 +13,7 @@ struct ProfileUpsert: Encodable {
     let display_name: String
     let sport: String
     let rating: Int        // V-Rating (100–700)
-    let tier: Int          // Volee Tier 1–6
+    let tier: Int?         // Junior tier (1–6). Null for adult NTRP profiles.
     let bio: String?
     let avatar_url: String?
     let utr: Double?
@@ -26,13 +26,19 @@ struct ProfileUpsert: Encodable {
     let outside_tennis: String?
     let favorite_player: String?
     let other_sports: String?
-    let gender: String?    // "Boys" or "Girls" ladder
+    let gender: String?    // 'Boys'/'Girls' (juniors) | 'Mens'/'Womens' (adults)
     /// ISO `yyyy-MM-dd` (DATE column on the server). Encode as a string so
     /// PostgREST takes it without timezone gymnastics.
     let date_of_birth: String?
     /// Yellow-ball-only age bucket: "12U" / "14U" / "16U" / "18U". Null for
     /// orange/green tiers.
     let age_group: String?
+    // Adult ladder fields. Mutually exclusive with tier — either tier is set
+    // (junior) or ntrp/ntrp_source is set (adult), never both. ntrp is a
+    // denormalized cache of bucket(forRating: rating); recomputed on each
+    // upsert so it stays in sync with the rating column.
+    let ntrp: Double?
+    let ntrp_source: String?
 }
 
 struct ProfileRepository {
@@ -81,7 +87,7 @@ struct ProfileRepository {
         sport: String,
         bio: String?,
         avatarUrl: String? = nil,
-        tier: Int = 1,
+        tier: Int? = nil,           // ignored — recomputed from vRating for juniors
         vRating: Int = 100,
         utr: Double? = nil,
         ageRange: String? = nil,
@@ -92,10 +98,16 @@ struct ProfileRepository {
         favoritePlayer: String? = nil,
         otherSports: String? = nil,
         dateOfBirth: Date? = nil,
-        ageGroup: String? = nil
+        ageGroup: String? = nil,
+        ntrpSource: String? = nil   // 'usta_official' | 'self_rated' — non-nil = adult
     ) async throws {
-        // Always compute tier from V-Rating so it stays consistent
-        let computedTier = ProfileRepository.tierFromRating(vRating)
+        // Junior: recompute tier from V-Rating, ntrp stays null.
+        // Adult:  tier stays null, recompute ntrp bucket from V-Rating so the
+        //         denormalized display label always matches the live rating.
+        let isAdult = (ntrpSource != nil)
+        let finalTier: Int?       = isAdult ? nil : ProfileRepository.tierFromRating(vRating)
+        let finalNTRP: Double?    = isAdult ? NTRP.bucket(forRating: vRating) : nil
+
         let dobString: String? = dateOfBirth.map {
             // PostgREST DATE column wants ISO yyyy-MM-dd, locale-independent.
             let f = DateFormatter()
@@ -110,7 +122,7 @@ struct ProfileRepository {
             display_name: displayName,
             sport: sport.lowercased(),
             rating: vRating,
-            tier: computedTier,
+            tier: finalTier,
             bio: bio,
             avatar_url: avatarUrl,
             utr: utr,
@@ -122,7 +134,9 @@ struct ProfileRepository {
             other_sports: otherSports,
             gender: gender.flatMap { $0.isEmpty ? nil : $0 },
             date_of_birth: dobString,
-            age_group: ageGroup
+            age_group: ageGroup,
+            ntrp: finalNTRP,
+            ntrp_source: ntrpSource
         )
 
         try await supabase

@@ -971,7 +971,10 @@ struct ChallengeDetailView: View {
                         if isSendingTimeChange {
                             ProgressView().tint(.white)
                         } else {
-                            Text("Send Time Request")
+                            // Tara 2026-05-04: this button can also change
+                            // the location, not just the time, so "Send
+                            // Update Request" is the accurate label.
+                            Text("Send Update Request")
                         }
                     }
                     .buttonStyle(.voleePrimary(.warning))

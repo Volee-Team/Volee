@@ -60,18 +60,15 @@ struct SettingsView: View {
             )
             ScrollView {
                 VStack(spacing: 12) {
-                    // Tara 2026-05-03 reorg: cleaner ordering — Profile/Account
-                    // first, then plan, then ladder variant, then the toggle
-                    // groups (notifications), then a single "Privacy & Safety"
-                    // card combining what used to be two single-link sections
-                    // (Legal + Blocked Players), feedback near the bottom,
-                    // sign-out last.
+                    // Tara 2026-05-04 reorg pass 2: Beta Feedback at the very
+                    // top, compact + collapsible, so it's discoverable but
+                    // doesn't dominate the page.
+                    feedbackSection
                     accountSection
                     familyPlanSection
                     ladderVariantSection
                     notificationsSection
                     privacyAndSafetySection
-                    feedbackSection
                     signOutSection
                     Spacer(minLength: 100)
                 }
@@ -291,13 +288,24 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var ladderVariantSection: some View {
-        // Adults don't have a Recreational ↔ Competitive variant — that's
-        // a junior-tier-only concept. Tara reported 2026-05-03 that this
-        // section was rendering an infinite spinner for an adult account
-        // because the original code only branched on `profile?.tier`,
-        // which is always nil for adults. Hide the whole section.
+        // Original 2026-05-03 fix returned EmptyView for adults but Tara
+        // 2026-05-04 said "ladder variant is just gone now lol" — i.e.
+        // the disappeared section read as a bug. Now we still render the
+        // section header for adults with a one-line explanation, so the
+        // page composition stays predictable.
         if let p = profile, p.isAdult {
-            EmptyView()
+            VStack(alignment: .leading, spacing: 8) {
+                sectionHeader(icon: "arrow.left.arrow.right.circle.fill", title: "Ladder Variant")
+                Text("Adult NTRP ladders don't have Recreational vs Competitive splits — your USTA rating handles placement.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(12)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 sectionHeader(icon: "arrow.left.arrow.right.circle.fill", title: "Ladder Variant")
@@ -548,70 +556,84 @@ struct SettingsView: View {
     }
 
     // MARK: - Feedback Section
+    //
+    // Tara 2026-05-03: moved to top of Settings, smaller / more compact.
+    // The full editor surfaces only when the user taps the chip — keeps
+    // the rest of Settings the visual focus until they actively want to
+    // send feedback.
+
+    @State private var feedbackExpanded: Bool = false
 
     private var feedbackSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(icon: "bubble.left.fill", title: "Beta Feedback")
-
-            Text("Help us improve Volee. Tell us what's working, what's broken, or what you'd love to see.")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.sub)
-
-            if feedbackSubmitted {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(Theme.gold)
-                    Text("Thanks! Your feedback was sent.")
-                        .font(.system(size: 14, weight: .medium))
+        VStack(alignment: .leading, spacing: 8) {
+            // Compact header row — tappable to expand the editor.
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { feedbackExpanded.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "bubble.left.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.purple)
+                        .frame(width: 18)
+                    Text("Beta Feedback")
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
+                    Spacer()
+                    if feedbackSubmitted {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.gold)
+                    }
+                    Image(systemName: feedbackExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.gold.opacity(0.10))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-            } else {
-                VStack(spacing: 10) {
-                    TextField("What's on your mind? Bugs, features, anything...", text: $feedbackText, axis: .vertical)
-                        .font(.system(size: 14))
-                        .lineLimit(3...6)
-                        .padding(12)
+            }
+            .buttonStyle(.haptic)
+
+            if feedbackExpanded {
+                if feedbackSubmitted {
+                    Text("Thanks! Your feedback was sent.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                        .padding(.top, 2)
+                } else {
+                    Text("Bugs, ideas, anything that feels off — write a sentence.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub.opacity(0.85))
+                    TextField("What's on your mind?", text: $feedbackText, axis: .vertical)
+                        .font(.system(size: 13))
+                        .lineLimit(2...5)
+                        .padding(10)
                         .background(Theme.bg)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
-
                     if let err = feedbackError {
-                        Text(err)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.red)
-                            .multilineTextAlignment(.center)
+                        Text(err).font(.system(size: 11)).foregroundStyle(.red)
                     }
-
                     Button {
                         Task { await submitFeedback() }
                     } label: {
-                        HStack(spacing: 8) {
-                            if feedbackSubmitting {
-                                ProgressView().tint(.white).scaleEffect(0.8)
-                            }
-                            Text(feedbackSubmitting ? "Sending…" : "Submit Feedback")
+                        HStack(spacing: 6) {
+                            if feedbackSubmitting { ProgressView().tint(.white).scaleEffect(0.7) }
+                            Text(feedbackSubmitting ? "Sending…" : "Send")
+                                .font(.system(size: 13, weight: .semibold))
                         }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
                     }
                     .buttonStyle(.voleePrimary)
                     .disabled(feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting)
                     .opacity((feedbackText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || feedbackSubmitting) ? 0.5 : 1.0)
-
-                    Text("Focus areas: match flow, challenge acceptance, ladder display, onboarding, any crashes or bugs.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub.opacity(0.75))
-                        .multilineTextAlignment(.center)
                 }
             }
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
     }
 
     // MARK: - Privacy & Safety Section

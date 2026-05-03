@@ -229,20 +229,22 @@ struct LadderView: View {
         return browse.lowercased() != myCity.lowercased()
     }
 
-    /// Bracket currently being viewed. Defaults to the user's own bracket
-    /// when no override is set, so existing flows keep their previous behavior.
+    /// Bracket currently being viewed.
+    ///
+    /// 🚨 Hard rule (Tara 2026-05-04, see CLAUDE.md): 18+ and U18 users NEVER
+    /// see each other or interact. The `browseAdult` cross-bracket toggle that
+    /// briefly existed in dd9f4fd is intentionally ignored here — there is no
+    /// supported way to view the other bracket's ladder. The state variable is
+    /// kept only because the CityBrowserSheet binding signature still uses it;
+    /// it's effectively dead.
     private var activeAdult: Bool {
-        if let ba = browseAdult { return ba }
-        return myProfile?.isAdult ?? false
+        myProfile?.isAdult ?? false
     }
 
-    /// Is the user browsing a different age bracket than their own?
-    /// Used to surface the unranked banner and a bracket pill, and to suppress
-    /// the user's rank chip (you can't have a rank on a ladder you're not on).
-    private var isBrowsingOtherBracket: Bool {
-        guard let me = myProfile, let ba = browseAdult else { return false }
-        return ba != me.isAdult
-    }
+    /// Always false — cross-bracket browsing is forbidden by the safety rule.
+    /// Kept as a property so any caller (banner, pill, rank suppression) reads
+    /// `false` and renders the same-bracket experience unconditionally.
+    private var isBrowsingOtherBracket: Bool { false }
 
     /// Is the user browsing a gender ladder other than their own?
     /// Each gender has its own independent ladder — cross-gender matches don't affect ranking.
@@ -1364,10 +1366,11 @@ private struct CityBrowserSheet: View {
 
                 ScrollView {
                     VStack(spacing: 18) {
-                        // Bracket — front and center as a 2-segment toggle so
-                        // the most consequential decision is also the most
-                        // glanceable. Tinted gold when off your own bracket.
-                        bracketSection
+                        // 🚨 Hard rule (Tara 2026-05-04, see CLAUDE.md): 18+
+                        // and U18 NEVER see each other. The 2-segment bracket
+                        // toggle that briefly existed here is intentionally
+                        // removed — `stagedAdult` is locked to the user's own
+                        // bracket from .onAppear and never changes.
 
                         // Filter rows — settings-style, uniform, all on Theme.card
                         // with chevron + value. Each opens a focused picker.
@@ -1409,10 +1412,10 @@ private struct CityBrowserSheet: View {
                 // Apply button — filters don't take effect until this is tapped.
                 Button {
                     browseCity = stagedCity
-                    // Only persist a bracket override when it differs from the
-                    // user's own — keeps `browseAdult == nil` semantically clean
-                    // ("I'm on my own ladder, no override").
-                    browseAdult = (stagedAdult == myIsAdult) ? nil : stagedAdult
+                    // Bracket override is permanently nil — the cross-bracket
+                    // toggle was removed (see CLAUDE.md). stagedAdult always
+                    // equals myIsAdult.
+                    browseAdult = nil
                     if stagedAdult {
                         browseNTRP = stagedNTRP
                     } else {

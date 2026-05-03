@@ -225,7 +225,11 @@ struct FamilyManagementView: View {
         creating = true
         defer { creating = false }
         do {
-            _ = try await repo.createFamily(ownerId: uid, name: nil)
+            // Default to the standard family plan when created from
+            // settings. The plan choice screen at signup is where users
+            // see the full price ladder; this is a "convert me from
+            // single to family" shortcut.
+            _ = try await repo.createFamily(ownerId: uid, name: nil, planTier: .family)
             await load()
         } catch {
             loadError = error.localizedDescription

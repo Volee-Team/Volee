@@ -1,0 +1,159 @@
+//
+//  PlanChoiceView.swift
+//  Volee
+//
+//  Step that runs right after the auth account is created and BEFORE
+//  the regular onboarding flow. The user picks a plan tier and either
+//  continues into solo onboarding (individual / student) or branches
+//  into the family signup flow.
+//
+//  See CLAUDE.md → Family Plan & Subscriptions for the pricing table.
+//
+
+import SwiftUI
+
+struct PlanChoiceView: View {
+    /// Called with the chosen tier. ContentView routes accordingly:
+    ///   - .individual / .student → existing OnboardingView
+    ///   - .family / .familyPlusOne → FamilySignupView
+    var onChoose: (FamilyPlanTier) -> Void
+
+    @State private var selected: FamilyPlanTier? = nil
+
+    var body: some View {
+        ZStack {
+            Theme.bgGradient.ignoresSafeArea()
+
+            ScrollView {
+                VStack(spacing: 22) {
+                    Spacer(minLength: 24)
+
+                    VStack(spacing: 8) {
+                        Image("VLogo")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 88, height: 88)
+                        Text("Pick your plan")
+                            .font(.voleeWordmark(size: 28))
+                            .foregroundStyle(Theme.text)
+                        Text("7-day free trial on every plan. Card up front via Apple Pay.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.sub)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                    }
+
+                    VStack(spacing: 12) {
+                        planCard(
+                            tier: .family,
+                            title: "Family",
+                            badge: "Most popular",
+                            blurb: "Up to 4 accounts on one subscription. 1–2 parents and up to 2 kids.",
+                            details: ["Add a 5th member (kid) for $15/year", "One parent pays, kids never do"],
+                            tint: Theme.purple
+                        )
+
+                        planCard(
+                            tier: .individual,
+                            title: "Individual",
+                            badge: nil,
+                            blurb: "Just you. Full access.",
+                            details: ["Switch to Family later from Settings"],
+                            tint: Theme.gold
+                        )
+
+                        planCard(
+                            tier: .student,
+                            title: "Student",
+                            badge: "Save 50%",
+                            blurb: "For high school + college students. Verify with your .edu email.",
+                            details: ["We'll email a one-time verification link", "Full individual access"],
+                            tint: Theme.teal
+                        )
+                    }
+                    .padding(.horizontal, 18)
+
+                    Button {
+                        if let s = selected { onChoose(s) }
+                    } label: {
+                        Text("Continue")
+                    }
+                    .buttonStyle(.voleePrimary)
+                    .padding(.horizontal, 18)
+                    .disabled(selected == nil)
+                    .opacity(selected == nil ? 0.5 : 1)
+
+                    Text("You can switch plans later — but if you go from Family back to Single, the extra accounts lose access at the end of the billing period.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub.opacity(0.85))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 28)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    @ViewBuilder
+    private func planCard(
+        tier: FamilyPlanTier,
+        title: String,
+        badge: String?,
+        blurb: String,
+        details: [String],
+        tint: Color
+    ) -> some View {
+        let isSelected = selected == tier
+        Button {
+            withAnimation(.spring(duration: 0.25)) { selected = tier }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(isSelected ? .white : Theme.text)
+                    if let badge {
+                        Text(badge)
+                            .font(.system(size: 10, weight: .heavy))
+                            .tracking(0.5)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(isSelected ? .white.opacity(0.18) : tint.opacity(0.18))
+                            .foregroundStyle(isSelected ? .white : tint)
+                            .clipShape(Capsule())
+                    }
+                    Spacer()
+                    Text(tier.displayPrice)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(isSelected ? .white : Theme.text)
+                }
+                Text(blurb)
+                    .font(.system(size: 13))
+                    .foregroundStyle(isSelected ? .white.opacity(0.92) : Theme.text.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(details, id: \.self) { detail in
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(isSelected ? .white.opacity(0.9) : tint)
+                        Text(detail)
+                            .font(.system(size: 12))
+                            .foregroundStyle(isSelected ? .white.opacity(0.9) : Theme.sub)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? tint : Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(isSelected ? tint : Theme.gold.opacity(0.45),
+                            lineWidth: isSelected ? 0 : 1)
+            )
+        }
+        .buttonStyle(.haptic)
+    }
+}

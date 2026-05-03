@@ -2,14 +2,59 @@
 //  FamilyRepository.swift
 //  Volee
 //
-//  Reads/writes for `family_groups` and `family_members`. Kid account
-//  provisioning (creating a new auth.users row from an existing parent
-//  session) is NOT here — that needs an edge function with the service
-//  role. See `supabase/functions/create_family_kid/` (TODO Phase 1b).
+//  Reads/writes for `family_groups` and `family_members`, plus kid
+//  account provisioning via the `create_family_kid` edge function and
+//  picker session switching via supabase.auth.signIn with the stored
+//  session_secret.
+//
+//  See CLAUDE.md → Family Plan & Subscriptions for the full design.
 //
 
 import Foundation
 import Supabase
+
+/// Plan tiers the parent picks at signup. Mirrors the CHECK on
+/// `family_groups.plan_tier`.
+enum FamilyPlanTier: String, CaseIterable, Codable {
+    case individual
+    case student
+    case family
+    case familyPlusOne = "family_plus_one"
+
+    /// True for plans that allow more than one member (family + family +1).
+    var allowsKids: Bool {
+        self == .family || self == .familyPlusOne
+    }
+
+    /// Human-readable price string for the paywall.
+    var displayPrice: String {
+        switch self {
+        case .individual:    return "$59.99 / yr"
+        case .student:       return "$29.99 / yr"
+        case .family:        return "$99.99 / yr"
+        case .familyPlusOne: return "$114.99 / yr"
+        }
+    }
+
+    /// StoreKit 2 product ID — must match what's configured in App Store
+    /// Connect AND in the local `.storekit` configuration file.
+    var storeKitProductID: String {
+        switch self {
+        case .individual:    return "com.volee.individual"
+        case .student:       return "com.volee.student"
+        case .family:        return "com.volee.family"
+        case .familyPlusOne: return "com.volee.family.plus1"
+        }
+    }
+}
+
+/// One-time edge function response for create_family_kid.
+struct CreateKidResponse: Decodable, Sendable {
+    let user_id: UUID
+    let member_id: UUID
+    let username: String
+    let synthetic_email: String
+}
 
 struct FamilyRepository {
 
@@ -75,19 +120,24 @@ struct FamilyRepository {
 
     // MARK: - Writes
 
-    /// Create a new family with the current user as owner. Adds them as the
-    /// 'owner' family_member in the same transaction (two writes; the
-    /// second is best-effort — if it fails we'd need a cleanup pass, but
-    /// in practice RLS makes this rare).
+    /// Create a new family with the current user as owner. Two writes:
+    /// the family_groups row first, then the owner's family_members
+    /// entry. RLS enforces the second insert, so a hostile edit can't
+    /// land an owner row pointing at someone else's family.
     @discardableResult
-    func createFamily(ownerId: UUID, name: String?) async throws -> FamilyGroup {
+    func createFamily(ownerId: UUID, name: String?, planTier: FamilyPlanTier) async throws -> FamilyGroup {
         struct GroupInsert: Encodable, Sendable {
             let owner_id: String
             let name: String?
+            let plan_tier: String
         }
         let group: FamilyGroup = try await supabase
             .from("family_groups")
-            .insert(GroupInsert(owner_id: ownerId.uuidString, name: name))
+            .insert(GroupInsert(
+                owner_id: ownerId.uuidString,
+                name: name,
+                plan_tier: planTier.rawValue
+            ))
             .select()
             .single()
             .execute()
@@ -110,10 +160,57 @@ struct FamilyRepository {
         return group
     }
 
-    /// Add an EXISTING auth user to a family. (For Phase 1, this is the
-    /// only add path — kid auth provisioning is gated behind a not-yet-
-    /// shipped edge function. Once that exists, the UI calls this method
-    /// after the edge function returns the new user's id.)
+    /// Provision a kid account from the family owner's session. Calls the
+    /// `create_family_kid` Supabase edge function which (server-side, as
+    /// service role) creates the auth.users row + profile + family_members
+    /// link. The kid's password is generated server-side and stored in
+    /// family_members.session_secret — the user never sees it. See
+    /// `signInAsKid` for how the picker uses that secret to switch sessions.
+    @discardableResult
+    func addKid(
+        familyId: UUID,
+        username: String,
+        displayName: String,
+        dateOfBirth: Date,
+        city: String?,
+        gender: String?
+    ) async throws -> CreateKidResponse {
+        struct Body: Encodable, Sendable {
+            let family_id: String
+            let username: String
+            let display_name: String
+            let date_of_birth: String
+            let city: String?
+            let gender: String?
+        }
+        let dobString: String = {
+            let f = DateFormatter()
+            f.calendar = Calendar(identifier: .gregorian)
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.timeZone = TimeZone(identifier: "UTC")
+            f.dateFormat = "yyyy-MM-dd"
+            return f.string(from: dateOfBirth)
+        }()
+        let payload = Body(
+            family_id: familyId.uuidString,
+            username: username,
+            display_name: displayName,
+            date_of_birth: dobString,
+            city: city,
+            gender: gender
+        )
+
+        let response: CreateKidResponse = try await supabase.functions
+            .invoke(
+                "create_family_kid",
+                options: FunctionInvokeOptions(body: payload)
+            )
+        return response
+    }
+
+    /// Add an EXISTING auth user to a family. Used when promoting an
+    /// already-signed-up adult to "parent" of an existing family. Kids
+    /// always go through `addKid` (which provisions a new auth.users row).
     func addExistingMember(familyId: UUID, userId: UUID, role: String) async throws {
         struct Insert: Encodable, Sendable {
             let family_id: String
@@ -131,11 +228,85 @@ struct FamilyRepository {
     }
 
     /// Remove a member from a family. RLS only lets the owner do this.
+    /// Note: this leaves the auth.users row stranded — a Phase 1c cleanup
+    /// edge function would fully delete it. For MVP an orphaned auth row
+    /// just means the username can't be reused until manual cleanup.
     func removeMember(familyMemberId: UUID) async throws {
         try await supabase
             .from("family_members")
             .delete()
             .eq("id", value: familyMemberId.uuidString)
             .execute()
+    }
+
+    // MARK: - Session switching (picker)
+
+    /// Look up the auth credentials for a kid the family owner controls.
+    /// Returns nil if the caller can't read the row (RLS) or if the row
+    /// doesn't have a session_secret (e.g. a parent member, who signs in
+    /// with their own real password).
+    struct KidCredentials: Decodable, Sendable {
+        let user_id: UUID
+        let session_secret: String?
+        let username: String?
+    }
+
+    func fetchKidCredentials(forFamilyMemberId memberId: UUID) async throws -> KidCredentials? {
+        struct Row: Decodable, Sendable {
+            let user_id: UUID
+            let session_secret: String?
+        }
+        let memberRow: Row? = try await supabase
+            .from("family_members")
+            .select("user_id, session_secret")
+            .eq("id", value: memberId.uuidString)
+            .limit(1)
+            .single()
+            .execute()
+            .value
+        guard let memberRow else { return nil }
+
+        // Username comes from the kid's profile row.
+        struct ProfileRow: Decodable, Sendable { let username: String? }
+        let profileRow: ProfileRow? = try await supabase
+            .from("profiles")
+            .select("username")
+            .eq("id", value: memberRow.user_id.uuidString)
+            .limit(1)
+            .single()
+            .execute()
+            .value
+
+        return KidCredentials(
+            user_id: memberRow.user_id,
+            session_secret: memberRow.session_secret,
+            username: profileRow?.username
+        )
+    }
+
+    /// Sign the current device in as the given kid. Picker tap path:
+    ///   1. Fetch the kid's session_secret (RLS enforces caller-is-owner).
+    ///   2. Build the synthetic email from the kid's username.
+    ///   3. Sign out the parent, sign in as the kid.
+    /// On any failure we restore nothing — caller should reload state
+    /// based on the new auth.session.user.id (which will be the previous
+    /// user if sign-in failed, or the kid if it succeeded).
+    func signInAsKid(memberId: UUID) async throws {
+        guard let creds = try await fetchKidCredentials(forFamilyMemberId: memberId),
+              let secret = creds.session_secret,
+              let username = creds.username
+        else {
+            throw NSError(
+                domain: "FamilyRepository",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Could not retrieve sign-in credentials for that family member."]
+            )
+        }
+        let email = FamilyKidEmail.email(forUsername: username)
+        // Sign out current user first so the new sign-in writes a fresh
+        // session for the kid (some supabase-swift versions otherwise
+        // keep the old token attached).
+        try? await supabase.auth.signOut()
+        _ = try await supabase.auth.signIn(email: email, password: secret)
     }
 }

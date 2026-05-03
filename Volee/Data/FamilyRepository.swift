@@ -205,6 +205,18 @@ struct FamilyRepository {
                 "create_family_kid",
                 options: FunctionInvokeOptions(body: payload)
             )
+
+        // Pre-accept terms on the parent's device for the new kid so the
+        // first time the parent taps the kid tile in the picker, the kid
+        // doesn't see a terms-of-service prompt. The parent already
+        // accepted on the family's behalf during their own signup. (If
+        // the kid ever signs in on a DIFFERENT device, that device will
+        // re-prompt — that's fine, expected behaviour.)
+        UserDefaults.standard.set(
+            true,
+            forKey: "hasAgreedToTerms_\(response.user_id.uuidString)"
+        )
+
         return response
     }
 

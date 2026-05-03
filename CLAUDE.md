@@ -292,7 +292,86 @@ Override the device pair: `./scripts/run-two-sims.sh "iPhone 17" "iPhone 16e"`.
 * Sign-in field accepts **email or username**. Username is resolved server-side via `get_email_for_username` RPC, then the email is handed to `supabase.auth.signIn`.
 * Sign-up requires email, **username (min 3 chars, unique)**, and password. Username gets written to `profiles.username` (citext, unique) immediately after the auth account is created.
 * `bootstrapped` flag on `AuthViewModel` is what `ContentView` waits on before showing AuthView — kills the launch flash.
-* Splash shown during bootstrap: `SplashView` (just "Volee" centered on `Theme.bg`).
+* Splash shown during bootstrap: `LaunchAnimationView` (mauve background, ball bounces 3× into the V wordmark, ~1.55s). ContentView waits for BOTH bootstrap-complete AND animation-complete before showing the next view.
+
+---
+
+## Family Plan & Subscriptions
+
+This is the architectural spine for everything billing-, roster-, and account-switching-related. Read this section before editing anything in `Volee/Models/Family.swift`, `Volee/Data/FamilyRepository.swift`, `Volee/Views/Family*.swift`, or any subscription-related code.
+
+### Decisions locked (Tara, May 2026)
+
+| Plan | Price | Caps |
+|---|---|---|
+| Individual | $59.99 / yr | 1 person |
+| Family | $99.99 / yr | up to 4 people total · 1–2 parents · 0–2 kids |
+| Family +1 kid | +$15 / yr (paid up front, not later) | 5 people total · 1–2 parents · 0–3 kids |
+| Student | $29.99 / yr | 1 person, must verify .edu email |
+| Trial | 7 days, all plans, **card up front** | StoreKit intro offer |
+| After trial without payment | Read-only mode (browse OK, send/accept blocked) | Subscription gate flips on |
+
+### Payment
+
+* **StoreKit 2 IAP, NOT Apple Family Sharing IAP.** A normal non-shareable subscription. The owner's Apple ID pays once via the Apple Pay sheet. **iCloud Family is NOT required and NOT used.** Other family members in our roster are unlocked because `family_groups.subscription_status='active'` in our DB — they don't pay, don't have their own Apple subscriptions, don't need their own Apple IDs.
+* This was the source of confusion in early discussions: "Apple Family-Shareable IAP" requires every member to have their own Apple ID + iCloud Family Sharing setup. We deliberately rejected that model. The picker is on **the owner's device**; account switching uses our auth, not Apple's.
+* StoreKit product IDs (configure in App Store Connect): `com.volee.individual`, `com.volee.family`, `com.volee.family.plus1`, `com.volee.student`. Mirror them in the local `.storekit` configuration file checked in for simulator testing.
+* During beta, `family_groups.subscription_status` defaults to `'active'` — the gate logic exists but nothing flips it to `'expired'` until Phase 3 wires App Store Server Notifications V2.
+
+### Auth model — the password situation
+
+The big question we untangled (Tara: *"u have like 4 passwords idk"*): **only parents have passwords. Kids never type one.**
+
+* Parent (owner): real auth.users row, real email, real password. Standard sign-in.
+* Kid: real auth.users row, **synthetic email** (`<username>@kid.volee.local`), random server-generated password the user never sees. Sign-in is via the family picker on the parent's device — the picker fetches the kid's `session_secret` from `family_members` (RLS-locked to family owner) and calls `auth.signIn(email: synthEmail, password: secret)` transparently.
+* This means kids can't (yet) sign in on their own iPad — that's a Phase 1c feature (will use a magic-link to the parent's email).
+
+### Access rules in the picker
+
+* **Parent signed in** → sees their own tile + every kid tile. One-tap switch into any kid. Cannot switch into the OTHER parent (each parent uses their own sign-in for their own session).
+* **Kid signed in** → sees only their own tile. No switching. The picker becomes a no-op confirmation screen.
+* **No PIN gating** in MVP. Anyone holding the phone with the parent signed in can switch into any kid. If you ever need a PIN, `family_members.pin_hash` is reserved for that.
+
+### Cross-bracket isolation — see Safety Rules
+
+🚨 18+ and U18 users **never see each other** in any discovery/social/ladder surface. The only crossing point is account management (a parent managing a kid's account from the picker). Family roster includes mixed brackets (a 35yo parent + a 12yo kid is normal) — but the kid still appears only on junior ladders, the parent only on adult ladders. They never cross-browse.
+
+### Database
+
+* `family_groups` — one row per family. `owner_id` (uuid, the paying user), `subscription_status`, optional `apple_family_id` (kept for future receipt cross-ref but unused in v1).
+* `family_members` — joins `family_groups` ↔ `auth.users`. Columns: `family_id`, `user_id`, `role` ('owner' | 'parent' | 'kid'), `pin_hash`, `session_secret` (kid auth password — RLS-locked to family owner only), `joined_at`.
+* CHECK constraints enforce composition: max 2 parents (including owner), max 3 kids ($15 add-on path), 5 people total.
+* `is_family_member(uuid)` is a SECURITY DEFINER helper that breaks RLS recursion. Used by the SELECT policies on both family tables. **Do not write a recursive `EXISTS` against family_members inside its own RLS policy** — recursion will explode. Always go through `is_family_member()`.
+
+### Edge function: `create_family_kid`
+
+Creating a kid auth.users row from the parent's session needs admin privileges (parents can't normally `auth.admin.createUser`). The edge function `create_family_kid` does this server-side using the service role:
+
+1. Verify caller's JWT belongs to a family owner.
+2. Generate synthetic email + random 32-char password.
+3. `auth.admin.createUser({ email, password, email_confirm: true })` — bypasses email verification because the email is fake.
+4. Insert `profiles` row with the chosen username + family-derived defaults (city inherited from parent, gender unset until kid finishes onboarding).
+5. Insert `family_members` row with `role='kid'` and the random password in `session_secret`.
+6. Return the new user_id.
+
+Source: `supabase/functions/create_family_kid/index.ts`.
+
+### Onboarding flow per plan type
+
+**Individual / Student:** unchanged. Welcome → DOB → junior or adult branch → ProfileSetup → StoreKit purchase → done.
+
+**Family:** Welcome → Plan choice → Family signup form (parent name, parent DOB, kid name + DOB rows) → StoreKit purchase ($99 + $15 per extra kid) → set parent password → for each kid pick a username → land on picker. Each kid runs their OWN onboarding the first time someone taps their tile (deferred placement — keeps signup short).
+
+### Files to know
+
+* `Volee/Models/Family.swift` — FamilyGroup, FamilyMember, FamilyMemberSlot, FamilyKidEmail.
+* `Volee/Data/FamilyRepository.swift` — all reads/writes against family tables. Edge function call lives here too.
+* `Volee/Views/PlanChoiceView.swift` — Single / Family / Student picker (post-auth, pre-onboarding).
+* `Volee/Views/FamilySignupView.swift` — collect parent + kids before payment.
+* `Volee/Views/FamilyManagementView.swift` — settings sheet for managing roster after the fact.
+* `Volee/Views/FamilyPickerView.swift` — Netflix-tile picker, real session switching.
+* `Volee/Views/PaywallView.swift` — StoreKit 2 product display + purchase + entitlement check.
+* `supabase/functions/create_family_kid/` — edge function (Deno).
 
 ---
 

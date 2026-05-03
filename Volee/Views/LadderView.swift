@@ -585,15 +585,18 @@ struct LadderView: View {
                 if activeAdult {
                     let myNTRP = (me?.isAdult == true) ? me?.ntrp : nil
                     if let activeNTRP = browseNTRP ?? myNTRP {
+                        // Tara 2026-05-03: "take out the NTRP". USTA already
+                        // implies NTRP — saying both is redundant. Mirrors
+                        // the city-browser FilterRow value (also "USTA X.X").
                         LadderInfoChip(
                             icon: "figure.tennis",
-                            text: "NTRP \(NTRP.label(for: activeNTRP))",
+                            text: "USTA \(NTRP.label(for: activeNTRP))",
                             color: Theme.purple
                         )
                     } else {
                         LadderInfoChip(
                             icon: "figure.tennis",
-                            text: "All NTRPs",
+                            text: "All ratings",
                             color: Theme.sub
                         )
                     }
@@ -1372,7 +1375,11 @@ private struct CityBrowserSheet: View {
                             FilterRow(
                                 icon: isAdult ? "figure.tennis" : TierMeta.icon(for: stagedTier ?? 1),
                                 iconColor: !isAdult ? TierMeta.color(for: stagedTier ?? myTier ?? 1) : Theme.purple,
-                                label: isAdult ? "NTRP" : "Tier",
+                                // Tara 2026-05-03: "NTRP" label was stacking
+                                // with the "USTA" inside the value to read
+                                // "NTRP USTA 3.5". Renamed to "Rating" so
+                                // the row reads "Rating: USTA 3.5" cleanly.
+                                label: isAdult ? "Rating" : "Tier",
                                 value: bucketValue,
                                 action: { isAdult ? (showNTRPPicker = true) : (showTierPicker = true) }
                             )

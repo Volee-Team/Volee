@@ -30,15 +30,22 @@ struct ContentView: View {
     @State private var pendingNTRP: Double? = nil
     @State private var pendingNTRPSource: String? = nil
 
+    /// True once the launch animation has played to completion at least
+    /// once this app session. Gates the post-splash views — without it,
+    /// a fast bootstrap would cut the animation short on warm launches.
+    /// SwiftUI keeps `@State` per ContentView lifetime, so this is per
+    /// process, not per signed-in user.
+    @State private var launchAnimationDone = false
+
     private let repo = ProfileRepository()
 
     var body: some View {
         Group {
-            if !auth.bootstrapped {
-                // Splash while we look up the persisted Supabase session.
-                // Without this you'd see AuthView flash for ~200ms on launch
-                // before the existing session lands.
-                SplashView()
+            if !auth.bootstrapped || !launchAnimationDone {
+                // Splash + launch animation. Stays up until BOTH the
+                // session lookup is done AND the hero animation has
+                // finished — whichever takes longer.
+                SplashView(onAnimationComplete: { launchAnimationDone = true })
             } else if auth.session == nil {
                 // Not logged in — show auth screen
                 AuthView(auth: auth)

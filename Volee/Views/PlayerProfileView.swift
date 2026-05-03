@@ -415,6 +415,14 @@ struct PlayerProfileView: View {
                     guard let uid = auth.userId else { return }
                     await blockManager.block(blockerId: uid, blockedId: playerId)
                     Haptics.notification(.success)
+                    // Tara 2026-05-03: confirm the action with a top-of-screen
+                    // banner so the user has feedback that the block stuck.
+                    notificationManager.show(
+                        icon: "hand.raised.fill",
+                        title: "Blocked",
+                        message: "\(profile?.display_name ?? "Player") won't see you on the ladder anymore.",
+                        color: Theme.terracotta
+                    )
                 }
             }
         } message: {
@@ -428,6 +436,12 @@ struct PlayerProfileView: View {
                     guard let uid = auth.userId else { return }
                     await blockManager.unblock(blockerId: uid, blockedId: playerId)
                     Haptics.notification(.success)
+                    notificationManager.show(
+                        icon: "hand.raised.slash.fill",
+                        title: "Unblocked",
+                        message: "\(profile?.display_name ?? "Player") can see you on the ladder again.",
+                        color: Theme.sage
+                    )
                 }
             }
         } message: {

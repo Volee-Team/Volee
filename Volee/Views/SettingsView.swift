@@ -60,13 +60,18 @@ struct SettingsView: View {
             )
             ScrollView {
                 VStack(spacing: 12) {
+                    // Tara 2026-05-03 reorg: cleaner ordering — Profile/Account
+                    // first, then plan, then ladder variant, then the toggle
+                    // groups (notifications), then a single "Privacy & Safety"
+                    // card combining what used to be two single-link sections
+                    // (Legal + Blocked Players), feedback near the bottom,
+                    // sign-out last.
                     accountSection
                     familyPlanSection
                     ladderVariantSection
-                    feedbackSection
                     notificationsSection
-                    legalSection
-                    safetySection
+                    privacyAndSafetySection
+                    feedbackSection
                     signOutSection
                     Spacer(minLength: 100)
                 }
@@ -284,11 +289,20 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
     private var ladderVariantSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(icon: "arrow.left.arrow.right.circle.fill", title: "Ladder Variant")
+        // Adults don't have a Recreational ↔ Competitive variant — that's
+        // a junior-tier-only concept. Tara reported 2026-05-03 that this
+        // section was rendering an infinite spinner for an adult account
+        // because the original code only branched on `profile?.tier`,
+        // which is always nil for adults. Hide the whole section.
+        if let p = profile, p.isAdult {
+            EmptyView()
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                sectionHeader(icon: "arrow.left.arrow.right.circle.fill", title: "Ladder Variant")
 
-            if let tier = profile?.tier {
+                if let tier = profile?.tier {
                 let currentName = ProfileRepository.tierName(for: tier)
                 let targetTier = ProfileRepository.variantPartner(of: tier)
                 let targetName = ProfileRepository.tierName(for: targetTier)
@@ -337,17 +351,18 @@ struct SettingsView: View {
                             .foregroundStyle(Theme.sage)
                     }
                 }
-            } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
             }
+            .padding(12)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         }
-        .padding(12)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     private func loadProfile() async {
@@ -599,67 +614,56 @@ struct SettingsView: View {
             .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
-    // MARK: - Legal Section
+    // MARK: - Privacy & Safety Section
     //
-    // Terms of Service + Privacy Policy live behind a single "Legal" entry.
-    // Tara asked 2026-05-03 for a place users could view T&C — this is it.
-    // Final wording is being reviewed by counsel; placeholder copy in
-    // LegalView covers the load-bearing points.
+    // Combines what used to be two separate single-link sections (Legal and
+    // Safety). Tara called the page "messy" 2026-05-03 — collapsing two cards
+    // with one row each into one card with two rows is the load-bearing
+    // visual fix.
 
-    private var legalSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(icon: "doc.text.fill", title: "Legal")
-            NavigationLink {
-                LegalView()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "scroll")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.purple)
-                        .frame(width: 20)
-                    Text("Terms & Privacy")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.text)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.sub.opacity(0.6))
-                }
+    @ViewBuilder
+    private func settingsLink(icon: String, iconColor: Color, label: String, destination: () -> some View) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 14))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 20)
+                Text(label)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.text)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.sub.opacity(0.6))
             }
-            .buttonStyle(.haptic)
         }
-        .padding(12)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        .buttonStyle(.haptic)
     }
 
-    // MARK: - Safety Section
-
-    private var safetySection: some View {
+    private var privacyAndSafetySection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(icon: "hand.raised.fill", title: "Safety")
+            sectionHeader(icon: "lock.shield.fill", title: "Privacy & Safety")
+
+            settingsLink(
+                icon: "scroll",
+                iconColor: Theme.purple,
+                label: "Terms & Privacy"
+            ) {
+                LegalView()
+            }
 
             if let uid = auth.userId {
-                NavigationLink {
+                Divider().opacity(0.5)
+                settingsLink(
+                    icon: "hand.raised.slash",
+                    iconColor: Theme.terracotta,
+                    label: "Blocked Players"
+                ) {
                     BlockedPlayersView(myUserId: uid)
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "hand.raised.slash")
-                            .font(.system(size: 14))
-                            .foregroundStyle(Theme.terracotta)
-                            .frame(width: 20)
-                        Text("Blocked Players")
-                            .font(.system(size: 15))
-                            .foregroundStyle(Theme.text)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.sub.opacity(0.6))
-                    }
                 }
-                .buttonStyle(.haptic)
             }
         }
         .padding(12)

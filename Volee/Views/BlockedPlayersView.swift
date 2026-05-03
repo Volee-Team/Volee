@@ -11,6 +11,7 @@ struct BlockedPlayersView: View {
     let myUserId: UUID
 
     @EnvironmentObject private var blockManager: BlockManager
+    @EnvironmentObject private var notificationManager: InAppNotificationManager
     @Environment(\.dismiss) private var dismiss
 
     @State private var loading = true
@@ -82,8 +83,17 @@ struct BlockedPlayersView: View {
             Spacer()
             Button("Unblock") {
                 Task {
+                    let name = p?.display_name ?? "Player"
                     await blockManager.unblock(blockerId: myUserId, blockedId: blockedId)
                     Haptics.notification(.success)
+                    // Tara 2026-05-03: surface a banner so the user has
+                    // visible confirmation the unblock landed.
+                    notificationManager.show(
+                        icon: "hand.raised.slash.fill",
+                        title: "Unblocked",
+                        message: "\(name) can see you on the ladder again.",
+                        color: Theme.sage
+                    )
                 }
             }
             .buttonStyle(.voleeChip(.destructive))

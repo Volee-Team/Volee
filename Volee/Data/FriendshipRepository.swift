@@ -13,9 +13,34 @@ struct FriendshipInsert: Encodable {
     let friend_id: String
 }
 
+/// Thrown by `sendFriendRequest` when client-side bracket validation
+/// rejects a cross-bracket request before it hits the server. Surfaces
+/// in the UI as "Adult and youth ladders are completely separate." See
+/// CLAUDE.md hard rule (Tara 2026-05-04). Server has a matching trigger
+/// for defense-in-depth — both layers reject for the same reason.
+enum FriendshipGateError: LocalizedError {
+    case crossBracket
+    var errorDescription: String? {
+        "Adult and youth ladders are completely separate. You can't send a friend request across age groups."
+    }
+}
+
 struct FriendshipRepository {
 
     func sendFriendRequest(fromUser: UUID, toUser: UUID) async throws {
+        // Client-side bracket gate. Server has the authoritative trigger;
+        // checking here just gives a faster + clearer error path than
+        // letting the server reject. Skipped if either profile fails to
+        // load — the server trigger is still authoritative.
+        let profileRepo = ProfileRepository()
+        async let mineTask  = profileRepo.fetchMyProfile(userId: fromUser)
+        async let theirTask = profileRepo.fetchMyProfile(userId: toUser)
+        if let mine = try? await mineTask,
+           let theirs = try? await theirTask,
+           mine.isAdult != theirs.isAdult {
+            throw FriendshipGateError.crossBracket
+        }
+
         let payload = FriendshipInsert(
             user_id: fromUser.uuidString,
             friend_id: toUser.uuidString

@@ -602,7 +602,12 @@ struct PlayerProfileView: View {
 
     /// Messaging allowed only for accepted friends or active match opponents
     private var canMessage: Bool {
-        friendship?.status == "accepted" || hasActiveChallenge
+        // Hard wall (Tara, see CLAUDE.md): no cross-bracket DMs, even for
+        // accepted friends. The friend-bridge that briefly existed is gone.
+        if let me = myProfile, let them = profile, me.isAdult != them.isAdult {
+            return false
+        }
+        return friendship?.status == "accepted" || hasActiveChallenge
     }
 
     // MARK: - Helpers
@@ -634,16 +639,32 @@ struct PlayerProfileView: View {
         return ladderTag
     }
 
+    /// Career wins. Excludes self-logged casual matches per the spec —
+    /// those are off-record. Excludes pending/disputed/void rows too,
+    /// matching the existing "career totals on profile" surface.
     private var wins: Int {
-        matches.filter { $0.winner == playerId }.count
+        matches.filter { !$0.isSelfLogged && $0.winner == playerId }.count
     }
 
+    /// Career losses. Same self-logged + status filter as `wins`. We
+    /// can't just check `winner != playerId` because that would also
+    /// pick up self-logged losses (winner is NULL there) and any non-
+    /// confirmed rows; we explicitly require a winner be set and not
+    /// equal to the viewer.
     private var losses: Int {
-        matches.filter { $0.winner != playerId }.count
+        matches.filter { m in
+            !m.isSelfLogged
+            && m.winner != nil
+            && m.winner != playerId
+        }.count
     }
 
     private func opponentName(for match: Match) -> String {
-        let oppId = match.p1 == playerId ? match.p2 : match.p1
+        // Self-logged casual matches use a free-text opponent label.
+        if match.isSelfLogged {
+            return match.opponent_name?.isEmpty == false ? match.opponent_name! : "Casual"
+        }
+        guard let oppId = (match.p1 == playerId ? match.p2 : match.p1) else { return "Unknown" }
         return opponentNames[oppId] ?? "Unknown"
     }
 
@@ -674,11 +695,18 @@ struct PlayerProfileView: View {
                     challenge_id: c.id, created_at: c.created_at,
                     p1_rank_before: nil, p1_rank_after: nil,
                     p2_rank_before: nil, p2_rank_after: nil,
-                    is_ranked: nil
+                    is_ranked: nil,
+                    is_self_logged: false,
+                    opponent_name: nil,
+                    notes: nil
                 ))
             }
 
-            let oppIds = Set(allMatches.map { $0.p1 == playerId ? $0.p2 : $0.p1 })
+            // Self-logged matches have a NULL p2; compactMap drops the
+            // nils so we don't try to fetch a non-existent opponent profile.
+            let oppIds = Set(allMatches.compactMap { m -> UUID? in
+                m.p1 == playerId ? m.p2 : m.p1
+            })
             let profiles = try await profileRepo.fetchProfiles(ids: Array(oppIds))
 
             let ranked = try await profileRepo.fetchRankedProfiles(sport: p?.sport)
@@ -819,18 +847,25 @@ struct PlayerProfileView: View {
 
     // MARK: - Challenge Gate
 
-    /// Apr 2026 policy: both adults → open; anyone under 18 → friendship
-    /// required. Opens the SendChallengeView sheet when allowed; otherwise
-    /// surfaces either the actionable Add-as-Friend alert or an info alert
-    /// describing the existing friendship state.
+    /// May 2026 policy (Tara hard rule, see CLAUDE.md):
+    ///   - Cross-bracket (18+ ↔ U18): blocked entirely. Direct the user to
+    ///     the self-logged casual match flow if they want to track an
+    ///     off-platform match against a parent / sibling / coach.
+    ///   - Both adults → open challenge.
+    ///   - Both juniors → require accepted friendship; otherwise prompt.
     private func handleChallengeTap() {
         guard let profile, let me = myProfile else { return }
+        // Hard wall.
+        if me.isAdult != profile.isAdult {
+            challengeGateInfo = "Adult and youth ladders are completely separate. To track a match against a parent or sibling outside your age group, log a casual match in Challenges → Past."
+            return
+        }
         // Both adults — no friend gate.
         if me.isAdult && profile.isAdult {
             openChallengeSheet(for: profile)
             return
         }
-        // Anyone under 18 → friendship required.
+        // Both juniors → friendship required.
         if friendship?.isAccepted == true {
             openChallengeSheet(for: profile)
             return

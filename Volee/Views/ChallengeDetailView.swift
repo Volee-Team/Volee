@@ -689,9 +689,13 @@ struct ChallengeDetailView: View {
                                     )
                                 }
 
-                                // Opponent ranking change
-                                let oppId = match.p1 == uid ? match.p2 : match.p1
-                                if let oppRank = myRankChange(match: match, userId: oppId) {
+                                // Opponent ranking change. p2 is optional to
+                                // accommodate self-logged casual matches —
+                                // those never reach this view (they aren't
+                                // tied to a challenge), so the unwrap is safe
+                                // in practice but we guard anyway.
+                                if let oppId = (match.p1 == uid ? match.p2 : match.p1),
+                                   let oppRank = myRankChange(match: match, userId: oppId) {
                                     RankingRow(
                                         label: opponentName,
                                         before: oppRank.before,

@@ -42,6 +42,7 @@ struct ConversationView: View {
     private let messageRepo = MessageRepository()
     private let friendshipRepo = FriendshipRepository()
     private let challengeRepo = ChallengeRepository()
+    private let profileRepo = ProfileRepository()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -226,6 +227,22 @@ struct ConversationView: View {
     private func checkMessagingEligibility() async {
         // Defensive: never gate yourself out of your own thread.
         guard partnerId != myUserId else { canMessage = true; return }
+
+        // Hard wall (Tara, see CLAUDE.md): no cross-bracket DMs, even if a
+        // legacy friendship row exists from before the rule. Fetches both
+        // profiles concurrently to keep the gate snappy. If either profile
+        // fails to load we fail open to the existing checks below — the
+        // server-side friend gate would still block any cross-bracket
+        // INSERT into challenges, but DMs themselves don't have an RLS
+        // bracket check yet so a cautious failure here would over-block.
+        async let mineTask = profileRepo.fetchMyProfile(userId: myUserId)
+        async let theirTask = profileRepo.fetchMyProfile(userId: partnerId)
+        if let mine = try? await mineTask,
+           let theirs = try? await theirTask,
+           mine.isAdult != theirs.isAdult {
+            canMessage = false
+            return
+        }
 
         // Friends?
         if let friendship = try? await friendshipRepo.fetchFriendship(userId: myUserId, otherId: partnerId),

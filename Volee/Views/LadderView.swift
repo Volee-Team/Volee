@@ -788,30 +788,39 @@ struct LadderView: View {
     // MARK: - Challenge Eligibility
 
     /// Whether `player` is challengeable from this ladder browse.
-    /// Apr 2026 policy:
+    /// May 2026 policy (Tara hard rule, see CLAUDE.md):
+    ///   - **Cross-bracket (18+ ↔ U18): blocked entirely.** No friend escape.
+    ///     Use the self-logged "casual match" flow if you played a parent /
+    ///     older sibling / younger family member off the platform.
     ///   - Both adults (18+): allowed unconditionally.
-    ///   - Anyone under 18 involved (junior↔junior, junior↔adult): requires
-    ///     an accepted friendship in either direction.
-    /// Cross-city matches still go through but flag unranked downstream.
+    ///   - Both juniors (under 18): require an accepted friendship in
+    ///     either direction.
     private func canChallenge(player: Profile) -> Bool {
         guard let me = myProfile, player.id != userId else { return false }
+        if me.isAdult != player.isAdult { return false }            // hard wall
         if me.isAdult && player.isAdult { return true }
         return friendshipsByOther[player.id]?.isAccepted == true
     }
 
-    /// Tap handler for an inline Challenge button. If the player is
-    /// challengeable, routes to the normal flow. If not, picks the right
-    /// prompt based on existing friendship state — actionable "Add as Friend?"
-    /// when no relationship, informational alert when a request is already
-    /// pending in either direction.
+    /// Tap handler for an inline Challenge button. Cross-bracket gets a
+    /// dedicated alert pointing at self-logged casual matches. Same-bracket
+    /// junior pair without friendship gets the actionable "Add as Friend?"
+    /// prompt, or an info alert if a request is already pending.
     private func handleChallengeTap(player: Profile) {
         guard let me = myProfile, player.id != userId else { return }
+        // Hard wall — cross-bracket cannot challenge. Direct the user to
+        // the self-logged casual match flow (Challenges → Past → "Log a
+        // match") instead of pretending a friendship would help.
+        if me.isAdult != player.isAdult {
+            ineligibleAlert = "Adult and youth ladders are completely separate. To track a match against a parent or sibling outside your age group, log a casual match in Challenges → Past."
+            return
+        }
         // Both adults — open challenge, no friend gate.
         if me.isAdult && player.isAdult {
             challengeTarget = makeNearbyPlayer(player)
             return
         }
-        // Anyone under 18 → friendship required.
+        // Both juniors → friendship required.
         let f = friendshipsByOther[player.id]
         if f?.isAccepted == true {
             challengeTarget = makeNearbyPlayer(player)
@@ -934,11 +943,17 @@ struct LadderView: View {
             return
         }
         isSearching = true
-        // Filter locally from the already-loaded ladder players for instant results
-        // This also restricts results to ladder participants only
+        // Filter locally from the already-loaded ladder players for instant
+        // results. This also restricts results to ladder participants only.
+        // Hard wall (CLAUDE.md): never surface cross-bracket players, even
+        // by exact name match. The discovery rule is no exceptions.
         let lq = q.lowercased()
         let normActive2 = Self.normalizeCity(activeCity).lowercased()
-        let cityPlayers = players.filter { Self.normalizeCity($0.city ?? "").lowercased() == normActive2 }
+        let myAdult = myProfile?.isAdult ?? false
+        let cityPlayers = players.filter {
+            $0.isAdult == myAdult
+            && Self.normalizeCity($0.city ?? "").lowercased() == normActive2
+        }
         let localResults = cityPlayers.filter {
             $0.display_name.lowercased().contains(lq) ||
             ($0.city ?? "").lowercased().contains(lq)

@@ -183,13 +183,13 @@ struct SocialView: View {
                 guard !Task.isCancelled else { return }
                 do {
                     let all = try await profileRepo.searchPlayers(query: newValue)
-                    let myTier = myProfile?.tier ?? 0
-                    let myGroup = Self.tierGroup(for: myTier)
-                    // Search is a discovery surface — show everyone matching
-                    // the query. Tier eligibility only matters when the user
-                    // actually tries to challenge, not when looking someone up.
+                    // Hard wall (Tara, see CLAUDE.md): no cross-bracket
+                    // discovery, even by name match. This was the loudest
+                    // gap from the audit because username search is the
+                    // path most likely to surface a cross-bracket profile.
+                    let myAdult = myProfile?.isAdult ?? false
                     searchResults = all.filter { p in
-                        !blockManager.isHidden(p.id)
+                        p.isAdult == myAdult && !blockManager.isHidden(p.id)
                     }
                 } catch {
                     if !Task.isCancelled {
@@ -525,14 +525,10 @@ struct SocialView: View {
     }
 
     /// Tier safety groups: T1-T2 (orange), T3-T4 (green), T5-T6 (yellow)
-    private static func tierGroup(for tier: Int) -> Int {
-        switch tier {
-        case 1, 2: return 1
-        case 3, 4: return 2
-        case 5, 6: return 3
-        default:   return 0
-        }
-    }
+    // tierGroup(for:) was the old T1↔T2 / T3↔T4 / T5↔T6 grouping. Removed
+    // when discovery filtering switched to bracket-only (Tara hard rule);
+    // both call sites now filter by `isAdult` instead. Left here as a
+    // breadcrumb for anyone searching for the old function.
 
     private func loadNearby() async {
         guard let loc = locationManager.location else { return }
@@ -541,15 +537,14 @@ struct SocialView: View {
         do {
             try await locationRepo.upsertLocation(lat: lat, lng: lng)
             let players = try await nearbyRepo.fetchNearby(lat: lat, lng: lng)
-            // Filter to same tier safety group (T1-T2, T3-T4, T5-T6)
-            let myTier = myProfile?.tier ?? 0
-            let myGroup = Self.tierGroup(for: myTier)
-            // Nearby is a discovery surface — show every nearby player, not
-            // just same-ball-tier ones. Challenge eligibility is gated when
-            // the user actually tries to challenge, so awareness here is fine.
-            // Only hide blocks (mutual).
+            // Hard wall (Tara, see CLAUDE.md): no cross-bracket discovery.
+            // Adults appear with `tier == nil` (they're on the NTRP ladder);
+            // juniors appear with `tier` set (1-6). The brackets share the
+            // nearby_players RPC so we filter at this seam. Blocks hidden too.
+            let myAdult = myProfile?.isAdult ?? false
             let filtered = players.filter { player in
-                !blockManager.isHidden(player.id)
+                let theirAdult = (player.tier == nil)
+                return theirAdult == myAdult && !blockManager.isHidden(player.id)
             }
             // Defensive dedupe by id — guards against any RPC quirk that
             // produces the same player twice (was the "person showing up twice"

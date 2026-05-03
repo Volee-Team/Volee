@@ -26,6 +26,9 @@ struct MainView: View {
     /// Cached so refreshBadges() can filter open challenges by skill range
     /// (rating_window) without round-tripping the profile every poll.
     @State private var myRating: Int? = nil
+    /// Cached alongside myRating so the open-challenge fetch can apply the
+    /// hard bracket gate (Tara, see CLAUDE.md). Adults: ntrp != nil.
+    @State private var myIsAdult: Bool? = nil
     // Per-challenge ID diffs. We track sets (not just counts) so we can fire a
     // banner the moment a NEW challenge arrives or a score I proposed gets
     // disputed by the opponent — without firing on the very first poll after
@@ -116,6 +119,7 @@ struct MainView: View {
                     if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
                         playerDisplayName = profile.display_name
                         myRating = profile.rating
+                        myIsAdult = profile.isAdult
                     }
                 }
                 Task { await blockManager.load(userId: uid) }
@@ -266,7 +270,13 @@ struct MainView: View {
             // (before profile is cached).
             async let openFetch: [Challenge] = {
                 if let rating = myRating {
-                    return (try? await challengeRepo.fetchOpenChallengesVisibleTo(viewerId: uid, viewerRating: rating)) ?? []
+                    // viewerIsAdult activates the bracket gate inside the
+                    // repo so cross-bracket posts never reach the badge math.
+                    return (try? await challengeRepo.fetchOpenChallengesVisibleTo(
+                        viewerId: uid,
+                        viewerRating: rating,
+                        viewerIsAdult: myIsAdult
+                    )) ?? []
                 }
                 return (try? await challengeRepo.fetchOpenChallenges()) ?? []
             }()

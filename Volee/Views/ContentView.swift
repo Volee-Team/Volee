@@ -13,6 +13,18 @@ struct ContentView: View {
 
     @State private var hasProfile: Bool? = nil
     @State private var needsProfileSetup = false
+    /// True when a profile row exists (display_name set by parent during
+    /// family signup) but the kid hasn't picked their bracket yet — i.e.
+    /// they need to run their OWN Welcome → DOB → ball/tier → tutorial
+    /// onboarding the first time their tile is tapped in the family
+    /// picker. Per CLAUDE.md "Family Plan & Subscriptions": "Each kid
+    /// runs their OWN onboarding the first time someone taps their tile
+    /// (deferred placement — keeps signup short)."
+    /// Detection: `tier == nil && ntrp == nil` on a profile that
+    /// otherwise looks complete (display_name set). Cleared when the kid
+    /// finishes OnboardingView → ProfileSetupView and the next
+    /// refreshHasProfile sees a populated bracket.
+    @State private var needsKidOnboarding = false
     @State private var checking = false
     @State private var checkError: String? = nil
     @State private var hasAgreedToTerms = false
@@ -96,6 +108,10 @@ struct ContentView: View {
                     ) {
                         needsProfileSetup = false
                         hasProfile = true
+                        // Optimistic clear — refreshHasProfile will re-confirm
+                        // by reading tier/ntrp on the just-updated row. Without
+                        // this the kid-onboarding branch loops back on itself.
+                        needsKidOnboarding = false
                         // Family plan? Spin up the family + kid accounts now.
                         if let plan = chosenPlan, plan.allowsKids,
                            let drafts = familySignupDrafts {
@@ -104,6 +120,10 @@ struct ContentView: View {
                     }
                 } else if hasProfile == false {
                     newUserFlow
+                } else if needsKidOnboarding {
+                    // Kid created via family plan, first time entering
+                    // their tile. Run the placement onboarding now.
+                    kidOnboardingFlow
                 } else if finalizingFamily {
                     VStack(spacing: 14) {
                         ProgressView()
@@ -131,6 +151,7 @@ struct ContentView: View {
         .onChange(of: auth.userId) { _, newId in
             hasProfile = nil
             needsProfileSetup = false
+            needsKidOnboarding = false
             checkError = nil
             if let uid = newId {
                 hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
@@ -172,6 +193,26 @@ struct ContentView: View {
                 pendingNTRPSource = ntrpSource
                 needsProfileSetup = true
             }
+        }
+    }
+
+    /// Sub-router for a family-created kid who hasn't placed yet. Skips
+    /// PlanChoice / FamilySignup / Paywall (those were the parent's
+    /// concern) and runs the same OnboardingView → ProfileSetupView the
+    /// kid would've seen if they'd signed up directly. ProfileSetupView
+    /// updates the existing profile row instead of inserting a new one.
+    @ViewBuilder
+    private var kidOnboardingFlow: some View {
+        OnboardingView(auth: auth) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
+            pendingTier = tier
+            pendingVRating = vRating
+            pendingGender = gender
+            pendingDOB = dob
+            pendingAgeGroup = ageGroup
+            pendingUTR = utr
+            pendingNTRP = ntrp
+            pendingNTRPSource = ntrpSource
+            needsProfileSetup = true
         }
     }
 
@@ -233,12 +274,26 @@ struct ContentView: View {
             // Only treat profile as set up if display_name is non-empty.
             // Supabase triggers can create skeleton rows with an empty name,
             // which would otherwise skip onboarding entirely.
-            hasProfile = profile.map {
+            let displayNameSet = profile.map {
                 !$0.display_name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             } ?? false
+            hasProfile = displayNameSet
+
+            // Family-kid onboarding gate. The parent created this kid's
+            // profile during signup → display_name is set, but the kid
+            // hasn't picked their bracket yet → tier AND ntrp both nil.
+            // That combination uniquely identifies a kid created via
+            // family plan who's about to log in for the first time. Run
+            // their full onboarding before showing MainView.
+            if let p = profile, displayNameSet, p.tier == nil, p.ntrp == nil {
+                needsKidOnboarding = true
+            } else {
+                needsKidOnboarding = false
+            }
             checkError = nil
         } catch {
             hasProfile = false
+            needsKidOnboarding = false
             checkError = error.localizedDescription
             #if DEBUG
             print("fetchMyProfile error:", error.localizedDescription)

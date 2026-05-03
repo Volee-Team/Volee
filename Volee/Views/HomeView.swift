@@ -26,6 +26,10 @@ struct HomeView: View {
     /// Without this, the home screen's "Open Challenges Nearby" section
     /// happily showed posts from other cities.
     @State private var posterCities: [UUID: String] = [:]
+    /// Poster bracket (true = adult, false = junior), keyed by user id.
+    /// Drives the cross-bracket filter on the "Nearby" section per the
+    /// hard-isolation rule (CLAUDE.md). Adults have ntrp set, juniors don't.
+    @State private var posterIsAdult: [UUID: Bool] = [:]
     @State private var openChallenges: [Challenge] = []
     @State private var loading = true
     @State private var loadError: String?
@@ -697,18 +701,29 @@ struct HomeView: View {
         return cal.date(byAdding: .month, value: currentSeason * 4, to: start)!
     }
 
-    /// Only ranked matches played in the current season
+    /// Only ranked, non-casual matches played in the current season — used
+    /// to compute the season W/L tile. Self-logged casual matches are
+    /// off-record and excluded explicitly (they're also `is_ranked = false`
+    /// by insertion convention, but we double-belt-it here).
     private var seasonRankedMatches: [Match] {
         matches.filter { match in
-            let isRanked = match.is_ranked != false
-            let inSeason = (match.played_at ?? match.created_at ?? .distantPast) >= seasonStartDate
-            return isRanked && inSeason
+            !match.isSelfLogged
+            && match.is_ranked != false
+            && (match.played_at ?? match.created_at ?? .distantPast) >= seasonStartDate
         }
     }
 
-    /// Recent completed ranked matches (for "Recent Results" section)
+    /// Recent completed match results for the home feed. Includes BOTH
+    /// real ranked matches AND self-logged casual matches so the user
+    /// can see their full activity. The row UI distinguishes casuals
+    /// with a "Casual" pill (no rank delta).
     private var recentRankedResults: [Match] {
-        seasonRankedMatches
+        matches
+            .filter { match in
+                let inSeason = (match.played_at ?? match.created_at ?? .distantPast) >= seasonStartDate
+                let included = match.isSelfLogged || (match.is_ranked != false)
+                return inSeason && included
+            }
             .sorted { ($0.played_at ?? .distantPast) > ($1.played_at ?? .distantPast) }
             .prefix(5)
             .map { $0 }
@@ -719,15 +734,26 @@ struct HomeView: View {
         return seasonRankedMatches.filter { $0.winner == uid }.count
     }
 
+    /// Losses count: same strict filter as `wins`. Avoids the
+    /// `winner != uid` trap that would also pick up self-logged losses
+    /// (winner is NULL there).
     private var losses: Int {
         guard let uid = auth.userId else { return 0 }
-        return seasonRankedMatches.filter { $0.winner != uid }.count
+        return seasonRankedMatches.filter { m in
+            m.winner != nil && m.winner != uid
+        }.count
     }
 
 
     private func matchOpponentName(for match: Match) -> String {
         guard let uid = auth.userId else { return "Player" }
-        let oppId = match.p1 == uid ? match.p2 : match.p1
+        // Self-logged matches store opponent as free text — they don't
+        // have a real Volee account on the other side, so the cache maps
+        // are irrelevant.
+        if match.isSelfLogged {
+            return match.opponent_name?.isEmpty == false ? match.opponent_name! : "Casual"
+        }
+        guard let oppId = (match.p1 == uid ? match.p2 : match.p1) else { return "Player" }
         return matchOpponentNames[oppId] ?? challengeProfiles[oppId] ?? "Player"
     }
 
@@ -853,11 +879,14 @@ struct HomeView: View {
     }
 
     /// Open challenges to surface in the home screen's "Nearby" section.
-    /// Three filters layered:
+    /// Four filters layered:
     ///   1. Not mine.
     ///   2. End time > 1h from now — sub-hour windows are unlikely to
     ///      actually get a match arranged and clutter the home screen.
-    ///   3. Same city as me. Source priority: `challenge.city` →
+    ///   3. Same bracket as me (Tara hard rule, see CLAUDE.md). Posters
+    ///      whose bracket hasn't been resolved yet are hidden rather than
+    ///      shown — fail closed on the safety rule.
+    ///   4. Same city as me. Source priority: `challenge.city` →
     ///      `location_name` (parsed via LadderView.normalizeCity) →
     ///      poster's home city. If none resolves OR I have no city set,
     ///      hide rather than mislabel as nearby.
@@ -867,10 +896,15 @@ struct HomeView: View {
         let oneHourFromNow = Date().addingTimeInterval(3600)
         let myCityNorm = LadderView.normalizeCity(profile?.city ?? "").lowercased()
         guard !myCityNorm.isEmpty else { return [] }
+        let myAdult = profile?.isAdult ?? false
         return openChallenges.filter { c in
             if c.from_user == auth.userId { return false }
             if let endTime = c.scheduled_for_end ?? c.scheduled_for,
                endTime < oneHourFromNow { return false }
+            // Bracket gate — fail closed if poster's bracket isn't cached
+            // yet (rare race; resolves on the next loadData).
+            guard let theirAdult = posterIsAdult[c.from_user],
+                  theirAdult == myAdult else { return false }
             let cityNorm: String
             if let cc = c.city, !cc.isEmpty {
                 cityNorm = LadderView.normalizeCity(cc).lowercased()
@@ -935,7 +969,12 @@ struct HomeView: View {
                 ch.from_user == uid ? ch.to_user : ch.from_user
             })
             let openIds = Set(oc.map { $0.from_user })
-            let matchOppIds = Set(m.map { $0.p1 == uid ? $0.p2 : $0.p1 })
+            // p2 is now optional (self-logged casual matches have a free-text
+            // opponent and a NULL p2). compactMap drops the nils so we don't
+            // try to fetch a profile for a non-existent opponent.
+            let matchOppIds = Set(m.compactMap { m -> UUID? in
+                m.p1 == uid ? m.p2 : m.p1
+            })
             let allNeededIds = directIds.union(openIds).union(matchOppIds)
                 .subtracting(Set(challengeProfiles.keys))
                 .subtracting(Set(matchOpponentNames.keys))
@@ -945,11 +984,13 @@ struct HomeView: View {
                     if directIds.contains(id) || openIds.contains(id) {
                         challengeProfiles[id] = prof.display_name
                     }
-                    // Cache each open-challenge poster's home city so the
-                    // "Nearby" filter has a fallback when the challenge
-                    // itself has no city/location attached.
-                    if openIds.contains(id), let c = prof.city, !c.isEmpty {
-                        posterCities[id] = c
+                    // Cache each open-challenge poster's home city + bracket
+                    // so the "Nearby" filter can (a) fall back to poster's
+                    // city when the post has no location and (b) hard-block
+                    // any cross-bracket post per the safety rule.
+                    if openIds.contains(id) {
+                        if let c = prof.city, !c.isEmpty { posterCities[id] = c }
+                        posterIsAdult[id] = prof.isAdult
                     }
                     if matchOppIds.contains(id) {
                         matchOpponentNames[id] = prof.display_name
@@ -961,16 +1002,19 @@ struct HomeView: View {
             if let url = p?.avatar_url { cachedAvatarUrl = url }
             matches = m
             challenges = c
-            // Apply skill-window filter: posts with rating_window set are
-            // hidden from viewers whose rating is outside the poster's
-            // chosen window. Uses `ranked` (already fetched above) to look
-            // up poster ratings without an extra DB call.
+            // Apply skill-window + bracket filter. Uses `ranked` (already
+            // fetched above) to look up poster ratings AND isAdult without
+            // an extra DB call. Bracket gate is the Tara hard rule
+            // (CLAUDE.md): cross-bracket posts never reach the home feed.
             let posterRatings = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0.rating) })
+            let posterAdults  = Dictionary(uniqueKeysWithValues: ranked.map { ($0.id, $0.isAdult) })
             openChallenges = ChallengeRepository.visibleOpenChallenges(
                 oc,
                 viewerId: uid,
                 viewerRating: p?.rating ?? 0,
-                posterRatings: posterRatings
+                posterRatings: posterRatings,
+                viewerIsAdult: p?.isAdult,
+                posterIsAdult: posterAdults
             )
             ladderPosition = pos
             loadError = nil
@@ -1092,6 +1136,10 @@ private struct HomeMatchResultRow: View {
     private var isWin: Bool { match.winner == myUserId }
 
     private var rankChange: (before: Int, after: Int)? {
+        // Self-logged casual matches have no rank delta — they don't
+        // touch the ladder. Bail early so the pill doesn't render at all
+        // and the row reads cleanly as "off-record."
+        if match.isSelfLogged { return nil }
         guard let uid = myUserId else { return nil }
         if uid == match.p1, let before = match.p1_rank_before, let after = match.p1_rank_after {
             return (before, after)
@@ -1111,9 +1159,25 @@ private struct HomeMatchResultRow: View {
                 .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("vs \(opponentName)")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.text)
+                HStack(spacing: 6) {
+                    Text("vs \(opponentName)")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    // Casual-match indicator. Pinned next to opponent so
+                    // the user can tell at a glance the row is off-record
+                    // without having to look for a missing rank delta.
+                    if match.isSelfLogged {
+                        Text("CASUAL")
+                            .font(.system(size: 9, weight: .heavy))
+                            .tracking(0.6)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Theme.gold)
+                            .clipShape(Capsule())
+                    }
+                }
 
                 HStack(spacing: 6) {
                     if let score = match.score, !score.isEmpty {

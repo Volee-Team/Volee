@@ -31,6 +31,17 @@ struct ChallengesView: View {
     @State private var challenges: [Challenge] = []
     @State private var openChallenges: [Challenge] = []
     @State private var matches: [UUID: Match] = [:]  // challenge_id → Match
+    /// Self-logged casual matches the user has manually entered. Off-record;
+    /// excluded from the ladder. Surfaced as a "Casual Matches" section in
+    /// the Past tab. See LogPastMatchSheet + CLAUDE.md.
+    @State private var selfLoggedMatches: [Match] = []
+    /// "+ Log a Casual Match" button presents the create sheet.
+    @State private var showCreatePastMatch = false
+    /// Tapping a casual row sets this to the row's match; the .sheet(item:)
+    /// binding presents the edit sheet pre-filled. Two state vars instead
+    /// of one optional Mode because LogPastMatchSheet.Mode has an associated
+    /// value and isn't Identifiable.
+    @State private var editPastMatchTarget: Match? = nil
     @State private var profiles: [UUID: String] = [:]
     @State private var isLoading = false
     @State private var loadError: String?
@@ -133,7 +144,22 @@ struct ChallengesView: View {
         // (sortedFilteredOpen below) — otherwise the badge counts posts
         // hidden by the "ending in next hour" cushion and you get a "1"
         // badge over a "0 available" list. Reported by Tara 2026-05-03.
-        openChallenges.filter { $0.from_user != userId && $0.isAcceptableOpenChallenge }.count
+        // Bracket gate (Tara hard rule, see CLAUDE.md): never count posts
+        // from the other age bracket.
+        openChallenges.filter {
+            $0.from_user != userId
+            && $0.isAcceptableOpenChallenge
+            && passesBracketGate($0)
+        }.count
+    }
+
+    /// True when the open-challenge poster shares the viewer's bracket.
+    /// Fails closed when poster profile isn't cached yet — the row will
+    /// reappear after the next loadData populates posterProfiles.
+    private func passesBracketGate(_ c: Challenge) -> Bool {
+        let myAdult = myProfile?.isAdult ?? false
+        guard let posterAdult = posterProfiles[c.from_user]?.isAdult else { return false }
+        return posterAdult == myAdult
     }
 
     private var scorePendingBadgeCount: Int {
@@ -145,7 +171,7 @@ struct ChallengesView: View {
         // on Challenge as `isAcceptableOpenChallenge`. Used here AND by
         // openBadgeCount above so the segmented-tab number and the list
         // never disagree.
-        var result = list.filter { $0.isAcceptableOpenChallenge }
+        var result = list.filter { $0.isAcceptableOpenChallenge && passesBracketGate($0) }
         // Skill-range filter removed — see explanatory comment at the
         // openSortOption declaration above.
         // Sort
@@ -339,6 +365,27 @@ struct ChallengesView: View {
                 alertsEnabled: $alertsEnabled,
                 alertMiles: $alertMiles
             )
+        }
+        // Self-logged casual match — create flow.
+        .sheet(isPresented: $showCreatePastMatch) {
+            if let uid = userId {
+                LogPastMatchSheet(
+                    mode: .create,
+                    myUserId: uid,
+                    onChanged: { Task { await loadChallenges() } }
+                )
+            }
+        }
+        // Self-logged casual match — edit flow. Tapping a casual row in
+        // the Past tab routes here. Same sheet handles delete.
+        .sheet(item: $editPastMatchTarget) { match in
+            if let uid = userId {
+                LogPastMatchSheet(
+                    mode: .edit(match),
+                    myUserId: uid,
+                    onChanged: { Task { await loadChallenges() } }
+                )
+            }
         }
         .sheet(item: $respondTarget) { challenge in
             RespondToChallengeSheet(
@@ -603,6 +650,41 @@ struct ChallengesView: View {
         let scorePendingList = pastChallenges.filter { $0.isScorePending }
         let completedList = pastChallenges.filter { $0.isCompleted }
         let declinedList = pastChallenges.filter { $0.isDeclined }
+
+        // "+ Log a Casual Match" entry — top of the Past tab so the
+        // safety-valve flow (off-record match against a parent / sibling
+        // / coach) is always one tap away. See LogPastMatchSheet.
+        Button {
+            showCreatePastMatch = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 14, weight: .semibold))
+                Text("Log a Casual Match")
+                    .font(.system(size: 15, weight: .semibold))
+            }
+            .foregroundStyle(Theme.purple)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(Theme.purple.opacity(0.10))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Theme.purple.opacity(0.30), lineWidth: 1))
+        }
+        .buttonStyle(.haptic)
+        .padding(.bottom, 4)
+
+        if !selfLoggedMatches.isEmpty {
+            challengeSection("Casual Matches")
+            ForEach(selfLoggedMatches) { match in
+                Button {
+                    editPastMatchTarget = match
+                } label: {
+                    SelfLoggedMatchRow(match: match, myUserId: userId)
+                }
+                .buttonStyle(.haptic)
+            }
+        }
 
         if !overdueAccepted.isEmpty {
             challengeSection("Enter Score")
@@ -942,15 +1024,18 @@ struct ChallengesView: View {
                 }
             }
 
-            // Skill-window filter: posts with rating_window set are hidden
-            // from viewers whose rating is outside the poster's window. We
-            // already have posterProfiles cached from the loop above.
+            // Skill-window + bracket filter. posterProfiles is keyed by
+            // user id with full Profile rows so we get both rating and
+            // isAdult from the same map.
             let posterRatings = posterProfiles.mapValues(\.rating)
+            let posterAdults  = posterProfiles.mapValues(\.isAdult)
             openChallenges = ChallengeRepository.visibleOpenChallenges(
                 openChallenges,
                 viewerId: uid,
                 viewerRating: myProfile?.rating ?? 0,
-                posterRatings: posterRatings
+                posterRatings: posterRatings,
+                viewerIsAdult: myProfile?.isAdult,
+                posterIsAdult: posterAdults
             )
 
             let challengesNeedingMatch = challenges.filter { $0.isCompleted || $0.isScorePending }
@@ -958,6 +1043,15 @@ struct ChallengesView: View {
                 if let match = try? await matchRepo.fetchMatchByChallengeId(c.id) {
                     matches[c.id] = match
                 }
+            }
+
+            // Self-logged casual matches surface in their own Past-tab
+            // section. Off-record so we treat them entirely separately
+            // from real (challenge-derived) matches above.
+            if let allMine = try? await matchRepo.fetchMyMatches(userId: uid) {
+                selfLoggedMatches = allMine
+                    .filter { $0.isSelfLogged }
+                    .sorted { ($0.played_at ?? .distantPast) > ($1.played_at ?? .distantPast) }
             }
 
             // Fire match alerts for newly appearing open challenges
@@ -1095,6 +1189,95 @@ struct ChallengesView: View {
 }
 
 // MARK: - Completed Challenge Row (with ranking changes)
+
+/// Row for a self-logged casual match in the Past tab. Visually distinct
+/// from real ChallengeRows: free-text opponent (no profile link), "Casual"
+/// pill instead of "Ranked"/"Unranked", no rank-delta arrow. Tapping
+/// routes to LogPastMatchSheet in edit mode (handled in pastTabContent).
+private struct SelfLoggedMatchRow: View {
+    let match: Match
+    let myUserId: UUID?
+
+    private var didIWin: Bool? {
+        guard let myUserId else { return nil }
+        if match.winner == myUserId { return true }
+        return false  // self-logged loss is winner == NULL
+    }
+
+    private var resultPill: (text: String, tint: Color) {
+        switch didIWin {
+        case .some(true):  return ("Won",  Theme.sage)
+        case .some(false): return ("Lost", Theme.terracotta)
+        case .none:        return ("—",    Theme.sub)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            // Casual icon — distinguishes from ladder match rows at a glance
+            ZStack {
+                Circle()
+                    .fill(Theme.gold.opacity(0.18))
+                    .frame(width: 38, height: 38)
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.gold)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(match.opponent_name?.isEmpty == false ? match.opponent_name! : "Casual")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    Text("CASUAL")
+                        .font(.system(size: 9, weight: .heavy))
+                        .tracking(0.6)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Theme.gold)
+                        .clipShape(Capsule())
+                }
+
+                HStack(spacing: 8) {
+                    if let played = match.played_at ?? match.created_at {
+                        Text(VoleeDate.day(played))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    if let score = match.score, !score.isEmpty {
+                        Text("·").foregroundStyle(Theme.sub.opacity(0.5))
+                        Text(score)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Theme.sub)
+                    }
+                }
+            }
+
+            Spacer()
+
+            Text(resultPill.text)
+                .font(.system(size: 11, weight: .heavy))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(resultPill.tint)
+                .clipShape(Capsule())
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.sub.opacity(0.5))
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+        )
+    }
+}
 
 private struct CompletedChallengeRow: View {
     let challenge: Challenge

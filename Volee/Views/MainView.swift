@@ -296,8 +296,12 @@ struct MainView: View {
             }.count
 
             // Open: open challenges posted by other players (already
-            // skill-window-filtered above when we know myRating).
-            let openFromOthers = (await openFetch).filter { $0.from_user != uid }.count
+            // skill-window-filtered above when we know myRating). Apply
+            // the SAME "still acceptable" cushion the inner list uses,
+            // otherwise the bottom-tab number can outpace what the user
+            // sees on the Open tab and stay stuck at "1" with nothing
+            // to act on. Filter source: Challenge.isAcceptableOpenChallenge.
+            let openFromOthers = (await openFetch).filter { $0.from_user != uid && $0.isAcceptableOpenChallenge }.count
 
             // Past: score-pending matches where the opponent proposed and I need to confirm.
             let scoreToConfirm = challenges.filter { $0.isScorePending && $0.proposed_by != uid }.count

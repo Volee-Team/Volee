@@ -158,6 +158,21 @@ struct Challenge: Codable, Identifiable {
     /// pre-migration rows where the column is nil but to_user is nil (open challenge heuristic).
     var isOpenChallenge: Bool  { challenge_type == "open" || (challenge_type == nil && to_user == nil) }
 
+    /// True for an open challenge that's still practically acceptable —
+    /// status is open AND its end time is more than an hour out (or has no
+    /// end time at all). Mirrors the filter ChallengesView applies to the
+    /// list, so the badge count and the visible list always match. The
+    /// "1-hour cushion" rule comes from the picker bug where users tapped
+    /// Accept on posts that expired by the time the sheet rendered.
+    var isAcceptableOpenChallenge: Bool {
+        guard isOpenChallenge else { return false }
+        let oneHourFromNow = Date().addingTimeInterval(3600)
+        if let end = scheduled_for_end ?? scheduled_for, end < oneHourFromNow {
+            return false
+        }
+        return true
+    }
+
     var proposedWinnerId: UUID? { proposed_winner }
     var proposedById: UUID?     { proposed_by }
 

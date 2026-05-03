@@ -115,3 +115,18 @@ extension View {
             .toolbarBackgroundVisibility(.visible, for: .navigationBar)
     }
 }
+
+// MARK: - Brand wordmark
+//
+// Single source of truth for the "Volee" wordmark font. Splash, Auth, and
+// the onboarding welcome screen had drifted to three different designs
+// (.serif at 38pt, .rounded at 44pt, default at 38pt). Tara called this
+// out 2026-05-03. From now on, all three render through `.voleeWordmark`
+// so future drift is a one-line fix here, not a hunt across three files.
+
+extension Font {
+    /// The Volee brand wordmark font. Always serif + bold.
+    static func voleeWordmark(size: CGFloat) -> Font {
+        .system(size: size, weight: .bold, design: .serif)
+    }
+}

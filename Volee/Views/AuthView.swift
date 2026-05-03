@@ -90,7 +90,7 @@ struct AuthView: View {
                             .frame(width: 140, height: 140)
 
                         Text("Volee")
-                            .font(.system(size: 38, weight: .bold, design: .serif))
+                            .font(.voleeWordmark(size: 38))
                             .foregroundStyle(.white)
 
                         Text("Challenge. Compete. Rise.")

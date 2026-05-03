@@ -447,39 +447,62 @@ struct SocialView: View {
         isLoading = true
         defer { isLoading = false }
 
-        do {
-            if myProfile == nil {
-                myProfile = try? await profileRepo.fetchMyProfile(userId: uid)
-                if let url = myProfile?.avatar_url, !url.isEmpty {
-                    cachedAvatarUrl = url
-                }
+        // Reported by Tara 2026-05-03: she had pending sent + incoming
+        // friend requests in the DB but the Requests tab showed empty.
+        // Root cause: the original loadData was a single sequential
+        // do/catch chain — if ANY fetch (e.g. fetchAcceptedFriends, or
+        // a stray fetchProfiles failure) threw, every fetch after it was
+        // skipped and the @State arrays stayed at their initial empty
+        // values. The fix: each fetch in its own try?/catch so an early
+        // failure can't poison the rest of the load.
+
+        if myProfile == nil {
+            myProfile = try? await profileRepo.fetchMyProfile(userId: uid)
+            if let url = myProfile?.avatar_url, !url.isEmpty {
+                cachedAvatarUrl = url
             }
+        }
+
+        // Accepted friends + profile dict
+        do {
             let acceptedFriends = try await friendshipRepo.fetchAcceptedFriends(userId: uid)
             let friendIds = acceptedFriends.map { f in
                 f.user_id == uid ? f.friend_id : f.user_id
             }
-            let profiles = try await profileRepo.fetchProfiles(ids: friendIds)
+            let profiles = (try? await profileRepo.fetchProfiles(ids: friendIds)) ?? [:]
             friends = acceptedFriends
             friendProfiles = profiles
             alreadyFriendIds = Set(friendIds)
+        } catch {
+            #if DEBUG
+            print("SocialView accepted-friends fetch failed: \(error)")
+            #endif
+        }
 
-            // Persist sent requests across sessions — prevents spamming
-            // friend requests AND drives the "Sent" section in the
-            // Requests tab so the user sees who they're waiting on.
+        // Sent pending — drives the "Sent" section AND the
+        // friendRequestsSent set used to disable duplicate-send buttons.
+        do {
             let sentRequestRows = try await friendshipRepo.fetchSentPendingRequests(userId: uid)
             friendRequestsSent = Set(sentRequestRows.map { $0.friend_id }).union(alreadyFriendIds)
             sentRequests = sentRequestRows
-            sentRequestProfiles = try await profileRepo.fetchProfiles(
+            sentRequestProfiles = (try? await profileRepo.fetchProfiles(
                 ids: sentRequestRows.map { $0.friend_id }
-            )
+            )) ?? [:]
+        } catch {
+            #if DEBUG
+            print("SocialView sent-requests fetch failed: \(error)")
+            #endif
+        }
 
+        // Incoming pending — drives the "Incoming" section + the
+        // "Friend Request" in-app notification.
+        do {
             let pendingRequests = try await friendshipRepo.fetchPendingRequests(userId: uid)
             let requestorIds = pendingRequests.map { $0.user_id }
-            let reqProfiles = try await profileRepo.fetchProfiles(ids: requestorIds)
+            let reqProfiles = (try? await profileRepo.fetchProfiles(ids: requestorIds)) ?? [:]
             requests = pendingRequests
             requestProfiles = reqProfiles
 
-            // Notify for new friend requests
             let newRequestIds = Set(pendingRequests.map { $0.id }).subtracting(knownRequestIds)
             if !newRequestIds.isEmpty {
                 let requesterName = reqProfiles[pendingRequests.first(where: { newRequestIds.contains($0.id) })?.user_id ?? UUID()]?.display_name ?? "Someone"
@@ -491,13 +514,14 @@ struct SocialView: View {
                 )
             }
             knownRequestIds = Set(pendingRequests.map { $0.id })
-
-            unreadMessageCount = try await messageRepo.fetchUnreadCount(userId: uid)
         } catch {
             #if DEBUG
-            print("SocialView load error: \(error)")
+            print("SocialView pending-requests fetch failed: \(error)")
             #endif
         }
+
+        // Unread message count is independent — its own try?.
+        unreadMessageCount = (try? await messageRepo.fetchUnreadCount(userId: uid)) ?? 0
     }
 
     /// Tier safety groups: T1-T2 (orange), T3-T4 (green), T5-T6 (yellow)

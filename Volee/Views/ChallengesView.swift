@@ -129,7 +129,11 @@ struct ChallengesView: View {
     }
 
     private var openBadgeCount: Int {
-        openChallenges.filter { $0.from_user != userId }.count
+        // Mirror the SAME filter the user actually sees in the Open list
+        // (sortedFilteredOpen below) — otherwise the badge counts posts
+        // hidden by the "ending in next hour" cushion and you get a "1"
+        // badge over a "0 available" list. Reported by Tara 2026-05-03.
+        openChallenges.filter { $0.from_user != userId && $0.isAcceptableOpenChallenge }.count
     }
 
     private var scorePendingBadgeCount: Int {
@@ -137,17 +141,11 @@ struct ChallengesView: View {
     }
 
     private func sortedFilteredOpen(_ list: [Challenge]) -> [Challenge] {
-        var result = list
-        // Hide posts whose end is within the next hour — practically
-        // unrunnable, and they were the source of the "I tapped accept
-        // and it said outside window" UX failure (because by the time
-        // the user tapped, the picker default was past the end).
-        let oneHourFromNow = Date().addingTimeInterval(3600)
-        result = result.filter { c in
-            let endTime = c.scheduled_for_end ?? c.scheduled_for
-            if let endTime, endTime < oneHourFromNow { return false }
-            return true
-        }
+        // Single source of truth for "is this post worth showing?" lives
+        // on Challenge as `isAcceptableOpenChallenge`. Used here AND by
+        // openBadgeCount above so the segmented-tab number and the list
+        // never disagree.
+        var result = list.filter { $0.isAcceptableOpenChallenge }
         // Skill-range filter removed — see explanatory comment at the
         // openSortOption declaration above.
         // Sort

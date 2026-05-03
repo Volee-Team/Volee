@@ -308,6 +308,89 @@ final class ChallengeCardTintTests: XCTestCase {
     }
 }
 
+// MARK: - Open challenge "still acceptable" filter
+//
+// Regression for Tara 2026-05-03: the Open tab badge said "1" while the
+// list said "0 available." Cause: the badge counted ALL of others' open
+// challenges, but the list hides anything ending within the next hour
+// (the "by the time the user taps Accept the picker default would already
+// be past the end" guard). Now both call sites share Challenge.isAcceptableOpenChallenge.
+//
+// These tests pin the helper so the badge and the list never silently drift again.
+
+final class OpenChallengeAcceptableTests: XCTestCase {
+
+    private func makeOpen(end: Date?) -> Challenge {
+        Challenge(
+            id: UUID(),
+            from_user: UUID(),
+            to_user: nil,
+            sport: "tennis",
+            message: nil,
+            status: "pending",
+            scheduled_for: nil,
+            scheduled_for_end: end,
+            location_name: nil, location_lat: nil, location_lng: nil,
+            counter_offer_date: nil, counter_offer_message: nil,
+            counter_offer_location: nil, counter_offer_by: nil,
+            match_format: nil,
+            challenge_type: "open",
+            range_miles: nil, city: nil, is_ranked: nil,
+            guest_fee: nil, balls_provided: nil, court_info: nil, advice: nil,
+            created_at: nil, updated_at: nil,
+            proposed_score: nil, proposed_winner: nil, proposed_by: nil,
+            cancelled_by: nil, score_disputed_at: nil, rating_window: nil
+        )
+    }
+
+    private func makeDirect() -> Challenge {
+        Challenge(
+            id: UUID(),
+            from_user: UUID(),
+            to_user: UUID(),
+            sport: "tennis", message: nil, status: "pending",
+            scheduled_for: nil, scheduled_for_end: nil,
+            location_name: nil, location_lat: nil, location_lng: nil,
+            counter_offer_date: nil, counter_offer_message: nil,
+            counter_offer_location: nil, counter_offer_by: nil,
+            match_format: nil,
+            challenge_type: "direct",
+            range_miles: nil, city: nil, is_ranked: nil,
+            guest_fee: nil, balls_provided: nil, court_info: nil, advice: nil,
+            created_at: nil, updated_at: nil,
+            proposed_score: nil, proposed_winner: nil, proposed_by: nil,
+            cancelled_by: nil, score_disputed_at: nil, rating_window: nil
+        )
+    }
+
+    func testOpenWithNoEndTimeIsAcceptable() {
+        XCTAssertTrue(makeOpen(end: nil).isAcceptableOpenChallenge)
+    }
+
+    func testOpenEndingTwoHoursOutIsAcceptable() {
+        let end = Date().addingTimeInterval(2 * 3600)
+        XCTAssertTrue(makeOpen(end: end).isAcceptableOpenChallenge)
+    }
+
+    func testOpenEndingInThirtyMinutesIsHidden() {
+        // The 1-hour cushion: a post that closes in 30 min would have
+        // already-past-window picker defaults by tap time.
+        let end = Date().addingTimeInterval(30 * 60)
+        XCTAssertFalse(makeOpen(end: end).isAcceptableOpenChallenge,
+                       "Posts ending within the 1-hour cushion must be hidden from the list AND not counted in the badge.")
+    }
+
+    func testOpenAlreadyExpiredIsHidden() {
+        let end = Date().addingTimeInterval(-3600)
+        XCTAssertFalse(makeOpen(end: end).isAcceptableOpenChallenge)
+    }
+
+    func testDirectChallengeNeverAcceptableAsOpen() {
+        XCTAssertFalse(makeDirect().isAcceptableOpenChallenge,
+                       "A direct challenge isn't an open post — should never count toward the Open tab.")
+    }
+}
+
 // MARK: - UTC ISO8601 helper (regression for the open-challenge accept bug)
 //
 // The Supabase Swift SDK was emitting Date as a TZ-stripped local string

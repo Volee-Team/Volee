@@ -65,6 +65,7 @@ struct SettingsView: View {
                     ladderVariantSection
                     feedbackSection
                     notificationsSection
+                    legalSection
                     safetySection
                     signOutSection
                     Spacer(minLength: 100)
@@ -590,6 +591,42 @@ struct SettingsView: View {
                         .multilineTextAlignment(.center)
                 }
             }
+        }
+        .padding(12)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    // MARK: - Legal Section
+    //
+    // Terms of Service + Privacy Policy live behind a single "Legal" entry.
+    // Tara asked 2026-05-03 for a place users could view T&C — this is it.
+    // Final wording is being reviewed by counsel; placeholder copy in
+    // LegalView covers the load-bearing points.
+
+    private var legalSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(icon: "doc.text.fill", title: "Legal")
+            NavigationLink {
+                LegalView()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "scroll")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.purple)
+                        .frame(width: 20)
+                    Text("Terms & Privacy")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.text)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.sub.opacity(0.6))
+                }
+            }
+            .buttonStyle(.haptic)
         }
         .padding(12)
         .background(Theme.card)

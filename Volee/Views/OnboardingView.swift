@@ -393,7 +393,7 @@ private struct WelcomeStep: View {
                     .frame(width: 180, height: 180)
 
                 Text("Welcome to\nVolee")
-                    .font(.system(size: 38, weight: .bold))
+                    .font(.voleeWordmark(size: 38))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Theme.text)
 

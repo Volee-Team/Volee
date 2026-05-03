@@ -8,7 +8,7 @@ struct SplashView: View {
         ZStack {
             Theme.bgGradient.ignoresSafeArea()
             Text("Volee")
-                .font(.system(size: 44, weight: .bold, design: .rounded))
+                .font(.voleeWordmark(size: 44))
                 .foregroundStyle(Theme.purple)
                 .tracking(1)
         }

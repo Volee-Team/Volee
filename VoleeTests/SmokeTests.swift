@@ -146,17 +146,22 @@ final class NTRPTests: XCTestCase {
     }
 
     func testBucketRecomputationFloorsToHalfStep() {
+        // Bucket clamp range is [2.0, 5.0] now — recalibrated by the
+        // April 2026 NTRP migration when the self-rate set narrowed from
+        // 1.5–7.0 to 2.0–5.0+. 5.0 is the ceiling ("5.0+").
+
         // Within a bucket: 350-399 all → 3.5
         XCTAssertEqual(NTRP.bucket(forRating: 350), 3.5)
         XCTAssertEqual(NTRP.bucket(forRating: 374), 3.5)
         XCTAssertEqual(NTRP.bucket(forRating: 399), 3.5)
         // Crossing into the next bucket: 400 → 4.0
         XCTAssertEqual(NTRP.bucket(forRating: 400), 4.0)
-        // Below the 1.5 floor still clamps to 1.5
-        XCTAssertEqual(NTRP.bucket(forRating: 100), 1.5)
-        XCTAssertEqual(NTRP.bucket(forRating: 0), 1.5)
-        // Above 7.0 clamps to 7.0
-        XCTAssertEqual(NTRP.bucket(forRating: 1200), 7.0)
+        // Below the 2.0 floor clamps to 2.0
+        XCTAssertEqual(NTRP.bucket(forRating: 100), 2.0)
+        XCTAssertEqual(NTRP.bucket(forRating: 0),   2.0)
+        // Above 5.0 collapses to the 5.0+ ceiling
+        XCTAssertEqual(NTRP.bucket(forRating: 1200), 5.0)
+        XCTAssertEqual(NTRP.bucket(forRating: 700),  5.0)
     }
 
     func testBucketValidation() {

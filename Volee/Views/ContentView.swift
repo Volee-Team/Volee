@@ -188,11 +188,14 @@ struct ContentView: View {
         do {
             let group = try await familyRepo.createFamily(ownerId: uid, name: nil, planTier: plan)
             for draft in drafts.kids {
-                let suggestedUsername = autoUsername(from: draft.name)
+                // Username is auto-suggested from the kid's first name —
+                // last name on its own would create longer / less natural
+                // suggestions ("smith4821" vs "lucy4821").
+                let suggestedUsername = autoUsername(from: draft.firstName)
                 _ = try await familyRepo.addKid(
                     familyId: group.id,
                     username: suggestedUsername,
-                    displayName: draft.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                    displayName: draft.displayName,
                     dateOfBirth: draft.dateOfBirth,
                     city: nil,
                     gender: nil

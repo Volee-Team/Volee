@@ -23,14 +23,27 @@ import SwiftUI
 /// In-memory model for a kid being added at signup. Matches the columns
 /// the create_family_kid edge function needs (minus the family_id, which
 /// we don't have yet at form-time).
+///
+/// Tara 2026-05-04: collect first AND last name (matches the existing
+/// onboarding pattern in CLAUDE.md → Onboarding). Display name = "First Last".
+/// Also dropped the original `dobConfirmed` gate — users were leaving the
+/// default DOB and getting a greyed-out Continue button with no
+/// indication of why.
 struct KidDraft: Identifiable, Equatable {
     let id = UUID()
-    var name: String = ""
+    var firstName: String = ""
+    var lastName: String  = ""
     var dateOfBirth: Date = Calendar.current.date(byAdding: .year, value: -10, to: Date()) ?? Date()
-    var dobConfirmed: Bool = false
+
+    var displayName: String {
+        let f = firstName.trimmingCharacters(in: .whitespaces)
+        let l = lastName.trimmingCharacters(in: .whitespaces)
+        return [f, l].filter { !$0.isEmpty }.joined(separator: " ")
+    }
 
     var isValid: Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty && dobConfirmed
+        !firstName.trimmingCharacters(in: .whitespaces).isEmpty
+        && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     static func == (lhs: KidDraft, rhs: KidDraft) -> Bool {
@@ -42,10 +55,12 @@ struct FamilySignupView: View {
     let planTier: FamilyPlanTier
     /// Fired when the form is fully filled and the user taps Continue.
     /// Caller routes to the paywall and persists the drafts so they can
-    /// be flushed to the DB after payment confirms.
-    var onSubmit: (_ parentName: String, _ kids: [KidDraft]) -> Void
+    /// be flushed to the DB after payment confirms. `parentDisplayName`
+    /// is "First Last" assembled from the two fields below.
+    var onSubmit: (_ parentDisplayName: String, _ kids: [KidDraft]) -> Void
 
-    @State private var parentName: String = ""
+    @State private var parentFirstName: String = ""
+    @State private var parentLastName: String  = ""
     @State private var kids: [KidDraft] = [KidDraft()]
     @State private var showAddKidLimit: Bool = false
 
@@ -53,8 +68,15 @@ struct FamilySignupView: View {
         planTier == .familyPlusOne ? 3 : 2
     }
 
+    private var parentDisplayName: String {
+        let f = parentFirstName.trimmingCharacters(in: .whitespaces)
+        let l = parentLastName.trimmingCharacters(in: .whitespaces)
+        return [f, l].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     private var canContinue: Bool {
-        !parentName.trimmingCharacters(in: .whitespaces).isEmpty
+        !parentFirstName.trimmingCharacters(in: .whitespaces).isEmpty
+        && !parentLastName.trimmingCharacters(in: .whitespaces).isEmpty
         && !kids.isEmpty
         && kids.allSatisfy { $0.isValid }
     }
@@ -71,7 +93,7 @@ struct FamilySignupView: View {
 
                     kidsSection
 
-                    Button { onSubmit(parentName, kids) } label: {
+                    Button { onSubmit(parentDisplayName, kids) } label: {
                         Text("Continue to Payment")
                     }
                     .buttonStyle(.voleePrimary)
@@ -117,21 +139,37 @@ struct FamilySignupView: View {
     }
 
     private var parentSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionHeader("PARENT")
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Your name")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.sub)
-                    .tracking(1.0)
-                TextField("First and last", text: $parentName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .padding(12)
-                    .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("First name")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                        .tracking(1.0)
+                    TextField("First", text: $parentFirstName)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .padding(12)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Last name")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                        .tracking(1.0)
+                    TextField("Last", text: $parentLastName)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .padding(12)
+                        .background(Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+                }
             }
 
             Text("You'll set your DOB and ladder placement on the next screens.")
@@ -198,28 +236,36 @@ struct FamilySignupView: View {
                 }
             }
 
-            TextField("Name", text: kid.name)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .padding(10)
-                .background(Theme.bg)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+            HStack(spacing: 8) {
+                TextField("First", text: kid.firstName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .padding(10)
+                    .background(Theme.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+
+                TextField("Last", text: kid.lastName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .padding(10)
+                    .background(Theme.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Date of birth")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.sub)
+                // dobConfirmed removed (Tara 2026-05-04 bug report: button
+                // greyed out because users left the default DOB and never
+                // tapped the picker). Validation now only requires non-empty
+                // first + last names.
                 let dobLowerBound: Date = Calendar.current.date(byAdding: .year, value: -25, to: Date()) ?? Date()
                 DatePicker(
                     "",
-                    selection: Binding(
-                        get: { kid.wrappedValue.dateOfBirth },
-                        set: {
-                            kid.wrappedValue.dateOfBirth = $0
-                            kid.wrappedValue.dobConfirmed = true
-                        }
-                    ),
+                    selection: kid.dateOfBirth,
                     in: dobLowerBound...Date(),
                     displayedComponents: .date
                 )

@@ -44,8 +44,9 @@ struct SettingsView: View {
     @State private var variantSwitchError: String?
     @State private var variantSwitchedAt: Date?
 
-    // Family plan sheet
+    // Family plan sheet + picker
     @State private var showFamilySheet = false
+    @State private var showFamilyPicker = false
 
     private let feedbackRepo = FeedbackRepository()
     private let profileRepo = ProfileRepository()
@@ -88,6 +89,9 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showFamilySheet) {
             FamilyManagementView(auth: auth)
+        }
+        .sheet(isPresented: $showFamilyPicker) {
+            FamilyPickerView(auth: auth) { showFamilyPicker = false }
         }
         .alert("Switch Ladder Variant?",
                isPresented: $showSwitchConfirm,
@@ -259,31 +263,55 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(icon: "person.3.fill", title: "Family Plan")
 
-            Button { showFamilySheet = true } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "house.fill")
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.purple)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Manage your family")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                        Text("Share one Volee subscription with up to 6 accounts.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
-                }
-                .padding(12)
-                .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            VStack(spacing: 6) {
+                familyRow(
+                    icon: "house.fill",
+                    iconColor: Theme.purple,
+                    title: "Manage your family",
+                    subtitle: "Add kids, see who's on the plan, billing."
+                ) { showFamilySheet = true }
+
+                Divider().opacity(0.4).padding(.horizontal, 4)
+
+                familyRow(
+                    icon: "person.crop.circle.badge.checkmark",
+                    iconColor: Theme.gold,
+                    title: "Switch user",
+                    subtitle: "Hand the phone to a kid — they'll see only their own tile."
+                ) { showFamilyPicker = true }
             }
-            .buttonStyle(.haptic)
+            .padding(12)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
         }
+    }
+
+    @ViewBuilder
+    private func familyRow(icon: String, iconColor: Color, title: String, subtitle: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 14))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub.opacity(0.6))
+            }
+            .padding(.vertical, 4)
+        }
+        .buttonStyle(.haptic)
     }
 
     @ViewBuilder

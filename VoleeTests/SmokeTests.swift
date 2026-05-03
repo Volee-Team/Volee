@@ -308,6 +308,110 @@ final class ChallengeCardTintTests: XCTestCase {
     }
 }
 
+// MARK: - Family Plan helpers
+//
+// Coverage for the Family Plan signup flow (Phase 1b). These pin the
+// pricing display strings, plan-tier branching (allowsKids), kid-account
+// auth synthesis (synthetic email + isSynthetic check), and the
+// FamilyAutoUsername.suggestDeterministic helper used in ContentView.
+// If any of these regress the signup flow either misbills or fails to
+// provision a kid account.
+
+final class FamilyPlanTierTests: XCTestCase {
+
+    func testAllowsKidsOnlyOnFamilyTiers() {
+        XCTAssertFalse(FamilyPlanTier.individual.allowsKids)
+        XCTAssertFalse(FamilyPlanTier.student.allowsKids)
+        XCTAssertTrue(FamilyPlanTier.family.allowsKids)
+        XCTAssertTrue(FamilyPlanTier.familyPlusOne.allowsKids)
+    }
+
+    func testDisplayPricesMatchTaraSpec() {
+        // Tara 2026-05-04: $59.99 / $99.99 / $114.99 / $29.99.
+        XCTAssertEqual(FamilyPlanTier.individual.displayPrice,    "$59.99 / yr")
+        XCTAssertEqual(FamilyPlanTier.family.displayPrice,        "$99.99 / yr")
+        XCTAssertEqual(FamilyPlanTier.familyPlusOne.displayPrice, "$114.99 / yr")
+        XCTAssertEqual(FamilyPlanTier.student.displayPrice,       "$29.99 / yr")
+    }
+
+    func testStoreKitProductIDsMatchAppStoreConnectExpectations() {
+        // These IDs are what App Store Connect expects to be configured.
+        // Don't change without coordinating with the App Store Connect
+        // configuration AND the local .storekit file.
+        XCTAssertEqual(FamilyPlanTier.individual.storeKitProductID,    "com.volee.individual")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID,        "com.volee.family")
+        XCTAssertEqual(FamilyPlanTier.familyPlusOne.storeKitProductID, "com.volee.family.plus1")
+        XCTAssertEqual(FamilyPlanTier.student.storeKitProductID,       "com.volee.student")
+    }
+
+    func testRawValuesMatchDBPlanTierCheck() {
+        // The CHECK on family_groups.plan_tier accepts exactly these strings.
+        // If you rename one, update the migration too.
+        XCTAssertEqual(FamilyPlanTier.individual.rawValue,    "individual")
+        XCTAssertEqual(FamilyPlanTier.family.rawValue,        "family")
+        XCTAssertEqual(FamilyPlanTier.familyPlusOne.rawValue, "family_plus_one")
+        XCTAssertEqual(FamilyPlanTier.student.rawValue,       "student")
+    }
+}
+
+final class FamilyKidEmailTests: XCTestCase {
+
+    func testSyntheticEmailLowercaseAndSuffix() {
+        XCTAssertEqual(FamilyKidEmail.email(forUsername: "Lucy_V"), "lucy_v@kid.volee.local")
+        XCTAssertEqual(FamilyKidEmail.email(forUsername: "max"),    "max@kid.volee.local")
+    }
+
+    func testIsSyntheticDetectsKidAddresses() {
+        XCTAssertTrue(FamilyKidEmail.isSynthetic("lucy_v@kid.volee.local"))
+        XCTAssertTrue(FamilyKidEmail.isSynthetic("LUCY_V@kid.volee.local"))
+        XCTAssertFalse(FamilyKidEmail.isSynthetic("alex@gmail.com"))
+        XCTAssertFalse(FamilyKidEmail.isSynthetic("kid@volee.local"),
+                       "Email must end with @kid.volee.local exactly — different subdomain isn't synthetic.")
+    }
+}
+
+final class FamilyAutoUsernameTests: XCTestCase {
+
+    func testStripsSpacesAndPunctuation() {
+        // "Lucy Van Der Meer" → "lucyvandermeer" (14) → first 12 = "lucyvanderme"
+        XCTAssertEqual(
+            FamilyAutoUsername.suggestDeterministic(forName: "Lucy Van Der Meer", suffix: 0473),
+            "lucyvanderme0473",
+            "Strips spaces; takes first 12 chars; appends 4-digit suffix."
+        )
+    }
+
+    func testFallsBackToKidWhenNameIsEmpty() {
+        XCTAssertEqual(
+            FamilyAutoUsername.suggestDeterministic(forName: "", suffix: 1),
+            "kid0001"
+        )
+    }
+
+    func testNoSpecialCharactersLeak() {
+        // Name with apostrophes, hyphens, accents — the edge function's
+        // regex `^[a-zA-Z0-9_]+$` would reject any of these surviving.
+        let result = FamilyAutoUsername.suggestDeterministic(
+            forName: "John O'Sully-Greene",
+            suffix: 42
+        )
+        XCTAssertEqual(result, "johnosullygr0042")
+        XCTAssertNotNil(
+            result.range(of: "^[a-zA-Z0-9_]+$", options: .regularExpression),
+            "Auto-username must satisfy the edge function's regex"
+        )
+    }
+
+    func testSuffixWrapsAt9999() {
+        // Defensive — even an absurd suffix should still produce a 4-digit
+        // tail, not a 5-digit overflow.
+        let result = FamilyAutoUsername.suggestDeterministic(forName: "Lucy", suffix: 12_345_678)
+        XCTAssertTrue(result.hasPrefix("lucy"))
+        XCTAssertEqual(result.count, "lucy".count + 4,
+                       "Suffix should always be exactly 4 digits.")
+    }
+}
+
 // MARK: - Open challenge "still acceptable" filter
 //
 // Regression for Tara 2026-05-03: the Open tab badge said "1" while the

@@ -2,19 +2,28 @@
 //  FamilyPickerView.swift
 //  Volee
 //
-//  Netflix-style family member picker. Phase 1 base — UI only. Tapping a
-//  tile that isn't the currently signed-in user shows a "Coming soon"
-//  notice; real session switching needs the kid-auth provisioner edge
-//  function (Phase 1b). The persisted "default tile per device" lives in
-//  UserDefaults under `volee.defaultFamilyMemberId`.
+//  Netflix-style family member picker. Real session switching: tapping a
+//  kid tile signs the parent out and signs in as the kid using the
+//  session_secret stored in family_members (RLS-locked to family owner).
+//  The other-parent tile is hidden — each parent uses their own real
+//  sign-in. The persisted "default tile per device" lives in UserDefaults
+//  under `volee.defaultFamilyMemberId`.
+//
+//  Access rules (Tara 2026-05-04):
+//    • Parent signed in → sees own tile + every kid tile. One-tap into any
+//      kid. Cannot switch into the other parent.
+//    • Kid signed in → sees only own tile. No switching available.
+//
+//  See CLAUDE.md → Family Plan & Subscriptions → "Access rules in the picker".
 //
 
 import SwiftUI
 
 struct FamilyPickerView: View {
     @ObservedObject var auth: AuthViewModel
-    /// Called when the user picks a tile and continues. Phase 1: this
-    /// only persists the choice — no actual session switch yet.
+    /// Called when the user picks their OWN tile or successfully switches
+    /// into a kid. Caller dismisses the sheet and lets ContentView re-render
+    /// against the new auth.userId.
     var onContinue: () -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -22,7 +31,8 @@ struct FamilyPickerView: View {
     @State private var loading = true
     @State private var loadError: String?
     @State private var selectedId: UUID?
-    @State private var showSwitchPlaceholder = false
+    @State private var switching = false
+    @State private var switchError: String?
 
     private let repo = FamilyRepository()
 
@@ -46,7 +56,7 @@ struct FamilyPickerView: View {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 16),
                                             GridItem(.flexible(), spacing: 16)],
                                    spacing: 16) {
-                            ForEach(members) { slot in
+                            ForEach(visibleSlots) { slot in
                                 tile(slot)
                             }
                         }
@@ -54,25 +64,25 @@ struct FamilyPickerView: View {
                         .padding(.top, 12)
                     }
 
-                    Button {
-                        if let pickedId = selectedId,
-                           let picked = members.first(where: { $0.id == pickedId }) {
-                            // Persist the per-device default. Real session
-                            // switching is Phase 1b — for now this just
-                            // remembers the choice.
-                            UserDefaults.standard.set(picked.profile.id.uuidString,
-                                                      forKey: Self.defaultTileKey)
-                            if picked.profile.id == auth.userId {
-                                onContinue()
-                            } else {
-                                showSwitchPlaceholder = true
+                    if let switchError {
+                        Text(switchError)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 18)
+                            .padding(.bottom, 8)
+                    }
+
+                    Button { Task { await commitSelection() } } label: {
+                        HStack(spacing: 8) {
+                            if switching {
+                                ProgressView().tint(.white).scaleEffect(0.8)
                             }
+                            Text(switching ? "Switching…" : continueLabel)
                         }
-                    } label: {
-                        Text("Continue")
                     }
                     .buttonStyle(.voleePrimary)
-                    .disabled(selectedId == nil)
+                    .disabled(selectedId == nil || switching)
                     .padding(.horizontal, 18)
                     .padding(.bottom, 16)
                 }
@@ -87,13 +97,44 @@ struct FamilyPickerView: View {
             .background(Theme.bgGradient.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
-            .alert("Coming soon",
-                   isPresented: $showSwitchPlaceholder) {
-                Button("OK", role: .cancel) { }
-            } message: {
-                Text("Switching to a different family member will work once Apple Family Sharing IAP and kid-account provisioning are wired up.")
-            }
         }
+    }
+
+    /// Slots the current user is allowed to see in the picker. Parents see
+    /// themselves + every kid tile. Kids see only their own. Parents do
+    /// NOT see the other parent's tile (each parent signs in with their
+    /// own password — switching to another parent isn't supported).
+    private var visibleSlots: [FamilyMemberSlot] {
+        guard let myMember = members.first(where: { $0.profile.id == auth.userId }) else {
+            return members
+        }
+        switch myMember.member.role {
+        case "kid":
+            return members.filter { $0.profile.id == auth.userId }
+        case "owner", "parent":
+            return members.filter {
+                $0.profile.id == auth.userId || $0.member.role == "kid"
+            }
+        default:
+            return members
+        }
+    }
+
+    private var continueLabel: String {
+        guard let picked = members.first(where: { $0.id == selectedId }) else {
+            return "Continue"
+        }
+        if picked.profile.id == auth.userId {
+            return "Continue as \(firstName(picked.profile.display_name))"
+        }
+        return "Switch to \(firstName(picked.profile.display_name))"
+    }
+
+    private func firstName(_ display: String) -> String {
+        if let first = display.components(separatedBy: " ").first {
+            return String(first)
+        }
+        return display
     }
 
     // MARK: - Tile
@@ -147,6 +188,49 @@ struct FamilyPickerView: View {
                 .padding(.horizontal, 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Selection
+
+    /// Persist the per-device default tile + perform a session switch if
+    /// the picked tile isn't the currently signed-in user.
+    @MainActor
+    private func commitSelection() async {
+        guard let pickedId = selectedId,
+              let picked = members.first(where: { $0.id == pickedId })
+        else { return }
+
+        UserDefaults.standard.set(picked.profile.id.uuidString,
+                                  forKey: Self.defaultTileKey)
+
+        // Same user as currently signed in — nothing to switch.
+        if picked.profile.id == auth.userId {
+            onContinue()
+            return
+        }
+
+        // Switching into another member. Only kids are supported here —
+        // parent-to-parent switching requires the other parent's actual
+        // password, which we deliberately don't store.
+        guard picked.member.role == "kid" else {
+            switchError = "To switch to the other parent, sign out and sign in with their email and password."
+            return
+        }
+
+        switching = true
+        switchError = nil
+        defer { switching = false }
+        do {
+            try await repo.signInAsKid(memberId: picked.id)
+            // Force AuthViewModel to refetch the session it just landed.
+            await auth.loadSession()
+            onContinue()
+        } catch {
+            switchError = error.localizedDescription
+            #if DEBUG
+            print("FamilyPickerView signInAsKid error:", error)
+            #endif
+        }
     }
 
     // MARK: - Data

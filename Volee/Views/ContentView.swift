@@ -211,15 +211,9 @@ struct ContentView: View {
     /// Auto-pick a username from the kid's name. Lowercase, alphanumeric
     /// + underscore only, with a 4-digit suffix to avoid collisions on
     /// common names. The parent can rename later from Settings → Family.
+    /// Extracted to FamilyAutoUsername.suggest so it's unit-testable.
     private func autoUsername(from name: String) -> String {
-        let cleaned = name
-            .lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-            .joined()
-        let base = cleaned.isEmpty ? "kid" : String(cleaned.prefix(12))
-        let suffix = String(format: "%04d", Int.random(in: 0...9999))
-        return "\(base)\(suffix)"
+        FamilyAutoUsername.suggest(forName: name)
     }
 
     private func refreshHasProfile() async {

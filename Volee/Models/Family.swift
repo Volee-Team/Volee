@@ -21,6 +21,9 @@ struct FamilyGroup: Codable, Identifiable, Equatable {
     /// Apple IAP receipt validation lands in Phase 3. Treat 'expired' as
     /// "browse only, no challenge actions" once the gate logic is wired up.
     let subscription_status: String
+    /// 'individual' | 'student' | 'family' | 'family_plus_one'. Drives the
+    /// composition trigger on family_members + the StoreKit product lookup.
+    let plan_tier: String
     let created_at: Date?
 }
 

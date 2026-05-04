@@ -162,6 +162,19 @@ struct ConversationView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(Theme.bgGradient.ignoresSafeArea())
+        // Auto-focus the input the moment the bar mounts. Tara reported
+        // "no keyboard comes up" on T4↔T4 conversations 2026-05-04 —
+        // root cause was that `canMessage` starts nil, so the user sees
+        // EmptyView for ~100ms while the eligibility check runs. By the
+        // time the input bar mounts, their tap has already missed and
+        // SwiftUI's first responder isn't set. Forcing focus on first
+        // appearance with a small delay (so iOS's keyboard system has
+        // a frame to register the field) reliably surfaces the keyboard.
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+                inputFocused = true
+            }
+        }
     }
 
     // MARK: - Gate banner (only when canMessage == false)

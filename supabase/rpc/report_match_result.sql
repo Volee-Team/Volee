@@ -13,6 +13,12 @@
 -- in Profile+Adult.swift and ProfileRepository.tierFromRating — if you
 -- change the bucket boundaries on one side, change the other and run
 -- tests/sql/report_match_result_buckets.sql to confirm.
+--
+-- 2026-05-05 update (Tara bug): unranked matches NEVER change the winner's
+-- rating, tier, or ntrp. Gate the bump on COALESCE(is_ranked, true). The
+-- match row is still inserted to history regardless. See
+-- tests/sql/report_match_unranked_no_rating_change.sql for the regression
+-- probe.
 
 CREATE OR REPLACE FUNCTION public.report_match_result(
     p_challenge_id uuid,
@@ -37,9 +43,12 @@ DECLARE
     v_p2_pos_before  INT;
     v_p1_pos_after   INT;
     v_p2_pos_after   INT;
+    v_is_ranked      BOOLEAN;
 BEGIN
     SELECT * INTO v_challenge FROM challenges WHERE id = p_challenge_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'Challenge not found: %', p_challenge_id; END IF;
+
+    v_is_ranked := COALESCE(v_challenge.is_ranked, true);
 
     SELECT * INTO v_p1 FROM profiles WHERE id = v_challenge.from_user;
     SELECT * INTO v_p2 FROM profiles WHERE id = v_challenge.to_user;
@@ -72,51 +81,50 @@ BEGIN
         v_winner := v_p2; v_loser := v_p1;
     END IF;
 
-    IF COALESCE(v_winner.rating, 100) <= COALESCE(v_loser.rating, 100) THEN
-        v_new_rating := LEAST(700, COALESCE(v_loser.rating, 100) + 1);
-    ELSE
-        v_new_rating := LEAST(700, COALESCE(v_winner.rating, 100) + 3);
+    IF v_is_ranked THEN
+        IF COALESCE(v_winner.rating, 100) <= COALESCE(v_loser.rating, 100) THEN
+            v_new_rating := LEAST(700, COALESCE(v_loser.rating, 100) + 1);
+        ELSE
+            v_new_rating := LEAST(700, COALESCE(v_winner.rating, 100) + 3);
+        END IF;
+
+        IF v_winner.ntrp IS NULL THEN
+            v_new_tier := CASE
+                WHEN v_new_rating < 200 THEN 1
+                WHEN v_new_rating < 300 THEN 2
+                WHEN v_new_rating < 400 THEN 3
+                WHEN v_new_rating < 500 THEN 4
+                WHEN v_new_rating < 600 THEN 5
+                ELSE 6 END;
+            v_new_ntrp := NULL;
+        ELSE
+            v_new_tier := NULL;
+            v_new_ntrp := CASE
+                WHEN v_new_rating < 200 THEN 1.5
+                WHEN v_new_rating < 250 THEN 2.0
+                WHEN v_new_rating < 300 THEN 2.5
+                WHEN v_new_rating < 350 THEN 3.0
+                WHEN v_new_rating < 400 THEN 3.5
+                WHEN v_new_rating < 450 THEN 4.0
+                WHEN v_new_rating < 500 THEN 4.5
+                WHEN v_new_rating < 550 THEN 5.0
+                WHEN v_new_rating < 600 THEN 5.5
+                WHEN v_new_rating < 650 THEN 6.0
+                WHEN v_new_rating < 700 THEN 6.5
+                ELSE 7.0 END;
+        END IF;
+
+        UPDATE profiles
+           SET rating = v_new_rating,
+               tier   = v_new_tier,
+               ntrp   = v_new_ntrp
+         WHERE id = v_winner.id;
+
+        v_winner.rating := v_new_rating;
+        v_winner.tier   := v_new_tier;
+        v_winner.ntrp   := v_new_ntrp;
+        IF p_winner_id = v_p1.id THEN v_p1 := v_winner; ELSE v_p2 := v_winner; END IF;
     END IF;
-
-    -- Junior path: recompute tier from rating (100-pt buckets).
-    IF v_winner.ntrp IS NULL THEN
-        v_new_tier := CASE
-            WHEN v_new_rating < 200 THEN 1
-            WHEN v_new_rating < 300 THEN 2
-            WHEN v_new_rating < 400 THEN 3
-            WHEN v_new_rating < 500 THEN 4
-            WHEN v_new_rating < 600 THEN 5
-            ELSE 6 END;
-        v_new_ntrp := NULL;
-    ELSE
-        -- Adult path: recompute ntrp bucket from rating (50-pt buckets).
-        -- Mirrors NTRP.bucket(forRating:) on the iOS side.
-        v_new_tier := NULL;
-        v_new_ntrp := CASE
-            WHEN v_new_rating < 200 THEN 1.5
-            WHEN v_new_rating < 250 THEN 2.0
-            WHEN v_new_rating < 300 THEN 2.5
-            WHEN v_new_rating < 350 THEN 3.0
-            WHEN v_new_rating < 400 THEN 3.5
-            WHEN v_new_rating < 450 THEN 4.0
-            WHEN v_new_rating < 500 THEN 4.5
-            WHEN v_new_rating < 550 THEN 5.0
-            WHEN v_new_rating < 600 THEN 5.5
-            WHEN v_new_rating < 650 THEN 6.0
-            WHEN v_new_rating < 700 THEN 6.5
-            ELSE 7.0 END;
-    END IF;
-
-    UPDATE profiles
-       SET rating = v_new_rating,
-           tier   = v_new_tier,
-           ntrp   = v_new_ntrp
-     WHERE id = v_winner.id;
-
-    v_winner.rating := v_new_rating;
-    v_winner.tier   := v_new_tier;
-    v_winner.ntrp   := v_new_ntrp;
-    IF p_winner_id = v_p1.id THEN v_p1 := v_winner; ELSE v_p2 := v_winner; END IF;
 
     SELECT pos INTO v_p1_pos_after FROM (
         SELECT id, ROW_NUMBER() OVER (ORDER BY COALESCE(rating,100) DESC, id ASC) AS pos

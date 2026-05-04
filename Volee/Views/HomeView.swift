@@ -1269,11 +1269,18 @@ struct ScoreConfirmationSheet: View {
                 ZStack {
                     Theme.bgGradient.ignoresSafeArea()
                     if didConfirm {
+                        // Unranked matches don't affect rating + don't get
+                        // logged to UTR, so the post-confirmation "Add to
+                        // UTR" CTA + ratings explainer don't apply. Tara
+                        // 2026-05-05: "make it so when you confirm the
+                        // score for an unranked match it doesn't ask to
+                        // put in UTR."
                         MatchConfirmedPanel(
                             score: proposedScore,
                             opponentName: opponentName,
                             iWon: proposedWinnerIsMe,
                             format: challenge.matchFormatEnum,
+                            isRanked: challenge.is_ranked ?? true,
                             onDone: { dismiss() }
                         )
                     } else {
@@ -1491,6 +1498,11 @@ private struct MatchConfirmedPanel: View {
     let opponentName: String
     let iWon: Bool
     let format: MatchFormat?
+    /// True for ranked matches — surfaces the "Add to UTR" CTA + ratings
+    /// explainer. False for unranked / casual matches: those don't affect
+    /// rating and shouldn't prompt for UTR. Tara reported the prompt
+    /// appearing on unranked confirmations (2026-05-05).
+    let isRanked: Bool
     let onDone: () -> Void
 
     private static let utrURL = URL(string: "https://app.utrsports.net")!
@@ -1538,46 +1550,62 @@ private struct MatchConfirmedPanel: View {
 
                 // Primary CTA — open UTR so the player can log this match.
                 // We can't push to UTR via API, so this is a manual nudge.
-                Link(destination: Self.utrURL) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.up.right.square.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text("Add to UTR")
-                            .font(.system(size: 16, weight: .semibold))
+                // Hidden for unranked matches: those don't affect rating
+                // and shouldn't ask the user to log them anywhere.
+                if isRanked {
+                    Link(destination: Self.utrURL) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.up.right.square.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                            Text("Add to UTR")
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(Theme.purple)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Theme.purple)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .padding(.horizontal, 20)
+                } else {
+                    // Unranked: short, friendly note in place of the UTR CTA.
+                    Text("Casual match — doesn't affect your ladder rank.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.sub)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
                 }
-                .padding(.horizontal, 20)
 
                 // Rating explainer — the rules of the road in 4 short lines.
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("How Ratings Work")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.sub)
-                        .textCase(.uppercase)
-                        .tracking(1.2)
+                // Hidden for unranked matches: the panel already said
+                // "Casual match — doesn't affect your ladder rank" and
+                // explaining how ratings work below would be misleading.
+                if isRanked {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("How Ratings Work")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Theme.sub)
+                            .textCase(.uppercase)
+                            .tracking(1.2)
 
-                    explainerRow(icon: "questionmark.circle",
-                                 text: "Volee matches are unverified.")
-                    explainerRow(icon: "checkmark.shield.fill",
-                                 text: "UTR matches weigh more once they're logged.")
-                    explainerRow(icon: "tennisball.fill",
-                                 text: "Best of 3 counts more than Pro Set. Both still matter.")
-                    explainerRow(icon: "chart.line.uptrend.xyaxis",
-                                 text: "Consistency builds your rating — keep playing.")
+                        explainerRow(icon: "questionmark.circle",
+                                     text: "Volee matches are unverified.")
+                        explainerRow(icon: "checkmark.shield.fill",
+                                     text: "UTR matches weigh more once they're logged.")
+                        explainerRow(icon: "tennisball.fill",
+                                     text: "Best of 3 counts more than Pro Set. Both still matter.")
+                        explainerRow(icon: "chart.line.uptrend.xyaxis",
+                                     text: "Consistency builds your rating — keep playing.")
+                    }
+                    .padding(14)
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 20)
                 }
-                .padding(14)
-                .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
-                )
-                .padding(.horizontal, 20)
 
                 // Done — closes the sheet. Home has already refreshed in the
                 // background by the time we get here.

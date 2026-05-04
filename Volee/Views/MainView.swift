@@ -110,11 +110,16 @@ struct MainView: View {
             if let uid = auth.userId {
                 let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
                 hasSeenTutorial = seen
-                if !seen {
-                    // Save immediately so an app crash during the tutorial doesn't
-                    // cause it to show again on the next launch.
-                    UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
-                }
+                // Note: we do NOT pre-mark the tutorial as seen here. An
+                // earlier version did, "to prevent re-showing on crash
+                // during tutorial," but that race-condition'd the family
+                // signup flow: ContentView routes briefly to MainView
+                // between hasProfile=true and finalizingFamily=true, so
+                // .onAppear fired and pre-set the flag, then the cover
+                // never got a chance to present before MainView was
+                // unmounted by the "Setting up your family..." screen.
+                // The fullScreenCover's `set` callback (below) writes the
+                // flag when the user actually dismisses the tutorial.
                 Task {
                     if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
                         playerDisplayName = profile.display_name
@@ -133,13 +138,13 @@ struct MainView: View {
         }
         .onChange(of: auth.userId) { _, uid in
             // Re-check tutorial + display name on every sign-in so returning users
-            // are never shown the tutorial again
+            // are never shown the tutorial again. Same as .onAppear above:
+            // the immediate write is intentionally absent so a brief
+            // mount/unmount during routing transitions can't pre-set the
+            // flag before the cover presents.
             guard let uid else { return }
             let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
             hasSeenTutorial = seen
-            if !seen {
-                UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
-            }
             Task {
                 if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
                     playerDisplayName = profile.display_name

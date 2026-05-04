@@ -86,7 +86,13 @@ struct SettingsView: View {
             FamilyManagementView(auth: auth)
         }
         .sheet(isPresented: $showFamilyPicker) {
-            FamilyPickerView(auth: auth) { showFamilyPicker = false }
+            // FamilyPickerView no longer wraps itself in NavigationStack
+            // (that broke NavigationLink-push call sites). Sheet
+            // presenters wrap it themselves so the picker still has a
+            // nav context for back-button + future pushes.
+            NavigationStack {
+                FamilyPickerView(auth: auth) { showFamilyPicker = false }
+            }
         }
     }
 

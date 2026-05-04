@@ -67,6 +67,24 @@ struct PlayerProfileView: View {
                                     .foregroundStyle(Theme.purple)
                             }
                             .buttonStyle(.haptic)
+                            // Switch-user icon — opens the family picker
+                            // so a parent can hop into a kid's tile (or a
+                            // kid can hop back to the parent) without
+                            // detouring through Settings. NavigationLink
+                            // (push) instead of .sheet because
+                            // PlayerProfileView is often itself shown as
+                            // a sheet; sheet-on-sheet was failing
+                            // silently. Picker handles its own back-nav
+                            // via VoleeBackButton + the auto-dismiss
+                            // when ContentView re-routes after a switch.
+                            NavigationLink {
+                                FamilyPickerView(auth: auth) { dismiss() }
+                            } label: {
+                                Image(systemName: "person.crop.circle.badge.checkmark")
+                                    .font(.system(size: 19, weight: .medium))
+                                    .foregroundStyle(Theme.purple)
+                            }
+                            .buttonStyle(.haptic)
                             NavigationLink {
                                 SettingsView(auth: auth)
                             } label: {

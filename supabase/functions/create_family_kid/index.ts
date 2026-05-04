@@ -7,6 +7,17 @@
 // Authorization: the caller's JWT must belong to the OWNER of the
 // requested family_id. Anyone else is rejected.
 //
+// 2026-05-04 update: date_of_birth is now optional. The kid runs their own
+// onboarding the first time their tile is tapped in the family picker (per
+// CLAUDE.md "Family Plan & Subscriptions"), and that flow collects DOB +
+// places them on a tier. We seed `tier: null` here so the iOS
+// `needsKidOnboarding` detection (`tier == nil && ntrp == nil`) actually
+// fires — a placeholder tier=1 was silently routing kids straight to
+// MainView with no onboarding.
+//
+// Apply via Supabase Dashboard → Edge Functions → create_family_kid →
+// Deploy new version (MCP runs read-only).
+//
 // See CLAUDE.md → Family Plan & Subscriptions for the full design.
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -38,9 +49,10 @@ interface CreateKidPayload {
   family_id: string;
   username: string;
   display_name: string;
-  date_of_birth: string; // 'yyyy-MM-dd'
-  city?: string;
-  gender?: string;       // 'Boys' | 'Girls'
+  date_of_birth?: string; // 'yyyy-MM-dd' — optional as of 2026-05-04
+  city?: string;          // inherited from parent so the kid's onboarding pre-fills
+  gender?: string;        // 'Boys' | 'Girls'
+  parent_name?: string;   // parent's display_name; inherited so kid's onboarding pre-fills the "managed by" field
 }
 
 Deno.serve(async (req: Request) => {
@@ -68,9 +80,11 @@ Deno.serve(async (req: Request) => {
 
   // Basic validation. We re-validate on the server because client checks
   // can be bypassed (someone could call this edge function directly).
+  // date_of_birth is no longer required — kid sets it during their own
+  // onboarding the first time their tile is tapped.
   const { family_id, username, display_name, date_of_birth } = payload;
-  if (!family_id || !username || !display_name || !date_of_birth) {
-    return new Response(JSON.stringify({ error: "family_id, username, display_name, date_of_birth required" }), {
+  if (!family_id || !username || !display_name) {
+    return new Response(JSON.stringify({ error: "family_id, username, display_name required" }), {
       status: 400,
       headers: { "content-type": "application/json" },
     });
@@ -162,9 +176,17 @@ Deno.serve(async (req: Request) => {
   }
   const newUserId = created.user.id;
 
-  // Insert profile row. Junior placement happens in onboarding when the
-  // kid first signs in via the picker — for now we seed enough to make
-  // the row decode-able on the iOS side.
+  // Insert profile row. Junior placement (tier + DOB + gender) happens in
+  // the kid's own onboarding on first tile-tap — we leave tier NULL here
+  // so the iOS `needsKidOnboarding` check (tier == nil && ntrp == nil)
+  // actually fires. A placeholder tier was silently routing kids past
+  // onboarding straight into MainView.
+  //
+  // city + parent_name are inherited from the parent (the iOS caller
+  // fetches the parent profile and passes them through). Pre-filling
+  // these here means the kid's ProfileSetupView shows them already
+  // populated instead of demanding the kid re-type their parent's name
+  // and city.
   const { error: profileErr } = await adminClient
     .from("profiles")
     .insert({
@@ -173,10 +195,11 @@ Deno.serve(async (req: Request) => {
       username,
       sport: "tennis",
       rating: 100,
-      tier: 1,                        // placeholder; real tier set during the kid's onboarding
+      tier: null,
       city: payload.city ?? null,
       gender: payload.gender ?? null,
-      date_of_birth,
+      date_of_birth: date_of_birth ?? null,
+      parent_name: payload.parent_name ?? null,
     });
 
   if (profileErr) {

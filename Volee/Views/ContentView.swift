@@ -104,7 +104,13 @@ struct ContentView: View {
                         ageGroup: pendingAgeGroup,
                         utrFromOnboarding: pendingUTR,
                         ntrp: pendingNTRP,
-                        ntrpSource: pendingNTRPSource
+                        ntrpSource: pendingNTRPSource,
+                        // Family-plan parent already typed their name in
+                        // FamilySignupView — pre-fill so they don't repeat
+                        // themselves. nil for individual signups (and for
+                        // kids — their pre-fill comes from the existing
+                        // profile row instead).
+                        prefilledDisplayName: familySignupDrafts?.parentName
                     ) {
                         needsProfileSetup = false
                         hasProfile = true
@@ -227,6 +233,15 @@ struct ContentView: View {
         finalizeError = nil
         defer { finalizingFamily = false }
         do {
+            // Fetch the parent profile once so we can copy city +
+            // display_name onto each kid's profile. This means the kid's
+            // ProfileSetupView opens with City and "Parent / Guardian"
+            // already populated instead of asking them to type their
+            // parent's info.
+            let parentProfile = try? await repo.fetchMyProfile(userId: uid)
+            let inheritedCity = parentProfile?.city
+            let inheritedParentName = parentProfile?.display_name
+
             let group = try await familyRepo.createFamily(ownerId: uid, name: nil, planTier: plan)
             for draft in drafts.kids {
                 // Username is auto-suggested from the kid's first name —
@@ -237,9 +252,12 @@ struct ContentView: View {
                     familyId: group.id,
                     username: suggestedUsername,
                     displayName: draft.displayName,
-                    dateOfBirth: draft.dateOfBirth,
-                    city: nil,
-                    gender: nil
+                    // DOB collected during the kid's own onboarding on
+                    // first tile-tap (see CLAUDE.md → Family Plan).
+                    dateOfBirth: nil,
+                    city: inheritedCity,
+                    gender: nil,
+                    parentName: inheritedParentName
                 )
             }
             // Clear drafts so a re-entrant trip doesn't double-add.
@@ -281,12 +299,24 @@ struct ContentView: View {
 
             // Family-kid onboarding gate. The parent created this kid's
             // profile during signup → display_name is set, but the kid
-            // hasn't picked their bracket yet → tier AND ntrp both nil.
-            // That combination uniquely identifies a kid created via
-            // family plan who's about to log in for the first time. Run
-            // their full onboarding before showing MainView.
-            if let p = profile, displayNameSet, p.tier == nil, p.ntrp == nil {
-                needsKidOnboarding = true
+            // hasn't gone through their own placement.
+            //
+            // Detection: gender == nil after display_name is set. Both
+            // adults (Mens/Womens) and juniors (Boys/Girls) set gender
+            // in ProfileSetupView, so missing gender uniquely identifies
+            // a profile that hasn't completed onboarding. We also fall
+            // back to the original tier/ntrp probe as a belt — useful if
+            // a future flow somehow sets gender before placement.
+            //
+            // Why not key on tier alone: an older version of the
+            // create_family_kid edge function inserts `tier: 1` as a
+            // placeholder, which would silently route the kid past
+            // onboarding straight to MainView. The gender signal is
+            // independent of that.
+            if let p = profile, displayNameSet {
+                let genderMissing = (p.gender?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+                let bracketMissing = (p.tier == nil && p.ntrp == nil)
+                needsKidOnboarding = genderMissing || bracketMissing
             } else {
                 needsKidOnboarding = false
             }

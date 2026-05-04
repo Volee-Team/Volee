@@ -18,6 +18,11 @@ struct FamilyManagementView: View {
     @State private var loading = true
     @State private var loadError: String?
     @State private var creating = false
+    /// Presents the family picker so a kid can switch back to the parent
+    /// account (which then re-authenticates with their password). The
+    /// picker also lets a parent switch into a kid; both directions go
+    /// through the same view.
+    @State private var showFamilyPicker = false
 
     // Add-kid sheet state
     @State private var showAddKidSheet = false
@@ -38,7 +43,15 @@ struct FamilyManagementView: View {
                         } else if let f = family {
                             statusCard(f)
                             membersCard
-                            addMemberCard
+                            // Owner sees the Add Kid affordance. Kid sees
+                            // a "Switch to parent" CTA that opens the
+                            // family picker — the kid can't add other
+                            // kids (server-gated to family owner).
+                            if isCurrentUserOwner {
+                                addMemberCard
+                            } else {
+                                switchToParentCard
+                            }
                         } else {
                             emptyState
                         }
@@ -59,9 +72,21 @@ struct FamilyManagementView: View {
             .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
             .sheet(isPresented: $showAddKidSheet) {
-                if let f = family {
-                    AddKidSheet(familyId: f.id) {
+                if let f = family, let ownerId = auth.userId {
+                    AddKidSheet(familyId: f.id, ownerId: ownerId) {
                         Task { await load() }   // refresh roster after add
+                    }
+                }
+            }
+            // Family picker — surfaced from switchToParentCard when a kid
+            // wants to bounce back to the parent account. Picker handles
+            // the actual sign-out + AuthView routing internally. Wrapped
+            // in NavigationStack here because the picker no longer
+            // wraps itself (see FamilyPickerView body comment).
+            .sheet(isPresented: $showFamilyPicker) {
+                NavigationStack {
+                    FamilyPickerView(auth: auth) {
+                        showFamilyPicker = false
                     }
                 }
             }
@@ -163,6 +188,42 @@ struct FamilyManagementView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.3), lineWidth: 1))
     }
 
+    /// Card shown to a kid in place of the Add Kid button. Explains why
+    /// they can't add directly and offers the picker as the path back to
+    /// the parent account. Tapping the picker tile signs the kid out and
+    /// the parent re-authenticates.
+    @ViewBuilder
+    private var switchToParentCard: some View {
+        let ownerName = members.first(where: { $0.member.role == "owner" })?.profile.display_name ?? "the parent"
+        Button {
+            showFamilyPicker = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.badge.key.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Theme.purple)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Only \(ownerName) can manage the family")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text("Tap to switch to their account")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+        }
+        .buttonStyle(.haptic)
+    }
+
     @ViewBuilder
     private var addMemberCard: some View {
         let canAdd = canAddKid
@@ -201,6 +262,15 @@ struct FamilyManagementView: View {
         case "family_plus_one": return kidsCount < 3
         default:                return false
         }
+    }
+
+    /// True when the currently signed-in user owns this family. Drives the
+    /// Add Kid + remove-kid affordances — both are server-side gated to
+    /// the owner, so showing them to a kid would just produce a 403 alert
+    /// later. We replace the Add Kid card with a "switch to parent" CTA.
+    private var isCurrentUserOwner: Bool {
+        guard let f = family, let uid = auth.userId else { return false }
+        return f.owner_id == uid
     }
 
     private var capReachedMessage: String {
@@ -306,25 +376,30 @@ struct FamilyManagementView: View {
 
 private struct AddKidSheet: View {
     let familyId: UUID
+    /// The parent (family owner) doing the adding. We fetch their profile
+    /// at save time to inherit `city` + `display_name` onto the kid so
+    /// the kid's later ProfileSetupView opens with those fields already
+    /// populated.
+    let ownerId: UUID
     var onAdded: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var name = ""
     @State private var username = ""
-    @State private var dob: Date = Calendar.current.date(byAdding: .year, value: -10, to: Date()) ?? Date()
-    @State private var dobConfirmed = false
     @State private var saving = false
     @State private var error: String?
 
     private let repo = FamilyRepository()
 
+    /// DOB removed 2026-05-04 — captured during the kid's own onboarding
+    /// the first time their tile is tapped (see CLAUDE.md → Family Plan).
+    /// Validation only requires non-empty name + valid username.
     private var canSave: Bool {
         let n = name.trimmingCharacters(in: .whitespaces)
         let u = username.trimmingCharacters(in: .whitespaces)
         return !n.isEmpty
             && u.count >= 3
             && u.range(of: "^[a-zA-Z0-9_]+$", options: .regularExpression) != nil
-            && dobConfirmed
             && !saving
     }
 
@@ -364,21 +439,12 @@ private struct AddKidSheet: View {
                             }
                         }
 
-                        labeled("DATE OF BIRTH") {
-                            let lower = Calendar.current.date(byAdding: .year, value: -25, to: Date()) ?? Date()
-                            DatePicker(
-                                "",
-                                selection: Binding(
-                                    get: { dob },
-                                    set: { dob = $0; dobConfirmed = true }
-                                ),
-                                in: lower...Date(),
-                                displayedComponents: .date
-                            )
-                            .labelsHidden()
-                            .datePickerStyle(.compact)
-                            .tint(Theme.purple)
-                        }
+                        // DOB removed 2026-05-04 — captured during the
+                        // kid's own onboarding on first tile-tap.
+                        Text("They'll set their date of birth and ladder placement the first time you tap their tile.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub.opacity(0.85))
+                            .fixedSize(horizontal: false, vertical: true)
 
                         if let error {
                             Text(error)
@@ -424,13 +490,22 @@ private struct AddKidSheet: View {
         defer { saving = false }
         error = nil
         do {
+            // Fetch the owner profile so we can inherit city +
+            // display_name onto the new kid (mirrors what
+            // ContentView.finalizeFamily does at family-creation time).
+            // The kid's ProfileSetupView pre-fills from these fields so
+            // they don't have to retype their parent's name + city.
+            let profileRepo = ProfileRepository()
+            let owner = try? await profileRepo.fetchMyProfile(userId: ownerId)
             _ = try await repo.addKid(
                 familyId: familyId,
                 username: username.trimmingCharacters(in: .whitespaces),
                 displayName: name.trimmingCharacters(in: .whitespaces),
-                dateOfBirth: dob,
-                city: nil,
-                gender: nil
+                // Kid sets DOB during their own onboarding on first tap.
+                dateOfBirth: nil,
+                city: owner?.city,
+                gender: nil,
+                parentName: owner?.display_name
             )
             onAdded()
             dismiss()

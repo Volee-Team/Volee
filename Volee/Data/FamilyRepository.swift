@@ -171,33 +171,40 @@ struct FamilyRepository {
         familyId: UUID,
         username: String,
         displayName: String,
-        dateOfBirth: Date,
+        dateOfBirth: Date?,
         city: String?,
-        gender: String?
+        gender: String?,
+        parentName: String?
     ) async throws -> CreateKidResponse {
+        // Match the edge function's schema: date_of_birth is now optional,
+        // and parent_name + city are inherited from the parent profile so
+        // the kid's onboarding finds them pre-populated. Encoding nil →
+        // omits the key.
         struct Body: Encodable, Sendable {
             let family_id: String
             let username: String
             let display_name: String
-            let date_of_birth: String
+            let date_of_birth: String?
             let city: String?
             let gender: String?
+            let parent_name: String?
         }
-        let dobString: String = {
+        let dobString: String? = dateOfBirth.map { date in
             let f = DateFormatter()
             f.calendar = Calendar(identifier: .gregorian)
             f.locale = Locale(identifier: "en_US_POSIX")
             f.timeZone = TimeZone(identifier: "UTC")
             f.dateFormat = "yyyy-MM-dd"
-            return f.string(from: dateOfBirth)
-        }()
+            return f.string(from: date)
+        }
         let payload = Body(
             family_id: familyId.uuidString,
             username: username,
             display_name: displayName,
             date_of_birth: dobString,
             city: city,
-            gender: gender
+            gender: gender,
+            parent_name: parentName
         )
 
         let response: CreateKidResponse = try await supabase.functions

@@ -123,6 +123,12 @@ struct AuthView: View {
                                 .textInputAutocapitalization(.never)
                                 .keyboardType(isSignUp ? .emailAddress : .default)
                                 .autocorrectionDisabled()
+                                // .emailAddress on sign-up gives the email-suggest
+                                // bar; .username on sign-in lets iCloud Keychain
+                                // autofill the saved username via Face ID. iOS
+                                // pairs this with the password field below to
+                                // recognize a credential form for save prompts.
+                                .textContentType(isSignUp ? .emailAddress : .username)
                                 .padding(14)
                                 .background(Theme.bg)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -147,6 +153,10 @@ struct AuthView: View {
                                     .foregroundStyle(Theme.text)
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
+                                    // .username so iCloud Keychain remembers
+                                    // this as the login identifier for the
+                                    // credential it's about to save.
+                                    .textContentType(.username)
                                     .padding(14)
                                     .background(Theme.bg)
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -167,6 +177,15 @@ struct AuthView: View {
                             SecureField("Enter password", text: $auth.password)
                                 .font(.system(size: 16))
                                 .foregroundStyle(Theme.text)
+                                // .newPassword on sign-up triggers iOS Strong
+                                // Password generator + the post-submit "save
+                                // to Keychain" prompt. .password on sign-in
+                                // surfaces saved credentials in the keyboard
+                                // accessory bar (gated by Face ID / Touch ID
+                                // for the actual fill). Without these the
+                                // form looks like a generic SecureField and
+                                // iOS refuses to offer save / autofill at all.
+                                .textContentType(isSignUp ? .newPassword : .password)
                                 .padding(14)
                                 .background(Theme.bg)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))

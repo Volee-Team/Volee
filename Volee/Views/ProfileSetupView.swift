@@ -25,6 +25,12 @@ struct ProfileSetupView: View {
     let ntrp: Double?
     /// 'usta_official' | 'self_rated'. Non-nil drives the adult save path.
     let ntrpSource: String?
+    /// Pre-filled display name from a prior step. For family-plan parents
+    /// this is the "First Last" they typed in FamilySignupView; for kids
+    /// (later) it's whatever the parent entered for them. Optional; nil
+    /// means "no upstream value, leave the fields blank or fall back to
+    /// the existing-profile fetch in prefillFromExistingProfile()."
+    var prefilledDisplayName: String? = nil
     var onSaved: () -> Void
 
     private var isAdult: Bool { ntrpSource != nil }
@@ -296,6 +302,14 @@ struct ProfileSetupView: View {
                 utrString = String(format: "%.1f", utr)
             }
         }
+        // Pre-fill name + city + parent_name from any existing profile row.
+        // Family-plan kids hit this view with display_name already set
+        // ("Lucy Smith") because the parent entered it during signup —
+        // re-typing it would be obnoxious. Same for any returning user
+        // who's editing their profile.
+        .task {
+            await prefillFromExistingProfile()
+        }
         .fullScreenCover(item: Binding(
             get: { imageToCrop.map { IdentifiableImage(image: $0) } },
             set: { if $0 == nil { imageToCrop = nil } }
@@ -317,6 +331,60 @@ struct ProfileSetupView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Pre-fill name + city + parent_name from whichever upstream source
+    /// has data. Two cases:
+    ///
+    ///   1. Family-plan parent on first signup — their profile row doesn't
+    ///      exist in the DB yet (they're about to create it via this
+    ///      view), but FamilySignupView captured "First Last" and
+    ///      ContentView passes it through `prefilledDisplayName`. Use
+    ///      that.
+    ///
+    ///   2. Family-plan kid on first tile-tap (or any returning editor)
+    ///      — display_name already lives on the existing profile row.
+    ///      Fetch it. The kid's row was populated by `create_family_kid`.
+    ///
+    /// Empty in-flight values stay empty — the user always has the final
+    /// word over our pre-fill.
+    @MainActor
+    private func prefillFromExistingProfile() async {
+        // 1. Upstream display name from the family signup form, if any.
+        if let upstream = prefilledDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !upstream.isEmpty {
+            applySplitDisplayName(upstream)
+        }
+
+        // 2. Existing profile row (if one exists) — for kids whose row
+        // was created by the edge function, and for any returning editor.
+        guard let uid = auth.userId,
+              let existing = try? await repo.fetchMyProfile(userId: uid) else { return }
+
+        applySplitDisplayName(existing.display_name)
+        if city.isEmpty, let c = existing.city, !c.isEmpty {
+            city = c
+        }
+        if parentName.isEmpty, let p = existing.parent_name, !p.isEmpty {
+            parentName = p
+        }
+    }
+
+    /// Split "First Last" into firstName / lastName fields, only writing
+    /// to fields that are still blank. Multi-word last names like
+    /// "Mary Lou Smith Jones" fold into lastName as "Lou Smith Jones".
+    @MainActor
+    private func applySplitDisplayName(_ raw: String) {
+        let parts = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
+            .map(String.init)
+        if firstName.isEmpty, let first = parts.first, !first.isEmpty {
+            firstName = first
+        }
+        if lastName.isEmpty, parts.count > 1, !parts[1].isEmpty {
+            lastName = parts[1]
         }
     }
 

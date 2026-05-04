@@ -4,18 +4,21 @@
 //
 //  Step that runs AFTER plan choice when the user picked Family or
 //  Family +1. Collects:
-//    • Parent's display name (DOB is collected later in the parent's
-//      regular onboarding — we just need names + DOBs for the kids
-//      here so they can be placed on the right junior/adult ladder).
-//    • A list of 1–3 kids (name + DOB each). The plan tier dictates
-//      the cap: 'family' = up to 2 kids, 'family_plus_one' = up to 3.
+//    • Parent's first + last name (DOB is collected later in the parent's
+//      regular onboarding).
+//    • A list of 1–3 kid first + last names. DOB is NOT collected here —
+//      each kid runs their own onboarding (which captures DOB + tier
+//      placement) the first time the parent taps their tile in the family
+//      picker. Per CLAUDE.md → Family Plan: "Each kid runs their OWN
+//      onboarding the first time someone taps their tile (deferred
+//      placement — keeps signup short)."
+//    • The plan tier dictates the cap: 'family' = up to 2 kids,
+//      'family_plus_one' = up to 3.
 //
 //  On submit, the form holds the data in memory and routes the user
 //  to the paywall. After payment lands, ContentView creates the
 //  family_groups row, then loops through the kids list calling
-//  FamilyRepository.addKid for each.
-//
-//  See CLAUDE.md → Family Plan & Subscriptions for the broader flow.
+//  FamilyRepository.addKid for each. addKid passes nil for DOB.
 //
 
 import SwiftUI
@@ -24,16 +27,20 @@ import SwiftUI
 /// the create_family_kid edge function needs (minus the family_id, which
 /// we don't have yet at form-time).
 ///
-/// Tara 2026-05-04: collect first AND last name (matches the existing
-/// onboarding pattern in CLAUDE.md → Onboarding). Display name = "First Last".
-/// Also dropped the original `dobConfirmed` gate — users were leaving the
-/// default DOB and getting a greyed-out Continue button with no
-/// indication of why.
-struct KidDraft: Identifiable, Equatable {
+/// 2026-05-04 changes:
+///   - Dropped `dateOfBirth` — captured during the kid's own onboarding.
+///   - Dropped the broken `Equatable` conformance that only compared IDs.
+///     SwiftUI's @State change detection uses Array equality, which
+///     delegates to element equality. With `==` returning true whenever
+///     IDs match (regardless of name changes), SwiftUI thought the
+///     array was unchanged after every keystroke and was skipping
+///     view re-renders — which manifested as TextField content getting
+///     wiped when the user switched focus between fields. Identifiable
+///     alone is enough for ForEach; we don't need == on KidDraft.
+struct KidDraft: Identifiable {
     let id = UUID()
     var firstName: String = ""
     var lastName: String  = ""
-    var dateOfBirth: Date = Calendar.current.date(byAdding: .year, value: -10, to: Date()) ?? Date()
 
     var displayName: String {
         let f = firstName.trimmingCharacters(in: .whitespaces)
@@ -44,10 +51,6 @@ struct KidDraft: Identifiable, Equatable {
     var isValid: Bool {
         !firstName.trimmingCharacters(in: .whitespaces).isEmpty
         && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
-    static func == (lhs: KidDraft, rhs: KidDraft) -> Bool {
-        lhs.id == rhs.id
     }
 }
 
@@ -254,25 +257,12 @@ struct FamilySignupView: View {
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Date of birth")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.sub)
-                // dobConfirmed removed (Tara 2026-05-04 bug report: button
-                // greyed out because users left the default DOB and never
-                // tapped the picker). Validation now only requires non-empty
-                // first + last names.
-                let dobLowerBound: Date = Calendar.current.date(byAdding: .year, value: -25, to: Date()) ?? Date()
-                DatePicker(
-                    "",
-                    selection: kid.dateOfBirth,
-                    in: dobLowerBound...Date(),
-                    displayedComponents: .date
-                )
-                .labelsHidden()
-                .datePickerStyle(.compact)
-                .tint(Theme.purple)
-            }
+            // DOB removed 2026-05-04 — captured during the kid's own
+            // onboarding on first tile-tap (see CLAUDE.md → Family Plan).
+            Text("They'll set their date of birth and ladder placement the first time you tap their tile in the picker.")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.sub.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
         .background(Theme.card)

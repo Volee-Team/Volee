@@ -64,7 +64,9 @@ struct ContentView: View {
     // before the user has paid (after pay we persist via family_groups).
 
     @State private var chosenPlan: FamilyPlanTier? = nil
-    @State private var familySignupDrafts: (parentName: String, kids: [KidDraft])? = nil
+    /// Holds the form output from FamilySignupView until payment confirms,
+    /// then ContentView flushes it to the DB inside `finalizeFamily`.
+    @State private var familySignupDrafts: FamilySignupOutcome? = nil
     @State private var hasPurchased: Bool = false
     @State private var finalizingFamily: Bool = false
     @State private var finalizeError: String? = nil
@@ -110,7 +112,7 @@ struct ContentView: View {
                         // themselves. nil for individual signups (and for
                         // kids — their pre-fill comes from the existing
                         // profile row instead).
-                        prefilledDisplayName: familySignupDrafts?.parentName
+                        prefilledDisplayName: familySignupDrafts?.parentDisplayName
                     ) {
                         needsProfileSetup = false
                         hasProfile = true
@@ -170,6 +172,9 @@ struct ContentView: View {
 
     /// Sub-router for users without a profile — walks them through plan
     /// choice → family signup (if applicable) → paywall → onboarding.
+    /// Managing-parent owners SKIP the OnboardingView ladder placement
+    /// (they don't play tennis); they go straight to ProfileSetupView
+    /// which writes a tier/ntrp-null profile.
     @ViewBuilder
     private var newUserFlow: some View {
         if chosenPlan == nil {
@@ -177,8 +182,8 @@ struct ContentView: View {
                 chosenPlan = plan
             }
         } else if let plan = chosenPlan, plan.allowsKids, familySignupDrafts == nil {
-            FamilySignupView(planTier: plan) { name, kids in
-                familySignupDrafts = (name, kids)
+            FamilySignupView(planTier: plan) { outcome in
+                familySignupDrafts = outcome
             }
         } else if !hasPurchased {
             PaywallView(
@@ -186,6 +191,30 @@ struct ContentView: View {
                 memberCount: (familySignupDrafts?.kids.count ?? 0) + 1
             ) {
                 hasPurchased = true
+            }
+        } else if familySignupDrafts?.isManagingParent == true {
+            // Managing parent: skip OnboardingView entirely (no tier or
+            // NTRP placement) and route straight to ProfileSetupView with
+            // ntrp/tier/etc all nil. After save, finalizeFamily fires.
+            ProfileSetupView(
+                auth: auth,
+                tier: nil,
+                vRating: 100,
+                gender: "",
+                dateOfBirth: Date(),    // will be overridden by ProfileSetupView's prefill path
+                ageGroup: nil,
+                utrFromOnboarding: nil,
+                ntrp: nil,
+                ntrpSource: nil,
+                prefilledDisplayName: familySignupDrafts?.parentDisplayName
+            ) {
+                hasProfile = true
+                needsProfileSetup = false
+                needsKidOnboarding = false
+                if let plan = chosenPlan, plan.allowsKids,
+                   let drafts = familySignupDrafts {
+                    Task { await finalizeFamily(plan: plan, drafts: drafts) }
+                }
             }
         } else {
             OnboardingView(auth: auth) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
@@ -227,40 +256,39 @@ struct ContentView: View {
     /// edge function. Failures surface to the user but the partial state
     /// (parent profile + maybe some kids) remains — they can retry from
     /// Settings → Family Plan.
-    private func finalizeFamily(plan: FamilyPlanTier, drafts: (parentName: String, kids: [KidDraft])) async {
+    private func finalizeFamily(plan: FamilyPlanTier, drafts: FamilySignupOutcome) async {
         guard let uid = auth.userId else { return }
         finalizingFamily = true
         finalizeError = nil
         defer { finalizingFamily = false }
         do {
             // Fetch the parent profile once so we can copy city +
-            // display_name onto each kid's profile. This means the kid's
-            // ProfileSetupView opens with City and "Parent / Guardian"
-            // already populated instead of asking them to type their
-            // parent's info.
+            // display_name onto each kid's profile.
             let parentProfile = try? await repo.fetchMyProfile(userId: uid)
             let inheritedCity = parentProfile?.city
-            let inheritedParentName = parentProfile?.display_name
+            let inheritedParentName = parentProfile?.display_name ?? drafts.parentDisplayName
+
+            // If the parent is a manager (no tennis account), set the
+            // is_managing_parent flag on their profile so they don't
+            // appear on any ladder.
+            if drafts.isManagingParent {
+                try? await repo.setManagingParent(userId: uid, value: true)
+            }
 
             let group = try await familyRepo.createFamily(ownerId: uid, name: nil, planTier: plan)
             for draft in drafts.kids {
-                // Username is auto-suggested from the kid's first name —
-                // last name on its own would create longer / less natural
-                // suggestions ("smith4821" vs "lucy4821").
                 let suggestedUsername = autoUsername(from: draft.firstName)
                 _ = try await familyRepo.addKid(
                     familyId: group.id,
                     username: suggestedUsername,
                     displayName: draft.displayName,
-                    // DOB collected during the kid's own onboarding on
-                    // first tile-tap (see CLAUDE.md → Family Plan).
-                    dateOfBirth: nil,
+                    dateOfBirth: draft.dateOfBirth,
                     city: inheritedCity,
-                    gender: nil,
-                    parentName: inheritedParentName
+                    gender: draft.gender,
+                    parentName: inheritedParentName,
+                    ballType: draft.ballType
                 )
             }
-            // Clear drafts so a re-entrant trip doesn't double-add.
             familySignupDrafts = nil
         } catch {
             finalizeError = error.localizedDescription

@@ -27,6 +27,16 @@ struct ConversationView: View {
     /// both on appear; nil = still loading, true = open the input bar,
     /// false = render the "Add as friend first" banner instead.
     @State private var canMessage: Bool? = nil
+    /// Cached friendship row so the gate banner can distinguish:
+    ///   - no row at all → "Add as friend" CTA
+    ///   - row pending sent BY ME → "Friend request sent"
+    ///   - row pending sent BY THEM → "They sent you a request — Accept"
+    /// Tara 2026-05-05 reported "no keyboard for either of us" right after
+    /// adding a friend; the bug was that an incoming pending request
+    /// rendered the same "Add as friend" CTA instead of an Accept button,
+    /// leaving both sides stuck behind the gate.
+    @State private var friendship: Friendship? = nil
+    @State private var acceptingRequest = false
     /// Tracks whether we've already sent a friend request from this view —
     /// drives the "Request sent" confirmation copy under the gate banner.
     @State private var friendRequestSent = false
@@ -180,14 +190,27 @@ struct ConversationView: View {
     // MARK: - Gate banner (only when canMessage == false)
 
     private var gateBanner: some View {
-        VStack(spacing: 12) {
+        // Three sub-states:
+        //   1. They sent ME a pending request → big Accept button.
+        //   2. I sent THEM a request (or local in-session send) → "request sent".
+        //   3. No friendship row → "Add as Friend" CTA.
+        let incomingPending: Bool = {
+            guard let f = friendship, f.status == "pending" else { return false }
+            return f.friend_id == myUserId
+        }()
+        let outgoingPending: Bool = friendRequestSent
+            || (friendship?.status == "pending" && friendship?.user_id == myUserId)
+
+        return VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.purple)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Add \(partnerName) as a friend to message them")
+                    Text(incomingPending
+                         ? "\(partnerName) wants to be your friend"
+                         : "Add \(partnerName) as a friend to message them")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
@@ -199,7 +222,22 @@ struct ConversationView: View {
                 Spacer(minLength: 0)
             }
 
-            if friendRequestSent {
+            if incomingPending {
+                Button {
+                    Task { await acceptIncomingRequest() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if acceptingRequest {
+                            ProgressView().tint(.white).scaleEffect(0.8)
+                        } else {
+                            Image(systemName: "checkmark")
+                            Text("Accept")
+                        }
+                    }
+                }
+                .buttonStyle(.voleePrimary)
+                .disabled(acceptingRequest)
+            } else if outgoingPending {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(Theme.sage)
@@ -232,6 +270,22 @@ struct ConversationView: View {
         .background(Theme.bgGradient.ignoresSafeArea())
     }
 
+    /// Accept an incoming friend request from the conversation gate banner.
+    /// Refreshes eligibility on success so the input bar replaces the banner
+    /// without the user having to back out and re-enter the thread.
+    @MainActor
+    private func acceptIncomingRequest() async {
+        guard let f = friendship else { return }
+        acceptingRequest = true
+        defer { acceptingRequest = false }
+        do {
+            try await friendshipRepo.acceptFriendRequest(id: f.id)
+            await checkMessagingEligibility()
+        } catch {
+            sendError = "Couldn't accept the friend request. Try again."
+        }
+    }
+
     // MARK: - Eligibility check
     //
     // Resolves the messaging gate. We check the friendship row first
@@ -258,8 +312,11 @@ struct ConversationView: View {
         }
 
         // Friends?
-        if let friendship = try? await friendshipRepo.fetchFriendship(userId: myUserId, otherId: partnerId),
-           friendship.isAccepted {
+        // Cache the friendship row regardless of status so the gate banner
+        // can branch on "pending from me" vs "pending from them".
+        let f = try? await friendshipRepo.fetchFriendship(userId: myUserId, otherId: partnerId)
+        friendship = f
+        if let f, f.isAccepted {
             canMessage = true
             return
         }

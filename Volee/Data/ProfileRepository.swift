@@ -185,6 +185,18 @@ struct ProfileRepository {
             .execute()
     }
 
+    /// Set the `is_managing_parent` flag on a profile. Called from the
+    /// family signup flow when the owner ticks "I'm just managing the
+    /// family" — those accounts never appear on a ladder.
+    func setManagingParent(userId: UUID, value: Bool) async throws {
+        struct Patch: Encodable, Sendable { let is_managing_parent: Bool }
+        try await supabase
+            .from("profiles")
+            .update(Patch(is_managing_parent: value))
+            .eq("id", value: userId.uuidString)
+            .execute()
+    }
+
     func searchPlayers(query: String) async throws -> [Profile] {
         return try await supabase
             .from("profiles")

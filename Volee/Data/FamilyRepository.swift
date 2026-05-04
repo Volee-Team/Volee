@@ -26,13 +26,26 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
         self == .family || self == .familyPlusOne
     }
 
-    /// Human-readable price string for the paywall.
+    /// Annual price as a clean string. Used as the headline number in
+    /// the paywall + the family signup form.
     var displayPrice: String {
         switch self {
         case .individual:    return "$59.99 / yr"
-        case .student:       return "$29.99 / yr"
-        case .family:        return "$99.99 / yr"
-        case .familyPlusOne: return "$114.99 / yr"
+        case .student:       return "$39.99 / yr"
+        case .family:        return "$109.99 / yr"
+        case .familyPlusOne: return "$124.99 / yr"
+        }
+    }
+
+    /// Monthly-equivalent string for marketing copy ("$3.33/mo, billed
+    /// annually"). Tara 2026-05-05: "can we charge them per year but
+    /// have the pricing per month?" — the monthly number reads cheaper.
+    var monthlyEquivalent: String {
+        switch self {
+        case .individual:    return "$5.00 / mo"
+        case .student:       return "$3.33 / mo"
+        case .family:        return "$9.17 / mo"
+        case .familyPlusOne: return "$10.42 / mo"
         }
     }
 
@@ -174,12 +187,12 @@ struct FamilyRepository {
         dateOfBirth: Date?,
         city: String?,
         gender: String?,
-        parentName: String?
+        parentName: String?,
+        ballType: String? = nil
     ) async throws -> CreateKidResponse {
-        // Match the edge function's schema: date_of_birth is now optional,
-        // and parent_name + city are inherited from the parent profile so
-        // the kid's onboarding finds them pre-populated. Encoding nil →
-        // omits the key.
+        // Match the edge function's schema. ball_type was added 2026-05-05
+        // so kids can be placed on a tier directly from signup (Orange→T1,
+        // Green→T3, Yellow→T5) without a deferred first-tap onboarding.
         struct Body: Encodable, Sendable {
             let family_id: String
             let username: String
@@ -188,6 +201,7 @@ struct FamilyRepository {
             let city: String?
             let gender: String?
             let parent_name: String?
+            let ball_type: String?
         }
         let dobString: String? = dateOfBirth.map { date in
             let f = DateFormatter()
@@ -204,7 +218,8 @@ struct FamilyRepository {
             date_of_birth: dobString,
             city: city,
             gender: gender,
-            parent_name: parentName
+            parent_name: parentName,
+            ball_type: ballType
         )
 
         let response: CreateKidResponse = try await supabase.functions

@@ -53,6 +53,28 @@ interface CreateKidPayload {
   city?: string;          // inherited from parent so the kid's onboarding pre-fills
   gender?: string;        // 'Boys' | 'Girls'
   parent_name?: string;   // parent's display_name; inherited so kid's onboarding pre-fills the "managed by" field
+  ball_type?: string;     // 'Orange' | 'Green' | 'Yellow' — added 2026-05-05.
+                          //   Drives initial tier so kids skip the deferred
+                          //   first-tap onboarding. Orange→T1, Green→T3, Yellow→T5.
+}
+
+/**
+ * Map a ball type to the starting (tier, rating) pair. Tara 2026-05-05:
+ * "set up all the kids info at onboarding, not later." Each ball maps to
+ * the Recreational variant of its color band, mid-tier rating.
+ *   Orange → T1, rating 150 (mid of 100–199)
+ *   Green  → T3, rating 350 (mid of 300–399)
+ *   Yellow → T5, rating 550 (mid of 500–599)
+ * If ball is missing, return (null, 100) so iOS's `needsKidOnboarding`
+ * still fires for legacy callers.
+ */
+function placementFor(ballType: string | undefined): { tier: number | null; rating: number } {
+  switch (ballType) {
+    case "Orange": return { tier: 1, rating: 150 };
+    case "Green":  return { tier: 3, rating: 350 };
+    case "Yellow": return { tier: 5, rating: 550 };
+    default:       return { tier: null, rating: 100 };
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -176,17 +198,13 @@ Deno.serve(async (req: Request) => {
   }
   const newUserId = created.user.id;
 
-  // Insert profile row. Junior placement (tier + DOB + gender) happens in
-  // the kid's own onboarding on first tile-tap — we leave tier NULL here
-  // so the iOS `needsKidOnboarding` check (tier == nil && ntrp == nil)
-  // actually fires. A placeholder tier was silently routing kids past
-  // onboarding straight into MainView.
-  //
-  // city + parent_name are inherited from the parent (the iOS caller
-  // fetches the parent profile and passes them through). Pre-filling
-  // these here means the kid's ProfileSetupView shows them already
-  // populated instead of demanding the kid re-type their parent's name
-  // and city.
+  // Insert profile row. As of 2026-05-05, parents enter the kid's full
+  // info at signup (name, DOB, gender, ball type) so we can place them
+  // on a tier immediately. No more deferred first-tap onboarding. Falling
+  // back to tier=null + rating=100 when ball_type is missing keeps the
+  // legacy "first-tap onboarding" path alive for any caller still using
+  // the old shape.
+  const placement = placementFor(payload.ball_type);
   const { error: profileErr } = await adminClient
     .from("profiles")
     .insert({
@@ -194,12 +212,13 @@ Deno.serve(async (req: Request) => {
       display_name,
       username,
       sport: "tennis",
-      rating: 100,
-      tier: null,
+      rating: placement.rating,
+      tier: placement.tier,
       city: payload.city ?? null,
       gender: payload.gender ?? null,
       date_of_birth: date_of_birth ?? null,
       parent_name: payload.parent_name ?? null,
+      ball_type: payload.ball_type ?? null,
     });
 
   if (profileErr) {

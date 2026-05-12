@@ -27,14 +27,54 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     }
 
     /// Human-readable price string for the paywall.
+    /// Monthly billing (Tara 2026-05-11). For Family plans the price
+    /// scales with the number of family members — use
+    /// `FamilyPlanTier.familyPrice(memberCount:)` when you know how
+    /// many people are on the plan; this `displayPrice` returns the
+    /// 2-person starting price for menus/listings where the count
+    /// isn't known yet.
+    ///
+    /// Schedule:
+    ///   - Individual: $6.99 / mo (1 person)
+    ///   - Student:    $2.99 / mo (1 person, .edu verified)
+    ///   - Family:     scales with members (see `familyPrice(...)`).
+    ///                 2 ppl = $10.99, 3 = $14.99, 4 = $17.99,
+    ///                 5 = $21.99 (each extra ≈ $3.99/mo)
+    ///   - Family +1:  surfaced at the 5-person price ($21.99/mo)
+    ///                 since enabling the "+1" upgrade implies 5 ppl.
+    ///
+    /// IMPORTANT: the actual IAP products in App Store Connect still
+    /// need to be reconfigured as monthly subscriptions with these
+    /// prices. Code-side display is updated; the .storekit local
+    /// file + ASC products are a separate task.
     var displayPrice: String {
         switch self {
-        case .individual:    return "$59.99 / yr"
-        case .student:       return "$29.99 / yr"
-        case .family:        return "$99.99 / yr"
-        case .familyPlusOne: return "$114.99 / yr"
+        case .individual:    return "$6.99 / mo"
+        case .student:       return "$2.99 / mo"
+        case .family:        return Self.familyPrice(memberCount: 2)
+        case .familyPlusOne: return Self.familyPrice(memberCount: 5)
         }
     }
+
+    /// Monthly price string for a Family plan of `memberCount` people.
+    /// Anchored to the four data points Tara gave (2 → $10.99,
+    /// 3 → $14.99, 4 → $17.99, ≈$3.99 per extra) and extrapolated to
+    /// 5 → $21.99 (the CLAUDE.md ceiling — 1-2 parents + 3 kids).
+    /// Member counts outside the supported range fall back to the
+    /// nearest tier so callers never get a malformed price string.
+    static func familyPrice(memberCount n: Int) -> String {
+        switch n {
+        case ...1:  return "$6.99 / mo"   // shouldn't be on Family — use Individual
+        case 2:     return "$10.99 / mo"
+        case 3:     return "$14.99 / mo"
+        case 4:     return "$17.99 / mo"
+        default:    return "$21.99 / mo"  // 5+ — capped at "+1" per CLAUDE.md
+        }
+    }
+
+    /// Cost-per-extra-person add-on label for UI that wants to
+    /// surface the marginal cost ("add another player: $3.99 / mo").
+    static let perAddedPersonMonthly: String = "$3.99 / mo"
 
     /// StoreKit 2 product ID — must match what's configured in App Store
     /// Connect AND in the local `.storekit` configuration file.
@@ -303,6 +343,55 @@ struct FamilyRepository {
         )
     }
 
+    // MARK: - Magic-link switch (preferred)
+
+    /// Edge function response for `family_switch`. The token is a
+    /// Supabase magic-link OTP we exchange for a session — no password
+    /// needed at all.
+    struct FamilySwitchResponse: Decodable, Sendable {
+        let email: String
+        let token: String
+        let target_user_id: UUID
+    }
+
+    /// Switch the current device's session into `memberId`'s account
+    /// using a passwordless magic-link OTP minted by the `family_switch`
+    /// edge function. Replaces both `signInAsKid` (kid case) and the
+    /// Keychain/family_groups.owner_secret dance (parent case) — works
+    /// uniformly for any direction within a family without ever needing
+    /// a password.
+    ///
+    /// Server-side authorization enforces "caller and target share a
+    /// family" (see supabase/functions/family_switch/index.ts).
+    ///
+    /// On success the supabase client lands a fresh session for the
+    /// target. Caller should refresh AuthViewModel.loadSession() so
+    /// `auth.userId` updates.
+    func switchToFamilyMember(memberId: UUID) async throws {
+        struct Body: Encodable, Sendable { let target_member_id: String }
+        let response: FamilySwitchResponse = try await supabase.functions
+            .invoke(
+                "family_switch",
+                options: FunctionInvokeOptions(body: Body(target_member_id: memberId.uuidString))
+            )
+        // Scrub local caches that aren't scoped per-user so the new user
+        // doesn't see a stale flash of the previous user's avatar across
+        // HomeView/ChallengesView/LadderView/SocialView (all read
+        // @AppStorage("myAvatarUrl")). Done BEFORE signOut so the brief
+        // window between signOut and verifyOTP doesn't render the wrong
+        // avatar — by the time the new MainView mounts (its `.id` flips
+        // when auth.userId changes), the cache is empty and KFImage
+        // fetches fresh against the new profile's avatar_url.
+        UserDefaults.standard.removeObject(forKey: "myAvatarUrl")
+        // Sign out the current user first so the verifyOTP below writes
+        // a clean session for the target.
+        try? await supabase.auth.signOut()
+        _ = try await supabase.auth.verifyOTP(
+            tokenHash: response.token,
+            type: .magiclink
+        )
+    }
+
     /// Sign the current device in as the given kid. Picker tap path:
     ///   1. Fetch the kid's session_secret (RLS enforces caller-is-owner).
     ///   2. Build the synthetic email from the kid's username.
@@ -310,6 +399,12 @@ struct FamilyRepository {
     /// On any failure we restore nothing — caller should reload state
     /// based on the new auth.session.user.id (which will be the previous
     /// user if sign-in failed, or the kid if it succeeded).
+    ///
+    /// Note: kept as a fallback for environments where the
+    /// `family_switch` edge function isn't deployed yet. New code should
+    /// use `switchToFamilyMember(memberId:)` — it works for any
+    /// direction (kid → parent, parent → kid, etc.) without needing a
+    /// password.
     func signInAsKid(memberId: UUID) async throws {
         guard let creds = try await fetchKidCredentials(forFamilyMemberId: memberId),
               let secret = creds.session_secret,

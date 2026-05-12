@@ -56,6 +56,9 @@ struct HomeView: View {
     @State private var isConfirming = false
     @State private var isDisputing = false
 
+    // Hero header: family picker + settings
+    @State private var showFamilyPicker = false
+
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
     private let challengeRepo = ChallengeRepository()
@@ -117,17 +120,14 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Custom header — replaces the system toolbar so the avatar
-                // button doesn't get iOS 26's Liquid Glass pill.
-                VoleeHeader(title: "Home", trailing: {
-                    if let uid = auth.userId {
-                        NavigationLink(value: uid) {
-                            AvatarView(url: profile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 36, name: profile?.display_name)
-                                .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
-                        }
-                        .buttonStyle(.haptic)
-                    }
-                })
+                // Mauve hero header. Replaces the old "Home"
+                // VoleeHeader so the home screen feels like a personal
+                // dashboard (Tara reference 2026-05-11): user name
+                // prominently centered with avatar, tagline below,
+                // profile-switcher + settings buttons tucked top-right.
+                // Background extends into the top safe area so the
+                // status bar reads on mauve.
+                homeHeroHeader
 
                 Group {
                     if loading {
@@ -237,19 +237,56 @@ struct HomeView: View {
                                 }
                             }
 
-                            // MARK: Recent Results (max 3)
-                            if !recentRankedResults.isEmpty {
+                            // MARK: Last Match
+                            // Show only the SINGLE most recent ranked
+                            // result (Tara 2026-05-11). Used to show
+                            // up to 3, which made the home feed feel
+                            // like a history log — the full record
+                            // lives on the profile, the home screen
+                            // should answer "what just happened?".
+                            // Tappable into ChallengeDetailView via
+                            // the match's challenge_id when we have
+                            // that challenge cached (everything except
+                            // self-logged casual matches without a
+                            // challenge row).
+                            if let lastMatch = recentRankedResults.first {
                                 Rectangle()
                                     .fill(Theme.gold.opacity(0.5))
                                     .frame(height: 1)
                                     .padding(.vertical, 2)
 
-                                SectionHeader(title: "Recent Results")
-                                ForEach(recentRankedResults.prefix(3)) { match in
+                                SectionHeader(title: "Last Match")
+
+                                let linkedChallenge: Challenge? = lastMatch.challenge_id.flatMap { cid in
+                                    challenges.first(where: { $0.id == cid })
+                                }
+
+                                if let c = linkedChallenge {
+                                    NavigationLink {
+                                        ChallengeDetailView(
+                                            challenge: c,
+                                            opponentName: challengeOpponentName(for: c),
+                                            isReceived: c.to_user == auth.userId,
+                                            myUserId: auth.userId,
+                                            auth: auth,
+                                            onAccept: {},
+                                            onDecline: {},
+                                            onCancel: {},
+                                            onReported: { Task { await loadData() } }
+                                        )
+                                    } label: {
+                                        HomeMatchResultRow(
+                                            match: lastMatch,
+                                            myUserId: auth.userId,
+                                            opponentName: matchOpponentName(for: lastMatch)
+                                        )
+                                    }
+                                    .buttonStyle(.haptic)
+                                } else {
                                     HomeMatchResultRow(
-                                        match: match,
+                                        match: lastMatch,
                                         myUserId: auth.userId,
-                                        opponentName: matchOpponentName(for: match)
+                                        opponentName: matchOpponentName(for: lastMatch)
                                     )
                                 }
                             }
@@ -310,8 +347,21 @@ struct HomeView: View {
                     }
                 }
             }
-            .background(Theme.bgGradient.ignoresSafeArea())
+            .background(homePageGradient.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .fullScreenCover(isPresented: $showFamilyPicker) {
+                // Family picker — fullScreenCover so the tab bar (and
+                // the current Home view underneath) are completely
+                // hidden during the switch. Wrapped in its own
+                // NavigationStack because FamilyPickerView no longer
+                // wraps itself. Same pattern as PlayerProfileView's
+                // switch icon.
+                NavigationStack {
+                    FamilyPickerView(auth: auth) {
+                        showFamilyPicker = false
+                    }
+                }
+            }
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
             }
@@ -604,12 +654,85 @@ struct HomeView: View {
 
     // MARK: - Combined Season Card
 
-    @ViewBuilder
+    /// Soft dusty-rose tint that brands the top of the home page
+    /// without creating a hard color block. Only a few shades off
+    /// the cream `bgGradientTop`, so when it sits at the top of the
+    /// page gradient there's no visible seam — just a subtle warm
+    /// wash that fades into the existing cream gradient by ~30%.
+    private static let homeTopTint = Color(red: 232/255, green: 201/255, blue: 204/255)
+
+    /// Page background gradient for HomeView. Differs from the
+    /// app-wide `Theme.bgGradient` by adding a dusty-rose tint at
+    /// the very top. The cream stops match `Theme.bgGradient`'s
+    /// values so when the hero ends and the rest of the scroll
+    /// flows, it visually continues the same palette.
+    private var homePageGradient: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: Self.homeTopTint,        location: 0.00),
+                .init(color: Theme.bgGradientTop,     location: 0.30),
+                .init(color: Theme.bgGradientBottom,  location: 1.00)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    /// Hero header — no background of its own anymore. Sits on the
+    /// dusty-rose top of `homePageGradient` so there's no hard color
+    /// transition. Text + icons use dark/purple tones since the
+    /// background is now light.
+    private var homeHeroHeader: some View {
+        VStack(spacing: 8) {
+            // Top utility row — icon-only switch + settings.
+            HStack(spacing: 18) {
+                Spacer()
+
+                Button { showFamilyPicker = true } label: {
+                    Image(systemName: "person.2.fill")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Theme.purple)
+                }
+                .buttonStyle(.haptic)
+
+                NavigationLink {
+                    SettingsView(auth: auth)
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Theme.purple)
+                }
+                .buttonStyle(.haptic)
+            }
+
+            // Avatar + name. Not tappable — see comment on
+            // SettingsView's Edit Profile row for why the
+            // self-profile screen was retired.
+            VStack(spacing: 6) {
+                AvatarView(
+                    url: profile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl),
+                    size: 64,
+                    name: profile?.display_name
+                )
+                .overlay(Circle().stroke(Theme.purple.opacity(0.45), lineWidth: 2))
+
+                Text(profile?.display_name ?? "")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .padding(.bottom, 6)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+    }
+
     private func combinedSeasonCard(profile: Profile) -> some View {
         let tier = profile.tier ?? 0
         let tierColor = TierMeta.color(for: tier)
 
-        VStack(spacing: 12) {
+        return VStack(spacing: 12) {
             // Header: Season + Bucket + City
             HStack(spacing: 0) {
                 HomeInfoChip(

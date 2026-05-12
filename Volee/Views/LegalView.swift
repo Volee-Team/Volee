@@ -149,6 +149,36 @@ struct LegalDocumentView: View {
                         .tracking(0.8)
                         .textCase(.uppercase)
 
+                    // Singles-only notice — only on the Terms doc.
+                    // Surfaced here so anyone reading the rules sees
+                    // the current scope of the product up front.
+                    if document == .terms {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "figure.tennis")
+                                .font(.system(size: 18))
+                                .foregroundStyle(Theme.purple)
+                                .padding(.top, 2)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Singles only")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(Theme.text)
+                                Text("Volee currently supports singles matches only. Doubles support is coming soon.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.sub)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Theme.purple.opacity(0.10))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Theme.purple.opacity(0.30), lineWidth: 1)
+                        )
+                    }
+
                     Text(document.body)
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.text)

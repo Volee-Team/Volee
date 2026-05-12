@@ -49,6 +49,19 @@ struct ContentView: View {
     /// process, not per signed-in user.
     @State private var launchAnimationDone = false
 
+    /// Cold-launch "Who's playing?" gate (Netflix-style). Defaults to
+    /// false; flips true when the picker dismisses (or when we
+    /// determine the user has no family to pick from). @State persists
+    /// across backgrounding within the same SwiftUI scene, so swiping
+    /// away and back keeps you on the same profile. Cold launch creates
+    /// a new scene → resets to false → picker shows again.
+    @State private var coldLaunchPickerDone = false
+    /// Set to true once we've confirmed the signed-in user belongs to a
+    /// family with > 1 member (i.e., the picker has anyone to switch
+    /// to). False = solo account, picker is skipped. nil = still
+    /// resolving.
+    @State private var hasFamily: Bool? = nil
+
     // MARK: - Family / plan flow state
     //
     // When a brand-new user signs up they walk through:
@@ -147,25 +160,90 @@ struct ContentView: View {
                 }
             }
         }
+        // Cold-launch "Who's playing?" picker (Netflix-style). Shows
+        // exactly once per cold launch, only for users who actually have
+        // a family to pick from. Once dismissed, coldLaunchPickerDone
+        // stays true for the lifetime of this SwiftUI scene — so
+        // backgrounding + foregrounding does NOT re-prompt. Only a real
+        // cold launch (new process) creates a new scene and resets the
+        // flag.
+        //
+        // Gated on:
+        //   - Session is ready (bootstrapped + we have a session)
+        //   - User has agreed to terms (don't pre-empt the consent gate)
+        //   - hasFamily resolved to true (skip for solo accounts)
+        //   - Picker hasn't already been completed this scene
+        .fullScreenCover(isPresented: Binding(
+            get: {
+                auth.bootstrapped
+                && launchAnimationDone
+                && auth.session != nil
+                && hasAgreedToTerms
+                && hasFamily == true
+                && !coldLaunchPickerDone
+            },
+            set: { newValue in
+                if !newValue { coldLaunchPickerDone = true }
+            }
+        )) {
+            NavigationStack {
+                // Cold-launch picker — no back chevron, the user MUST
+                // pick a tile to proceed into the app. The other call
+                // sites (Settings, Family Management, profile switch
+                // icon) keep the back chevron because dismissing them
+                // returns to a real screen.
+                FamilyPickerView(auth: auth, onContinue: {
+                    coldLaunchPickerDone = true
+                }, showBackButton: false)
+            }
+        }
         .task {
             await auth.loadSession()
             if let uid = auth.userId {
                 hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
             }
             await refreshHasProfile()
+            await refreshHasFamily()
         }
         .onChange(of: auth.userId) { _, newId in
             hasProfile = nil
             needsProfileSetup = false
             needsKidOnboarding = false
+            // Re-resolve family membership when the active user changes
+            // (e.g., picker swap) so a kid who taps the parent tile
+            // doesn't carry the parent's hasFamily=true into a context
+            // that's about to flip back. Picker visibility itself is
+            // gated on `coldLaunchPickerDone` which we DON'T reset here
+            // — a swap mid-session shouldn't re-prompt the picker.
+            hasFamily = nil
             checkError = nil
             if let uid = newId {
                 hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
             } else {
                 hasAgreedToTerms = false
             }
-            Task { await refreshHasProfile() }
+            Task {
+                await refreshHasProfile()
+                await refreshHasFamily()
+            }
         }
+    }
+
+    /// Resolve whether the current user belongs to a family with more
+    /// than one member. Drives the cold-launch "Who's playing?" picker
+    /// — solo accounts should never see a picker because there's only
+    /// one tile to pick. Family lookup is one cheap RLS-gated query.
+    private func refreshHasFamily() async {
+        guard let uid = auth.userId else { hasFamily = false; return }
+        guard let group = try? await familyRepo.myFamily(userId: uid) else {
+            hasFamily = false
+            return
+        }
+        // Got a family; check membership count. >1 means there's
+        // someone to pick from. =1 means the user is alone in their
+        // family (technically a "family of one" — skip the picker).
+        let members = (try? await familyRepo.members(familyId: group.id)) ?? []
+        hasFamily = members.count > 1
     }
 
     /// Sub-router for users without a profile — walks them through plan

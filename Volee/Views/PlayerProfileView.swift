@@ -31,6 +31,9 @@ struct PlayerProfileView: View {
     /// Drives the actionable "Add as Friend?" alert when the user taps
     /// Challenge but the friendship gate fails.
     @State private var showAddFriendForChallenge = false
+    /// Drives the family-picker fullScreenCover when the user taps the
+    /// switch-user icon in the header. Only meaningful when isMe.
+    @State private var showFamilyPicker = false
     /// Drives a generic info alert ("request already sent", confirmation,
     /// etc.) — kept separate from showAddFriendForChallenge so we never have
     /// two competing alert bindings on the same view.
@@ -60,31 +63,48 @@ struct PlayerProfileView: View {
                 leading: { VoleeBackButton { dismiss() } },
                 trailing: {
                     if isMe {
-                        HStack(spacing: 18) {
+                        HStack(spacing: 12) {
+                            // Switch user — promoted to a labeled purple
+                            // pill so it stops disappearing among the
+                            // edit + settings icons. Testers couldn't
+                            // find it as a third purple glyph in the
+                            // header. The pill reads as the primary
+                            // header action; pencil + gear stay as
+                            // pure icons for secondary actions.
+                            //
+                            // Uses fullScreenCover (not NavigationLink)
+                            // for two reasons: NavigationLink-push
+                            // leaves the tab bar visible (the picker
+                            // should be a focused take-over screen),
+                            // and push lands INSIDE PlayerProfileView's
+                            // nav stack so after a switch the stale
+                            // PlayerProfileView is still on screen with
+                            // the previous user's playerId.
+                            // fullScreenCover + the .onChange(of:
+                            // auth.userId) below makes the whole
+                            // post-switch transition clean.
+                            Button { showFamilyPicker = true } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "person.2.fill")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Text("Switch")
+                                        .font(.system(size: 13, weight: .semibold))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Theme.purple)
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.haptic)
+
                             Button { showEditProfile = true } label: {
                                 Image(systemName: "pencil")
                                     .font(.system(size: 19, weight: .medium))
                                     .foregroundStyle(Theme.purple)
                             }
                             .buttonStyle(.haptic)
-                            // Switch-user icon — opens the family picker
-                            // so a parent can hop into a kid's tile (or a
-                            // kid can hop back to the parent) without
-                            // detouring through Settings. NavigationLink
-                            // (push) instead of .sheet because
-                            // PlayerProfileView is often itself shown as
-                            // a sheet; sheet-on-sheet was failing
-                            // silently. Picker handles its own back-nav
-                            // via VoleeBackButton + the auto-dismiss
-                            // when ContentView re-routes after a switch.
-                            NavigationLink {
-                                FamilyPickerView(auth: auth) { dismiss() }
-                            } label: {
-                                Image(systemName: "person.crop.circle.badge.checkmark")
-                                    .font(.system(size: 19, weight: .medium))
-                                    .foregroundStyle(Theme.purple)
-                            }
-                            .buttonStyle(.haptic)
+
                             NavigationLink {
                                 SettingsView(auth: auth)
                             } label: {
@@ -120,6 +140,27 @@ struct PlayerProfileView: View {
                     // challenge sent
                 }
             }
+        }
+        // Family picker — fullScreenCover so the tab bar (and the
+        // current PlayerProfileView underneath) are completely hidden
+        // while the user is choosing whose tile to enter. Wrapped in
+        // its own NavigationStack because the picker no longer wraps
+        // itself (see FamilyPickerView body comment).
+        .fullScreenCover(isPresented: $showFamilyPicker) {
+            NavigationStack {
+                FamilyPickerView(auth: auth) {
+                    showFamilyPicker = false
+                }
+            }
+        }
+        // After a successful switch, auth.userId changes. PlayerProfileView's
+        // playerId is captured at construction (not bindable), so the view
+        // would still show the OLD user's profile until the user manually
+        // navigates away. Auto-dismiss instead — this view doesn't make
+        // sense for the new active user, and ContentView's MainView (with
+        // .id(auth.userId)) is already rebuilding underneath.
+        .onChange(of: auth.userId) { _, _ in
+            dismiss()
         }
     }
 
@@ -790,10 +831,18 @@ struct PlayerProfileView: View {
 
         let challengeRepo = ChallengeRepository()
         if let myChallenges = try? await challengeRepo.fetchMyChallenges(userId: uid) {
+            // Mirror ChallengeRepository.hasActiveChallengeBetween's status
+            // list so the Message button on the profile shows in exactly
+            // the cases where ConversationView's gate will let messaging
+            // through. Without this, the button could appear AND get
+            // gated, or vice versa — the user-visible state was
+            // inconsistent across the two surfaces.
+            let messagingStatuses: Set<String> = [
+                "pending", "accepted", "counter_offered", "score_pending", "completed"
+            ]
             hasActiveChallenge = myChallenges.contains { c in
                 let isMatch = (c.from_user == playerId || c.to_user == playerId)
-                let isActive = (c.status == "accepted" || c.status == "pending")
-                return isMatch && isActive
+                return isMatch && messagingStatuses.contains(c.status)
             }
         }
     }

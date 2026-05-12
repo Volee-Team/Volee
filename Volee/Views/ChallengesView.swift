@@ -70,11 +70,22 @@ struct ChallengesView: View {
     // Toast
     @State private var toast: ToastData? = nil
 
-    // Open challenges sort/filter. The skill-range ("rating window") filter
-    // was removed — players don't think in V-rating points and the filter
-    // hid otherwise-valid matches without telling them why. Distance-based
-    // alerts stay (see MatchAlertConfigSheet below).
+    // Open challenges sort/filter. The old V-rating-window slider was
+    // removed (players don't think in points). The new `skillFilterMine`
+    // toggle is a single bool — when ON, the list narrows to posters at
+    // the viewer's exact skill level: same tier for juniors, same NTRP
+    // value for adults. Failure-closed if either profile isn't cached
+    // (mirrors the bracket gate). Toggling is one-tap, no opaque slider.
     @State private var openSortOption: OpenSortOption = .soonest
+    @State private var skillFilterMine: Bool = false
+    /// City filter for the Open tab. Empty = "use my home city" (the
+    /// default). Set explicitly when the user wants to browse another
+    /// city's open challenges — e.g., booking a match before a trip.
+    /// Round-trips through the same `LadderView.normalizeCity` cascade
+    /// as `passesCityGate`, so "Atlanta, GA" and "atlanta" both resolve
+    /// to the same canonical city.
+    @State private var openBrowseCity: String = ""
+    @State private var showOpenCityPicker = false
     @State private var showAlertConfig = false
 
     // Full profile cache for open challenge posters
@@ -150,6 +161,8 @@ struct ChallengesView: View {
             $0.from_user != userId
             && $0.isAcceptableOpenChallenge
             && passesBracketGate($0)
+            && passesCityGate($0)
+            && passesSkillGate($0)
         }.count
     }
 
@@ -162,6 +175,69 @@ struct ChallengesView: View {
         return posterAdult == myAdult
     }
 
+    /// "My Level" filter: when ON, the poster's skill must match mine.
+    /// Juniors → same tier (1-6); adults → same NTRP value (3.0 = 3.0).
+    /// Fails closed if either profile isn't cached so a row never sneaks
+    /// in unverified — matches passesBracketGate's defensive pattern.
+    private func passesSkillGate(_ c: Challenge) -> Bool {
+        guard skillFilterMine else { return true }
+        guard let me = myProfile, let poster = posterProfiles[c.from_user] else { return false }
+        if me.isAdult {
+            guard let myNtrp = me.ntrp, let theirNtrp = poster.ntrp else { return false }
+            // NTRP comes in discrete 0.5 buckets; tolerate float noise.
+            return abs(myNtrp - theirNtrp) < 0.01
+        } else {
+            return me.tier != nil && me.tier == poster.tier
+        }
+    }
+
+    /// The city the Open tab is currently filtering against — either
+    /// the user's explicit `openBrowseCity` override (set via the
+    /// "City" chip picker, e.g. for trip planning) OR their home city
+    /// when no override is set. Empty string means "no usable city",
+    /// which makes `passesCityGate` fail closed.
+    private var activeOpenBrowseCity: String {
+        if !openBrowseCity.isEmpty { return openBrowseCity }
+        return myProfile?.city ?? ""
+    }
+
+    /// Display label for the City chip — the canonical city name from
+    /// the normalize cascade (so "Atlanta, GA" reads as "Atlanta").
+    /// Falls back to "City" when nothing's set yet.
+    private var activeOpenBrowseCityDisplay: String {
+        let raw = activeOpenBrowseCity
+        if raw.isEmpty { return "City" }
+        let norm = LadderView.normalizeCity(raw)
+        return norm.isEmpty ? "City" : norm
+    }
+
+    /// City gate — the challenge must be IN the viewer's selected
+    /// browse city (defaults to their home city; can be overridden via
+    /// the "City" chip to scout matches in a different town before a
+    /// trip). Cascade: challenge.city → location_name → poster's home
+    /// city. Fails closed when the active browse city resolves to
+    /// nothing OR none of the cascade matches — better to under-show
+    /// than mislabel a far-away match as nearby. Mirrored by
+    /// `HomeView.nearbyOpenChallenges` and `shouldAlert` so all three
+    /// surfaces agree on what counts as local.
+    private func passesCityGate(_ c: Challenge) -> Bool {
+        let activeCity = activeOpenBrowseCity
+        guard !activeCity.isEmpty else { return false }
+        let myCityNorm = LadderView.normalizeCity(activeCity).lowercased()
+        let cityNorm: String
+        if let cc = c.city, !cc.isEmpty {
+            cityNorm = LadderView.normalizeCity(cc).lowercased()
+        } else if let loc = c.location_name, !loc.isEmpty {
+            cityNorm = LadderView.normalizeCity(loc).lowercased()
+        } else if let posterCity = posterProfiles[c.from_user]?.city,
+                  !posterCity.isEmpty {
+            cityNorm = LadderView.normalizeCity(posterCity).lowercased()
+        } else {
+            return false
+        }
+        return cityNorm == myCityNorm
+    }
+
     private var scorePendingBadgeCount: Int {
         pastChallenges.filter { $0.isScorePending && $0.proposed_by != userId }.count
     }
@@ -171,9 +247,12 @@ struct ChallengesView: View {
         // on Challenge as `isAcceptableOpenChallenge`. Used here AND by
         // openBadgeCount above so the segmented-tab number and the list
         // never disagree.
-        var result = list.filter { $0.isAcceptableOpenChallenge && passesBracketGate($0) }
-        // Skill-range filter removed — see explanatory comment at the
-        // openSortOption declaration above.
+        var result = list.filter {
+            $0.isAcceptableOpenChallenge
+            && passesBracketGate($0)
+            && passesCityGate($0)
+            && passesSkillGate($0)
+        }
         // Sort
         switch openSortOption {
         case .soonest:
@@ -365,6 +444,14 @@ struct ChallengesView: View {
                 alertsEnabled: $alertsEnabled,
                 alertMiles: $alertMiles
             )
+        }
+        // City picker for the Open tab's area filter. CityPickerSheet
+        // binds to a String — empty string means "no city selected",
+        // which our `activeOpenBrowseCity` reads as "fall back to home
+        // city". So tapping Clear in the picker returns the tab to the
+        // home-city view automatically.
+        .sheet(isPresented: $showOpenCityPicker) {
+            CityPickerSheet(selected: $openBrowseCity)
         }
         // Self-logged casual match — create flow.
         .sheet(isPresented: $showCreatePastMatch) {
@@ -789,12 +876,38 @@ struct ChallengesView: View {
         }
     }
 
+    /// Whether to fire a match-alert banner for a newly-appeared open
+    /// challenge. Gates, in order:
+    ///   1. `alertsEnabled` master switch.
+    ///   2. Bracket gate (Tara hard rule — never alert across age groups).
+    ///   3. Same city as the viewer. Cascade mirrors HomeView's
+    ///      `nearbyOpenChallenges()` so the two surfaces always agree:
+    ///        a. challenge.city (stamped on post via reverse-geocode for
+    ///           specific-venue posts; user-picked for city-area posts).
+    ///        b. challenge.location_name parsed via normalizeCity.
+    ///        c. poster's home city (last resort).
+    ///      Fails closed when the viewer has no city OR none of the
+    ///      cascade resolves — silent-skip rather than over-alert.
     private func shouldAlert(for challenge: Challenge) -> Bool {
         guard alertsEnabled else { return false }
-        // Skill-window check removed; alerts now fire purely on enable +
-        // (eventually) distance. Distance filter requires the user's
-        // location and stays a TODO.
-        return true
+        guard passesBracketGate(challenge) else { return false }
+
+        guard let myRawCity = myProfile?.city, !myRawCity.isEmpty else { return false }
+        let myCityNorm = LadderView.normalizeCity(myRawCity).lowercased()
+
+        let challengeCityNorm: String
+        if let cc = challenge.city, !cc.isEmpty {
+            challengeCityNorm = LadderView.normalizeCity(cc).lowercased()
+        } else if let loc = challenge.location_name, !loc.isEmpty {
+            challengeCityNorm = LadderView.normalizeCity(loc).lowercased()
+        } else if let posterCity = posterProfiles[challenge.from_user]?.city,
+                  !posterCity.isEmpty {
+            challengeCityNorm = LadderView.normalizeCity(posterCity).lowercased()
+        } else {
+            return false
+        }
+
+        return challengeCityNorm == myCityNorm
     }
 
     // MARK: - Open Tab
@@ -825,6 +938,107 @@ struct ChallengesView: View {
                     }
                 }
 
+                // Sort + filter bar — pulled ABOVE the empty-state check
+                // so the My Level toggle stays reachable even when there
+                // are zero posts (or when the filter itself empties the
+                // list). Without this, toggling on a strict filter when
+                // the list was already empty hid the chip and trapped
+                // the user with no way to turn it back off.
+                HStack(spacing: 8) {
+                    // Sort picker
+                    Menu {
+                        ForEach(OpenSortOption.allCases, id: \.self) { opt in
+                            Button {
+                                openSortOption = opt
+                            } label: {
+                                HStack {
+                                    Text(opt.rawValue)
+                                    if openSortOption == opt {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.up.arrow.down")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(openSortOption.rawValue)
+                                .font(.system(size: 12, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .foregroundStyle(Theme.purple)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Theme.purple.opacity(0.10))
+                        .clipShape(Capsule())
+                    }
+
+                    // My Level filter — one-tap toggle that narrows the
+                    // list to posters at the viewer's exact skill level
+                    // (same tier for juniors, same NTRP for adults).
+                    // Replaces the old V-rating-window slider, which
+                    // used a number players didn't recognize.
+                    Button {
+                        skillFilterMine.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: skillFilterMine
+                                  ? "person.fill.checkmark"
+                                  : "person")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("My Level")
+                                .font(.system(size: 12, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .foregroundStyle(skillFilterMine ? .white : Theme.purple)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(skillFilterMine ? Theme.purple : Theme.purple.opacity(0.10))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.haptic)
+
+                    // City filter — pick a city other than home to scout
+                    // open challenges before a trip. Filled (purple bg,
+                    // white text) when overridden away from the home
+                    // city; light (default chip styling) when showing
+                    // the home city. The chip shows whatever city is
+                    // ACTIVE so the user can tell at a glance which
+                    // city's list they're looking at.
+                    let isBrowsingOther: Bool = {
+                        guard !openBrowseCity.isEmpty else { return false }
+                        let me   = LadderView.normalizeCity(myProfile?.city ?? "").lowercased()
+                        let here = LadderView.normalizeCity(openBrowseCity).lowercased()
+                        return !me.isEmpty && here != me
+                    }()
+                    Button {
+                        showOpenCityPicker = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "mappin.and.ellipse")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(activeOpenBrowseCityDisplay)
+                                .font(.system(size: 12, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(isBrowsingOther ? .white : Theme.purple)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(isBrowsingOther ? Theme.purple : Theme.purple.opacity(0.10))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.haptic)
+
+                    Spacer()
+
+                    Text("\(othersOpen.count) available")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
+
                 if openChallenges.filter({ $0.from_user != userId }).isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "megaphone")
@@ -840,48 +1054,6 @@ struct ChallengesView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
                 } else {
-                    // Sort + filter bar
-                    HStack(spacing: 8) {
-                        // Sort picker
-                        Menu {
-                            ForEach(OpenSortOption.allCases, id: \.self) { opt in
-                                Button {
-                                    openSortOption = opt
-                                } label: {
-                                    HStack {
-                                        Text(opt.rawValue)
-                                        if openSortOption == opt {
-                                            Image(systemName: "checkmark")
-                                        }
-                                    }
-                                }
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "arrow.up.arrow.down")
-                                    .font(.system(size: 11, weight: .semibold))
-                                Text(openSortOption.rawValue)
-                                    .font(.system(size: 12, weight: .semibold))
-                            }
-                            .foregroundStyle(Theme.purple)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Theme.purple.opacity(0.10))
-                            .clipShape(Capsule())
-                        }
-
-                        // Skill-range filter button removed. The list now
-                        // shows every open challenge in scope — players
-                        // judge fit by reading the format, location, and
-                        // poster's tier on the card itself.
-
-                        Spacer()
-
-                        Text("\(othersOpen.count) available")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
-                    }
-
                     // One-liner explaining what an open challenge IS — the
                     // tab used to dump straight into a list with no context.
                     HStack(alignment: .top, spacing: 8) {
@@ -1320,22 +1492,20 @@ private struct CompletedChallengeRow: View {
 
                 Spacer()
 
+                // "Ladder Match" badge for ranked results. For unranked
+                // results we render NOTHING — per Tara 2026-05-11 there
+                // is no "Unranked" label anymore, the absence of the
+                // chip is the signal that a match was off-ladder.
                 if isRanked {
-                    Text("Ranked")
+                    Text("Ladder Match")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.purple)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(Theme.purple.opacity(0.12))
                         .clipShape(Capsule())
-                } else {
-                    Text("Unranked")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.gold)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Theme.gold.opacity(0.12))
-                        .clipShape(Capsule())
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
 
@@ -1459,16 +1629,9 @@ private struct ChallengeRow: View {
                     Text(titleLabel)
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Theme.text)
-
-                    if challenge.is_ranked == false {
-                        Text("Unranked")
-                            .font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .foregroundStyle(Theme.gold)
-                            .background(Theme.gold.opacity(0.10))
-                            .clipShape(Capsule())
-                    }
+                    // (Unranked chip removed 2026-05-11 — Tara wants no
+                    // "Unranked" labels anywhere; absence of any chip is
+                    // the signal that a challenge is off-ladder.)
                 }
 
                 Spacer()
@@ -1662,15 +1825,8 @@ private struct OpenChallengeCard: View {
                     .clipShape(Capsule())
                 }
 
-                if challenge.is_ranked == false && challenge.matchFormatEnum != .unstructured {
-                    Text("Unranked")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Theme.sub.opacity(0.10))
-                        .clipShape(Capsule())
-                }
+                // (Second "Unranked" chip removed 2026-05-11 — no
+                // "Unranked" labels anywhere per Tara.)
 
                 Spacer()
             }
@@ -1992,12 +2148,14 @@ struct OpenChallengeRespondSheet: View {
                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     }
 
-                    // Ranked/unranked notice
+                    // Notice for off-ladder challenges. Copy aligned
+                    // with the FormatInfoPopover's bottom disclosure
+                    // so both surfaces phrase it the same way.
                     if challenge.is_ranked == false {
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle.fill")
                                 .foregroundStyle(Theme.sub)
-                            Text("This challenge won't affect your ladder ranking.")
+                            Text("This match won't affect your ladder position.")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.sub)
                         }

@@ -826,34 +826,35 @@ struct FormatInfoPopover: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 16) {
+            // Title row — centered horizontally so it reads as the
+            // sheet's header rather than a flush-left line. Bullets
+            // below stay left-aligned for scan-ability.
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
                 Image(systemName: format.icon)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(format.isRanked ? Theme.purple : Theme.sub)
                 Text(format.displayName)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
             }
+            .padding(.top, 4)
 
-            Divider()
+            Rectangle()
+                .fill(Theme.gold.opacity(0.4))
+                .frame(height: 1)
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 ForEach(bullets, id: \.text) { bullet in
-                    HStack(alignment: .top, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Image(systemName: bullet.icon)
-                            .font(.system(size: 13))
+                            .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Theme.purple)
-                            .frame(width: 18)
-                        // fixedSize(h: false, v: true) lets the line wrap
-                        // onto multiple rows instead of truncating with an
-                        // ellipsis when the bullet doesn't fit one line
-                        // ("Fully competitive — ranking points at full
-                        // weight" was the worst offender). multilineAlign
-                        // pins the wrapped lines flush-left under the
-                        // first character of the first line.
+                            .frame(width: 22)
                         Text(bullet.text)
-                            .font(.system(size: 13))
+                            .font(.system(size: 14))
                             .foregroundStyle(Theme.text)
                             .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
@@ -863,11 +864,11 @@ struct FormatInfoPopover: View {
             }
 
             if !format.isRanked {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "sparkle")
-                        .font(.system(size: 12))
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 13))
                         .foregroundStyle(Theme.purple)
-                        .padding(.top, 2)
+                        .padding(.top, 1)
                     Text("This match won't affect your ladder position.")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.sub)
@@ -875,22 +876,23 @@ struct FormatInfoPopover: View {
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(8)
-                .background(Theme.sub.opacity(0.08))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .padding(10)
+                .background(Theme.purple.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
+
+            Spacer(minLength: 0)
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 22)
+        .padding(.top, 18)
+        .padding(.bottom, 22)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(Theme.bg)
-        // No `.presentationCompactAdaptation(.popover)` — that forced
-        // a popover anchored to the (i) button, which got clipped by
-        // the screen edge on iPhone portrait (the popover is wider
-        // than the room left of the source point). Letting SwiftUI
-        // adapt to its default (sheet on iPhone, popover on iPad)
-        // gives the content full-width space and the rounded sheet
-        // chrome looks consistent with the rest of the app.
-        .presentationDetents([.medium])
+        // Detent sized to the natural content height — `.medium` was
+        // taking 50% of the screen which left a ton of dead space
+        // above the title. `.height(420)` is enough for the 6-bullet
+        // formats plus the unranked disclosure pill when present.
+        .presentationDetents([.height(420)])
         .presentationDragIndicator(.visible)
     }
 }

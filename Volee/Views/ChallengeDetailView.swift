@@ -109,6 +109,26 @@ struct ChallengeDetailView: View {
         return false
     }
 
+    /// Copy for the "Enter score after …" placeholder. Format:
+    ///   • Today/Tomorrow/Yesterday → lowercase: "10:30am today"
+    ///   • Other dates → "10:30am Mon, Apr 29" (date stays capitalized
+    ///     since "mon, apr 29" reads as a typo)
+    /// Time uses compact "10:30am" / "3:00pm" form per the design copy
+    /// preference for inline body text.
+    private func scoreUnlockCopy(_ date: Date) -> String {
+        let timeFmt = DateFormatter()
+        timeFmt.calendar = .current
+        timeFmt.locale = .autoupdatingCurrent
+        timeFmt.dateFormat = "h:mma"
+        let time = timeFmt.string(from: date).lowercased()
+
+        let cal = Calendar.current
+        if cal.isDateInToday(date)     { return "\(time) today" }
+        if cal.isDateInTomorrow(date)  { return "\(time) tomorrow" }
+        if cal.isDateInYesterday(date) { return "\(time) yesterday" }
+        return "\(time) \(VoleeDate.day(date))"
+    }
+
     /// The opposite party for the Reply button on the Message card.
     /// For direct challenges, that's the other endpoint. For open
     /// challenges (to_user == nil), the partner is whoever ISN'T me —
@@ -678,7 +698,7 @@ struct ChallengeDetailView: View {
                                 Image(systemName: "clock")
                                     .foregroundStyle(Theme.sub)
                                 if let scheduled = challenge.scheduled_for {
-                                    Text("Enter score after \(VoleeDate.dayAndTime(scheduled))")
+                                    Text("Enter score after \(scoreUnlockCopy(scheduled))")
                                         .font(.system(size: 14, weight: .medium))
                                         .foregroundStyle(Theme.sub)
                                         .fixedSize(horizontal: false, vertical: true)

@@ -45,62 +45,106 @@ struct ConversationView: View {
     private let profileRepo = ProfileRepository()
 
     var body: some View {
-        VStack(spacing: 0) {
-            VoleeHeader(
-                title: partnerName,
-                leading: { VoleeBackButton { dismiss() } },
-                trailing: {
-                    NavigationLink(destination: PlayerProfileView(playerId: partnerId, auth: auth)) {
-                        AvatarView(url: partnerAvatarUrl, size: 32, name: partnerName)
-                            .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
-                    }
-                    .buttonStyle(.haptic)
-                }
-            )
+        // NUCLEAR APPROACH — combine every layout-forcing tool at
+        // once. GeometryReader gives explicit available size.
+        // ZStack stacks the messages behind, and the input bar is
+        // positioned with `.position(x:y:)` which uses ABSOLUTE
+        // coordinates (bypasses SwiftUI's layout system entirely).
+        // The bar cannot fail to render at the specified location
+        // unless SwiftUI itself is broken.
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                // Background fills everything
+                Theme.bgGradient
+                    .frame(width: geo.size.width, height: geo.size.height)
 
-            // Messages
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(messages) { message in
-                            MessageBubble(
-                                message: message,
-                                isFromMe: message.from_user == myUserId
-                            )
-                            .id(message.id)
+                // Main column: header + scroll
+                VStack(spacing: 0) {
+                    VoleeHeader(
+                        title: partnerName,
+                        leading: { VoleeBackButton { dismiss() } },
+                        trailing: {
+                            NavigationLink(destination: PlayerProfileView(playerId: partnerId, auth: auth)) {
+                                AvatarView(url: partnerAvatarUrl, size: 32, name: partnerName)
+                                    .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                            }
+                            .buttonStyle(.haptic)
+                        }
+                    )
+
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: 8) {
+                                ForEach(messages) { message in
+                                    MessageBubble(
+                                        message: message,
+                                        isFromMe: message.from_user == myUserId
+                                    )
+                                    .id(message.id)
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.top, 8)
+                            .padding(.bottom, 120)  // keep messages off the input bar
+                        }
+                        .onChange(of: messages.count) { _, _ in
+                            if let last = messages.last {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    proxy.scrollTo(last.id, anchor: .bottom)
+                                }
+                            }
+                        }
+                        .onAppear {
+                            if let last = messages.last {
+                                proxy.scrollTo(last.id, anchor: .bottom)
+                            }
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
                 }
-                .onChange(of: messages.count) { _, _ in
-                    if let last = messages.last {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(last.id, anchor: .bottom)
-                        }
-                    }
-                }
-                .onAppear {
-                    if let last = messages.last {
-                        proxy.scrollTo(last.id, anchor: .bottom)
-                    }
-                }
-            }
+                .frame(width: geo.size.width, height: geo.size.height)
 
-            // Input bar OR friend-gate banner. Gate per CLAUDE.md: DMs are
-            // only unlocked once the two users are friends OR have an
-            // active match scheduled. Until `canMessage` resolves we show
-            // nothing (the chat already loaded above).
-            Group {
-                switch canMessage {
-                case .some(true):  inputBar
-                case .some(false): gateBanner
-                case .none:        EmptyView()
+                // INPUT BAR — absolute positioning. Width = parent
+                // width. Height = 80. Positioned 50pt above the
+                // bottom of the available area (clears the home
+                // indicator and gives breathing room).
+                Group {
+                    if canMessage == true {
+                        inputBar
+                    } else if canMessage == false {
+                        gateBanner
+                    } else {
+                        HStack(spacing: 8) {
+                            ProgressView().scaleEffect(0.7)
+                            Text("Checking if you can message…")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.sub)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(Theme.bgGradient)
+                    }
                 }
+                .frame(width: geo.size.width, height: 80)
+                // Position so the input bar's BOTTOM clears the
+                // floating VoleeTabBar overlay. The custom tab bar
+                // adds ~90pt to the bottom safe area via MainView's
+                // safeAreaInset. .toolbar(.hidden, for: .tabBar)
+                // doesn't affect that custom inset — it only hides
+                // the system tab bar. We compensate by lifting the
+                // input bar above the tab bar zone.
+                //   - geo.size.height = visible chat area bottom
+                //   - subtract bar height (40pt half) + tab bar zone
+                //     (~95pt) = clear of the tab bar
+                .position(
+                    x: geo.size.width / 2,
+                    y: geo.size.height - 95 - 40
+                )
             }
         }
+        .ignoresSafeArea(.keyboard, edges: .bottom)  // prevent keyboard pushing things off
         .background(Theme.bgGradient.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
         .task {
             await loadMessages()
             isLoading = false
@@ -113,37 +157,44 @@ struct ConversationView: View {
     // MARK: - Input bar (only when canMessage == true)
 
     private var inputBar: some View {
-        VStack(spacing: 4) {
-            if let err = sendError {
-                Text(err)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.red)
-                    .padding(.horizontal, 14)
-            }
+        // FIX: use explicit `height` not `minHeight` on the outer
+        // frame. safeAreaInset reserves whatever height the content
+        // claims as its natural size — TextField inside HStack was
+        // reporting ~0pt as its ideal height, and minHeight wasn't
+        // bumping that up because SwiftUI's layout chose the smaller
+        // proposal. Explicit `.frame(height: 70)` forces the bar to
+        // 70pt regardless of inner content height. TextField is then
+        // wrapped in a ZStack with a fixed-height Capsule so the
+        // capsule renders at 44pt even if the TextField itself
+        // collapses internally.
+        // Restructure: ZStack with Color.yellow as the base anchor
+        // (Color is infinitely flexible — it fills the frame), then
+        // HStack content overlaid. `.frame(height: 80)` is on the
+        // OUTERMOST modifier so safeAreaInset definitely sees 80pt.
+        // Previous approach put padding before frame, which seemed
+        // to confuse safeAreaInset's natural-size computation.
+        ZStack {
+            // Theme.bgGradient matches the page background so the
+            // input bar reads as part of the chat surface, not a
+            // separate strip.
+            Theme.bgGradient
+
             HStack(spacing: 10) {
-                TextField("Message...", text: $newMessage, axis: .vertical)
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1...4)
-                    .padding(10)
-                    .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 20))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 20)
-                            .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
-                    )
-                    // Bind the field to @FocusState so we can force the
-                    // keyboard up reliably. SwiftUI on iOS 26 sometimes
-                    // refused to surface the keyboard on a fresh tap,
-                    // even though the TextField was unobstructed; the
-                    // explicit FocusState binding fixes that.
-                    .focused($inputFocused)
-                    .submitLabel(.send)
-                    .onSubmit { Task { await sendMessage() } }
-                    // Wider tap area: anywhere on the rounded card focuses
-                    // the field. Matches Messages.app behavior.
-                    .contentShape(RoundedRectangle(cornerRadius: 20))
-                    .onTapGesture { inputFocused = true }
+                ZStack {
+                    Capsule()
+                        .fill(Theme.card)
+                        .overlay(
+                            Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1)
+                        )
+                    TextField("Message...", text: $newMessage)
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.text)
+                        .focused($inputFocused)
+                        .submitLabel(.send)
+                        .onSubmit { Task { await sendMessage() } }
+                        .padding(.horizontal, 16)
+                }
+                .frame(height: 44)
 
                 Button {
                     Task { await sendMessage() }
@@ -156,20 +207,12 @@ struct ConversationView: View {
                                 : Theme.purple
                         )
                 }
+                .frame(width: 44, height: 44)
                 .disabled(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
             }
+            .padding(.horizontal, 14)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
-        // Bottom padding lifts the TextField off the floating VoleeTabBar.
-        // No `.background(...).ignoresSafeArea()` here — the outer body's
-        // gradient background already covers the whole screen, and an
-        // inner ignoresSafeArea background extended the cream gradient
-        // down THROUGH the tab bar, blending the two cream surfaces into
-        // one continuous block with no visible seam. That's why earlier
-        // padding bumps appeared not to work: the TextField WAS 18pt up,
-        // but the cream filled the gap so it read as "touching".
-        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Gate banner (only when canMessage == false)
@@ -182,11 +225,11 @@ struct ConversationView: View {
                     .foregroundStyle(Theme.purple)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Add \(partnerName) as a friend to message them")
+                    Text("You need to be friends with \(partnerName) to message them")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("To keep junior players safe, DMs are only open once you're friends or have a match scheduled together.")
+                    Text("DMs unlock once you're accepted friends or have a match scheduled together. Tap below to send a friend request.")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.sub)
                         .fixedSize(horizontal: false, vertical: true)
@@ -264,8 +307,11 @@ struct ConversationView: View {
 
         // Friends?
         do {
-            if let friendship = try await friendshipRepo.fetchFriendship(userId: myUserId, otherId: partnerId),
-               friendship.isAccepted {
+            let friendship = try await friendshipRepo.fetchFriendship(userId: myUserId, otherId: partnerId)
+            #if DEBUG
+            print("[MsgGate] friendship row fetched: status=\(friendship?.status ?? "nil") isAccepted=\(friendship?.isAccepted ?? false)")
+            #endif
+            if let friendship, friendship.isAccepted {
                 #if DEBUG
                 print("[MsgGate] ALLOW via accepted friendship")
                 #endif

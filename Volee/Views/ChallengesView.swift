@@ -1023,6 +1023,7 @@ struct ChallengesView: View {
                             Text(activeOpenBrowseCityDisplay)
                                 .font(.system(size: 12, weight: .semibold))
                                 .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .foregroundStyle(isBrowsingOther ? .white : Theme.purple)
                         .padding(.horizontal, 10)

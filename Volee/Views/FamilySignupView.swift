@@ -130,11 +130,23 @@ struct FamilySignupView: View {
     // MARK: - Sections
 
     private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // Live price label — recalculates as the parent adds/removes
+        // kid rows so the user can see the cost grow without leaving
+        // this screen. 1 parent + kids.count = total family members.
+        // Falls back to the tier's static `displayPrice` when the
+        // tier isn't a family plan (defensive — this screen only
+        // shows for family plans today, but the helper would otherwise
+        // mis-anchor at the 2-person price for, say, the student tier).
+        let memberCount = 1 + kids.count
+        let livePrice: String = (planTier == .family || planTier == .familyPlusOne)
+            ? FamilyPlanTier.familyPrice(memberCount: memberCount)
+            : planTier.displayPrice
+
+        return VStack(alignment: .leading, spacing: 6) {
             Text("Set up your family")
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Theme.text)
-            Text("\(planTier.displayPrice) · 7-day free trial. We'll create accounts for each kid you list. Their usernames + passwords are picked AFTER payment lands.")
+            Text("\(livePrice) · 7-day free trial. We'll create accounts for each kid you list. Their usernames + passwords are picked AFTER payment lands.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)

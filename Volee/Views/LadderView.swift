@@ -521,15 +521,11 @@ struct LadderView: View {
                 Text(activeCity.isEmpty ? "No city set" : activeCity)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                if isBrowsingOtherCity {
-                    Text("Unranked")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Theme.gold)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Theme.gold.opacity(0.12))
-                        .clipShape(Capsule())
-                }
+                // ("Unranked" chip on other-city browse removed
+                // 2026-05-11 — Tara wants the word gone. The existing
+                // "Challenges here won't affect your home ranking"
+                // banner below still conveys the same meaning in full
+                // sentences without the chip.)
                 Spacer()
                 Button {
                     // Default tier to my tier when first opening
@@ -563,7 +559,12 @@ struct LadderView: View {
                         color: Theme.purple
                     )
                 } else if !isBrowsingOtherCity, !isBrowsingOtherBracket {
-                    LadderInfoChip(icon: "list.number", text: "Unranked", color: Theme.sub)
+                    // Player has joined but hasn't played any ladder
+                    // matches yet — they don't have a position. "No
+                    // Rank Yet" reads as a state ("you're not on the
+                    // board yet") rather than the verboten "Unranked"
+                    // tag.
+                    LadderInfoChip(icon: "list.number", text: "No Rank Yet", color: Theme.sub)
                 } else if isBrowsingOtherBracket {
                     LadderInfoChip(
                         icon: "person.crop.rectangle.stack.fill",

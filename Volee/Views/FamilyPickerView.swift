@@ -25,6 +25,13 @@ struct FamilyPickerView: View {
     /// into a kid. Caller dismisses the sheet and lets ContentView re-render
     /// against the new auth.userId.
     var onContinue: () -> Void
+    /// Whether to render the back chevron in the header. Defaults true
+    /// for the in-app paths (Settings, Family Management, profile
+    /// switch button) where dismissing returns to the previous screen.
+    /// Pass false from the cold-launch picker in ContentView — at app
+    /// start there's nowhere to go back TO, and the chevron looked
+    /// tappable but did nothing useful.
+    var showBackButton: Bool = true
     @Environment(\.dismiss) private var dismiss
 
     @State private var members: [FamilyMemberSlot] = []
@@ -33,9 +40,6 @@ struct FamilyPickerView: View {
     @State private var selectedId: UUID?
     @State private var switching = false
     @State private var switchError: String?
-    /// Drives the "switching back to a parent will sign you out" alert.
-    /// Non-nil = pending kid → owner switch awaiting confirmation.
-    @State private var pendingOwnerSwitch: FamilyMemberSlot? = nil
 
     private let repo = FamilyRepository()
 
@@ -51,7 +55,18 @@ struct FamilyPickerView: View {
         // already live inside a parent's nav stack and would silently
         // break if we nested another one.
         VStack(spacing: 0) {
-            VoleeHeader(title: "Who's playing?", leading: { VoleeBackButton { dismiss() } })
+            VoleeHeader(
+                title: "Who's playing?",
+                leading: {
+                    if showBackButton {
+                        VoleeBackButton { dismiss() }
+                    } else {
+                        // Empty placeholder keeps the title centered the
+                        // same way it is when the chevron is visible.
+                        Color.clear.frame(width: 1, height: 1)
+                    }
+                }
+            )
 
                 if loading {
                     ProgressView("Loading family…")
@@ -104,68 +119,56 @@ struct FamilyPickerView: View {
             .background(Theme.bgGradient.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
-            // Confirmation when a kid is about to swap into the parent
-            // account. The action is destructive — it signs the kid out
-            // and forces the parent to re-enter their email + password.
-            // We don't store parent passwords (they have real auth.users
-            // rows), so this can't be a silent switch.
-            .alert(
-                "Sign in as parent?",
-                isPresented: Binding(
-                    get: { pendingOwnerSwitch != nil },
-                    set: { if !$0 { pendingOwnerSwitch = nil } }
-                ),
-                presenting: pendingOwnerSwitch
-            ) { picked in
-                Button("Cancel", role: .cancel) { pendingOwnerSwitch = nil }
-                Button("Sign In") {
-                    let target = picked
-                    pendingOwnerSwitch = nil
-                    Task { await performOwnerSwitch(picked: target) }
-                }
-            } message: { picked in
-                Text("This will sign out of \(currentUserDisplayName). You'll need \(firstName(picked.profile.display_name))'s email and password to sign back in.")
-            }
     }
 
-    /// Currently signed-in user's display name — used in the sign-out
-    /// confirmation copy. Falls back to a generic label if we can't find
-    /// the row (rare).
-    private var currentUserDisplayName: String {
-        members.first(where: { $0.profile.id == auth.userId })?
-            .profile.display_name ?? "this account"
-    }
-
-    /// Kid → parent switch path.
-    ///
-    /// Production: warning alert (already fired) → sign out → ContentView
-    /// shows AuthView → parent re-enters their email + password (autofilled
-    /// from iCloud Keychain via the .textContentType modifiers).
-    ///
-    /// Dev (DEBUG): warning alert still fires (so the production UX can
-    /// be reviewed), then we attempt a SILENT re-sign-in using credentials
-    /// stashed by AuthViewModel when the parent first signed in. The
-    /// kid is replaced by the parent in one async hop — no AuthView,
-    /// no password retype. If the stash is empty (e.g., parent signed
-    /// in on a different device, or stash was cleared), we fall through
-    /// to the real sign-out path so the tester can actually re-auth.
+    /// Switch the current device into `picked`'s session via the
+    /// `family_switch` edge function. Passwordless — service-role mints
+    /// a magic-link OTP, the client exchanges it for a session. Works
+    /// uniformly for kid → parent AND parent → kid (the older
+    /// `signInAsKid` + Keychain/family_groups stash paths are kept as
+    /// fallbacks but should never fire when the edge function is live).
     @MainActor
-    private func performOwnerSwitch(picked: FamilyMemberSlot) async {
+    private func performMagicLinkSwitch(picked: FamilyMemberSlot) async {
         switching = true
         switchError = nil
         defer { switching = false }
 
-        #if DEBUG
-        if await auth.devSignInWithSavedCreds(forUserId: picked.profile.id) {
-            print("[FamilyPickerView] DEBUG: silent kid → owner switch succeeded")
+        do {
+            #if DEBUG
+            print("[FamilyPicker] magic-link switch memberId=\(picked.id.uuidString.prefix(8)) target=\(picked.profile.display_name)")
+            #endif
+            try await repo.switchToFamilyMember(memberId: picked.id)
+            await auth.loadSession()
+            #if DEBUG
+            print("[FamilyPicker] magic-link OK; new auth.userId=\(auth.userId?.uuidString.prefix(8) ?? "nil")")
+            #endif
             onContinue()
-            return
+        } catch {
+            #if DEBUG
+            print("[FamilyPicker] magic-link error:", error)
+            #endif
+            // Fallback for the kid case: try the legacy session_secret
+            // path so testing can still proceed in environments where
+            // the edge function isn't deployed yet. Parent fallback is
+            // intentionally NOT wired — that's the case the new flow
+            // exists to fix.
+            if picked.member.role == "kid" {
+                #if DEBUG
+                print("[FamilyPicker] falling back to signInAsKid for kid case")
+                #endif
+                do {
+                    try await repo.signInAsKid(memberId: picked.id)
+                    await auth.loadSession()
+                    onContinue()
+                    return
+                } catch {
+                    #if DEBUG
+                    print("[FamilyPicker] signInAsKid fallback also failed:", error)
+                    #endif
+                }
+            }
+            switchError = "Couldn't switch accounts. \(error.localizedDescription)"
         }
-        print("[FamilyPickerView] DEBUG: no stashed creds for owner; falling back to sign-out + AuthView")
-        #endif
-
-        await auth.signOut()
-        onContinue()
     }
 
     /// Slots the current user is allowed to see in the picker.
@@ -228,13 +231,15 @@ struct FamilyPickerView: View {
     private func tile(_ slot: FamilyMemberSlot) -> some View {
         let isMe = slot.profile.id == auth.userId
         let isSelected = selectedId == slot.id
-        // Tap-to-switch (Netflix-style): tile-tap immediately selects
-        // AND commits, instead of requiring a separate Continue press.
-        // commitSelection handles all paths internally — same-user
-        // no-op, anyone→kid silent switch, kid→owner confirmation alert.
+        // Tap-to-switch (Netflix-style). We pass the slot DIRECTLY into
+        // commitSelection rather than relying on the @State `selectedId`
+        // round-trip — SwiftUI sometimes hadn't propagated the State
+        // write by the time the Task body read it back, so the Task saw
+        // the previous selectedId and either no-op'd ("same user") or
+        // operated on the wrong member. Direct pass eliminates the race.
         return Button {
             selectedId = slot.id
-            Task { await commitSelection() }
+            Task { await commitSelection(picked: slot) }
         } label: {
             VStack(spacing: 10) {
                 AvatarView(url: slot.profile.avatar_url, size: 92, name: slot.profile.display_name)
@@ -285,54 +290,50 @@ struct FamilyPickerView: View {
 
     /// Persist the per-device default tile + perform a session switch if
     /// the picked tile isn't the currently signed-in user.
+    ///
+    /// Caller can pass `picked` directly (preferred — avoids the
+    /// @State race where the Task body would read a stale selectedId
+    /// because SwiftUI hadn't flushed the State write yet). Default-nil
+    /// path is for the bottom Continue button which only knows about
+    /// `selectedId`.
     @MainActor
-    private func commitSelection() async {
-        guard let pickedId = selectedId,
-              let picked = members.first(where: { $0.id == pickedId })
-        else { return }
+    private func commitSelection(picked: FamilyMemberSlot? = nil) async {
+        let target: FamilyMemberSlot
+        if let picked {
+            target = picked
+        } else if let pickedId = selectedId,
+                  let s = members.first(where: { $0.id == pickedId }) {
+            target = s
+        } else {
+            #if DEBUG
+            print("[FamilyPicker] commitSelection: no target (selectedId=\(selectedId?.uuidString ?? "nil"))")
+            #endif
+            return
+        }
 
-        UserDefaults.standard.set(picked.profile.id.uuidString,
+        UserDefaults.standard.set(target.profile.id.uuidString,
                                   forKey: Self.defaultTileKey)
 
+        #if DEBUG
+        print("[FamilyPicker] commitSelection target=\(target.profile.display_name) role=\(target.member.role) profileId=\(target.profile.id.uuidString.prefix(8))")
+        #endif
+
         // Same user as currently signed in — nothing to switch.
-        if picked.profile.id == auth.userId {
-            onContinue()
-            return
-        }
-
-        // Three switch paths:
-        //   1. Kid → kid  : not supported (kids can only see themselves).
-        //   2. Anyone → kid : signInAsKid (uses the kid's stored
-        //      session_secret, parent-RLS-locked).
-        //   3. Kid → owner : stage a confirmation alert. The kid will be
-        //      signed OUT and the parent has to enter their password
-        //      again (we don't store parent passwords). Surface that
-        //      explicitly so the kid isn't surprised by the credential
-        //      prompt.
-        if currentUserIsKid && picked.member.role == "owner" {
-            pendingOwnerSwitch = picked
-            return
-        }
-
-        guard picked.member.role == "kid" else {
-            switchError = "To switch to the other parent, sign out and sign in with their email and password."
-            return
-        }
-
-        switching = true
-        switchError = nil
-        defer { switching = false }
-        do {
-            try await repo.signInAsKid(memberId: picked.id)
-            // Force AuthViewModel to refetch the session it just landed.
-            await auth.loadSession()
-            onContinue()
-        } catch {
-            switchError = error.localizedDescription
+        if target.profile.id == auth.userId {
             #if DEBUG
-            print("FamilyPickerView signInAsKid error:", error)
+            print("[FamilyPicker] same user; closing picker")
             #endif
+            onContinue()
+            return
         }
+
+        // Single passwordless code path for ALL switches (kid → parent,
+        // parent → kid, parent → other parent if/when we surface it).
+        // The `family_switch` edge function mints a magic-link OTP for
+        // the target; the client exchanges it for a session via
+        // verifyOTP. No password ever touched. See
+        // supabase/functions/family_switch/index.ts.
+        await performMagicLinkSwitch(picked: target)
     }
 
     // MARK: - Data
@@ -342,11 +343,11 @@ struct FamilyPickerView: View {
         loading = true
         defer { loading = false }
         do {
-            guard let family = try await repo.myFamily(userId: uid) else {
+            guard let group = try await repo.myFamily(userId: uid) else {
                 members = []
                 return
             }
-            let slots = try await repo.members(familyId: family.id)
+            let slots = try await repo.members(familyId: group.id)
             members = slots
             // Default selection: the persisted tile if it's still valid,
             // otherwise the currently signed-in user's tile.

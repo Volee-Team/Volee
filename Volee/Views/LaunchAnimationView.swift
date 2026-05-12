@@ -25,10 +25,18 @@ struct LaunchAnimationView: View {
     var onComplete: () -> Void = {}
 
     /// Drives the trim of the V path. 0 = nothing revealed, 1 = full V.
-    /// Animated as a single uninterrupted easeInOut so there's no pause
-    /// at the bottom apex (the previous multi-phase sequencer broke
-    /// continuity right where the user could see it).
+    /// Animated as a single uninterrupted smooth tween so there's no
+    /// pause at the bottom apex (the previous multi-phase sequencer
+    /// broke continuity right where the user could see it).
     @State private var progress: CGFloat = 0
+    /// Wordmark scale. Starts slightly under 1 so the V grows into
+    /// being as it draws — kills the "pop in at full size" feel that
+    /// made the splash feel canned.
+    @State private var scale: CGFloat = 0.94
+    /// Wordmark opacity. Fades in at start so the first revealed pixel
+    /// of the V doesn't appear out of nowhere, and fades out at end so
+    /// the handoff to ContentView cross-fades instead of pop-cutting.
+    @State private var wordmarkOpacity: Double = 0
 
     /// Background mauve from the app icon.
     private let mauve = Color(red: 124 / 255, green: 71 / 255, blue: 87 / 255)
@@ -44,10 +52,11 @@ struct LaunchAnimationView: View {
     /// 0.9–1.3s.
     private static let drawDuration: Double = 1.10
 
-    /// Brief settle after the V finishes drawing before handing off to
-    /// ContentView — gives the user's eye a beat to register the full
-    /// wordmark before the next view appears.
-    private static let settleDuration: Double = 0.25
+    /// Settle after the V finishes drawing before handing off to
+    /// ContentView. Long enough for the eye to land on the full
+    /// wordmark + ball before the next view appears (Tara: "slight
+    /// pause after the animation finishes" — 2026-05-09).
+    private static let settleDuration: Double = 0.60
 
     var body: some View {
         GeometryReader { geo in
@@ -61,10 +70,16 @@ struct LaunchAnimationView: View {
                 // The mask = the same V geometry stroked thick, trimmed
                 // by `progress` — so the asset appears in a continuous
                 // sweep that traces the V shape.
+                //
+                // Rendered in `.original` mode (no template tint) so the
+                // tennis-ball tip baked into the asset keeps its natural
+                // yellow-green; the V stroke stays the asset's white.
+                // Earlier we forced everything white via .template, which
+                // flattened the ball into the V — Tara wanted the ball
+                // back as a distinct color element (2026-05-09).
                 Image("VLogo")
                     .resizable()
-                    .renderingMode(.template)
-                    .foregroundStyle(.white)
+                    .renderingMode(.original)
                     .scaledToFit()
                     .frame(width: logoSize, height: logoSize)
                     .position(x: center.x, y: center.y)
@@ -82,6 +97,8 @@ struct LaunchAnimationView: View {
                             .frame(width: logoSize, height: logoSize)
                             .position(x: center.x, y: center.y)
                     )
+                    .scaleEffect(scale)
+                    .opacity(wordmarkOpacity)
             }
         }
         .onAppear { runAnimation() }
@@ -90,18 +107,39 @@ struct LaunchAnimationView: View {
     // MARK: - Sequencer
 
     private func runAnimation() {
-        // ONE animation, end-to-end, easeInOut. No mid-stroke pause —
-        // SwiftUI interpolates progress 0 → 1 in a single tween so the
-        // mask sweeps continuously through the bottom apex.
-        withAnimation(.easeInOut(duration: Self.drawDuration)) {
+        // 1) Entry: scale + fade in over the first portion of the draw
+        //    so the V grows into being instead of popping in at full
+        //    size and full opacity.
+        withAnimation(.smooth(duration: 0.40)) {
+            scale = 1.0
+            wordmarkOpacity = 1.0
+        }
+
+        // 2) Draw: progress 0 → 1 in a single uninterrupted smooth
+        //    tween. `.smooth` (iOS 17+) is Apple's modern spring-based
+        //    curve — feels more natural than easeInOut, especially on
+        //    the settle at progress=1 where the curve eases to rest
+        //    rather than abruptly stopping.
+        withAnimation(.smooth(duration: Self.drawDuration)) {
             progress = 1.0
         }
 
-        // Hand control back to ContentView once the visual has settled.
+        // 3) Settle: hold the fully drawn V for `settleDuration`, then
+        //    fade the wordmark out so ContentView's swap-in
+        //    cross-fades with the dying splash instead of hard-cutting.
+        //    The mauve background stays opaque under the fading
+        //    wordmark — ContentView's next view typically has its own
+        //    background that takes over at handoff.
+        let exitFade: Double = 0.30
         DispatchQueue.main.asyncAfter(
             deadline: .now() + Self.drawDuration + Self.settleDuration
         ) {
-            onComplete()
+            withAnimation(.smooth(duration: exitFade)) {
+                wordmarkOpacity = 0
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + exitFade) {
+                onComplete()
+            }
         }
     }
 }

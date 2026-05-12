@@ -61,6 +61,21 @@ struct ChallengeDetailView: View {
 
     private let matchRepo = MatchRepository()
     private let challengeRepo = ChallengeRepository()
+    private let profileRepo = ProfileRepository()
+
+    /// Poster's profile, fetched lazily for open challenges so the
+    /// details page can show their tier (juniors) / NTRP (adults) +
+    /// local rank without making the user tap into the profile sheet.
+    /// Stays nil for direct challenges (the "opponent" info is the
+    /// same person we're talking to, not something to surface here).
+    @State private var posterProfile: Profile?
+    /// Poster's position in their local ladder (city + tier/NTRP +
+    /// gender bucket). Computed once after `posterProfile` loads.
+    /// Nil means: not loaded yet, OR not on a ladder (no city set on
+    /// their profile). Total = how many players are in the same
+    /// bucket — used for "#3 of 12" display.
+    @State private var posterRank: Int?
+    @State private var posterRankTotal: Int?
 
     /// Inline "Edit" chip shown next to the time and location card titles
     /// when the current user can suggest a change. Tapping opens the
@@ -92,6 +107,72 @@ struct ChallengeDetailView: View {
         if challenge.isAccepted { return true }
         if challenge.isPending && !isReceived { return true }
         return false
+    }
+
+    /// The opposite party for the Reply button on the Message card.
+    /// For direct challenges, that's the other endpoint. For open
+    /// challenges (to_user == nil), the partner is whoever ISN'T me —
+    /// which is always the poster (from_user) when I'm a viewer, or
+    /// nil when I AM the poster (the early return in the Message
+    /// card's Reply branch handles the self-message case).
+    private var partnerForReply: UUID? {
+        guard let me = myUserId else { return nil }
+        if challenge.from_user != me { return challenge.from_user }
+        return challenge.to_user
+    }
+
+    /// Skill label for the "Posted by" card. Adults → NTRP value
+    /// (e.g., "NTRP 3.5", with the 5.0 ceiling read as "NTRP 5.0+"
+    /// since that's how the rest of the app surfaces it). Juniors →
+    /// tier display name (e.g., "Yellow Recreational"). Falls back
+    /// to a sane "Player" label when both fields are nil (rare —
+    /// onboarding fills one or the other).
+    private func posterSkillLabel(for profile: Profile) -> String {
+        if profile.isAdult {
+            if let n = profile.ntrp {
+                let trimmed = (n == n.rounded()) ? String(format: "%.1f", n) : String(format: "%.1f", n)
+                return n >= 5.0 ? "NTRP 5.0+" : "NTRP \(trimmed)"
+            }
+            return "Adult"
+        }
+        if let t = profile.tier, t >= 1, t <= 6 {
+            return ProfileRepository.tierName(for: t)
+        }
+        return "Player"
+    }
+
+    /// Fetch the poster's profile + compute their local ladder rank.
+    /// Only runs for open challenges — direct challenges already show
+    /// the opponent name and the "Posted by" card doesn't render.
+    /// Idempotent: bails after the first successful load.
+    @MainActor
+    private func loadPosterInfo() async {
+        guard challenge.isOpenChallenge, posterProfile == nil else { return }
+        guard let p = try? await profileRepo.fetchMyProfile(userId: challenge.from_user) else { return }
+        posterProfile = p
+
+        // Rank computation mirrors PlayerProfileView's filtering: same
+        // city + same gender bucket + same skill tier/NTRP bucket.
+        // Stays nil when the poster has no city set (can't place them
+        // on any ladder).
+        let cityNorm = LadderView.normalizeCity(p.city ?? "").lowercased()
+        guard !cityNorm.isEmpty else { return }
+        guard let ranked = try? await profileRepo.fetchRankedProfiles(sport: p.sport) else { return }
+
+        let bucketMatches: (Profile) -> Bool = { other in
+            if let n = p.ntrp {
+                return (other.ntrp).map { NTRP.sameBucket($0, n) } ?? false
+            }
+            if let t = p.tier { return other.tier == t }
+            return true
+        }
+        let tierRanked = ranked.filter {
+            LadderView.normalizeCity($0.city ?? "").lowercased() == cityNorm
+            && ((p.gender == nil) || ($0.gender ?? "") == (p.gender ?? ""))
+            && bucketMatches($0)
+        }
+        posterRankTotal = tierRanked.count
+        posterRank = tierRanked.firstIndex(where: { $0.id == p.id }).map { $0 + 1 }
     }
 
     private var isPastScheduledTime: Bool {
@@ -236,63 +317,134 @@ struct ChallengeDetailView: View {
                     .padding(.top, 4)
                 }
 
-                // Sport
-                DetailCard(title: "Sport") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "tennis.racket")
-                                .font(.system(size: 20))
-                                .foregroundStyle(Theme.purple)
-                            Text(challenge.sport.capitalized)
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(Theme.text)
+                // "Posted by" card — shown only for open challenges so
+                // the viewer can see the poster's skill level and
+                // ladder rank without having to tap into their profile.
+                // Card body links the avatar/name to PlayerProfileView
+                // for users who still want the full view.
+                if challenge.isOpenChallenge, let p = posterProfile, let a = auth {
+                    DetailCard(title: "Posted by") {
+                        NavigationLink {
+                            PlayerProfileView(playerId: p.id, auth: a)
+                        } label: {
+                            HStack(spacing: 12) {
+                                AvatarView(url: p.avatar_url, size: 44, name: p.display_name)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(p.display_name)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(Theme.text)
+                                    HStack(spacing: 6) {
+                                        Text(posterSkillLabel(for: p))
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(Theme.purple)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 2)
+                                            .background(Theme.purple.opacity(0.10))
+                                            .clipShape(Capsule())
+                                        if let rank = posterRank, let total = posterRankTotal, total > 0 {
+                                            Text("#\(rank) of \(total)")
+                                                .font(.system(size: 12, weight: .medium))
+                                                .foregroundStyle(Theme.sub)
+                                        }
+                                    }
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.sub.opacity(0.5))
+                            }
                         }
+                        .buttonStyle(.haptic)
+                    }
+                }
 
-                        if challenge.isOpenChallenge {
-                            HStack(spacing: 6) {
-                                Image(systemName: "megaphone.fill")
+                // Match Format. Sport card removed (Tara 2026-05-09 —
+                // Volee is tennis-only, "Sport: Tennis" was noise on
+                // every match). The Open Challenge / Unranked badge
+                // moved here since it describes the match structure
+                // alongside format + duration.
+                if let format = challenge.matchFormatEnum {
+                    DetailCard(title: "Match Format") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Image(systemName: format.icon)
+                                    .foregroundStyle(Theme.purple)
+                                Text(format.displayName)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(Theme.text)
+                                Text(format.estimatedTime)
                                     .font(.system(size: 12))
-                                    .foregroundStyle(Theme.gold)
-                                Text("Open Challenge")
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Theme.gold)
-                                if challenge.is_ranked == false {
-                                    Text("• Unranked")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(Theme.sub)
+                                    .foregroundStyle(Theme.sub)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Theme.bg)
+                                    .clipShape(Capsule())
+                            }
+
+                            if challenge.isOpenChallenge {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "megaphone.fill")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Theme.gold)
+                                    Text("Open Challenge")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Theme.gold)
+                                    // ("• Unranked" dropped 2026-05-11.)
                                 }
                             }
                         }
                     }
                 }
 
-                // Match Format
-                if let format = challenge.matchFormatEnum {
-                    DetailCard(title: "Match Format") {
-                        HStack(spacing: 8) {
-                            Image(systemName: format.icon)
-                                .foregroundStyle(Theme.purple)
-                            Text(format.displayName)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.text)
-                            Text(format.estimatedTime)
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.sub)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Theme.bg)
-                                .clipShape(Capsule())
-                        }
-                    }
-                }
-
-                // Message
+                // Message — with inline Reply that opens the
+                // ConversationView with the OTHER party. Hidden when:
+                //   - the message author is me (replying to myself is
+                //     pointless)
+                //   - I'm not signed in / can't determine the partner
+                //   - there's no partner yet on a not-yet-accepted
+                //     open challenge BUT I am the poster (same as
+                //     "author is me")
+                // For an open challenge that I'm viewing as a potential
+                // taker, the partner is the poster (challenge.from_user)
+                // — the Reply button opens chat with them, and the
+                // existing messaging gate (active challenge OR friend)
+                // covers the access check downstream.
                 if let message = challenge.message, !message.isEmpty {
                     DetailCard(title: "Message") {
-                        Text(message)
-                            .font(.system(size: 15))
-                            .foregroundStyle(Theme.text)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(message)
+                                .font(.system(size: 15))
+                                .foregroundStyle(Theme.text)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                            if let me = myUserId,
+                               let partner = partnerForReply,
+                               partner != me,
+                               let a = auth {
+                                NavigationLink {
+                                    ConversationView(
+                                        myUserId: me,
+                                        partnerId: partner,
+                                        partnerName: opponentName,
+                                        partnerAvatarUrl: nil,
+                                        auth: a
+                                    )
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "arrowshape.turn.up.left.fill")
+                                            .font(.system(size: 12, weight: .semibold))
+                                        Text("Reply")
+                                            .font(.system(size: 14, weight: .semibold))
+                                    }
+                                    .foregroundStyle(Theme.purple)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(Theme.purple.opacity(0.10))
+                                    .clipShape(Capsule())
+                                }
+                                .buttonStyle(.haptic)
+                            }
+                        }
                     }
                 }
 
@@ -715,6 +867,10 @@ struct ChallengeDetailView: View {
             if challenge.isCompleted {
                 matchResult = try? await matchRepo.fetchMatchByChallengeId(challenge.id)
             }
+            // Open challenges fetch poster profile + ladder rank for
+            // the "Posted by" card. No-op for direct challenges
+            // (loadPosterInfo's guard returns early).
+            await loadPosterInfo()
         }
         .alert("Match Time Updated", isPresented: $showTimeChangedToast) {
             Button("OK", role: .cancel) { }

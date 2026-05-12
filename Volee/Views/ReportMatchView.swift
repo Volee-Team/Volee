@@ -183,10 +183,14 @@ struct ReportMatchView: View {
                                     .font(.system(size: 15))
                                     .foregroundStyle(Theme.gold)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Unranked match")
-                                        .font(.system(size: 14, weight: .semibold))
+                                    // Title dropped 2026-05-11 — Tara
+                                    // wants the word "Unranked" gone.
+                                    // The single-sentence body line
+                                    // already conveys the meaning.
+                                    Text("This match won't affect your ladder position.")
+                                        .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(Theme.gold)
-                                    Text("Different cities. This result won't affect rankings.")
+                                    Text("Different cities — result stays off the ladder.")
                                         .font(.system(size: 12))
                                         .foregroundStyle(Theme.text.opacity(0.65))
                                 }

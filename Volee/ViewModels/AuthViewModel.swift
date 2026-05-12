@@ -91,12 +91,6 @@ final class AuthViewModel: ObservableObject {
                         .eq("id", value: uid.uuidString)
                         .execute()
                 }
-                #if DEBUG
-                // Stash creds so kid → owner switch can silently re-auth
-                // in dev. See stashDevCredentials docs for the security
-                // boundary (DEBUG-only, never ships).
-                stashDevCredentials(forUserId: uid, email: email, password: password)
-                #endif
             }
             #if DEBUG
             print("Signed up. Session:", session as Any)
@@ -140,15 +134,6 @@ final class AuthViewModel: ObservableObject {
             errorMessage = nil
             if let uid = userId {
                 InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
-                #if DEBUG
-                // DEV ONLY: stash the credentials so FamilyPickerView can
-                // silently swap kid → owner without making the tester
-                // re-type the password every iteration. Plaintext-in-
-                // UserDefaults is fine here because the entire branch is
-                // #if DEBUG — these keys never exist in a release build
-                // and never reach TestFlight or the App Store.
-                stashDevCredentials(forUserId: uid, email: resolvedEmail, password: password)
-                #endif
             }
             #if DEBUG
             print("Signed in. Session:", session as Any)
@@ -210,58 +195,4 @@ final class AuthViewModel: ObservableObject {
 
     var userId: UUID? { session?.user.id }
     var userEmail: String { session?.user.email ?? "" }
-
-    // MARK: - Dev-only credential stash (UNUSED in release)
-    //
-    // The family picker's kid → owner switch needs the parent's password
-    // to re-authenticate. We don't have that password unless the parent
-    // typed it — and during testing we don't want testers retyping the
-    // password every iteration. The simplest dev-only path: when the
-    // parent signs in (or up), stash their credentials in UserDefaults
-    // keyed by their user_id; when a kid taps the parent tile in the
-    // picker, the picker fetches those creds and silently re-signs in.
-    //
-    // The entire surface is gated by `#if DEBUG` — these keys, the
-    // helpers below, and the call sites all compile out of release
-    // builds. In production the kid → owner path falls back to a real
-    // sign-out + AuthView with the parent retyping their password (and
-    // benefiting from iCloud Keychain autofill via the .textContentType
-    // modifiers we added on AuthView).
-
-    #if DEBUG
-    private static func devEmailKey(forUid uid: UUID) -> String {
-        "volee.dev.email_\(uid.uuidString)"
-    }
-    private static func devPwdKey(forUid uid: UUID) -> String {
-        "volee.dev.pwd_\(uid.uuidString)"
-    }
-
-    /// Save email + password locally so kid → owner can silent-switch
-    /// during dev. Plaintext on purpose (this is a testing-convenience
-    /// shim, not a security feature).
-    func stashDevCredentials(forUserId uid: UUID, email: String, password: String) {
-        UserDefaults.standard.set(email, forKey: Self.devEmailKey(forUid: uid))
-        UserDefaults.standard.set(password, forKey: Self.devPwdKey(forUid: uid))
-    }
-
-    /// Try to silently sign in as the user with the given uid using
-    /// stashed dev credentials. Returns true on success, false if no
-    /// creds are stashed for that user OR the sign-in fails.
-    func devSignInWithSavedCreds(forUserId uid: UUID) async -> Bool {
-        guard let savedEmail = UserDefaults.standard.string(forKey: Self.devEmailKey(forUid: uid)),
-              let savedPwd   = UserDefaults.standard.string(forKey: Self.devPwdKey(forUid: uid)),
-              !savedEmail.isEmpty, !savedPwd.isEmpty
-        else { return false }
-        do {
-            try? await supabase.auth.signOut()
-            _ = try await supabase.auth.signIn(email: savedEmail, password: savedPwd)
-            session = try? await supabase.auth.session
-            errorMessage = nil
-            return true
-        } catch {
-            print("[AuthViewModel] devSignInWithSavedCreds error:", error)
-            return false
-        }
-    }
-    #endif
 }

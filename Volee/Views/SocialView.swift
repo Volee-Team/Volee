@@ -16,6 +16,15 @@ struct SocialView: View {
 
     @State private var selectedTab = 0
     @State private var knownRequestIds: Set<UUID> = []
+    /// Set to true after the FIRST successful pending-requests fetch
+    /// so the in-app "X wants to be your friend!" banner doesn't fire
+    /// for requests that already existed when the app launched. Tester
+    /// reported getting a banner with no corresponding request visible
+    /// — root cause was that the requester had cancelled (DELETE) the
+    /// row, but the banner still fired on this scene's first load
+    /// against `knownRequestIds = []`. Push notifications still cover
+    /// the cold-launch case.
+    @State private var hasSeededRequestIds: Bool = false
     @State private var friends: [Friendship] = []
     @State private var friendProfiles: [UUID: Profile] = [:]
     @State private var requests: [Friendship] = []
@@ -33,9 +42,13 @@ struct SocialView: View {
     @State private var showMyProfile = false
     @State private var myProfile: Profile?
 
-    // Nearby players state
+    // Nearby players state. `nearbyPlayers` is the within-25mi result
+    // (rendered under "Recommended Friends"); `fallbackPlayers` is the
+    // broader sweep we run only when the local list is empty — same
+    // bracket-and-block filtering, just a wider radius — so "no one
+    // nearby" doesn't leave the user staring at an empty screen.
     @State private var nearbyPlayers: [NearbyPlayer] = []
-    @State private var nearestPlayer: NearbyPlayer?
+    @State private var fallbackPlayers: [NearbyPlayer] = []
     @State private var nearbyLoading = true
     @State private var hasLoadedNearby = false
     @State private var friendRequestsSent: Set<UUID> = []
@@ -260,44 +273,69 @@ struct SocialView: View {
                                 }
                                 .buttonStyle(.voleeChip())
                             }
-                        } else if !nearbyPlayers.isEmpty {
-                            SectionHeader(title: "Players in Your Area")
+                        } else {
+                            // Filter out players the viewer has already
+                            // acted on so refresh surfaces NEW faces —
+                            // without this the same cards just changed
+                            // their button to "Request Sent" and stuck
+                            // around, hiding everyone behind them.
+                            let actedOn = alreadyFriendIds.union(friendRequestsSent)
+                            let visibleNearby   = nearbyPlayers.filter   { !actedOn.contains($0.id) }
+                            let visibleFallback = fallbackPlayers.filter { !actedOn.contains($0.id) }
 
-                            VStack(spacing: 10) {
-                                ForEach(nearbyPlayers) { player in
-                                    NavigationLink(value: player.id) {
-                                        NearbyPlayerCard(
-                                            player: player,
-                                            onAddFriend: { sendFriendRequest(to: player) },
-                                            friendRequestSent: friendRequestsSent.contains(player.id),
-                                            isAlreadyFriend: alreadyFriendIds.contains(player.id)
-                                        )
+                            if !visibleNearby.isEmpty {
+                                // Headline section — players within ~25 mi.
+                                // Renamed from "Players in Your Area" so it
+                                // reads as a discovery surface, not a
+                                // location dump.
+                                SectionHeader(title: "Recommended Friends")
+
+                                VStack(spacing: 10) {
+                                    ForEach(visibleNearby) { player in
+                                        NavigationLink(value: player.id) {
+                                            NearbyPlayerCard(
+                                                player: player,
+                                                onAddFriend: { sendFriendRequest(to: player) },
+                                                friendRequestSent: friendRequestsSent.contains(player.id),
+                                                isAlreadyFriend: alreadyFriendIds.contains(player.id)
+                                            )
+                                        }
+                                        .buttonStyle(.haptic)
                                     }
-                                    .buttonStyle(.haptic)
                                 }
                             }
-                        } else if let nearest = nearestPlayer {
-                            SectionHeader(title: "Nearest Player")
 
-                            NavigationLink(value: nearest.id) {
-                                NearestPlayerCard(
-                                    player: nearest,
-                                    onAddFriend: { sendFriendRequest(to: nearest) },
-                                    friendRequestSent: friendRequestsSent.contains(nearest.id),
-                                    isAlreadyFriend: alreadyFriendIds.contains(nearest.id)
+                            if !visibleFallback.isEmpty {
+                                // Always shown alongside "Recommended
+                                // Friends" when there are more people
+                                // further out — used to be either-or,
+                                // which capped discovery at the 25 mi
+                                // radius even when the local list had
+                                // only a handful of people.
+                                SectionHeader(title: "Others")
+
+                                VStack(spacing: 10) {
+                                    ForEach(visibleFallback) { player in
+                                        NavigationLink(value: player.id) {
+                                            NearbyPlayerCard(
+                                                player: player,
+                                                onAddFriend: { sendFriendRequest(to: player) },
+                                                friendRequestSent: friendRequestsSent.contains(player.id),
+                                                isAlreadyFriend: alreadyFriendIds.contains(player.id)
+                                            )
+                                        }
+                                        .buttonStyle(.haptic)
+                                    }
+                                }
+                            }
+
+                            if visibleNearby.isEmpty && visibleFallback.isEmpty,
+                               locationManager.location != nil {
+                                EmptyStateView(
+                                    icon: "person.2.slash",
+                                    message: "No players found yet. Be the first in your area!"
                                 )
                             }
-                            .buttonStyle(.haptic)
-
-                            Text("No players found in your area yet")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.sub.opacity(0.6))
-                                .frame(maxWidth: .infinity)
-                        } else if locationManager.location != nil {
-                            EmptyStateView(
-                                icon: "person.2.slash",
-                                message: "No players found yet. Be the first in your area!"
-                            )
                         }
                     }
                     .padding(.horizontal, 18)
@@ -341,6 +379,7 @@ struct SocialView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 4)
+                .padding(.bottom, 100)  // clearance for custom tab bar
             }
         }
     }
@@ -377,6 +416,7 @@ struct SocialView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
+                .padding(.bottom, 100)  // clearance for custom tab bar — last friend was hidden underneath without this
             }
             .refreshableNonCancelling { await loadData() }
         }
@@ -435,6 +475,7 @@ struct SocialView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
+                .padding(.bottom, 100)  // clearance for custom tab bar — last sent row was hidden underneath without this
             }
             .refreshableNonCancelling { await loadData() }
         }
@@ -463,14 +504,27 @@ struct SocialView: View {
             }
         }
 
-        // Accepted friends + profile dict
+        // Accepted friends + profile dict. Sorted alphabetically by the
+        // friend's display name (case-insensitive) so the Friends tab
+        // reads like a contacts list — the old order was
+        // `created_at desc`, which buried long-time friends below the
+        // newest add and meant the same person bounced around the list
+        // when someone else got added. Friends without a matching
+        // profile row (rare — profile fetch failure) fall to the end.
         do {
             let acceptedFriends = try await friendshipRepo.fetchAcceptedFriends(userId: uid)
             let friendIds = acceptedFriends.map { f in
                 f.user_id == uid ? f.friend_id : f.user_id
             }
             let profiles = (try? await profileRepo.fetchProfiles(ids: friendIds)) ?? [:]
-            friends = acceptedFriends
+            let sortedFriends = acceptedFriends.sorted { lhs, rhs in
+                let lhsOtherId = lhs.user_id == uid ? lhs.friend_id : lhs.user_id
+                let rhsOtherId = rhs.user_id == uid ? rhs.friend_id : rhs.user_id
+                let lhsName = profiles[lhsOtherId]?.display_name ?? "~"  // unknowns sink to end
+                let rhsName = profiles[rhsOtherId]?.display_name ?? "~"
+                return lhsName.localizedCaseInsensitiveCompare(rhsName) == .orderedAscending
+            }
+            friends = sortedFriends
             friendProfiles = profiles
             alreadyFriendIds = Set(friendIds)
         } catch {
@@ -504,7 +558,12 @@ struct SocialView: View {
             requestProfiles = reqProfiles
 
             let newRequestIds = Set(pendingRequests.map { $0.id }).subtracting(knownRequestIds)
-            if !newRequestIds.isEmpty {
+            // Suppress the banner on the FIRST fetch of this scene —
+            // anything we find here was pending before the app even
+            // opened, not "new." Subsequent fetches (refresh,
+            // background-poll-on-foreground) treat additions as real
+            // new requests and fire normally.
+            if !newRequestIds.isEmpty && hasSeededRequestIds {
                 let requesterName = reqProfiles[pendingRequests.first(where: { newRequestIds.contains($0.id) })?.user_id ?? UUID()]?.display_name ?? "Someone"
                 notificationManager.show(
                     icon: "person.badge.plus",
@@ -514,6 +573,7 @@ struct SocialView: View {
                 )
             }
             knownRequestIds = Set(pendingRequests.map { $0.id })
+            hasSeededRequestIds = true
         } catch {
             #if DEBUG
             print("SocialView pending-requests fetch failed: \(error)")
@@ -536,26 +596,36 @@ struct SocialView: View {
         let lng = loc.coordinate.longitude
         do {
             try await locationRepo.upsertLocation(lat: lat, lng: lng)
-            let players = try await nearbyRepo.fetchNearby(lat: lat, lng: lng)
+            // One wide-radius sweep, split client-side into local
+            // (≤25 mi → "Recommended Friends") and farther (> 25 mi →
+            // "Others"). Single RPC call avoids the previous bug where
+            // the wide fallback only fired when the local list was
+            // empty — with 4 nearby people the user never saw the
+            // hundreds of others further out. Capped wide at 30 to
+            // keep the list scannable.
+            let allPlayers = try await nearbyRepo.fetchNearby(lat: lat, lng: lng, radiusMiles: 99_999)
             // Hard wall (Tara, see CLAUDE.md): no cross-bracket discovery.
             // Adults appear with `tier == nil` (they're on the NTRP ladder);
             // juniors appear with `tier` set (1-6). The brackets share the
             // nearby_players RPC so we filter at this seam. Blocks hidden too.
             let myAdult = myProfile?.isAdult ?? false
-            let filtered = players.filter { player in
-                let theirAdult = (player.tier == nil)
-                return theirAdult == myAdult && !blockManager.isHidden(player.id)
-            }
-            // Defensive dedupe by id — guards against any RPC quirk that
-            // produces the same player twice (was the "person showing up twice"
-            // bug). Preserves the soonest-by-distance ordering from the RPC.
             var seen = Set<UUID>()
-            nearbyPlayers = filtered.filter { seen.insert($0.id).inserted }
-            if nearbyPlayers.isEmpty {
-                nearestPlayer = try await nearbyRepo.fetchNearest(lat: lat, lng: lng)
-            } else {
-                nearestPlayer = nil
-            }
+            let filtered = allPlayers
+                .filter { player in
+                    let theirAdult = (player.tier == nil)
+                    return theirAdult == myAdult && !blockManager.isHidden(player.id)
+                }
+                // Defensive dedupe — guards against the RPC's DISTINCT
+                // ON ordering producing duplicates after the filter.
+                .filter { seen.insert($0.id).inserted }
+                // Order by distance ascending. The RPC's `DISTINCT ON
+                // (p.id) ... ORDER BY p.id` produces rows in id order,
+                // not distance order. Sorting client-side is cheap and
+                // gives the "nearest first" UX the user expects.
+                .sorted { $0.distance_miles < $1.distance_miles }
+
+            nearbyPlayers   = filtered.filter { $0.distance_miles <= 25 }
+            fallbackPlayers = filtered.filter { $0.distance_miles >  25 }.prefix(30).map { $0 }
         } catch {
             #if DEBUG
             print("Nearby load error: \(error)")
@@ -592,13 +662,16 @@ struct SocialView: View {
         }
     }
 
-    /// Cancel an outgoing friend request. Re-uses `declineFriendRequest`
-    /// because both flows just delete the pending row by id; the
-    /// friendship row doesn't carry direction metadata that would change
-    /// the SQL.
+    /// Cancel an outgoing friend request. Uses DELETE (via
+    /// `removeFriend`) — the friendships UPDATE policy is
+    /// `auth.uid() = friend_id`, so a sender-side UPDATE would silently
+    /// no-op under RLS. The DELETE policy permits both sides. Symmetric
+    /// with `declineFriendRequest` — both decline (recipient) and
+    /// cancel (sender) drop the row entirely so the unique
+    /// (user_id, friend_id) constraint never gets stuck.
     private func cancelSentRequest(_ f: Friendship) async {
         do {
-            try await friendshipRepo.declineFriendRequest(id: f.id)
+            try await friendshipRepo.removeFriend(id: f.id)
             // Optimistic local drop so the row disappears immediately;
             // loadData() reconciles right after.
             sentRequests.removeAll { $0.id == f.id }
@@ -690,73 +763,10 @@ private struct NearbyPlayerCard: View {
     }
 }
 
-// MARK: - Nearest Player Card
-
-private struct NearestPlayerCard: View {
-    let player: NearbyPlayer
-    let onAddFriend: () -> Void
-    var friendRequestSent: Bool = false
-    var isAlreadyFriend: Bool = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: "location.circle")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
-                Text("Nearest player to you")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.sub)
-            }
-
-            HStack(spacing: 14) {
-                AvatarView(url: player.avatar_url, size: 44, name: player.display_name)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(player.display_name)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-
-                    Text(vagueDistance(player.distance_miles))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.sub)
-                }
-
-                Spacer()
-            }
-
-            Button(action: isAlreadyFriend ? {} : onAddFriend) {
-                HStack(spacing: 6) {
-                    if isAlreadyFriend {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 13, weight: .bold))
-                    }
-                    Text(isAlreadyFriend ? "Friends" : friendRequestSent ? "Request Sent" : "Add Friend")
-                        .font(.system(size: 15, weight: .semibold))
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .foregroundStyle(isAlreadyFriend ? .green : friendRequestSent ? Theme.sub : .white)
-                .background(isAlreadyFriend ? Color.green.opacity(0.12) : friendRequestSent ? Theme.card : Theme.purple)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14).stroke(
-                        isAlreadyFriend ? Color.green.opacity(0.4) : friendRequestSent ? Theme.sub.opacity(0.3) : Color.clear,
-                        lineWidth: 1
-                    )
-                )
-            }
-            .disabled(friendRequestSent)
-        }
-        .padding(16)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Theme.sub.opacity(0.15), lineWidth: 1)
-        )
-    }
-}
+// (NearestPlayerCard removed 2026-05-11 — the "Nearest Player" fallback
+// path was replaced by the broader `fallbackPlayers` list shown under
+// the "Others" section header. NearbyPlayerCard is reused for both
+// the local "Recommended Friends" list and the wider-radius fallback.)
 
 // MARK: - Friend Row
 

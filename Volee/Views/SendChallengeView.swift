@@ -33,6 +33,9 @@ struct SendChallengeView: View {
 
     // Challenge extras
     @State private var guestFee = ""
+    /// "i" = sender covers; "you" = recipient covers; "" = not picked
+    /// (saves the fee without a payer suffix). See `composedGuestFee()`.
+    @State private var guestFeePayer: String = ""
     @State private var ballsOption: BallsOption = .illBring
     @State private var courtInfo = ""
     @State private var advice = ""
@@ -342,6 +345,19 @@ struct SendChallengeView: View {
                             .padding(10)
                             .background(Theme.bg)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
+                        // "Who pays?" — appears once the fee has content.
+                        // Same selector pattern as PostOpenChallengeView.
+                        if !guestFee.trimmingCharacters(in: .whitespaces).isEmpty {
+                            HStack(spacing: 8) {
+                                Text("Who pays?")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(Theme.sub)
+                                payerChip(title: "I pay",   value: "i")
+                                payerChip(title: "You pay", value: "you")
+                                Spacer()
+                            }
+                            .padding(.top, 4)
+                        }
                     }
 
                     // Court info
@@ -378,6 +394,37 @@ struct SendChallengeView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
+    /// "Who pays?" chip — matches PostOpenChallengeView.payerChip
+    /// styling so both forms feel identical.
+    private func payerChip(title: String, value: String) -> some View {
+        let isSelected = (guestFeePayer == value)
+        return Button {
+            guestFeePayer = value
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isSelected ? .white : Theme.purple)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(isSelected ? Theme.purple : Theme.purple.opacity(0.10))
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.haptic)
+    }
+
+    /// Combine fee + payer choice into the single string saved to
+    /// `challenges.guest_fee`. See PostOpenChallengeView's matching
+    /// helper for the rationale on the "(I pay)" / "(You pay)" suffix.
+    private func composedGuestFee() -> String? {
+        let raw = guestFee.trimmingCharacters(in: .whitespaces)
+        guard !raw.isEmpty else { return nil }
+        switch guestFeePayer {
+        case "i":   return "\(raw) (I pay)"
+        case "you": return "\(raw) (You pay)"
+        default:    return raw
+        }
+    }
+
     // MARK: - Send
 
     private func send() async {
@@ -395,7 +442,7 @@ struct SendChallengeView: View {
                 locationLat: locationLat ?? selectedLocation?.coordinate.latitude,
                 locationLng: locationLng ?? selectedLocation?.coordinate.longitude,
                 matchFormat: matchFormat,
-                guestFee: guestFee.isEmpty ? nil : guestFee,
+                guestFee: composedGuestFee(),
                 ballsProvided: ballsOption.rawValue,
                 courtInfo: courtInfo.isEmpty ? nil : courtInfo,
                 advice: advice.isEmpty ? nil : advice

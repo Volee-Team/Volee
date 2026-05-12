@@ -160,8 +160,16 @@ struct ConversationView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Theme.bgGradient.ignoresSafeArea())
+        .padding(.top, 10)
+        // Bottom padding lifts the TextField off the floating VoleeTabBar.
+        // No `.background(...).ignoresSafeArea()` here — the outer body's
+        // gradient background already covers the whole screen, and an
+        // inner ignoresSafeArea background extended the cream gradient
+        // down THROUGH the tab bar, blending the two cream surfaces into
+        // one continuous block with no visible seam. That's why earlier
+        // padding bumps appeared not to work: the TextField WAS 18pt up,
+        // but the cream filled the gap so it read as "touching".
+        .padding(.bottom, 18)
     }
 
     // MARK: - Gate banner (only when canMessage == false)
@@ -215,8 +223,11 @@ struct ConversationView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Theme.bgGradient.ignoresSafeArea())
+        .padding(.top, 10)
+        // Match the inputBar's bottom padding + same no-inner-background
+        // rule so the gate banner doesn't visually merge into the tab
+        // bar's cream — see inputBar for the full reasoning.
+        .padding(.bottom, 18)
     }
 
     // MARK: - Eligibility check
@@ -224,6 +235,10 @@ struct ConversationView: View {
     // Resolves the messaging gate. We check the friendship row first
     // (cheap), then fall back to the active-challenge probe. Either one
     // unlocks the input bar.
+    //
+    // DEBUG-only logs trace which path opens (or fails) the gate, so
+    // future "messaging not working" reports show the WHY in the
+    // device console instead of needing live debugging.
     private func checkMessagingEligibility() async {
         // Defensive: never gate yourself out of your own thread.
         guard partnerId != myUserId else { canMessage = true; return }
@@ -240,22 +255,48 @@ struct ConversationView: View {
         if let mine = try? await mineTask,
            let theirs = try? await theirTask,
            mine.isAdult != theirs.isAdult {
+            #if DEBUG
+            print("[MsgGate] DENY cross-bracket: mine.isAdult=\(mine.isAdult) theirs.isAdult=\(theirs.isAdult)")
+            #endif
             canMessage = false
             return
         }
 
         // Friends?
-        if let friendship = try? await friendshipRepo.fetchFriendship(userId: myUserId, otherId: partnerId),
-           friendship.isAccepted {
-            canMessage = true
-            return
+        do {
+            if let friendship = try await friendshipRepo.fetchFriendship(userId: myUserId, otherId: partnerId),
+               friendship.isAccepted {
+                #if DEBUG
+                print("[MsgGate] ALLOW via accepted friendship")
+                #endif
+                canMessage = true
+                return
+            }
+        } catch {
+            #if DEBUG
+            print("[MsgGate] friendship fetch error (will try match next):", error)
+            #endif
         }
+
         // Active match together?
-        if let active = try? await challengeRepo.hasActiveChallengeBetween(userA: myUserId, userB: partnerId),
-           active {
-            canMessage = true
-            return
+        do {
+            let active = try await challengeRepo.hasActiveChallengeBetween(userA: myUserId, userB: partnerId)
+            if active {
+                #if DEBUG
+                print("[MsgGate] ALLOW via active/recent match")
+                #endif
+                canMessage = true
+                return
+            }
+        } catch {
+            #if DEBUG
+            print("[MsgGate] hasActiveChallengeBetween error (gate will fall closed):", error)
+            #endif
         }
+
+        #if DEBUG
+        print("[MsgGate] DENY: no friendship, no recent match")
+        #endif
         canMessage = false
     }
 

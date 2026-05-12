@@ -4,7 +4,7 @@
 //
 
 import SwiftUI
-import MapKit
+import MapKit  // re-exports CoreLocation; CLGeocoder + CLLocation are available without a second import
 
 /// Sheet to post an open challenge that anyone nearby can pick up.
 struct PostOpenChallengeView: View {
@@ -39,6 +39,12 @@ struct PostOpenChallengeView: View {
 
     // Extras
     @State private var guestFee = ""
+    /// "i" = poster covers; "you" = opponent covers; "" = not picked
+    /// yet (and therefore the selector hasn't been answered, so the
+    /// fee is saved without a payer suffix). Drives the inline "I pay /
+    /// You pay" chip selector that appears once the fee field has
+    /// content.
+    @State private var guestFeePayer: String = ""
     @State private var ballsOption: BallsOption = .illBring
     @State private var courtInfo = ""
     @State private var advice = ""
@@ -246,15 +252,12 @@ struct PostOpenChallengeView: View {
                                         .foregroundStyle(matchFormat == format ? .white.opacity(0.85) : Theme.sub)
                                         .background(matchFormat == format ? .white.opacity(0.18) : Theme.bg)
                                         .clipShape(Capsule())
-                                    if !format.isRanked {
-                                        Text("Unranked")
-                                            .font(.system(size: 10, weight: .bold))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .foregroundStyle(matchFormat == format ? .white.opacity(0.85) : Theme.sub)
-                                            .background(matchFormat == format ? .white.opacity(0.15) : Theme.sub.opacity(0.10))
-                                            .clipShape(Capsule())
-                                    }
+                                    // ("Unranked" tag removed 2026-05-11.
+                                    // The format's row stays — the
+                                    // shortSummary below ("Just hit
+                                    // around…") implicitly conveys
+                                    // off-ladder status without using
+                                    // the forbidden label.)
                                 }
                                 Text(format.shortSummary)
                                     .font(.system(size: 12))
@@ -584,6 +587,24 @@ struct PostOpenChallengeView: View {
                             .padding(10)
                             .background(Theme.bg)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
+                        // "Who pays?" selector — appears once the fee
+                        // field has any content. Two chips because the
+                        // poster needs to disambiguate "I'll cover the
+                        // guest pass" from "the player coming in pays."
+                        // The chip pair stays hidden when the field is
+                        // empty so the form doesn't look cluttered for
+                        // free courts.
+                        if !guestFee.trimmingCharacters(in: .whitespaces).isEmpty {
+                            HStack(spacing: 8) {
+                                Text("Who pays?")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(Theme.sub)
+                                payerChip(title: "I pay",   value: "i")
+                                payerChip(title: "You pay", value: "you")
+                                Spacer()
+                            }
+                            .padding(.top, 4)
+                        }
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
@@ -619,6 +640,42 @@ struct PostOpenChallengeView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
+    /// Pill chip for the "Who pays?" selector below the guest-fee
+    /// field. Selected = filled purple + white text; unselected =
+    /// light-purple chip styling. Tapping flips the chosen `value`
+    /// into `guestFeePayer`.
+    private func payerChip(title: String, value: String) -> some View {
+        let isSelected = (guestFeePayer == value)
+        return Button {
+            guestFeePayer = value
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isSelected ? .white : Theme.purple)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(isSelected ? Theme.purple : Theme.purple.opacity(0.10))
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.haptic)
+    }
+
+    /// Combine the typed fee with the payer choice into the single
+    /// string we save to `challenges.guest_fee`. Preserves "I pay" /
+    /// "You pay" in the poster's voice — when an opponent later
+    /// reads "(You pay)" it correctly addresses them. When the
+    /// payer hasn't been picked yet (or the fee is empty) we save
+    /// just the raw text (or nil) so legacy posts still display.
+    private func composedGuestFee() -> String? {
+        let raw = guestFee.trimmingCharacters(in: .whitespaces)
+        guard !raw.isEmpty else { return nil }
+        switch guestFeePayer {
+        case "i":   return "\(raw) (I pay)"
+        case "you": return "\(raw) (You pay)"
+        default:    return raw
+        }
+    }
+
     // MARK: - Post
 
     private func post() async {
@@ -640,7 +697,19 @@ struct PostOpenChallengeView: View {
             locationName = selectedLocation?.name
             locationLat = selectedLocation?.coordinate.latitude
             locationLng = selectedLocation?.coordinate.longitude
-            city = nil
+            // Reverse-geocode the picked venue so we ALSO store the
+            // city — testers reported posting an Atlanta venue from a
+            // Charlotte account and the challenge showing up to
+            // Charlotte players instead of Atlanta ones. The home feed
+            // and the (future) Open-tab city filter cascade through
+            // challenge.city first; without this they fall back to the
+            // poster's home city, which is wrong when the poster is
+            // travelling or playing in another metro.
+            if let lat = locationLat, let lng = locationLng {
+                city = await cityFromCoordinate(lat: lat, lng: lng)
+            } else {
+                city = nil
+            }
         }
 
         do {
@@ -662,7 +731,7 @@ struct PostOpenChallengeView: View {
                 rangeMiles: 50, // broad default — viewers can filter
                 isRanked: matchFormat.isRanked,
                 matchFormat: matchFormat,
-                guestFee: guestFee.isEmpty ? nil : guestFee,
+                guestFee: composedGuestFee(),
                 ballsProvided: ballsOption.rawValue,
                 courtInfo: courtInfo.isEmpty ? nil : courtInfo,
                 advice: advice.isEmpty ? nil : advice,
@@ -675,6 +744,34 @@ struct PostOpenChallengeView: View {
             sendError = error.localizedDescription
         }
     }
+
+    /// Reverse-geocode a coordinate to its city. Best-effort: returns
+    /// nil on any failure (network drop, rate limit, no result, etc.).
+    /// Used at challenge-post time so we can stamp the venue's actual
+    /// city onto the row regardless of where the poster lives.
+    ///
+    /// Prefers CLPlacemark.locality (the city proper, e.g. "Atlanta")
+    /// and falls back to subAdministrativeArea (the county, used by
+    /// some venues that aren't pinned to a city polygon). Returns nil
+    /// rather than guessing — the cascade in HomeView /
+    /// nearbyOpenChallenges already has a sensible chain when city
+    /// isn't set.
+    private func cityFromCoordinate(lat: Double, lng: Double) async -> String? {
+        let geo = CLGeocoder()
+        let loc = CLLocation(latitude: lat, longitude: lng)
+        do {
+            let placemarks = try await geo.reverseGeocodeLocation(loc)
+            if let p = placemarks.first {
+                if let city = p.locality, !city.isEmpty { return city }
+                if let area = p.subAdministrativeArea, !area.isEmpty { return area }
+            }
+        } catch {
+            #if DEBUG
+            print("[PostOpenChallengeView] reverse-geocode failed:", error)
+            #endif
+        }
+        return nil
+    }
 }
 
 // MARK: - Format Info Popover
@@ -683,10 +780,15 @@ struct FormatInfoPopover: View {
     let format: MatchFormat
 
     private var bullets: [(icon: String, text: String)] {
+        // First-line icon for the three structured formats is
+        // `tennisball.fill` per Tara — the previous `sportscourt`
+        // glyph reads as a soccer field. CLAUDE.md note: "Best of 3
+        // icon: tennis court (not soccer field)." Tennis ball is the
+        // most universally-recognized tennis glyph in SF Symbols.
         switch format {
         case .bestOf3:
             return [
-                ("sportscourt", "3 sets, first to 6 games per set (win by 2)"),
+                ("tennisball.fill", "3 sets, first to 6 games per set (win by 2)"),
                 ("equal.circle", "Tiebreak at 6-6"),
                 ("trophy", "First to win 2 sets wins the match"),
                 ("chart.line.uptrend.xyaxis", "Fully competitive — ranking points at full weight"),
@@ -695,7 +797,7 @@ struct FormatInfoPopover: View {
             ]
         case .proSet:
             return [
-                ("sportscourt", "1 set, first to 8 games"),
+                ("tennisball.fill", "1 set, first to 8 games"),
                 ("xmark.circle", "No tiebreak. Must win by 2"),
                 ("bolt", "Quick but fully competitive"),
                 ("chart.line.uptrend.xyaxis", "Ranking points at 80% weight"),
@@ -704,7 +806,7 @@ struct FormatInfoPopover: View {
             ]
         case .fast4:
             return [
-                ("sportscourt", "3 sets, each set to 4 games"),
+                ("tennisball.fill", "Best of 3 sets, sets to 4 games"),
                 ("bolt.circle", "No-ad scoring. Sudden death at deuce"),
                 ("equal.circle", "Tiebreak at 3-3 in each set"),
                 ("chart.line.uptrend.xyaxis", "Ranking points at 70% weight"),
@@ -714,7 +816,7 @@ struct FormatInfoPopover: View {
         case .unstructured:
             return [
                 ("figure.tennis", "No format or score tracking required"),
-                ("hand.wave", "Rally, drill, hit sets, or play casually"),
+                ("hand.wave", "Play and hit casually"),
                 ("sparkle", "Still earns activity points toward your ranking floor"),
                 ("chart.line.uptrend.xyaxis", "Your ladder position stays the same"),
                 ("leaf", "Zero pressure. Great for working on your game."),
@@ -743,21 +845,35 @@ struct FormatInfoPopover: View {
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.purple)
                             .frame(width: 18)
+                        // fixedSize(h: false, v: true) lets the line wrap
+                        // onto multiple rows instead of truncating with an
+                        // ellipsis when the bullet doesn't fit one line
+                        // ("Fully competitive — ranking points at full
+                        // weight" was the worst offender). multilineAlign
+                        // pins the wrapped lines flush-left under the
+                        // first character of the first line.
                         Text(bullet.text)
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
 
             if !format.isRanked {
-                HStack(spacing: 6) {
+                HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "sparkle")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.purple)
-                    Text("Earns activity points. Your ladder position won't change.")
+                        .padding(.top, 2)
+                    Text("This match won't affect your ladder position.")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.sub)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(8)
                 .background(Theme.sub.opacity(0.08))
@@ -765,8 +881,16 @@ struct FormatInfoPopover: View {
             }
         }
         .padding(18)
-        .frame(maxWidth: 300)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.bg)
-        .presentationCompactAdaptation(.popover)
+        // No `.presentationCompactAdaptation(.popover)` — that forced
+        // a popover anchored to the (i) button, which got clipped by
+        // the screen edge on iPhone portrait (the popover is wider
+        // than the room left of the source point). Letting SwiftUI
+        // adapt to its default (sheet on iPhone, popover on iPad)
+        // gives the content full-width space and the rounded sheet
+        // chrome looks consistent with the rest of the app.
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
     }
 }

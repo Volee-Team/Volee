@@ -59,10 +59,22 @@ struct FriendshipRepository {
             .execute()
     }
 
+    /// Recipient-side decline. DELETEs the row rather than marking it
+    /// `status='declined'` so the sender can re-send later (the
+    /// friendships table has UNIQUE (user_id, friend_id), so a stuck
+    /// `declined` row would permanently block re-sending). No UI in the
+    /// app reads `status='declined'` for friendships, so dropping the
+    /// row entirely is behaviourally identical to the old UPDATE — it
+    /// just doesn't leave the unique-constraint landmine behind.
+    ///
+    /// Symmetric with the sender's cancel path (also DELETE).
+    /// RLS DELETE policy permits both sides (`auth.uid() = user_id OR
+    /// auth.uid() = friend_id`), so this works from the recipient's
+    /// session. See tests/sql/friendships_cancel_uses_delete.sql.
     func declineFriendRequest(id: UUID) async throws {
         try await supabase
             .from("friendships")
-            .update(["status": "declined"])
+            .delete()
             .eq("id", value: id.uuidString)
             .execute()
     }

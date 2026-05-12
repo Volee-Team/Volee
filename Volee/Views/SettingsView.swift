@@ -43,6 +43,9 @@ struct SettingsView: View {
     // Family plan sheet + picker
     @State private var showFamilySheet = false
     @State private var showFamilyPicker = false
+    // Edit profile sheet. The full self-profile view was retired
+    // (Tara 2026-05-11) — Home is the profile, and edits live here.
+    @State private var showEditProfile = false
 
     private let feedbackRepo = FeedbackRepository()
     private let profileRepo = ProfileRepository()
@@ -94,6 +97,17 @@ struct SettingsView: View {
                 FamilyPickerView(auth: auth) { showFamilyPicker = false }
             }
         }
+        .sheet(isPresented: $showEditProfile) {
+            // EditProfileView takes a non-optional currentProfile; we
+            // gate the sheet on it being loaded so we never present
+            // with a stale or absent record. The "Edit Profile" row
+            // disables itself while profile is nil too.
+            if let p = profile {
+                EditProfileView(auth: auth, currentProfile: p) {
+                    Task { await loadProfile() }
+                }
+            }
+        }
     }
 
     // MARK: - Account Section
@@ -104,6 +118,40 @@ struct SettingsView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Theme.sub)
                 .tracking(1.2)
+
+            // Edit Profile entry. The standalone self-profile page was
+            // retired (Tara 2026-05-11) — Home is now the dashboard
+            // and edits live here. Disabled while `profile` is still
+            // loading so we never open EditProfileView with no data.
+            Button {
+                showEditProfile = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(Theme.purple)
+                        .frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Edit Profile")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text("Name, photo, city, bio.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.sub.opacity(0.6))
+                }
+                .padding(12)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            }
+            .buttonStyle(.haptic)
+            .disabled(profile == nil)
+            .opacity(profile == nil ? 0.55 : 1)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Username")

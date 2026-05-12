@@ -32,9 +32,17 @@ struct PaywallView: View {
     @State private var purchaseError: String?
 
     private var totalPriceLabel: String {
-        // For family_plus_one with N kids beyond the base 2, add $15 each.
-        // For now we charge a flat $114.99 since we cap at one extra kid.
-        planTier.displayPrice
+        // Monthly subscription pricing (Tara 2026-05-11). For family
+        // plans the price scales with `memberCount` — see
+        // `FamilyPlanTier.familyPrice(memberCount:)` for the schedule.
+        // Solo plans (individual, student) use the static label since
+        // they're inherently 1 person.
+        switch planTier {
+        case .family, .familyPlusOne:
+            return FamilyPlanTier.familyPrice(memberCount: memberCount)
+        case .individual, .student:
+            return planTier.displayPrice
+        }
     }
 
     var body: some View {

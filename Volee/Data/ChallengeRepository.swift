@@ -292,10 +292,20 @@ struct ChallengeRepository {
         }
     }
 
-    /// True when there's any "active" (non-terminal) challenge between two
-    /// users — pending, accepted, counter-offered, or score-pending. Used as
-    /// one of the two gates that unlock DMs (the other being an accepted
-    /// friendship) per CLAUDE.md's "messaging is gated" rule.
+    /// True when these two users have any non-terminated match together —
+    /// pending, accepted, counter-offered, score-pending, OR completed.
+    /// Used as one of the two gates that unlock DMs (the other being an
+    /// accepted friendship) per CLAUDE.md's "messaging is gated" rule.
+    ///
+    /// `completed` is included so the gate doesn't slam shut the second
+    /// a match ends — testers reported tapping Message on a finished
+    /// match and getting the "add as friend" banner. Excludes only the
+    /// hard-no-interaction states (`declined`, `cancelled`, `no_show`)
+    /// where the players never actually played together.
+    ///
+    /// Cross-bracket DMs are still blocked by the bracket check upstream
+    /// in ConversationView.checkMessagingEligibility — broadening the
+    /// status list here doesn't loosen the safety rule.
     func hasActiveChallengeBetween(userA: UUID, userB: UUID) async throws -> Bool {
         let a = userA.uuidString
         let b = userB.uuidString
@@ -303,7 +313,7 @@ struct ChallengeRepository {
             .from("challenges")
             .select()
             .or("and(from_user.eq.\(a),to_user.eq.\(b)),and(from_user.eq.\(b),to_user.eq.\(a))")
-            .in("status", values: ["pending", "accepted", "counter_offered", "score_pending"])
+            .in("status", values: ["pending", "accepted", "counter_offered", "score_pending", "completed"])
             .limit(1)
             .execute()
             .value

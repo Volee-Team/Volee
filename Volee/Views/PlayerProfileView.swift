@@ -287,7 +287,10 @@ struct PlayerProfileView: View {
                                 // same "#X in <city> <bucket> Ladder" sentence.
                                 let bucketLabel: String = {
                                     if let n = profile.ntrp {
-                                        let g = profile.gender ?? ""
+                                        // displayLadderGender heals stale "Boys"/"Girls"
+                                        // values that an earlier UI bug let through onto
+                                        // adult rows (Tara 2026-05-13).
+                                        let g = profile.displayLadderGender ?? ""
                                         let ntrp = NTRP.label(for: n)
                                         return g.isEmpty ? "NTRP \(ntrp)" : "\(g) NTRP \(ntrp)"
                                     }
@@ -672,12 +675,15 @@ struct PlayerProfileView: View {
         guard let profile else { return "" }
         if let n = profile.ntrp {
             let ntrp = NTRP.label(for: n)
-            let gender = profile.gender ?? ""
+            // displayLadderGender heals stale junior-side labels on
+            // adult rows so the subtitle never shows "Boys"/"Girls" on
+            // an NTRP profile.
+            let gender = profile.displayLadderGender ?? ""
             return gender.isEmpty ? "NTRP \(ntrp)" : "NTRP \(ntrp) · \(gender)"
         }
         let isYellow = (profile.tier ?? 0) >= 5
         let bucket: String? = isYellow ? profile.age_group : profile.tier.map { "T\($0)" }
-        let gender = profile.gender ?? ""
+        let gender = profile.displayLadderGender ?? ""
         let ladderTag: String = {
             switch (bucket, gender.isEmpty) {
             case (let b?, false): return "\(b) \(gender)"

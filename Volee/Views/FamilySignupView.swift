@@ -41,12 +41,6 @@ struct KidDraft: Identifiable {
     let id = UUID()
     var firstName: String = ""
     var lastName: String  = ""
-    /// "Orange" | "Green" | "Yellow" | nil. Optional - when nil the kid's
-    /// tier is set during their own onboarding on first tile-tap. When set,
-    /// the edge function places them directly (Orange→T1, Green→T3,
-    /// Yellow→T5). Keeping it optional lets parents who don't yet know
-    /// what level their kid plays skip ahead.
-    var ballType: String? = nil
 
     var displayName: String {
         let f = firstName.trimmingCharacters(in: .whitespaces)
@@ -121,7 +115,7 @@ struct FamilySignupView: View {
                     .opacity(canContinue ? 1 : 0.5)
                     .padding(.top, 6)
 
-                    Text("You'll review and confirm payment on the next screen. After your trial, you can cancel anytime in iOS Settings → Apple ID → Subscriptions.")
+                    Text("You'll review and confirm payment on the next screen. Cancel anytime in iOS Settings → Apple ID → Subscriptions.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.85))
                         .multilineTextAlignment(.leading)
@@ -149,19 +143,27 @@ struct FamilySignupView: View {
 
     // MARK: - Sections
 
+    /// Live count of playing members: parent (if playing) + each kid.
+    /// Managing parents are FREE seats - they don't count toward the
+    /// playing-member pricing tier. Kids are always playing at signup;
+    /// there's no per-kid managing toggle.
+    private var playingMemberCount: Int {
+        (parentIsPlaying ? 1 : 0) + kids.count
+    }
+
     private var headerCard: some View {
-        // Flat $10.99 / mo for the household (Tara 2026-05-13). No
-        // scaling: 1 playing kid costs the same as 4 playing kids;
-        // managing parents are always free.
+        // Family price scales with playing-member count: 2 = $10.99,
+        // 3 = $14.99, 4 = $18.99. Updates live as the user toggles
+        // "I'll play tennis" vs "Just managing" or adds/removes kids.
         let livePrice = (planTier == .family || planTier == .familyPlusOne)
-            ? FamilyPlanTier.familyPrice(memberCount: 0)
+            ? FamilyPlanTier.familyPrice(memberCount: playingMemberCount)
             : planTier.displayPrice
 
         return VStack(alignment: .leading, spacing: 6) {
             Text("Set up your family")
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Theme.text)
-            Text("\(livePrice) · 7-day free trial. Up to 4 players on one subscription, in any mix of parents and kids. Parents can make manager accounts for their kids at no extra cost")
+            Text("\(livePrice) · Up to 4 players on one subscription, in any mix of parents and kids. Parents can make manager accounts for their kids at no extra cost")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
@@ -341,39 +343,10 @@ struct FamilySignupView: View {
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
             }
 
-            // Optional ball-type picker. When the parent picks one we place
-            // the kid directly on a tier so first-tap-onboarding is shorter.
-            // When left unset (Skip), placement is deferred - the kid picks
-            // during their own onboarding on first tile-tap.
-            VStack(alignment: .leading, spacing: 6) {
-                Text("BALL (OPTIONAL)")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.sub)
-                    .tracking(1.0)
-
-                HStack(spacing: 6) {
-                    ballChip("Orange", selected: kid.ballType.wrappedValue == "Orange") {
-                        kid.ballType.wrappedValue = (kid.ballType.wrappedValue == "Orange") ? nil : "Orange"
-                    }
-                    ballChip("Green", selected: kid.ballType.wrappedValue == "Green") {
-                        kid.ballType.wrappedValue = (kid.ballType.wrappedValue == "Green") ? nil : "Green"
-                    }
-                    ballChip("Yellow", selected: kid.ballType.wrappedValue == "Yellow") {
-                        kid.ballType.wrappedValue = (kid.ballType.wrappedValue == "Yellow") ? nil : "Yellow"
-                    }
-                }
-
-                Text(kid.ballType.wrappedValue == nil
-                     ? "Skip and they'll pick during their first onboarding"
-                     : "Places them directly on a starting tier")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.sub.opacity(0.85))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            // DOB removed 2026-05-04 - captured during the kid's own
-            // onboarding on first tile-tap (see CLAUDE.md → Family Plan).
-            Text("They'll set their date of birth the first time you tap their tile in the picker")
+            // DOB + tier (ball type) both removed from signup - captured
+            // during the kid's own onboarding on first tile-tap. Keeps
+            // signup short.
+            Text("They'll set their date of birth and pick their level the first time you tap their tile in the picker")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.sub.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
@@ -389,27 +362,5 @@ struct FamilySignupView: View {
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(Theme.sub)
             .tracking(1.2)
-    }
-
-    /// Tap-to-toggle ball-type chip. Tapping the same chip again clears
-    /// it (so the parent can back out without picking a different ball).
-    @ViewBuilder
-    private func ballChip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .foregroundStyle(selected ? .white : Theme.text)
-                .background(selected ? Theme.purple : Theme.bg)
-                .clipShape(Capsule())
-                .overlay(
-                    Capsule().stroke(
-                        selected ? Theme.purple : Theme.gold.opacity(0.4),
-                        lineWidth: 1
-                    )
-                )
-        }
-        .buttonStyle(.haptic)
     }
 }

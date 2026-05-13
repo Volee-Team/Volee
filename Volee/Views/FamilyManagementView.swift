@@ -393,7 +393,6 @@ private struct AddKidSheet: View {
 
     @State private var name = ""
     @State private var username = ""
-    @State private var ballType: String? = nil
     @State private var saving = false
     @State private var error: String?
 
@@ -447,35 +446,10 @@ private struct AddKidSheet: View {
                             }
                         }
 
-                        // Optional ball-type picker. If set, the edge
-                        // function places the kid on a tier immediately
-                        // (Orange→T1, Green→T3, Yellow→T5). If nil, the
-                        // kid picks during their first onboarding on
-                        // tile-tap (legacy behaviour).
-                        labeled("BALL (OPTIONAL)") {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 6) {
-                                    ballChip("Orange", selected: ballType == "Orange") {
-                                        ballType = (ballType == "Orange") ? nil : "Orange"
-                                    }
-                                    ballChip("Green", selected: ballType == "Green") {
-                                        ballType = (ballType == "Green") ? nil : "Green"
-                                    }
-                                    ballChip("Yellow", selected: ballType == "Yellow") {
-                                        ballType = (ballType == "Yellow") ? nil : "Yellow"
-                                    }
-                                }
-                                Text(ballType == nil
-                                     ? "Skip and they'll pick during their first onboarding"
-                                     : "Places them on a starting tier immediately")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Theme.sub.opacity(0.85))
-                            }
-                        }
-
-                        // DOB removed 2026-05-04 - captured during the
-                        // kid's own onboarding on first tile-tap.
-                        Text("They'll set their date of birth the first time you tap their tile")
+                        // DOB + tier (ball type) both deferred to the
+                        // kid's first tile-tap onboarding. Ball picker
+                        // removed 2026-05-13.
+                        Text("They'll set their date of birth and pick their level the first time you tap their tile")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.sub.opacity(0.85))
                             .fixedSize(horizontal: false, vertical: true)
@@ -518,28 +492,6 @@ private struct AddKidSheet: View {
         }
     }
 
-    /// Tap-to-toggle ball-type chip. Same UX as FamilySignupView so the
-    /// two screens feel like the same family flow.
-    @ViewBuilder
-    private func ballChip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .foregroundStyle(selected ? .white : Theme.text)
-                .background(selected ? Theme.purple : Theme.bg)
-                .clipShape(Capsule())
-                .overlay(
-                    Capsule().stroke(
-                        selected ? Theme.purple : Theme.gold.opacity(0.4),
-                        lineWidth: 1
-                    )
-                )
-        }
-        .buttonStyle(.haptic)
-    }
-
     @MainActor
     private func save() async {
         saving = true
@@ -557,14 +509,12 @@ private struct AddKidSheet: View {
                 familyId: familyId,
                 username: username.trimmingCharacters(in: .whitespaces),
                 displayName: name.trimmingCharacters(in: .whitespaces),
-                // Kid sets DOB during their own onboarding on first tap.
+                // Kid sets DOB + tier (ball) during their own onboarding
+                // on first tile-tap.
                 dateOfBirth: nil,
                 city: owner?.city,
                 gender: nil,
-                parentName: owner?.display_name,
-                // Optional. If parent picked a ball, edge function lands
-                // the kid on a tier directly; nil → deferred placement.
-                ballType: ballType
+                parentName: owner?.display_name
             )
             onAdded()
             dismiss()

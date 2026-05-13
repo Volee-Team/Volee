@@ -351,7 +351,7 @@ private struct SignUpConsentSheet: View {
                         ConsentCheckRow(
                             icon: "person.fill.checkmark",
                             title: "Age & Eligibility",
-                            description: "I am 13 years or older, or a parent/guardian creating this account for a minor.",
+                            description: "I am 18 years or older, or a parent/guardian creating this account for a minor.",
                             isChecked: $agreedToAge
                         )
                         ConsentCheckRow(

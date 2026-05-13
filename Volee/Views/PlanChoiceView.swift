@@ -4,8 +4,8 @@
 //
 //  Step that runs right after the auth account is created and BEFORE
 //  the regular onboarding flow. The user picks a plan tier and either
-//  continues into solo onboarding (individual / student) or branches
-//  into the family signup flow.
+//  continues into solo onboarding (individual) or branches into the
+//  family signup flow.
 //
 //  See CLAUDE.md → Family Plan & Subscriptions for the pricing table.
 //
@@ -14,7 +14,7 @@ import SwiftUI
 
 struct PlanChoiceView: View {
     /// Called with the chosen tier. ContentView routes accordingly:
-    ///   - .individual / .student → existing OnboardingView
+    ///   - .individual → existing OnboardingView
     ///   - .family / .familyPlusOne → FamilySignupView
     var onChoose: (FamilyPlanTier) -> Void
 
@@ -36,7 +36,7 @@ struct PlanChoiceView: View {
                         Text("Pick your plan")
                             .font(.voleeWordmark(size: 28))
                             .foregroundStyle(Theme.text)
-                        Text("7-day free trial on every plan, card up front via Apple Pay")
+                        Text("Monthly subscription via Apple Pay, cancel anytime")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)
@@ -63,15 +63,6 @@ struct PlanChoiceView: View {
                             blurb: "Just you, full access",
                             details: ["Switch to Family later from Settings"],
                             tint: Theme.gold
-                        )
-
-                        planCard(
-                            tier: .student,
-                            title: "Student",
-                            badge: "Save 50%",
-                            blurb: "For high school + college students, verify with your .edu email",
-                            details: ["We'll email a one-time verification link", "Full individual access"],
-                            tint: Theme.teal
                         )
                     }
                     .padding(.horizontal, 18)
@@ -127,7 +118,10 @@ struct PlanChoiceView: View {
                             .clipShape(Capsule())
                     }
                     Spacer()
-                    Text(tier.displayPrice)
+                    // Family scales with playing-member count; the
+                    // PlanChoiceView is pre-signup so we show "starting at"
+                    // until they pick kids in FamilySignupView.
+                    Text(priceLabel(for: tier))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(isSelected ? .white : Theme.text)
                 }
@@ -158,5 +152,17 @@ struct PlanChoiceView: View {
             )
         }
         .buttonStyle(.haptic)
+    }
+
+    /// Family plan price scales by # of playing members; on this view the
+    /// user hasn't picked kids yet so we render the floor as "Starting at
+    /// $10.99 / mo". Individual stays flat.
+    private func priceLabel(for tier: FamilyPlanTier) -> String {
+        switch tier {
+        case .family, .familyPlusOne:
+            return "Starting at \(tier.displayPrice)"
+        case .individual:
+            return tier.displayPrice
+        }
     }
 }

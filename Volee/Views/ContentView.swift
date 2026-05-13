@@ -358,16 +358,13 @@ struct ContentView: View {
                     familyId: group.id,
                     username: suggestedUsername,
                     displayName: draft.displayName,
-                    // DOB collected during the kid's own onboarding on
-                    // first tile-tap (see CLAUDE.md → Family Plan).
+                    // DOB + tier (ball) both collected during the kid's
+                    // own onboarding on first tile-tap (see CLAUDE.md
+                    // → Family Plan).
                     dateOfBirth: nil,
                     city: inheritedCity,
                     gender: nil,
-                    parentName: inheritedParentName,
-                    // Optional. If parent picked a ball at signup, the
-                    // edge function places them directly on a tier
-                    // (Orange→T1, Green→T3, Yellow→T5). nil → deferred.
-                    ballType: draft.ballType
+                    parentName: inheritedParentName
                 )
             }
             // Clear drafts so a re-entrant trip doesn't double-add.
@@ -429,8 +426,7 @@ struct ContentView: View {
                     dateOfBirth: nil,
                     city: nil,
                     gender: nil,
-                    parentName: drafts.parentName,
-                    ballType: draft.ballType
+                    parentName: drafts.parentName
                 )
             }
 

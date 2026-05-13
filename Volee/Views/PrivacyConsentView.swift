@@ -53,7 +53,7 @@ struct PrivacyConsentView: View {
                         ConsentCheckRow(
                             icon: "person.fill.checkmark",
                             title: "Age & Eligibility",
-                            description: "I confirm that I am 13 years of age or older, or that I am a parent or guardian creating this account on behalf of a minor with full awareness of its content.",
+                            description: "I confirm that I am 18 years of age or older, or that I am a parent or guardian creating this account on behalf of a minor with full awareness of its content.",
                             isChecked: $agreedToAge
                         )
 

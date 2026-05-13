@@ -15,9 +15,13 @@ import Supabase
 
 /// Plan tiers the parent picks at signup. Mirrors the CHECK on
 /// `family_groups.plan_tier`.
+///
+/// `.student` was removed 2026-05-13 (Tara): no student discount. The
+/// legacy case is intentionally absent here - if the DB has any rows
+/// with plan_tier='student' they'll fail to decode and surface, which
+/// is the desired behavior for a deprecated tier.
 enum FamilyPlanTier: String, CaseIterable, Codable {
     case individual
-    case student
     case family
     case familyPlusOne = "family_plus_one"
 
@@ -29,35 +33,42 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     /// Human-readable price string for the paywall.
     /// Monthly billing.
     ///
-    /// Schedule (Tara 2026-05-13 simplification):
-    ///   - Individual: $5.99 / mo   (1 person)
-    ///   - Student:    $3.99 / mo   (1 person, .edu verified)
-    ///   - Family:     $10.99 / mo  FLAT, up to 4 playing members in
-    ///                 any mix of parents and kids. Managing parents
-    ///                 are free seats and don't count toward the 4.
-    ///   - Family +1:  same $10.99 / mo, kept as a separate plan_tier
-    ///                 only because the DB column may still have rows
-    ///                 with that value. Hidden from the picker.
+    /// Schedule (Tara 2026-05-13 v2):
+    ///   - Individual: $6.99 / mo   (1 person)
+    ///   - Family:     starts at $10.99 / mo, scales by playing member.
+    ///                 2 playing seats = $10.99, 3 = $14.99, 4 = $18.99.
+    ///                 Managing parents are free seats and don't count.
+    ///   - Family +1:  same scaling, kept as a separate plan_tier only
+    ///                 because the DB column may still have rows with
+    ///                 that value. Hidden from the picker.
     ///
     /// IMPORTANT: the IAP products in App Store Connect still need to
     /// be reconfigured as monthly subscriptions at these prices. Code
     /// side is correct; ASC + the .storekit file are a separate task.
     var displayPrice: String {
         switch self {
-        case .individual:    return "$5.99 / mo"
-        case .student:       return "$3.99 / mo"
+        case .individual:    return "$6.99 / mo"
         case .family:        return Self.familyPrice(memberCount: 0)
         case .familyPlusOne: return Self.familyPrice(memberCount: 0)
         }
     }
 
-    /// Family plans are now a FLAT $10.99 / mo regardless of member count.
-    /// Kept as a function (instead of inlining the string) so the live
-    /// price label in FamilySignupView and the PaywallView's memberCount
-    /// callsite can stay shape-compatible. The parameter is ignored.
+    /// Family plan pricing scales by # of PLAYING members (managing
+    /// parents are free seats and don't count toward `n`). Callers pass
+    /// the live count - FamilySignupView re-calls this on every kid-row
+    /// or managing-toggle change so the headerCard updates in real time.
+    ///
+    /// Floor: 2 playing seats. A family group of 1 playing parent + 0
+    /// kids isn't a real family setup (signup requires at least 1 kid),
+    /// so we clamp to $10.99 at the bottom. PlanChoiceView shows
+    /// "Starting at $10.99 / mo" before any kids have been added.
     static func familyPrice(memberCount n: Int) -> String {
-        _ = n
-        return "$10.99 / mo"
+        let count = max(n, 2)
+        switch count {
+        case 2:  return "$10.99 / mo"
+        case 3:  return "$14.99 / mo"
+        default: return "$18.99 / mo" // 4+
+        }
     }
 
     /// StoreKit 2 product ID - must match what's configured in App Store
@@ -65,7 +76,6 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     var storeKitProductID: String {
         switch self {
         case .individual:    return "com.volee.individual"
-        case .student:       return "com.volee.student"
         case .family:        return "com.volee.family"
         case .familyPlusOne: return "com.volee.family.plus1"
         }
@@ -210,16 +220,15 @@ struct FamilyRepository {
         dateOfBirth: Date?,
         city: String?,
         gender: String?,
-        parentName: String?,
-        ballType: String? = nil
+        parentName: String?
     ) async throws -> CreateKidResponse {
         // Match the edge function's schema: date_of_birth is optional,
         // parent_name + city are inherited from the parent profile so the
-        // kid's onboarding finds them pre-populated, and ball_type - if
-        // set - picks the starting tier (Orange→T1, Green→T3, Yellow→T5).
-        // When ball_type is nil the edge function leaves tier null and
-        // placement is deferred to first tile-tap. Encoding nil → omits
-        // the key.
+        // kid's onboarding finds them pre-populated. The kid's tier is
+        // ALWAYS deferred to their first tile-tap onboarding now (the
+        // ball-type picker at signup was removed 2026-05-13). The edge
+        // function still accepts ball_type for backwards compat with
+        // older clients - we just stop sending it.
         struct Body: Encodable, Sendable {
             let family_id: String
             let username: String
@@ -228,7 +237,6 @@ struct FamilyRepository {
             let city: String?
             let gender: String?
             let parent_name: String?
-            let ball_type: String?
         }
         let dobString: String? = dateOfBirth.map { date in
             let f = DateFormatter()
@@ -245,8 +253,7 @@ struct FamilyRepository {
             date_of_birth: dobString,
             city: city,
             gender: gender,
-            parent_name: parentName,
-            ball_type: ballType
+            parent_name: parentName
         )
 
         let response: CreateKidResponse = try await supabase.functions

@@ -327,20 +327,20 @@ final class FamilyPlanTierTests: XCTestCase {
 
     func testAllowsKidsOnlyOnFamilyTiers() {
         XCTAssertFalse(FamilyPlanTier.individual.allowsKids)
-        XCTAssertFalse(FamilyPlanTier.student.allowsKids)
         XCTAssertTrue(FamilyPlanTier.family.allowsKids)
         XCTAssertTrue(FamilyPlanTier.familyPlusOne.allowsKids)
     }
 
     func testDisplayPricesMatchTaraSpec() {
-        // Tara 2026-05-13: Individual $5.99/mo, Student $3.99/mo, Family
-        // FLAT $10.99/mo (up to 4 playing members in any mix of parents
-        // and kids). familyPlusOne kept at the same price as a holding
-        // value for legacy rows; UI no longer surfaces it.
-        XCTAssertEqual(FamilyPlanTier.individual.displayPrice,    "$5.99 / mo")
+        // Tara 2026-05-13 v2: Individual $6.99/mo. Family floor is
+        // $10.99/mo for ≤2 playing members - tier.displayPrice surfaces
+        // that floor; FamilySignupView re-calls familyPrice(memberCount:)
+        // with the live count so the headerCard rolls up to $14.99 / $18.99
+        // as kids are added. The exhaustive count→price mapping is pinned
+        // in PlanPricingTests above. Student tier was removed entirely.
+        XCTAssertEqual(FamilyPlanTier.individual.displayPrice,    "$6.99 / mo")
         XCTAssertEqual(FamilyPlanTier.family.displayPrice,        "$10.99 / mo")
         XCTAssertEqual(FamilyPlanTier.familyPlusOne.displayPrice, "$10.99 / mo")
-        XCTAssertEqual(FamilyPlanTier.student.displayPrice,       "$3.99 / mo")
     }
 
     func testStoreKitProductIDsMatchAppStoreConnectExpectations() {
@@ -350,16 +350,16 @@ final class FamilyPlanTierTests: XCTestCase {
         XCTAssertEqual(FamilyPlanTier.individual.storeKitProductID,    "com.volee.individual")
         XCTAssertEqual(FamilyPlanTier.family.storeKitProductID,        "com.volee.family")
         XCTAssertEqual(FamilyPlanTier.familyPlusOne.storeKitProductID, "com.volee.family.plus1")
-        XCTAssertEqual(FamilyPlanTier.student.storeKitProductID,       "com.volee.student")
     }
 
     func testRawValuesMatchDBPlanTierCheck() {
         // The CHECK on family_groups.plan_tier accepts exactly these strings.
-        // If you rename one, update the migration too.
+        // If you rename one, update the migration too. Note: 'student' is
+        // no longer in the Swift enum even though the DB CHECK may still
+        // accept it - PlanPricingTests.testStudentTierIsGone pins that.
         XCTAssertEqual(FamilyPlanTier.individual.rawValue,    "individual")
         XCTAssertEqual(FamilyPlanTier.family.rawValue,        "family")
         XCTAssertEqual(FamilyPlanTier.familyPlusOne.rawValue, "family_plus_one")
-        XCTAssertEqual(FamilyPlanTier.student.rawValue,       "student")
     }
 }
 
@@ -679,5 +679,59 @@ final class MatchFormatDurationTests: XCTestCase {
         let bo3 = MatchFormat.bestOf3.estimatedDuration!
         XCTAssertEqual(windowEnd.addingTimeInterval(-bo3),
                        windowStart.addingTimeInterval(30 * 60))
+    }
+}
+
+// MARK: - Plan pricing (Tara 2026-05-13 v2)
+//
+// Pins:
+//   - Individual = $6.99 / mo (was $5.99 before, was per-year before that)
+//   - Family floor (≤2 playing) = $10.99 / mo
+//   - Family @ 3 playing = $14.99 / mo
+//   - Family @ 4+ playing = $18.99 / mo
+//   - .student case is GONE from the enum (no student discount anymore)
+//
+// If a future refactor accidentally flattens or rescales pricing, these
+// tests should slam the brakes before the change ships.
+
+final class PlanPricingTests: XCTestCase {
+
+    func testIndividualIsSixNinetyNine() {
+        XCTAssertEqual(FamilyPlanTier.individual.displayPrice, "$6.99 / mo")
+    }
+
+    func testFamilyFloorAtTwoPlayingMembers() {
+        // 0, 1, and 2 all clamp to $10.99 - signup minimum is 2 (parent
+        // + 1 kid OR managing parent + 1 kid OR 1 parent + 1 kid).
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 0), "$10.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 1), "$10.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 2), "$10.99 / mo")
+    }
+
+    func testFamilyAtThreePlayingMembers() {
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 3), "$14.99 / mo")
+    }
+
+    func testFamilyAtFourPlayingMembers() {
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 4), "$18.99 / mo")
+    }
+
+    /// Anything beyond the spec'd max collapses to the top tier rather
+    /// than blowing up. Cap is enforced server-side; this is belt-and-
+    /// suspenders for the price label.
+    func testFamilyAboveFourPlayingMembersClampsToTopTier() {
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 5), "$18.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 99), "$18.99 / mo")
+    }
+
+    /// .student was removed from the enum. CaseIterable shouldn't list
+    /// it anywhere. Compile-time check via the case list, runtime check
+    /// via the raw value.
+    func testStudentTierIsGone() {
+        let cases = FamilyPlanTier.allCases
+        XCTAssertFalse(cases.contains(where: { $0.rawValue == "student" }),
+                       "Student tier should be removed from FamilyPlanTier.")
+        XCTAssertNil(FamilyPlanTier(rawValue: "student"),
+                     "Decoding plan_tier='student' from the DB should now fail rather than silently land on a phantom case.")
     }
 }

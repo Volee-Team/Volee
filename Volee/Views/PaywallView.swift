@@ -2,8 +2,8 @@
 //  PaywallView.swift
 //  Volee
 //
-//  StoreKit 2 paywall. During beta this is MOCKED - tapping "Start Free
-//  Trial" succeeds immediately without actually charging anyone, because
+//  StoreKit 2 paywall. During beta this is MOCKED - tapping "Subscribe"
+//  succeeds immediately without actually charging anyone, because
 //  family_groups.subscription_status defaults to 'active' and we won't
 //  flip to 'expired' until Phase 3 wires App Store Server Notifications.
 //
@@ -15,6 +15,9 @@
 //    3. Delete the `mockPurchase` branch below; replace with the real
 //       `Product.products(for:).first?.purchase()` flow.
 //
+//  No free trial. Tara 2026-05-13: stripped the 7-day trial copy and
+//  intro offer. Subscription starts on purchase.
+//
 //  See CLAUDE.md → Family Plan & Subscriptions → "Payment".
 //
 
@@ -22,8 +25,10 @@ import SwiftUI
 
 struct PaywallView: View {
     let planTier: FamilyPlanTier
-    /// Includes the +$15 add-on count for family_plus_one. For solo plans
-    /// always 1.
+    /// For family plans this is the count of PLAYING members (parent +
+    /// kids who play). For solo plans always 1. FamilySignupView passes
+    /// the live count from the headerCard so the paywall total matches
+    /// what the user just saw.
     let memberCount: Int
     /// Fired when the user successfully completes payment (or the mock).
     var onPurchased: () -> Void
@@ -32,11 +37,13 @@ struct PaywallView: View {
     @State private var purchaseError: String?
 
     private var totalPriceLabel: String {
-        // Monthly subscription pricing. Tara 2026-05-13 flattened Family
-        // to a single $10.99/mo regardless of member count - the
-        // `memberCount` field is preserved on the view's API for back
-        // compat but no longer affects the displayed price.
-        planTier.displayPrice
+        // Family scales with playing members; individual is flat.
+        switch planTier {
+        case .family, .familyPlusOne:
+            return FamilyPlanTier.familyPrice(memberCount: memberCount)
+        case .individual:
+            return planTier.displayPrice
+        }
     }
 
     var body: some View {
@@ -51,7 +58,7 @@ struct PaywallView: View {
                         .font(.system(size: 36))
                         .foregroundStyle(Theme.purple)
 
-                    Text("Start your 7-day free trial")
+                    Text("Subscribe to play")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(Theme.text)
                         .multilineTextAlignment(.center)
@@ -67,7 +74,7 @@ struct PaywallView: View {
                                 ProgressView().tint(.white).scaleEffect(0.9)
                             } else {
                                 Image(systemName: "applelogo").font(.system(size: 14, weight: .semibold))
-                                Text("Start Free Trial · Pay with Apple Pay")
+                                Text("Subscribe · Pay with Apple Pay")
                                     .font(.system(size: 14, weight: .semibold))
                             }
                         }
@@ -90,7 +97,7 @@ struct PaywallView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
 
-                    Text("After your 7-day trial we'll charge \(totalPriceLabel). Cancel anytime in iOS Settings → Apple ID → Subscriptions. If you don't subscribe, your account stays in browse-only mode.")
+                    Text("\(totalPriceLabel), billed monthly. Cancel anytime in iOS Settings → Apple ID → Subscriptions. If you don't subscribe, your account stays in browse-only mode.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.85))
                         .multilineTextAlignment(.center)
@@ -116,8 +123,7 @@ struct PaywallView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sub)
             Divider().opacity(0.4).padding(.vertical, 4)
-            featureRow(text: "7-day free trial - card up front via Apple Pay")
-            featureRow(text: "Cancel anytime in iOS Settings")
+            featureRow(text: "Monthly subscription, cancel anytime in iOS Settings")
             if planTier.allowsKids {
                 featureRow(text: "Kids never pay or sign in separately - one parent's subscription covers everyone")
             }
@@ -132,7 +138,6 @@ struct PaywallView: View {
     private var planLabel: String {
         switch planTier {
         case .individual:    return "Individual"
-        case .student:       return "Student"
         case .family:        return "Family"
         case .familyPlusOne: return "Family +1 Kid"
         }
@@ -141,8 +146,7 @@ struct PaywallView: View {
     private var memberSummary: String {
         switch planTier {
         case .individual:    return "Just you · 1 account"
-        case .student:       return "Just you · 1 account · .edu verification required"
-        case .family:        return "Up to 4 accounts · 1–2 parents, up to 2 kids"
+        case .family:        return "Up to 4 playing members · any mix of parents and kids"
         case .familyPlusOne: return "Up to 5 accounts · 1–2 parents, up to 3 kids"
         }
     }

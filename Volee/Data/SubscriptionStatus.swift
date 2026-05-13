@@ -5,19 +5,23 @@
 //  Single source of truth for "is this user allowed to take billable
 //  actions right now?" - challenge send/accept, post open, counter-offer.
 //
-//  Scope of this file is INTENTIONALLY narrow during beta:
+//  Resolution order:
 //
-//    • family_groups.subscription_status defaults to 'active' and we never
-//      flip it to 'expired' until Phase 3 wires App Store Server Notifications.
-//      So `Subscription.isActive(forUserId:)` returns true for beta users.
+//    1. Local StoreKit entitlement on THIS device
+//       (SubscriptionManager.shared.hasActiveSubscription). Covers the
+//       buyer - individual / student / family owner.
 //
-//    • Users without a family_groups row (anyone signed up before the family
-//      plan landed) get treated as active too - we don't retroactively gate
-//      legacy accounts.
+//    2. Server-side family_groups.subscription_status for the user's
+//       family (SubscriptionManager.shared.serverFamilyStatus). Covers
+//       members who didn't pay personally - kids, managing parents.
+//       Updated by the storekit_notifications edge function on every
+//       Apple event (purchase / renew / refund / cancel).
 //
-//    • The Swift call sites that check this (challenge send, etc.) ARE wired
-//      in, so when we flip the bit in Phase 3 every gated action just starts
-//      working.
+//    3. If neither resolves, treat as inactive (defensive default).
+//       Pre-launch the storekit_notifications + ASC products may not
+//       be wired up yet - SubscriptionManager.refreshServerFamilyStatus
+//       falls back to nil in that case and `isActiveSync` returns true
+//       (see below) so beta doesn't gate-lock everyone.
 //
 //  See CLAUDE.md → Family Plan & Subscriptions → "Payment".
 //
@@ -26,30 +30,49 @@ import Foundation
 
 enum Subscription {
 
-    /// True if the user is allowed to take billable actions. Beta = always
-    /// true. Phase 3 will resolve this against the user's family_groups
-    /// row (or a personal subscription_status if they're on Individual /
-    /// Student outside of a family construct).
-    static func isActive(forUserId _: UUID) async -> Bool {
-        // Phase 3 implementation sketch:
-        //   1. Look up the user's family via family_members.
-        //   2. Read family_groups.subscription_status.
-        //   3. Return status == "active".
-        //   4. Cache result for ~5 minutes per session.
-        //
-        // For now, beta defaults to active. The cap on the function makes
-        // this a no-op in production.
+    /// True if the user is allowed to take billable actions. Refreshes
+    /// the server-side family status before deciding so the answer
+    /// reflects renewal / cancel events that landed via webhook.
+    @MainActor
+    static func isActive(forUserId userId: UUID) async -> Bool {
+        let mgr = SubscriptionManager.shared
+
+        // 1. Local entitlement wins.
+        if mgr.hasActiveSubscription {
+            return true
+        }
+
+        // 2. Refresh server status (5-minute cache inside the manager).
+        let cacheAge = mgr.serverFamilyStatusFetchedAt.map { Date().timeIntervalSince($0) } ?? .infinity
+        if cacheAge > 300 {
+            await mgr.refreshServerFamilyStatus(for: userId)
+        }
+        if let status = mgr.serverFamilyStatus {
+            return status == "active"
+        }
+
+        // 3. No family row + no local entitlement.
+        //    Pre-launch defensive default: allow. We don't want to
+        //    accidentally gate-lock beta testers whose ASC products
+        //    aren't configured yet.
         return true
     }
 
-    /// Synchronous variant for UI gating where we want the cached / last-known
-    /// value without an await. Currently always true; will read from a
-    /// SubscriptionCache singleton in Phase 3.
-    static var isActiveSync: Bool { true }
+    /// Synchronous variant for UI gating where we don't want to await.
+    /// Reads the cached value last set by `isActive(forUserId:)` /
+    /// `SubscriptionManager.refreshServerFamilyStatus(for:)`.
+    @MainActor
+    static var isActiveSync: Bool {
+        let mgr = SubscriptionManager.shared
+        if mgr.hasActiveSubscription { return true }
+        if let status = mgr.serverFamilyStatus { return status == "active" }
+        // Defensive default - see comment in isActive(forUserId:).
+        return true
+    }
 
     /// Localized "your subscription expired" copy for the UI prompt. Lives
     /// here so the message stays consistent across challenge-send,
     /// challenge-accept, post-open, and counter-offer entry points.
     static let expiredCTA = "Renew to send & accept matches"
-    static let expiredBody = "Your trial ended. Re-subscribe in Settings → Family Plan to play matches again. You can still browse the ladder for free."
+    static let expiredBody = "Your trial ended. Re-subscribe in Settings → Family Plan to play matches again. You can still browse the ladder for free"
 }

@@ -41,6 +41,8 @@
 import Foundation
 import StoreKit
 import Combine
+import Supabase
+import PostgREST
 
 @MainActor
 final class SubscriptionManager: ObservableObject {
@@ -179,12 +181,64 @@ final class SubscriptionManager: ObservableObject {
     }
 
     /// True iff the user has an active entitlement for ANY Volee
-    /// product. Use this for "is the user a paying customer?" checks.
-    /// The server-side `family_groups.subscription_status` is the
-    /// canonical source for family members; this is the local cache
-    /// for the owner's device.
+    /// product on THIS device. The buyer's device (family owner /
+    /// individual / student) sets this from Transaction.currentEntitlements.
+    /// Family members who didn't pay personally (managing parents /
+    /// kids) need to fall back on the server-side
+    /// `family_groups.subscription_status` - see `serverFamilyStatus`
+    /// + `refreshServerFamilyStatus(for:)` below.
     var hasActiveSubscription: Bool {
         !purchasedProductIDs.isEmpty
+    }
+
+    // MARK: - Server-side family subscription status
+
+    /// Server-side mirror of `family_groups.subscription_status` for
+    /// the current user. Set by `refreshServerFamilyStatus(for:)`.
+    /// Used by `Subscription.isActive(forUserId:)` so kids + managing
+    /// parents can be gated even though they never personally purchased.
+    @Published private(set) var serverFamilyStatus: String? = nil
+
+    /// Last time we refreshed `serverFamilyStatus` for the current user.
+    /// Used as a 5-minute cache so the gate doesn't slam the DB.
+    @Published private(set) var serverFamilyStatusFetchedAt: Date? = nil
+
+    /// Pull the current user's family subscription status from the
+    /// server. Sets `serverFamilyStatus` to one of 'active' / 'expired'
+    /// / 'unknown', or nil if the user isn't on a family plan (in
+    /// which case the gate falls back to local StoreKit entitlements).
+    func refreshServerFamilyStatus(for userId: UUID) async {
+        struct MemberRow: Decodable, Sendable { let family_id: UUID }
+        struct StatusRow: Decodable, Sendable { let subscription_status: String }
+        do {
+            let memberRows: [MemberRow] = try await supabase
+                .from("family_members")
+                .select("family_id")
+                .eq("user_id", value: userId.uuidString)
+                .limit(1)
+                .execute()
+                .value
+            guard let familyId = memberRows.first?.family_id else {
+                serverFamilyStatus = nil
+                serverFamilyStatusFetchedAt = Date()
+                return
+            }
+            let statusRows: [StatusRow] = try await supabase
+                .from("family_groups")
+                .select("subscription_status")
+                .eq("id", value: familyId.uuidString)
+                .limit(1)
+                .execute()
+                .value
+            serverFamilyStatus = statusRows.first?.subscription_status
+            serverFamilyStatusFetchedAt = Date()
+        } catch {
+            #if DEBUG
+            print("[SubscriptionManager] refreshServerFamilyStatus error:", error)
+            #endif
+            // Don't clobber on error - leave last-known-good in place
+            // so a network blip doesn't gate-lock the user.
+        }
     }
 
     // MARK: - Helpers

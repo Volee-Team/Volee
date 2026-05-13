@@ -64,6 +64,11 @@ final class AuthViewModel: ObservableObject {
 
         if let uid = userId {
             InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
+            // Kick a server-side subscription status fetch so the gate
+            // (Subscription.isActive) has a fresh value when the user
+            // lands on MainView. The local StoreKit entitlements
+            // listener is already running from SubscriptionManager.init.
+            Task { await SubscriptionManager.shared.refreshServerFamilyStatus(for: uid) }
         }
         bootstrapped = true
     }

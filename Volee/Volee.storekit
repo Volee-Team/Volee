@@ -97,31 +97,6 @@
           "referenceName" : "Volee Family",
           "subscriptionGroupID" : "21000000",
           "type" : "RecurringSubscription"
-        },
-        {
-          "adHocOffers" : [],
-          "codeOffers" : [],
-          "displayPrice" : "10.99",
-          "familyShareable" : false,
-          "groupNumber" : 1,
-          "internalID" : "21000004",
-          "introductoryOffer" : {
-            "internalID" : "31000004",
-            "paymentMode" : "free",
-            "subscriptionPeriod" : "P1W"
-          },
-          "localizations" : [
-            {
-              "description" : "Legacy family plan, same pricing as Family. Hidden in UI",
-              "displayName" : "Family +1",
-              "locale" : "en_US"
-            }
-          ],
-          "productID" : "com.volee.family.plus1",
-          "recurringSubscriptionPeriod" : "P1M",
-          "referenceName" : "Volee Family +1",
-          "subscriptionGroupID" : "21000000",
-          "type" : "RecurringSubscription"
         }
       ]
     }

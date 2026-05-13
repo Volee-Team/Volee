@@ -54,12 +54,15 @@ const ACCEPTED_BUNDLE_IDS = new Set([
   "com.John-Dsouza.volee",
 ]);
 
-// Subscription product IDs Volee offers. Used as a sanity check.
+// Subscription product IDs Volee offers. 3 plans only:
+// Individual + Student + Family. The legacy `com.volee.family.plus1`
+// was retired 2026-05-13 (Family is flat $10.99/mo regardless of
+// member count); any in-flight notifications for that productID
+// will still log to storekit_events but won't update family_groups.
 const ACCEPTED_PRODUCT_IDS = new Set([
   "com.volee.individual",
   "com.volee.student",
   "com.volee.family",
-  "com.volee.family.plus1",
 ]);
 
 interface AppleNotificationBody {

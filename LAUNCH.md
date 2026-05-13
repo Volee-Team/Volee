@@ -25,14 +25,15 @@ Code is ~85% ready. The remaining 15% lives in App Store Connect + Apple Develop
 
 ### 1. App Store Connect product configuration
 
-Configure 4 IAPs with matching IDs:
+Configure 3 IAPs with matching IDs:
 
 | Product ID | Type | Price | Intro offer |
 |---|---|---|---|
 | `com.volee.individual` | Auto-renewing subscription | $5.99 / month | 7-day free trial |
 | `com.volee.student` | Auto-renewing subscription | $3.99 / month | 7-day free trial |
 | `com.volee.family` | Auto-renewing subscription | $10.99 / month | 7-day free trial |
-| `com.volee.family.plus1` | Auto-renewing subscription | $10.99 / month | 7-day free trial (legacy; can hide from picker) |
+
+The `family_plus_one` enum case is still in the Swift code for backwards compat with any legacy DB rows, but the .storekit + webhook + ASC submission are all 3-product only.
 
 ### 2. App Store Server Notifications V2 endpoint
 

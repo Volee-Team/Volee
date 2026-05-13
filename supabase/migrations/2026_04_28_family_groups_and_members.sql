@@ -1,4 +1,4 @@
--- Family plan — Phase 1.
+-- Family plan - Phase 1.
 -- One Apple subscription covers up to 6 Volee accounts. We track the
 -- roster ourselves (Apple Family doesn't expose membership). Each member
 -- is a real auth.users row with their own profile, ladder rank, etc.
@@ -8,7 +8,7 @@
 -- billing.
 --
 -- subscription_status lives on family_groups (one billing entity per
--- family). During beta everything is 'active' — Apple IAP receipt
+-- family). During beta everything is 'active' - Apple IAP receipt
 -- validation is wired in Phase 3.
 
 CREATE TABLE IF NOT EXISTS public.family_groups (

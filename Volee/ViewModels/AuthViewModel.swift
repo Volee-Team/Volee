@@ -11,7 +11,7 @@ import Combine
 
 @MainActor
 final class AuthViewModel: ObservableObject {
-    /// Sign-in field — accepts either email or username (resolved before auth call).
+    /// Sign-in field - accepts either email or username (resolved before auth call).
     /// Sign-up reuses the same field for the actual email address.
     @Published var email = ""
     @Published var password = ""
@@ -27,7 +27,7 @@ final class AuthViewModel: ObservableObject {
     func loadSession() async {
         session = try? await supabase.auth.session
 
-        // UI test hooks — DEBUG-only so this code can never reach a
+        // UI test hooks - DEBUG-only so this code can never reach a
         // TestFlight or App Store build.
         //
         //   VOLEE_UI_TEST_SIGNOUT=1  → force a clean signed-out state
@@ -78,7 +78,7 @@ final class AuthViewModel: ObservableObject {
             session = try? await supabase.auth.session
             errorMessage = nil
             if let uid = userId {
-                // User already consented in SignUpConsentSheet — mark agreed so
+                // User already consented in SignUpConsentSheet - mark agreed so
                 // ContentView won't show PrivacyConsentView again for this account.
                 UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
                 InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
@@ -109,7 +109,7 @@ final class AuthViewModel: ObservableObject {
         if raw.contains("@") {
             resolvedEmail = raw
         } else {
-            // Username path — look up the email server-side.
+            // Username path - look up the email server-side.
             struct LookupParams: Encodable, Sendable { let p_username: String }
             do {
                 let result: String? = try await supabase

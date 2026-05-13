@@ -20,7 +20,7 @@ struct ProfileUpsert: Encodable {
     let age_range: String?
     let city: String?
     let parent_name: String?
-    // Fun questions — current set (3 questions, compact dropdown picker).
+    // Fun questions - current set (3 questions, compact dropdown picker).
     // Legacy fields (favorite_shot, known_for, biggest_moment) intentionally
     // omitted: still in DB for historical data but no longer written.
     let outside_tennis: String?
@@ -33,7 +33,7 @@ struct ProfileUpsert: Encodable {
     /// Yellow-ball-only age bucket: "12U" / "14U" / "16U" / "18U". Null for
     /// orange/green tiers.
     let age_group: String?
-    // Adult ladder fields. Mutually exclusive with tier — either tier is set
+    // Adult ladder fields. Mutually exclusive with tier - either tier is set
     // (junior) or ntrp/ntrp_source is set (adult), never both. ntrp is a
     // denormalized cache of bucket(forRating: rating); recomputed on each
     // upsert so it stays in sync with the rating column.
@@ -47,8 +47,8 @@ struct ProfileUpsert: Encodable {
         case gender, date_of_birth, age_group, ntrp, ntrp_source
     }
 
-    /// Custom encode that ALWAYS emits `tier`, `ntrp`, and `ntrp_source` —
-    /// even when nil — so PostgREST writes a real NULL instead of falling
+    /// Custom encode that ALWAYS emits `tier`, `ntrp`, and `ntrp_source` -
+    /// even when nil - so PostgREST writes a real NULL instead of falling
     /// back to the column DEFAULT (which would silently set tier=1 on adult
     /// upserts and leave the profile in a "T1 mens" half-state). Other
     /// Optional fields keep the standard omit-nil behaviour so partial
@@ -83,6 +83,43 @@ struct ProfileUpsert: Encodable {
 
 struct ProfileRepository {
 
+    /// Mark a profile as a managing-parent (no tennis identity) or flip
+    /// it back. Used by the family signup flow when the owner picked
+    /// "I'm just managing."
+    ///
+    /// When flipping ON: also nulls out tier and ntrp so the profile
+    /// can't accidentally appear on any ladder/discovery surface even
+    /// if the is_managing_parent filter is missed somewhere. (rating
+    /// stays - it's NOT NULL in the DB and serves no purpose for a
+    /// managing parent but we don't drop the constraint.) When flipping
+    /// OFF: only writes is_managing_parent=false; the parent goes
+    /// through onboarding to set tier/ntrp.
+    func setManagingParent(userId: UUID, value: Bool) async throws {
+        if value {
+            // Swift Codable on Optional<T> emits null for nil - exactly
+            // what we want to write NULL into the columns.
+            struct PatchOn: Encodable, Sendable {
+                let is_managing_parent: Bool
+                let tier: Int?
+                let ntrp: Double?
+            }
+            try await supabase
+                .from("profiles")
+                .update(PatchOn(is_managing_parent: true, tier: nil, ntrp: nil))
+                .eq("id", value: userId.uuidString)
+                .execute()
+        } else {
+            struct PatchOff: Encodable, Sendable {
+                let is_managing_parent: Bool
+            }
+            try await supabase
+                .from("profiles")
+                .update(PatchOff(is_managing_parent: false))
+                .eq("id", value: userId.uuidString)
+                .execute()
+        }
+    }
+
     func fetchMyProfile(userId: UUID) async throws -> Profile? {
         let res: [Profile] = try await supabase
             .from("profiles")
@@ -95,9 +132,15 @@ struct ProfileRepository {
     }
 
     func fetchRankedProfiles(sport: String? = nil) async throws -> [Profile] {
+        // Ladder view source. Excludes managing parents (no tennis
+        // identity) so they never appear in any ranked list. Defense-in
+        // depth - the LadderView's downstream filters already require
+        // tier or ntrp to be set, but stripping them at the data layer
+        // means new ladder surfaces inherit the protection automatically.
         var query = supabase
             .from("profiles")
             .select()
+            .or("is_managing_parent.is.null,is_managing_parent.eq.false")
 
         if let sport {
             query = query.eq("sport", value: sport)
@@ -127,7 +170,7 @@ struct ProfileRepository {
         sport: String,
         bio: String?,
         avatarUrl: String? = nil,
-        tier: Int? = nil,           // ignored — recomputed from vRating for juniors
+        tier: Int? = nil,           // ignored - recomputed from vRating for juniors
         vRating: Int = 100,
         utr: Double? = nil,
         ageRange: String? = nil,
@@ -139,7 +182,7 @@ struct ProfileRepository {
         otherSports: String? = nil,
         dateOfBirth: Date? = nil,
         ageGroup: String? = nil,
-        ntrpSource: String? = nil   // 'usta_official' | 'self_rated' — non-nil = adult
+        ntrpSource: String? = nil   // 'usta_official' | 'self_rated' - non-nil = adult
     ) async throws {
         // Junior: recompute tier from V-Rating, ntrp stays null.
         // Adult:  tier stays null, recompute ntrp bucket from V-Rating so the
@@ -186,10 +229,15 @@ struct ProfileRepository {
     }
 
     func searchPlayers(query: String) async throws -> [Profile] {
+        // Strip managing parents from username/name search - they have
+        // no tennis identity and must not be searchable. Bracket
+        // (18+/U18) filtering still happens client-side in SocialView,
+        // since the search service doesn't know who's calling.
         return try await supabase
             .from("profiles")
             .select()
             .ilike("display_name", pattern: "%\(query)%")
+            .or("is_managing_parent.is.null,is_managing_parent.eq.false")
             .limit(20)
             .execute()
             .value
@@ -207,7 +255,7 @@ struct ProfileRepository {
     }
 
     /// Update tier AND rating in a single call. Used when a player switches
-    /// between Recreational ↔ Competitive variants — they get placed at the
+    /// between Recreational ↔ Competitive variants - they get placed at the
     /// floor of the new tier (the "bottom of the ladder" UX).
     func updateTierAndRating(userId: UUID, tier: Int, rating: Int) async throws {
         struct Update: Encodable, Sendable {
@@ -222,7 +270,7 @@ struct ProfileRepository {
     }
 
     /// Variant pair partner: T1↔T2, T3↔T4, T5↔T6. Odd tiers are Recreational,
-    /// even are Competitive — flip parity within the pair.
+    /// even are Competitive - flip parity within the pair.
     static func variantPartner(of tier: Int) -> Int {
         tier % 2 == 1 ? tier + 1 : tier - 1
     }

@@ -17,7 +17,7 @@ struct FriendshipInsert: Encodable {
 /// rejects a cross-bracket request before it hits the server. Surfaces
 /// in the UI as "Adult and youth ladders are completely separate." See
 /// CLAUDE.md hard rule (Tara 2026-05-04). Server has a matching trigger
-/// for defense-in-depth — both layers reject for the same reason.
+/// for defense-in-depth - both layers reject for the same reason.
 enum FriendshipGateError: LocalizedError {
     case crossBracket
     var errorDescription: String? {
@@ -31,7 +31,7 @@ struct FriendshipRepository {
         // Client-side bracket gate. Server has the authoritative trigger;
         // checking here just gives a faster + clearer error path than
         // letting the server reject. Skipped if either profile fails to
-        // load — the server trigger is still authoritative.
+        // load - the server trigger is still authoritative.
         let profileRepo = ProfileRepository()
         async let mineTask  = profileRepo.fetchMyProfile(userId: fromUser)
         async let theirTask = profileRepo.fetchMyProfile(userId: toUser)
@@ -64,7 +64,7 @@ struct FriendshipRepository {
     /// friendships table has UNIQUE (user_id, friend_id), so a stuck
     /// `declined` row would permanently block re-sending). No UI in the
     /// app reads `status='declined'` for friendships, so dropping the
-    /// row entirely is behaviourally identical to the old UPDATE — it
+    /// row entirely is behaviourally identical to the old UPDATE - it
     /// just doesn't leave the unique-constraint landmine behind.
     ///
     /// Symmetric with the sender's cancel path (also DELETE).
@@ -142,7 +142,7 @@ struct FriendshipRepository {
     }
 
     /// Friendships I INITIATED that are now accepted.
-    /// Drives the "someone accepted your friend request" notification — we only
+    /// Drives the "someone accepted your friend request" notification - we only
     /// want it to fire when an OUTGOING request flipped to accepted, not when
     /// the current user accepted someone else's incoming request.
     func fetchMyAcceptedOutgoingRequests(userId: UUID) async throws -> [Friendship] {

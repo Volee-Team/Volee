@@ -11,7 +11,7 @@ import UIKit
 
 struct ProfileSetupView: View {
     @ObservedObject var auth: AuthViewModel
-    /// Junior tier (1–6). Nil for adults — they're on the NTRP ladder.
+    /// Junior tier (1–6). Nil for adults - they're on the NTRP ladder.
     let tier: Int?
     let vRating: Int
     let gender: String
@@ -41,7 +41,7 @@ struct ProfileSetupView: View {
     @State private var city = ""
     @State private var utrString = ""
     @State private var parentName = ""
-    // Fun questions — three optional answers, one shown at a time via the
+    // Fun questions - three optional answers, one shown at a time via the
     // FunQuestionsPicker dropdown. Smaller footprint than four stacked fields.
     @State private var outsideTennis = ""
     @State private var favoritePlayer = ""
@@ -158,7 +158,7 @@ struct ProfileSetupView: View {
                             .padding(.horizontal, 2)
                     }
 
-                    // UTR Field — junior only. Adults use NTRP and don't
+                    // UTR Field - junior only. Adults use NTRP and don't
                     // need a UTR alongside.
                     if !isAdult {
                         VStack(alignment: .leading, spacing: 6) {
@@ -190,7 +190,7 @@ struct ProfileSetupView: View {
                     SetupField(label: "BIO (OPTIONAL)", placeholder: "Tell others about yourself…",
                                text: $bio, multiline: true)
 
-                    // Parent name — required for under-18 juniors, optional
+                    // Parent name - required for under-18 juniors, optional
                     // for adult juniors, hidden entirely for 18+ adults.
                     if !isAdult {
                         SetupField(
@@ -203,7 +203,7 @@ struct ProfileSetupView: View {
                         )
                     }
 
-                    // Compact fun questions — one visible at a time via dropdown.
+                    // Compact fun questions - one visible at a time via dropdown.
                     FunQuestionsPicker(
                         outsideTennis: $outsideTennis,
                         favoritePlayer: $favoritePlayer,
@@ -296,7 +296,7 @@ struct ProfileSetupView: View {
         .background(Theme.bgGradient.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
-            // Yellow players already entered UTR in onboarding — pre-fill so
+            // Yellow players already entered UTR in onboarding - pre-fill so
             // they don't have to type it twice. They can still edit it here.
             if utrString.isEmpty, let utr = utrFromOnboarding {
                 utrString = String(format: "%.1f", utr)
@@ -304,7 +304,7 @@ struct ProfileSetupView: View {
         }
         // Pre-fill name + city + parent_name from any existing profile row.
         // Family-plan kids hit this view with display_name already set
-        // ("Lucy Smith") because the parent entered it during signup —
+        // ("Lucy Smith") because the parent entered it during signup -
         // re-typing it would be obnoxious. Same for any returning user
         // who's editing their profile.
         .task {
@@ -337,17 +337,17 @@ struct ProfileSetupView: View {
     /// Pre-fill name + city + parent_name from whichever upstream source
     /// has data. Two cases:
     ///
-    ///   1. Family-plan parent on first signup — their profile row doesn't
+    ///   1. Family-plan parent on first signup - their profile row doesn't
     ///      exist in the DB yet (they're about to create it via this
     ///      view), but FamilySignupView captured "First Last" and
     ///      ContentView passes it through `prefilledDisplayName`. Use
     ///      that.
     ///
     ///   2. Family-plan kid on first tile-tap (or any returning editor)
-    ///      — display_name already lives on the existing profile row.
+    ///      - display_name already lives on the existing profile row.
     ///      Fetch it. The kid's row was populated by `create_family_kid`.
     ///
-    /// Empty in-flight values stay empty — the user always has the final
+    /// Empty in-flight values stay empty - the user always has the final
     /// word over our pre-fill.
     @MainActor
     private func prefillFromExistingProfile() async {
@@ -357,7 +357,7 @@ struct ProfileSetupView: View {
             applySplitDisplayName(upstream)
         }
 
-        // 2. Existing profile row (if one exists) — for kids whose row
+        // 2. Existing profile row (if one exists) - for kids whose row
         // was created by the edge function, and for any returning editor.
         guard let uid = auth.userId,
               let existing = try? await repo.fetchMyProfile(userId: uid) else { return }
@@ -394,7 +394,7 @@ struct ProfileSetupView: View {
         saving = true
         defer { saving = false }
 
-        // Manual entry beats the onboarding pre-fill — but if the user
+        // Manual entry beats the onboarding pre-fill - but if the user
         // didn't type anything in this screen, fall back to the onboarding
         // value so yellow players don't have to retype their UTR.
         let typedUTR = Double(utrString.trimmingCharacters(in: .whitespaces))

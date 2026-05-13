@@ -26,16 +26,16 @@ struct Profile: Codable, Identifiable {
 
     // Compact "fun questions" trio. The legacy columns (favorite_shot,
     // known_for, biggest_moment) still live in the DB but are no longer
-    // surfaced in the app — keeping them avoids destroying any tester data
+    // surfaced in the app - keeping them avoids destroying any tester data
     // that might have been entered in the old four-question UI.
     let outside_tennis: String?   // "When I'm not playing tennis, I…"
     let favorite_player: String?  // "My favorite tennis player is…"
     let other_sports: String?     // "Other sports I play…"
 
-    // Gender — "Boys" or "Girls" — used for gender-separated ladder views
+    // Gender - "Boys" or "Girls" - used for gender-separated ladder views
     let gender: String?
 
-    // No-show tracking — incremented each time a player is reported for not showing up
+    // No-show tracking - incremented each time a player is reported for not showing up
     let no_show_count: Int?
 
     // Date of birth (collected during onboarding). Drives parent-guardian
@@ -43,7 +43,7 @@ struct Profile: Codable, Identifiable {
     // age_group below.
     //
     // String, not Date: the column is Postgres `date`, which PostgREST
-    // returns as bare "yyyy-MM-dd" — supabase-swift's default decoder
+    // returns as bare "yyyy-MM-dd" - supabase-swift's default decoder
     // expects ISO-8601 with a time component and throws on a date-only
     // value, taking down the whole profile fetch with it (the "cannot
     // load profile" home-screen failure mode). Parse to Date at the call
@@ -51,7 +51,7 @@ struct Profile: Codable, Identifiable {
     let date_of_birth: String?
 
     // USTA-style age group for yellow-ball (T5/T6) players: 12U/14U/16U/18U.
-    // Null for orange/green tiers — they don't have age-bucketed ladders.
+    // Null for orange/green tiers - they don't have age-bucketed ladders.
     let age_group: String?
 
     // Username used by /signin (resolved server-side via get_email_for_username).
@@ -61,10 +61,24 @@ struct Profile: Codable, Identifiable {
 
     // Adult ladder fields. A profile is EITHER junior (tier non-null, ntrp null)
     // OR adult (tier null, ntrp non-null). The shared `rating` column above is
-    // the continuous internal score for both — bucketed to either tier or ntrp.
+    // the continuous internal score for both - bucketed to either tier or ntrp.
     // See Profile+Adult.swift for helpers and the conversion math.
     let ntrp: Double?
     let ntrp_source: String?    // 'usta_official' | 'self_rated' | 'pending'
+
+    // Ball type set during onboarding or by the family signup flow.
+    // 'Orange' | 'Green' | 'Yellow' | nil. Used as a placement hint for
+    // family-created kids who skip the manual tier picker.
+    let ball_type: String?
+
+    // Managing-parent flag. When true the profile has NO tennis identity
+    // (tier, ntrp, rating all null) and is invisible to ladder,
+    // discovery, and social surfaces. Set by the family signup flow when
+    // the owner picks "I'm just managing the family." Optional in the
+    // model so older rows decode without the column - server default is
+    // false. Defense-in-depth filter: every discovery query should
+    // `AND COALESCE(is_managing_parent, false) = false`.
+    let is_managing_parent: Bool?
 }
 
 // MARK: - SQL migrations

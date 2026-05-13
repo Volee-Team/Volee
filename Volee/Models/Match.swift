@@ -13,7 +13,7 @@ struct Match: Codable, Identifiable {
     /// practice every insert path populates it).
     let p1: UUID
     /// Non-nil for normal matches between two ladder participants. NULL
-    /// for self-logged casual matches — the opponent is a free-text label
+    /// for self-logged casual matches - the opponent is a free-text label
     /// in `opponent_name`. (See migration 2026_05_04_self_logged_matches.sql.)
     let p2: UUID?
     /// winner == p1 → I won, winner == p2 → opponent won. For self-logged
@@ -40,7 +40,7 @@ struct Match: Codable, Identifiable {
     let is_self_logged: Bool?
     /// Free-text opponent name. Only meaningful when is_self_logged is true.
     let opponent_name: String?
-    /// Optional user notes — typically "things to work on" reflections.
+    /// Optional user notes - typically "things to work on" reflections.
     let notes: String?
 
     // MARK: - Convenience
@@ -52,7 +52,7 @@ struct Match: Codable, Identifiable {
 
     /// "Did the viewing user win this match?" Works for both normal and
     /// self-logged rows. For self-logged: `winner == viewer` means win,
-    /// NULL means loss. For normal: same — `winner == viewer` means win.
+    /// NULL means loss. For normal: same - `winner == viewer` means win.
     func didIWin(userId: UUID) -> Bool {
         winner == userId
     }

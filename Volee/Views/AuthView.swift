@@ -195,7 +195,7 @@ struct AuthView: View {
                                 )
                                 .accessibilityIdentifier("auth_password")
 
-                            // Password requirements — only shown during sign-up so we
+                            // Password requirements - only shown during sign-up so we
                             // tell the user up front what makes a valid password
                             // instead of letting them hit a generic Supabase error.
                             if isSignUp {
@@ -221,7 +221,7 @@ struct AuthView: View {
                             }
                         }
 
-                        // Error — humanize the common Supabase password error so
+                        // Error - humanize the common Supabase password error so
                         // people aren't left wondering what "Password should be at
                         // least 6 characters" actually requires.
                         if let err = auth.errorMessage {
@@ -288,7 +288,7 @@ struct AuthView: View {
         // Consent sheet shown BEFORE creating account during sign-up
         .sheet(isPresented: $showConsentSheet) {
             SignUpConsentSheet {
-                // User agreed — proceed with account creation
+                // User agreed - proceed with account creation
                 showConsentSheet = false
                 Task {
                     await auth.signUp()

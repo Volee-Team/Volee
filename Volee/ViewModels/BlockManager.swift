@@ -6,7 +6,7 @@
 //  it as a single Set<UUID> that any view can read to hide those users from
 //  search, nearby, social, etc.
 //
-//  Kept simple by design — one in-memory Set, refreshed when blocks change.
+//  Kept simple by design - one in-memory Set, refreshed when blocks change.
 //
 
 import Foundation
@@ -19,7 +19,7 @@ final class BlockManager: ObservableObject {
     /// this for discovery-surface filtering so the hide is mutual.
     @Published private(set) var hiddenUserIds: Set<UUID> = []
 
-    /// Just the IDs of people I actively blocked — used by Settings to render
+    /// Just the IDs of people I actively blocked - used by Settings to render
     /// the "Blocked Players" list (I can only unblock people I blocked).
     @Published private(set) var blockedByMe: Set<UUID> = []
 

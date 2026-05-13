@@ -8,12 +8,12 @@
 import SwiftUI
 
 enum Theme {
-    // Volee — Earth-toned palette.
+    // Volee - Earth-toned palette.
     // Five semantic accents: mauve (brand), clay (warm accent), sage (positive),
     // ochre (pending/attention), teal (cool/info). Everything lives on a warm
     // cream gradient background with cream cards floating on top.
-    static let purple   = Color(red: 122/255, green: 84/255, blue: 104/255)  // #7A5468 dark muted mauve — brand / "you"
-    static let gold     = Color(red: 184/255, green: 112/255, blue: 90/255)  // #B8705A warm clay — accent / borders
+    static let purple   = Color(red: 122/255, green: 84/255, blue: 104/255)  // #7A5468 dark muted mauve - brand / "you"
+    static let gold     = Color(red: 184/255, green: 112/255, blue: 90/255)  // #B8705A warm clay - accent / borders
     static let headerBg = Color(red: 100/255, green: 66/255, blue: 84/255)   // #644254 deeper mauve header
 
     // Base neutrals
@@ -22,16 +22,16 @@ enum Theme {
     static let text     = Color(red: 35/255, green: 30/255, blue: 30/255)    // #231E1E near-black warm
     static let sub      = Color(red: 120/255, green: 108/255, blue: 103/255) // #786C67 warm mid-gray
 
-    // Earth-toned accents — each owns a meaning. Keep these as the ONLY way
+    // Earth-toned accents - each owns a meaning. Keep these as the ONLY way
     // to express success / pending / info so the UI reads at a glance.
-    static let sage     = Color(red: 111/255, green: 142/255, blue: 74/255)  // #6F8E4A olive — on / confirmed / win
-    static let sageMute = Color(red: 168/255, green: 158/255, blue: 145/255) // #A89E91 warm taupe — off
-    static let ochre    = Color(red: 184/255, green: 147/255, blue: 63/255)  // #B8933F mustard — pending / waiting
-    static let teal     = Color(red: 75/255,  green: 122/255, blue: 120/255) // #4B7A78 muted teal — info / open challenge
-    static let terracotta = Color(red: 168/255, green: 77/255,  blue: 58/255) // #A84D3A softer red — cancelled / loss
+    static let sage     = Color(red: 111/255, green: 142/255, blue: 74/255)  // #6F8E4A olive - on / confirmed / win
+    static let sageMute = Color(red: 168/255, green: 158/255, blue: 145/255) // #A89E91 warm taupe - off
+    static let ochre    = Color(red: 184/255, green: 147/255, blue: 63/255)  // #B8933F mustard - pending / waiting
+    static let teal     = Color(red: 75/255,  green: 122/255, blue: 120/255) // #4B7A78 muted teal - info / open challenge
+    static let terracotta = Color(red: 168/255, green: 77/255,  blue: 58/255) // #A84D3A softer red - cancelled / loss
 
     // Subtle diagonal gradient for full-screen backgrounds. Warm cream at top-left
-    // drifting toward a peachy clay-wash at bottom-right — adds depth without
+    // drifting toward a peachy clay-wash at bottom-right - adds depth without
     // competing with cards. Kept low contrast on purpose.
     // Gradient kept airy at the top, pushed slightly warmer at the bottom so
     // cards floating on top of it get visible contrast instead of melting in.
@@ -61,7 +61,7 @@ enum Theme {
     }
 
     /// Subtle tier-colored surface tint. Opacity intentionally low so the cream
-    /// still reads through — used to gently mark "your tier" contexts.
+    /// still reads through - used to gently mark "your tier" contexts.
     static func tierTint(for tier: Int, opacity: Double = 0.08) -> Color {
         TierMeta.color(for: tier).opacity(opacity)
     }

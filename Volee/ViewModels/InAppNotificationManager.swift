@@ -115,7 +115,7 @@ final class InAppNotificationManager: ObservableObject {
         type: String? = nil,
         extraInfo: [String: Any] = [:]
     ) {
-        // Never show a system push notification when the app is already in the foreground —
+        // Never show a system push notification when the app is already in the foreground -
         // the in-app banner (show()) is used instead.
         guard UIApplication.shared.applicationState != .active else { return }
         let content = UNMutableNotificationContent()
@@ -153,7 +153,7 @@ final class InAppNotificationManager: ObservableObject {
     }
 
     func notifyScoreToConfirm(from opponentName: String) {
-        show(icon: "flag.checkered", title: "Score to Confirm", message: "\(opponentName) reported a score — confirm or dispute", color: Theme.gold)
+        show(icon: "flag.checkered", title: "Score to Confirm", message: "\(opponentName) reported a score - confirm or dispute", color: Theme.gold)
     }
 
     func notifyScoreConfirmed(score: String) {
@@ -161,7 +161,7 @@ final class InAppNotificationManager: ObservableObject {
     }
 
     func notifyScoreDisputed() {
-        show(icon: "exclamationmark.triangle.fill", title: "Score Disputed", message: "Score reset — either player can re-submit the result", color: .orange)
+        show(icon: "exclamationmark.triangle.fill", title: "Score Disputed", message: "Score reset - either player can re-submit the result", color: .orange)
     }
 
     /// Fired on the proposer's device when the OTHER player disputes the score

@@ -3,7 +3,7 @@
 -- post-match bucket recomputation now branch on whether the player is
 -- on the junior tier ladder (tier non-null, ntrp null) or the adult
 -- NTRP ladder (tier null, ntrp non-null). The bucket CASE here mirrors
--- the iOS NTRP.bucket(forRating:) — see tests/sql/report_match_result_buckets.sql.
+-- the iOS NTRP.bucket(forRating:) - see tests/sql/report_match_result_buckets.sql.
 --
 -- Canonical body lives at supabase/rpc/report_match_result.sql.
 

@@ -39,7 +39,7 @@ enum LegalDocument: String, CaseIterable, Identifiable {
 
             • These terms can change. We'll surface meaningful changes in-app before they take effect.
 
-            Final wording is being reviewed by counsel — this version describes the rules we operate under today. If you have questions, email feedback through Settings → Submit Feedback.
+            Final wording is being reviewed by counsel - this version describes the rules we operate under today. If you have questions, email feedback through Settings → Submit Feedback.
             """
         case .privacy:
             return """
@@ -49,7 +49,7 @@ enum LegalDocument: String, CaseIterable, Identifiable {
             • Display name, username, city, optional photo, optional bio.
             • Date of birth (used to place adults on the NTRP ladder vs juniors on the Volee tier ladder).
             • Match history, ladder rank, friend list, and the messages you send through the app.
-            • Approximate location ONLY when you opt into "nearby challenge alerts" — used to surface open challenges in your area.
+            • Approximate location ONLY when you opt into "nearby challenge alerts" - used to surface open challenges in your area.
 
             What we do with it:
 
@@ -149,7 +149,7 @@ struct LegalDocumentView: View {
                         .tracking(0.8)
                         .textCase(.uppercase)
 
-                    // Singles-only notice — only on the Terms doc.
+                    // Singles-only notice - only on the Terms doc.
                     // Surfaced here so anyone reading the rules sees
                     // the current scope of the product up front.
                     if document == .terms {

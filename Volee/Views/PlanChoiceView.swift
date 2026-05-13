@@ -36,7 +36,7 @@ struct PlanChoiceView: View {
                         Text("Pick your plan")
                             .font(.voleeWordmark(size: 28))
                             .foregroundStyle(Theme.text)
-                        Text("7-day free trial on every plan. Card up front via Apple Pay.")
+                        Text("7-day free trial on every plan, card up front via Apple Pay")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)
@@ -48,8 +48,11 @@ struct PlanChoiceView: View {
                             tier: .family,
                             title: "Family",
                             badge: "Most popular",
-                            blurb: "Up to 4 accounts on one subscription. 1–2 parents and up to 2 kids.",
-                            details: ["Add a 5th member (kid) for $15/year", "One parent pays, kids never do"],
+                            blurb: "Up to 4 players on one subscription, in any mix of parents and kids",
+                            details: [
+                                "Parents can make manager accounts for their kids at no extra cost",
+                                "One parent pays, kids never do"
+                            ],
                             tint: Theme.purple
                         )
 
@@ -57,7 +60,7 @@ struct PlanChoiceView: View {
                             tier: .individual,
                             title: "Individual",
                             badge: nil,
-                            blurb: "Just you. Full access.",
+                            blurb: "Just you, full access",
                             details: ["Switch to Family later from Settings"],
                             tint: Theme.gold
                         )
@@ -66,7 +69,7 @@ struct PlanChoiceView: View {
                             tier: .student,
                             title: "Student",
                             badge: "Save 50%",
-                            blurb: "For high school + college students. Verify with your .edu email.",
+                            blurb: "For high school + college students, verify with your .edu email",
                             details: ["We'll email a one-time verification link", "Full individual access"],
                             tint: Theme.teal
                         )
@@ -83,7 +86,7 @@ struct PlanChoiceView: View {
                     .disabled(selected == nil)
                     .opacity(selected == nil ? 0.5 : 1)
 
-                    Text("You can switch plans later — but if you go from Family back to Single, the extra accounts lose access at the end of the billing period.")
+                    Text("You can switch plans later - but if you go from Family back to Single, the extra accounts lose access at the end of the billing period.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.85))
                         .multilineTextAlignment(.center)

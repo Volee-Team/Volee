@@ -31,7 +31,7 @@ struct MainView: View {
     @State private var myIsAdult: Bool? = nil
     // Per-challenge ID diffs. We track sets (not just counts) so we can fire a
     // banner the moment a NEW challenge arrives or a score I proposed gets
-    // disputed by the opponent — without firing on the very first poll after
+    // disputed by the opponent - without firing on the very first poll after
     // sign-in (hasInitializedDiffs gate).
     @State private var previousIncomingPendingIds: Set<UUID> = []
     @State private var previousMyProposalAwaitingIds: Set<UUID> = []
@@ -58,7 +58,7 @@ struct MainView: View {
 
     // Per-tab reset tokens. When the user switches AWAY from a tab, that tab's
     // token is bumped. The next time the user returns, SwiftUI sees a new .id
-    // and rebuilds the tab from scratch — fresh NavigationStack, empty filters,
+    // and rebuilds the tab from scratch - fresh NavigationStack, empty filters,
     // back at the tab's default landing state. This is the "reset on return"
     // behavior the user asked for.
     @State private var tabResetTokens: [Int: Int] = [0: 0, 1: 0, 2: 0, 3: 0]
@@ -125,6 +125,18 @@ struct MainView: View {
                         playerDisplayName = profile.display_name
                         myRating = profile.rating
                         myIsAdult = profile.isAdult
+                        // Managing parents don't get the tutorial. They
+                        // have no tennis identity → the ladder/challenge
+                        // content doesn't apply, and the junior-flavoured
+                        // tier explainer (TutorialRatingPage) would
+                        // otherwise show because `myIsAdult` is false
+                        // for a managing parent (ntrp is nil too).
+                        // Persist the seen flag so the cover never
+                        // presents.
+                        if profile.is_managing_parent == true {
+                            hasSeenTutorial = true
+                            UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
+                        }
                     }
                 }
                 Task { await blockManager.load(userId: uid) }
@@ -179,7 +191,12 @@ struct MainView: View {
                         }
                     }
                 }
-            ), playerName: playerDisplayName)
+            ),
+            playerName: playerDisplayName,
+            // Drops TutorialRatingPage (the orange/green/yellow tier
+            // list) for adult users - that page is for the junior
+            // ladder. Tara 2026-05-12.
+            isAdult: myIsAdult ?? false)
         }
         .task {
             while !Task.isCancelled {
@@ -216,7 +233,7 @@ struct MainView: View {
                 case "friend_request", "friend_accepted", "message":
                     return 3  // Friends/Social
                 case "score_confirmed", "rating_update":
-                    return 0  // Home — recent results live here
+                    return 0  // Home - recent results live here
                 default:
                     return nil
                 }
@@ -321,7 +338,7 @@ struct MainView: View {
             // Past: score-pending matches where the opponent proposed and I need to confirm.
             let scoreToConfirm = challenges.filter { $0.isScorePending && $0.proposed_by != uid }.count
 
-            // Used below for the "new pending action" notification — only the
+            // Used below for the "new pending action" notification - only the
             // genuinely action-required items (not open browsing).
             let pendingReceived   = challenges.filter { $0.isPending && $0.to_user == uid }.count
             let counterOffersToMe = challenges.filter { c in
@@ -335,7 +352,7 @@ struct MainView: View {
             pendingBadgeCount   = badgeTotal
 
             // The "New Activity" notification should only fire on genuinely
-            // action-required growth — not when a stranger posts an open
+            // action-required growth - not when a stranger posts an open
             // challenge in your city. Track that separately from the badge.
             if actionRequired > previousPendingCount && previousPendingCount >= 0 {
                 notificationManager.scheduleLocalNotification(
@@ -432,7 +449,7 @@ struct MainView: View {
             }
             let currentMyProposalIds = Set(currentMyProposals.map(\.id))
 
-            // "Challenges I sent that are still pending" — used to detect
+            // "Challenges I sent that are still pending" - used to detect
             // when one of them transitions to declined (sender needs the
             // notification, recipient doesn't).
             let currentMyOutgoingPendingIds = Set(
@@ -440,18 +457,18 @@ struct MainView: View {
                           .map(\.id)
             )
 
-            // "Challenges where I posted the counter" — when one of these
+            // "Challenges where I posted the counter" - when one of these
             // flips to accepted or declined, the counter sender (me) needs
             // a notification. After decline, counter_offer_by gets cleared
             // server-side (see ChallengeRepository.declineCounterOffer),
-            // so we can ONLY detect via the prior-poll snapshot — not from
+            // so we can ONLY detect via the prior-poll snapshot - not from
             // current state. That's why this is a Set tracked across polls.
             let currentMyCounterOfferIds = Set(
                 challenges.filter { $0.isCounterOffered && $0.counter_offer_by == uid }
                           .map(\.id)
             )
 
-            // "Counter offers waiting on me" — somebody else's counter on
+            // "Counter offers waiting on me" - somebody else's counter on
             // a challenge I'm a participant in. Fires the per-challenge
             // banner when a new one arrives.
             let currentIncomingCounters = challenges.filter { c in
@@ -512,7 +529,7 @@ struct MainView: View {
                 //    in `previousMyOutgoingPendingIds` and is now declined
                 //    means the recipient declined while I was waiting.
                 //    Works for declines at any depth in the counter chain
-                //    too — once declined, the row no longer shows pending,
+                //    too - once declined, the row no longer shows pending,
                 //    so it falls out of the previous set.
                 let droppedFromMyPending = previousMyOutgoingPendingIds
                     .subtracting(currentMyOutgoingPendingIds)
@@ -670,7 +687,7 @@ struct VoleeTabBar: View {
 
         return Button {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.75)) { selection = tag }
-            // Solid thump instead of the subtle selection tick — feels more
+            // Solid thump instead of the subtle selection tick - feels more
             // like "this tab is now the one I'm on."
             Haptics.impact(.medium)
         } label: {
@@ -694,7 +711,7 @@ struct VoleeTabBar: View {
                     }
                 }
 
-                // Uniform label rendering — no minimumScaleFactor (which was
+                // Uniform label rendering - no minimumScaleFactor (which was
                 // scaling "Challenges" down and leaving shorter labels at
                 // full size, so things looked mismatched). Single fixed weight.
                 Text(label)
@@ -703,7 +720,7 @@ struct VoleeTabBar: View {
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
 
-                // Underline indicator — small mauve capsule below the label
+                // Underline indicator - small mauve capsule below the label
                 // marks the active tab. Reserves 2pt of vertical space for
                 // inactive tabs too so the layout doesn't jump on tap.
                 Capsule()

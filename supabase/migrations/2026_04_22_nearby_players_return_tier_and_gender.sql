@@ -6,7 +6,7 @@
 -- Postgres rejects CREATE OR REPLACE FUNCTION when the RETURNS TABLE
 -- shape changes (6 cols → 8 cols here), so we DROP first. Verified
 -- via pg_depend that no DB-side objects (views/triggers/funcs) call
--- this — only the Swift client does, and NearbyPlayer's tier+gender
+-- this - only the Swift client does, and NearbyPlayer's tier+gender
 -- fields are optional so the new return shape is backward-compatible
 -- with already-built app binaries.
 

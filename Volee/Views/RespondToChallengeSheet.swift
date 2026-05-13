@@ -30,7 +30,7 @@ struct RespondToChallengeSheet: View {
     @State private var isSubmitting = false
     @State private var submitError: String? = nil
 
-    // Notification reminders — shared 5-preset picker (see MatchReminderPicker.swift).
+    // Notification reminders - shared 5-preset picker (see MatchReminderPicker.swift).
     // Initialized in init() because the customDate default depends on the
     // challenge's scheduled_for, which we can't reach from a stored property.
     @State private var reminderPrefs: ReminderPrefs
@@ -45,7 +45,7 @@ struct RespondToChallengeSheet: View {
 
     // Explicit init so we can seed reminderPrefs against the challenge's
     // scheduled_for (the customDate default needs it). Signature mirrors the
-    // previous synthesized memberwise init — call sites stay as-is.
+    // previous synthesized memberwise init - call sites stay as-is.
     init(challenge: Challenge,
          opponentName: String,
          myUserId: UUID,
@@ -98,7 +98,7 @@ struct RespondToChallengeSheet: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
 
-                    // Counter offer details card — shown when responding to a counter
+                    // Counter offer details card - shown when responding to a counter
                     if challenge.isCounterOffered {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("THEIR PROPOSAL")
@@ -208,7 +208,7 @@ struct RespondToChallengeSheet: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    // Submit button — picks its semantic role (positive/destructive/warning)
+                    // Submit button - picks its semantic role (positive/destructive/warning)
                     // from the selected response mode so the submit matches the mode pill.
                     Button(action: submit) {
                         if isSubmitting {
@@ -453,7 +453,7 @@ struct RespondToChallengeSheet: View {
         }
     }
 
-    /// Semantic role for the current response mode — feeds voleePrimary.
+    /// Semantic role for the current response mode - feeds voleePrimary.
     private func modeRole(_ m: ResponseMode) -> VoleeTintRole {
         switch m {
         case .accept:  return .positive
@@ -470,7 +470,7 @@ struct RespondToChallengeSheet: View {
                 switch mode {
                 case .accept:
                     if challenge.isCounterOffered, let counterDate = challenge.counter_offer_date {
-                        // Accept the counter offer — moves counter_offer_date into scheduled_for
+                        // Accept the counter offer - moves counter_offer_date into scheduled_for
                         try await repo.acceptCounterOffer(id: challenge.id, counterDate: counterDate)
                         scheduleMatchReminders(matchDate: counterDate)
                         scheduleScoreEntryReminder(matchDate: counterDate)

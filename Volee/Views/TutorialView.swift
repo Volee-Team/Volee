@@ -13,9 +13,22 @@ import SwiftUI
 struct TutorialView: View {
     @Binding var isPresented: Bool
     var playerName: String = ""
+    /// True iff the current user is on the adult NTRP ladder. The
+    /// adult tutorial uses the SAME 7-page structure but the final page
+    /// swaps:
+    ///   * juniors see TutorialRatingPage (orange/green/yellow tiers)
+    ///   * adults  see TutorialNTRPPage   (USTA 2.0-5.0+ buckets)
+    /// Tara 2026-05-13: "the nice last part of the tutorial for 18+
+    /// people disappeared, the one showing all the UTR ladders.. the
+    /// page is just gone. put that back - but make sure the 18+ get a
+    /// different one than the U18 and DONT forget that maybe write it
+    /// down." Rule is also pinned in CLAUDE.md so a future change
+    /// doesn't silently delete one side.
+    var isAdult: Bool = false
     @State private var page = 0
 
-    private let pageCount = 7
+    /// 7 pages for both brackets - only the FINAL page swaps content.
+    private var pageCount: Int { 7 }
 
     var body: some View {
         ZStack {
@@ -34,7 +47,11 @@ struct TutorialView: View {
                         .padding(.top, 16)
                 }
 
-                // Pages
+                // Pages 0-5 are bracket-agnostic. Page 6 swaps based on
+                // `isAdult`: juniors get the orange/green/yellow tier
+                // explainer (TutorialRatingPage), adults get the USTA
+                // NTRP buckets (TutorialNTRPPage). Same page count
+                // either way so the dot indicator stays steady.
                 TabView(selection: $page) {
                     TutorialWelcomePage()          .tag(0)
                     TutorialChallengePage(playerName: playerName).tag(1)
@@ -42,7 +59,11 @@ struct TutorialView: View {
                     TutorialLadderPage()           .tag(3)
                     TutorialAcceptPage()           .tag(4)
                     TutorialMessagingPage()        .tag(5)
-                    TutorialRatingPage()           .tag(6)
+                    if isAdult {
+                        TutorialNTRPPage()         .tag(6)
+                    } else {
+                        TutorialRatingPage()       .tag(6)
+                    }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .animation(.easeInOut, value: page)
@@ -113,7 +134,7 @@ private struct TutorialPageShell<Visual: View>: View {
     }
 }
 
-// MARK: - Page 0 — Welcome
+// MARK: - Page 0 - Welcome
 
 private struct TutorialWelcomePage: View {
     var body: some View {
@@ -145,7 +166,7 @@ private struct TutorialWelcomePage: View {
     }
 }
 
-// MARK: - Page 1 — Send a Challenge
+// MARK: - Page 1 - Send a Challenge
 
 private struct TutorialChallengePage: View {
     var playerName: String = ""
@@ -157,7 +178,7 @@ private struct TutorialChallengePage: View {
     var body: some View {
         TutorialPageShell(
             title: "Send a Challenge",
-            subtitle: "Browse the Ladder, tap any player, and hit Challenge. Pick a format, set a time, and send — they'll be notified instantly."
+            subtitle: "Browse the Ladder, tap any player, and hit Challenge. Pick a format, set a time, and send - they'll be notified instantly."
         ) {
             // Mini ladder + challenge card mock
             VStack(spacing: 8) {
@@ -190,7 +211,7 @@ private struct TutorialChallengePage: View {
     }
 }
 
-// MARK: - Page 2 — Open Challenges
+// MARK: - Page 2 - Open Challenges
 
 private struct TutorialOpenChallengePage: View {
     var body: some View {
@@ -229,7 +250,7 @@ private struct TutorialOpenChallengePage: View {
     }
 }
 
-// MARK: - Page 3 — Ladder
+// MARK: - Page 3 - Ladder
 
 private struct TutorialLadderPage: View {
     var body: some View {
@@ -277,7 +298,7 @@ private struct TutorialLadderPage: View {
     }
 }
 
-// MARK: - Page 4 — Accepting Challenges
+// MARK: - Page 4 - Accepting Challenges
 
 private struct TutorialAcceptPage: View {
     var body: some View {
@@ -325,13 +346,13 @@ private struct TutorialAcceptPage: View {
     }
 }
 
-// MARK: - Page 5 — Messaging
+// MARK: - Page 5 - Messaging
 
 private struct TutorialMessagingPage: View {
     var body: some View {
         TutorialPageShell(
             title: "Messaging",
-            subtitle: "Chat directly with opponents to coordinate match details. Messages are tied to each player — no extra apps needed."
+            subtitle: "Chat directly with opponents to coordinate match details. Messages are tied to each player - no extra apps needed."
         ) {
             VStack(spacing: 0) {
                 // Conversation header
@@ -365,7 +386,7 @@ private struct TutorialMessagingPage: View {
     }
 }
 
-// MARK: - Page 6 — Tiers & Seasons
+// MARK: - Page 6 - Tiers & Seasons
 //
 // Replaces the old "Ranking & Seasons" page. Old version showed a stats
 // card with "12W / 5L" + invented tier labels ("Elite/Solid/Rising") that
@@ -377,21 +398,21 @@ private struct TutorialRatingPage: View {
     /// Mirrors OnboardingView.allTiers so the tutorial's tier copy stays
     /// in lock-step with the source-of-truth list shown during signup.
     private let tiers: [(tier: Int, name: String, ball: String, blurb: String, color: Color)] = [
-        (1, "Orange Recreational",  "🟠", "Beginner — playing for fun",        Color(red: 166/255, green:  80/255, blue:  45/255)),
-        (2, "Orange Competitive",   "🟠", "Beginner — tournament players",     Color(red: 166/255, green:  80/255, blue:  45/255)),
-        (3, "Green Recreational",   "🟢", "Intermediate — playing for fun",    Color(red: 122/255, green: 140/255, blue:  90/255)),
-        (4, "Green Competitive",    "🟢", "Intermediate — tournament players", Color(red: 122/255, green: 140/255, blue:  90/255)),
-        (5, "Yellow Recreational",  "🎾", "Advanced — playing for fun",        Color(red: 161/255, green: 106/255, blue:  46/255)),
-        (6, "Yellow Competitive",   "🎾", "Advanced — tournament players",     Color(red: 161/255, green: 106/255, blue:  46/255)),
+        (1, "Orange Recreational",  "🟠", "Beginner - playing for fun",        Color(red: 166/255, green:  80/255, blue:  45/255)),
+        (2, "Orange Competitive",   "🟠", "Beginner - tournament players",     Color(red: 166/255, green:  80/255, blue:  45/255)),
+        (3, "Green Recreational",   "🟢", "Intermediate - playing for fun",    Color(red: 122/255, green: 140/255, blue:  90/255)),
+        (4, "Green Competitive",    "🟢", "Intermediate - tournament players", Color(red: 122/255, green: 140/255, blue:  90/255)),
+        (5, "Yellow Recreational",  "🎾", "Advanced - playing for fun",        Color(red: 161/255, green: 106/255, blue:  46/255)),
+        (6, "Yellow Competitive",   "🎾", "Advanced - tournament players",     Color(red: 161/255, green: 106/255, blue:  46/255)),
     ]
 
-    /// Tier the demo "you" sits in — drives the highlighted row.
+    /// Tier the demo "you" sits in - drives the highlighted row.
     private let myTier = 3
 
     var body: some View {
         TutorialPageShell(
             title: "Tiers & Seasons",
-            subtitle: "Six tiers, grouped by ball color. You only play players in your color — beat someone above you to climb. Seasons run 4 months, then the ladder soft-resets."
+            subtitle: "Six tiers, grouped by ball color. You only play players in your color - beat someone above you to climb. Seasons run 4 months, then the ladder soft-resets."
         ) {
             VStack(spacing: 6) {
                 ForEach(tiers, id: \.tier) { entry in
@@ -453,6 +474,111 @@ private struct TutorialTierRow: View {
                 .padding(.vertical, 2)
                 .background(color.opacity(0.12))
                 .clipShape(Capsule())
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(isMine ? color.opacity(0.10) : Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(isMine ? color.opacity(0.5) : Theme.gold.opacity(0.18),
+                        lineWidth: isMine ? 1.5 : 1)
+        )
+    }
+}
+
+// MARK: - Page 6 (adult variant) - USTA NTRP ladders
+//
+// Adult-only equivalent of TutorialRatingPage. Juniors get the orange /
+// green / yellow tier explainer; adults get the seven USTA NTRP buckets
+// (2.0 - 5.0+) since the tier system doesn't apply to them. Mirrors
+// `NTRPDescriptions.selfRate` in Profile+Adult.swift so the tutorial
+// stays in lock-step with the buckets shown during signup.
+//
+// DO NOT DELETE THIS PAGE. Tara 2026-05-13: "make sure the 18+ get a
+// different one than the U18". If you remove the adult-side NTRP page,
+// fix the placement here AND update CLAUDE.md - it's pinned there too.
+
+private struct TutorialNTRPPage: View {
+    /// Short blurbs mirroring the NTRPDescriptions.selfRate set. Kept
+    /// inline (not pulled from the model) so the tutorial copy can be
+    /// trimmed independently if Tara tweaks the wording for the signup
+    /// page only.
+    private let buckets: [(label: String, blurb: String, color: Color)] = [
+        ("2.0",  "Very new",                            Color(red: 122/255, green: 140/255, blue:  90/255)),
+        ("2.5",  "Beginner with limited consistency",   Color(red: 122/255, green: 140/255, blue:  90/255)),
+        ("3.0",  "Developing player, short rallies",    Color(red: 161/255, green: 106/255, blue:  46/255)),
+        ("3.5",  "Intermediate, directional control",   Color(red: 161/255, green: 106/255, blue:  46/255)),
+        ("4.0",  "Solid, dependable strokes",           Color(red: 161/255, green: 106/255, blue:  46/255)),
+        ("4.5",  "Advanced, dictates play",             Theme.purple),
+        ("5.0+", "High-level competitor",               Theme.purple),
+    ]
+
+    /// Bucket the demo "you" sits in - drives the highlighted row.
+    /// Picked 3.5 because it's the most common self-rated bucket and
+    /// reads as "intermediate" to a first-time viewer.
+    private let myLabel = "3.5"
+
+    var body: some View {
+        TutorialPageShell(
+            title: "USTA NTRP Ladders",
+            subtitle: "Seven NTRP buckets, 2.0 through 5.0+. You play other adults in your bracket - beat someone above you to climb. Seasons run 4 months, then the ladder soft-resets"
+        ) {
+            VStack(spacing: 6) {
+                ForEach(buckets, id: \.label) { entry in
+                    TutorialNTRPRow(
+                        label: entry.label,
+                        blurb: entry.blurb,
+                        color: entry.color,
+                        isMine: entry.label == myLabel
+                    )
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+}
+
+/// Single NTRP row in the tutorial's adult bucket list. Same visual
+/// shape as TutorialTierRow but keyed off NTRP labels (2.0, 2.5, ...)
+/// instead of tier numbers + ball-color emojis.
+private struct TutorialNTRPRow: View {
+    let label: String
+    let blurb: String
+    let color: Color
+    let isMine: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            // No ball emoji on the adult side - just the NTRP number in
+            // a tinted pill at the leading edge.
+            Text(label)
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(color.opacity(0.12))
+                .clipShape(Capsule())
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text("USTA \(label)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    if isMine {
+                        Text("You")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(color)
+                            .clipShape(Capsule())
+                    }
+                }
+                Text(blurb)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.sub)
+            }
+            Spacer()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -578,6 +704,6 @@ private struct MockBubble: View {
 
 // MockStatCol previously rendered the tutorial's "RANK / TIER / RECORD"
 // stat card. Removed along with the W/L mock when page 6 was rewritten as
-// a tier explainer (see TutorialRatingPage). Keep the file lean — if a
+// a tier explainer (see TutorialRatingPage). Keep the file lean - if a
 // future page needs a stat column, recreate it inline rather than reviving
 // a leftover helper.

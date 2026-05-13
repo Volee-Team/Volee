@@ -9,7 +9,7 @@ constraint regressed.
 ## Conventions
 
 - One file per bug or feature surface. Filename = the function or behavior.
-- Read-only. Use CTEs / SELECT only — never mutate live data here.
+- Read-only. Use CTEs / SELECT only - never mutate live data here.
 - Comment the bug story at the top so the file documents the regression.
 
 ## Adding a new probe
@@ -19,5 +19,5 @@ constraint regressed.
    `expected_*_rejects`.
 3. Run it pre-fix to confirm one column is wrong.
 4. Land the fix.
-5. Run again — all columns should now be correct.
+5. Run again - all columns should now be correct.
 6. Commit the file.

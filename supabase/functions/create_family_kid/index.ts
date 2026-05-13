@@ -7,16 +7,16 @@
 // Authorization: the caller's JWT must belong to the OWNER of the
 // requested family_id. Anyone else is rejected.
 //
-// 2026-05-04 update: date_of_birth is now optional. The kid runs their own
-// onboarding the first time their tile is tapped in the family picker (per
-// CLAUDE.md "Family Plan & Subscriptions"), and that flow collects DOB +
-// places them on a tier. We seed `tier: null` here so the iOS
-// `needsKidOnboarding` detection (`tier == nil && ntrp == nil`) actually
-// fires — a placeholder tier=1 was silently routing kids straight to
-// MainView with no onboarding.
+// 2026-05-04: date_of_birth made optional - kid runs their own onboarding
+//             on first tile-tap to capture DOB + (if not preset) tier.
+// 2026-05-05: ball_type added. When set ("Orange" | "Green" | "Yellow")
+//             the kid's tier + starting rating are set immediately so
+//             they skip the deferred placement step (Tara: "set up all
+//             the kids info at onboarding, not later"). When omitted
+//             (parent doesn't know yet), placement stays deferred - tier
+//             null, rating 100, kid picks during their own onboarding.
 //
-// Apply via Supabase Dashboard → Edge Functions → create_family_kid →
-// Deploy new version (MCP runs read-only).
+// Apply via the MCP `deploy_edge_function` tool, or Supabase Dashboard.
 //
 // See CLAUDE.md → Family Plan & Subscriptions for the full design.
 
@@ -28,7 +28,7 @@ const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 
 function randomPassword(length = 32): string {
-  // Crypto-strong random alphanumeric. The user never sees this — it lives
+  // Crypto-strong random alphanumeric. The user never sees this - it lives
   // in family_members.session_secret and the picker uses it transparently.
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   const buf = new Uint8Array(length);
@@ -49,10 +49,25 @@ interface CreateKidPayload {
   family_id: string;
   username: string;
   display_name: string;
-  date_of_birth?: string; // 'yyyy-MM-dd' — optional as of 2026-05-04
+  date_of_birth?: string; // 'yyyy-MM-dd' - optional as of 2026-05-04
   city?: string;          // inherited from parent so the kid's onboarding pre-fills
   gender?: string;        // 'Boys' | 'Girls'
-  parent_name?: string;   // parent's display_name; inherited so kid's onboarding pre-fills the "managed by" field
+  parent_name?: string;   // parent's display_name; pre-fills the kid's "managed by" field
+  ball_type?: string;     // 'Orange' | 'Green' | 'Yellow' - if set, picks the starting tier
+}
+
+// Ball-type → starting placement. Anchored mid-bucket so the kid sits
+// comfortably in the tier rather than at a boundary the first match could
+// flip. If the parent leaves ball_type unset we defer placement entirely
+// (tier null) and the kid picks during their own onboarding on first
+// tile-tap.
+function placementFor(ballType: string | undefined): { tier: number | null; rating: number } {
+  switch (ballType) {
+    case "Orange": return { tier: 1, rating: 150 };
+    case "Green":  return { tier: 3, rating: 350 };
+    case "Yellow": return { tier: 5, rating: 550 };
+    default:       return { tier: null, rating: 100 };
+  }
 }
 
 Deno.serve(async (req: Request) => {
@@ -80,7 +95,7 @@ Deno.serve(async (req: Request) => {
 
   // Basic validation. We re-validate on the server because client checks
   // can be bypassed (someone could call this edge function directly).
-  // date_of_birth is no longer required — kid sets it during their own
+  // date_of_birth is no longer required - kid sets it during their own
   // onboarding the first time their tile is tapped.
   const { family_id, username, display_name, date_of_birth } = payload;
   if (!family_id || !username || !display_name) {
@@ -143,7 +158,7 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  // Username uniqueness — citext UNIQUE on profiles.username gives the DB
+  // Username uniqueness - citext UNIQUE on profiles.username gives the DB
   // truth, but we precheck for a clean error message.
   const { data: existing } = await adminClient
     .from("profiles")
@@ -176,17 +191,16 @@ Deno.serve(async (req: Request) => {
   }
   const newUserId = created.user.id;
 
-  // Insert profile row. Junior placement (tier + DOB + gender) happens in
-  // the kid's own onboarding on first tile-tap — we leave tier NULL here
-  // so the iOS `needsKidOnboarding` check (tier == nil && ntrp == nil)
-  // actually fires. A placeholder tier was silently routing kids past
-  // onboarding straight into MainView.
+  // Insert profile row. If ball_type is set, place the kid directly into a
+  // tier; otherwise leave tier null so the iOS `needsKidOnboarding` check
+  // (tier == nil && ntrp == nil) fires on first tile-tap.
   //
   // city + parent_name are inherited from the parent (the iOS caller
   // fetches the parent profile and passes them through). Pre-filling
   // these here means the kid's ProfileSetupView shows them already
   // populated instead of demanding the kid re-type their parent's name
   // and city.
+  const placement = placementFor(payload.ball_type);
   const { error: profileErr } = await adminClient
     .from("profiles")
     .insert({
@@ -194,12 +208,13 @@ Deno.serve(async (req: Request) => {
       display_name,
       username,
       sport: "tennis",
-      rating: 100,
-      tier: null,
+      rating: placement.rating,
+      tier: placement.tier,
       city: payload.city ?? null,
       gender: payload.gender ?? null,
       date_of_birth: date_of_birth ?? null,
       parent_name: payload.parent_name ?? null,
+      ball_type: payload.ball_type ?? null,
     });
 
   if (profileErr) {

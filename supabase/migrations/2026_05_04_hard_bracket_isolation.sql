@@ -1,7 +1,7 @@
 -- Tara hard rule (2026-05-04, see CLAUDE.md): 18+ and U18 NEVER see or
 -- interact with each other. The earlier friend-bridge migration
 -- (2026_04_29_friend_gate_challenges.sql) let cross-bracket pairs
--- challenge each other if they were friends — that compromise is gone.
+-- challenge each other if they were friends - that compromise is gone.
 -- This migration:
 --
 --   1. Replaces enforce_challenge_friend_gate() so cross-bracket is a
@@ -41,7 +41,7 @@ BEGIN
     SELECT (ntrp IS NOT NULL) INTO target_is_adult
     FROM profiles WHERE id = NEW.to_user;
 
-    -- 🚨 Hard wall — cross-bracket reject, no friend escape.
+    -- 🚨 Hard wall - cross-bracket reject, no friend escape.
     IF COALESCE(sender_is_adult, false) <> COALESCE(target_is_adult, false) THEN
         RAISE EXCEPTION USING
             ERRCODE = 'check_violation',
@@ -49,12 +49,12 @@ BEGIN
             HINT    = 'Use the casual-match log if you played someone outside your age group off the platform.';
     END IF;
 
-    -- Both adults — no friend gate.
+    -- Both adults - no friend gate.
     IF COALESCE(sender_is_adult, false) AND COALESCE(target_is_adult, false) THEN
         RETURN NEW;
     END IF;
 
-    -- Both juniors — friendship required.
+    -- Both juniors - friendship required.
     SELECT EXISTS (
         SELECT 1 FROM friendships f
         WHERE f.status = 'accepted'
@@ -99,7 +99,7 @@ BEGIN
     SELECT (ntrp IS NOT NULL) INTO target_is_adult
     FROM profiles WHERE id = NEW.to_user;
 
-    -- 🚨 Hard wall — cross-bracket reject, no friend escape.
+    -- 🚨 Hard wall - cross-bracket reject, no friend escape.
     IF COALESCE(sender_is_adult, false) <> COALESCE(target_is_adult, false) THEN
         RAISE EXCEPTION USING
             ERRCODE = 'check_violation',
@@ -129,7 +129,7 @@ BEGIN
 END;
 $function$;
 
--- 3. Friendship INSERT — block cross-bracket friend requests at the source
+-- 3. Friendship INSERT - block cross-bracket friend requests at the source
 CREATE OR REPLACE FUNCTION public.enforce_friendship_bracket_gate()
 RETURNS trigger
 LANGUAGE plpgsql

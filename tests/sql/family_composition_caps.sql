@@ -14,7 +14,7 @@ BEGIN
      AND tgname = 'family_members_caps_trigger'
      AND NOT tgisinternal;
   IF v_trigger_count = 0 THEN
-    RAISE EXCEPTION 'family_members_caps_trigger missing — composition caps not enforced!';
+    RAISE EXCEPTION 'family_members_caps_trigger missing - composition caps not enforced!';
   END IF;
 
   SELECT count(*) INTO v_function_count

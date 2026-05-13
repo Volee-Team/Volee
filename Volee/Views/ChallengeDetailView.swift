@@ -73,14 +73,14 @@ struct ChallengeDetailView: View {
     /// gender bucket). Computed once after `posterProfile` loads.
     /// Nil means: not loaded yet, OR not on a ladder (no city set on
     /// their profile). Total = how many players are in the same
-    /// bucket — used for "#3 of 12" display.
+    /// bucket - used for "#3 of 12" display.
     @State private var posterRank: Int?
     @State private var posterRankTotal: Int?
 
     /// Inline "Edit" chip shown next to the time and location card titles
     /// when the current user can suggest a change. Tapping opens the
     /// time-change sheet (same sheet used by the old bottom CTA). Text
-    /// label instead of a pencil glyph — readable at a glance, more
+    /// label instead of a pencil glyph - readable at a glance, more
     /// obvious as a tap target.
     private var editChip: some View {
         Button {
@@ -131,7 +131,7 @@ struct ChallengeDetailView: View {
 
     /// The opposite party for the Reply button on the Message card.
     /// For direct challenges, that's the other endpoint. For open
-    /// challenges (to_user == nil), the partner is whoever ISN'T me —
+    /// challenges (to_user == nil), the partner is whoever ISN'T me -
     /// which is always the poster (from_user) when I'm a viewer, or
     /// nil when I AM the poster (the early return in the Message
     /// card's Reply branch handles the self-message case).
@@ -145,7 +145,7 @@ struct ChallengeDetailView: View {
     /// (e.g., "NTRP 3.5", with the 5.0 ceiling read as "NTRP 5.0+"
     /// since that's how the rest of the app surfaces it). Juniors →
     /// tier display name (e.g., "Yellow Recreational"). Falls back
-    /// to a sane "Player" label when both fields are nil (rare —
+    /// to a sane "Player" label when both fields are nil (rare -
     /// onboarding fills one or the other).
     private func posterSkillLabel(for profile: Profile) -> String {
         if profile.isAdult {
@@ -162,7 +162,7 @@ struct ChallengeDetailView: View {
     }
 
     /// Fetch the poster's profile + compute their local ladder rank.
-    /// Only runs for open challenges — direct challenges already show
+    /// Only runs for open challenges - direct challenges already show
     /// the opponent name and the "Posted by" card doesn't render.
     /// Idempotent: bails after the first successful load.
     @MainActor
@@ -337,7 +337,7 @@ struct ChallengeDetailView: View {
                     .padding(.top, 4)
                 }
 
-                // "Posted by" card — shown only for open challenges so
+                // "Posted by" card - shown only for open challenges so
                 // the viewer can see the poster's skill level and
                 // ladder rank without having to tap into their profile.
                 // Card body links the avatar/name to PlayerProfileView
@@ -378,7 +378,7 @@ struct ChallengeDetailView: View {
                     }
                 }
 
-                // Match Format. Sport card removed (Tara 2026-05-09 —
+                // Match Format. Sport card removed (Tara 2026-05-09 -
                 // Volee is tennis-only, "Sport: Tennis" was noise on
                 // every match). The Open Challenge / Unranked badge
                 // moved here since it describes the match structure
@@ -416,7 +416,7 @@ struct ChallengeDetailView: View {
                     }
                 }
 
-                // Message — with inline Reply that opens the
+                // Message - with inline Reply that opens the
                 // ConversationView with the OTHER party. Hidden when:
                 //   - the message author is me (replying to myself is
                 //     pointless)
@@ -426,7 +426,7 @@ struct ChallengeDetailView: View {
                 //     "author is me")
                 // For an open challenge that I'm viewing as a potential
                 // taker, the partner is the poster (challenge.from_user)
-                // — the Reply button opens chat with them, and the
+                // - the Reply button opens chat with them, and the
                 // existing messaging gate (active challenge OR friend)
                 // covers the access check downstream.
                 if let message = challenge.message, !message.isEmpty {
@@ -489,10 +489,10 @@ struct ChallengeDetailView: View {
                     }
                 }
 
-                // Scheduled time — range form ("10:00 AM – 2:00 PM") when
+                // Scheduled time - range form ("10:00 AM – 2:00 PM") when
                 // scheduled_for_end is set, single point otherwise. The
                 // pencil in the title row opens the time-change sheet
-                // directly — replaces the old bottom "Edit Time/Location"
+                // directly - replaces the old bottom "Edit Time/Location"
                 // CTA so the affordance lives next to what it edits.
                 if let date = challenge.scheduled_for {
                     // Title disambiguates "still being chosen" vs "locked in":
@@ -533,7 +533,7 @@ struct ChallengeDetailView: View {
                     }
                 }
 
-                // Location — always render, with progressively less info the less
+                // Location - always render, with progressively less info the less
                 // location data is available:
                 //   • name + coords → full card with map, Open in Maps, address line
                 //   • name only (city)     → text row + Open in Maps search button
@@ -627,7 +627,7 @@ struct ChallengeDetailView: View {
                     .padding(.top, 8)
 
                     // Show the respond button ONLY to the player who did NOT send the
-                    // counter — sender just needs to wait. Without this gate, the user
+                    // counter - sender just needs to wait. Without this gate, the user
                     // who suggested the time change saw a "Respond to Counter" button on
                     // their own counter, which is nonsensical.
                     let iSentTheCounter = (challenge.counter_offer_by == myUserId)
@@ -652,7 +652,7 @@ struct ChallengeDetailView: View {
                     }
                 }
 
-                // Cancel button — sender can cancel, receiver can also decline/cancel pending.
+                // Cancel button - sender can cancel, receiver can also decline/cancel pending.
                 // Wrapped in a confirmation dialog so a misfired tap can't quietly
                 // nuke a pending challenge.
                 if challenge.isPending, let onCancel {
@@ -693,7 +693,7 @@ struct ChallengeDetailView: View {
                             }
                             .buttonStyle(.voleePrimary)
                         } else {
-                            // Match hasn't happened yet — show when score entry unlocks
+                            // Match hasn't happened yet - show when score entry unlocks
                             HStack(spacing: 8) {
                                 Image(systemName: "clock")
                                     .foregroundStyle(Theme.sub)
@@ -781,7 +781,7 @@ struct ChallengeDetailView: View {
                             .buttonStyle(.voleeTinted(.destructive))
                         }
 
-                        // Cancel accepted match — either player can cancel. Confirmation
+                        // Cancel accepted match - either player can cancel. Confirmation
                         // dialog so a stray tap doesn't burn a scheduled match.
                         if let onCancel {
                             Button("Cancel Match") {
@@ -862,7 +862,7 @@ struct ChallengeDetailView: View {
                                 }
 
                                 // Opponent ranking change. p2 is optional to
-                                // accommodate self-logged casual matches —
+                                // accommodate self-logged casual matches -
                                 // those never reach this view (they aren't
                                 // tied to a challenge), so the unwrap is safe
                                 // in practice but we guard anyway.
@@ -997,7 +997,7 @@ struct ChallengeDetailView: View {
                 }
             }
 
-            // Map preview — only when we have precise coords
+            // Map preview - only when we have precise coords
             if hasCoords, let lat = challenge.location_lat, let lng = challenge.location_lng {
                 let coord = CLLocationCoordinate2D(latitude: lat, longitude: lng)
                 // interactionModes: [] kills MapKit's pan/zoom gestures so
@@ -1029,7 +1029,7 @@ struct ChallengeDetailView: View {
                 }
                 .buttonStyle(.voleeTinted(.neutral))
             } else if let venue = name ?? city {
-                // No coords but we have a name — fall back to a Maps search link
+                // No coords but we have a name - fall back to a Maps search link
                 // so the user can still find the place.
                 Button {
                     let encoded = venue.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? venue
@@ -1051,7 +1051,7 @@ struct ChallengeDetailView: View {
     @ViewBuilder
     private var pendingActionRow: some View {
         HStack(spacing: 10) {
-            // Message button — NavigationLink can't use a ButtonStyle directly
+            // Message button - NavigationLink can't use a ButtonStyle directly
             // so we apply the voleeTinted(.neutral) look inline to match.
             if let uid = myUserId, let a = auth {
                 NavigationLink {
@@ -1185,7 +1185,7 @@ struct ChallengeDetailView: View {
         isSendingTimeChange = true
         do {
             if !isReceived && challenge.isPending {
-                // Sender updating their own still-pending challenge — direct reschedule
+                // Sender updating their own still-pending challenge - direct reschedule
                 // and update location if one was picked
                 try await challengeRepo.rescheduleChallenge(
                     id: challenge.id,
@@ -1244,7 +1244,7 @@ struct ChallengeDetailView: View {
 
 // MARK: - Match Reminder Sheet
 //
-// Thin wrapper around the shared MatchReminderPicker — adds the sheet chrome
+// Thin wrapper around the shared MatchReminderPicker - adds the sheet chrome
 // (header, match info, schedule button, success state). The 5-row card and
 // scheduling behavior live in Components/MatchReminderPicker.swift so they
 // stay in sync with the at-accept flow in RespondToChallengeSheet.
@@ -1294,7 +1294,7 @@ struct MatchReminderSheet: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 8)
 
-                        // Reminder options — shared 5-row picker
+                        // Reminder options - shared 5-row picker
                         VStack(alignment: .leading, spacing: 4) {
                             Text("REMIND ME")
                                 .font(.system(size: 11, weight: .semibold))
@@ -1382,7 +1382,7 @@ private struct RankingRow: View {
             Spacer()
 
             HStack(spacing: 6) {
-                // Ladder emoji — see HomeView/ChallengesView for the why.
+                // Ladder emoji - see HomeView/ChallengesView for the why.
                 // SF Symbol "ladder" doesn't exist; 🪜 ships with the OS
                 // and reads correctly at this size.
                 Text("🪜")

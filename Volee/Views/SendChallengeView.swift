@@ -345,7 +345,7 @@ struct SendChallengeView: View {
                             .padding(10)
                             .background(Theme.bg)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
-                        // "Who pays?" — appears once the fee has content.
+                        // "Who pays?" - appears once the fee has content.
                         // Same selector pattern as PostOpenChallengeView.
                         if !guestFee.trimmingCharacters(in: .whitespaces).isEmpty {
                             HStack(spacing: 8) {
@@ -394,7 +394,7 @@ struct SendChallengeView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    /// "Who pays?" chip — matches PostOpenChallengeView.payerChip
+    /// "Who pays?" chip - matches PostOpenChallengeView.payerChip
     /// styling so both forms feel identical.
     private func payerChip(title: String, value: String) -> some View {
         let isSelected = (guestFeePayer == value)

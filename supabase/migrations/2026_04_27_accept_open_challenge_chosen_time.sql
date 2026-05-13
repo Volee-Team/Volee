@@ -37,7 +37,7 @@ BEGIN
            -- Lock in the chosen moment when supplied; otherwise leave
            -- whatever scheduled_for the poster had.
            scheduled_for     = COALESCE(p_chosen_time, scheduled_for),
-           -- A specific time replaces the range — clear the range marker
+           -- A specific time replaces the range - clear the range marker
            -- so downstream display logic ("Available 10–2") flips back
            -- to the regular "Scheduled at 11:30" form.
            scheduled_for_end = CASE

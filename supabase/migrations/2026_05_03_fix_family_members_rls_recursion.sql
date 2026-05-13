@@ -1,7 +1,7 @@
 -- Bug (Tara 2026-05-03): "infinite recursion detected in policy for relation family_members"
 -- when opening Manage Family.
 --
--- Root cause: the original family_members SELECT policy was self-referential —
+-- Root cause: the original family_members SELECT policy was self-referential -
 -- it called EXISTS on family_members itself, which triggered the same policy
 -- on the subquery, which recursed forever.
 --   USING (
@@ -30,7 +30,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION public.is_family_member(uuid) IS
-  'SECURITY DEFINER membership check — used by family_groups + family_members RLS policies to avoid infinite recursion when checking "am I in this family?".';
+  'SECURITY DEFINER membership check - used by family_groups + family_members RLS policies to avoid infinite recursion when checking "am I in this family?".';
 
 DROP POLICY IF EXISTS family_members_select ON public.family_members;
 CREATE POLICY family_members_select ON public.family_members

@@ -31,7 +31,7 @@ private class LocationSearchDelegate: NSObject, MKLocalSearchCompleterDelegate {
     }
 
     func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
-        // Silently ignore — results just won't update
+        // Silently ignore - results just won't update
     }
 }
 
@@ -205,7 +205,7 @@ struct LocationPickerView: View {
                 ))
             }
         } catch {
-            // Fall back — do nothing, user can try again
+            // Fall back - do nothing, user can try again
         }
     }
 }

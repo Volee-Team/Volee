@@ -79,7 +79,7 @@ CREATE POLICY blocks_select_involved ON public.blocks
 -- Replace the loose "auth.uid() = from_user" INSERT policy with one that ALSO
 -- rejects any insert between a blocked pair (in either direction). Because
 -- PERMISSIVE policies OR together, we have to DROP the old permissive insert
--- policy first — otherwise the old one would still allow blocked inserts.
+-- policy first - otherwise the old one would still allow blocked inserts.
 -- ============================================================================
 DROP POLICY IF EXISTS "Users can send messages" ON public.messages;
 DROP POLICY IF EXISTS messages_insert_not_blocked ON public.messages;

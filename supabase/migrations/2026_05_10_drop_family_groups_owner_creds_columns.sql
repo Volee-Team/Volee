@@ -1,7 +1,7 @@
 -- Drop the family_groups owner-credential columns added in
 -- 2026_05_04_family_groups_owner_creds.sql. Replaced by the
 -- `family_switch` edge function which mints passwordless magic-link
--- OTPs server-side — no plaintext passwords stored anywhere.
+-- OTPs server-side - no plaintext passwords stored anywhere.
 --
 -- Rationale: the owner_email + owner_secret stash was a workaround for
 -- the kid → parent silent switch (we needed the parent's password to

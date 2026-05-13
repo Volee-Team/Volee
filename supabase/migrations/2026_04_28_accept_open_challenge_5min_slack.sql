@@ -1,6 +1,6 @@
 -- Bumped from ±1 minute to ±5 minutes. Picker only emits minute precision
 -- and we now belt-and-suspenders clamp on the iOS side too, so 5 min is
--- never going to false-accept a real bug — it just makes sure clock skew
+-- never going to false-accept a real bug - it just makes sure clock skew
 -- between the user's phone and the server (NTP drift, timezone-edge
 -- reads) can never reject a legitimate accept.
 

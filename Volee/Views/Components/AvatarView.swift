@@ -11,11 +11,11 @@ import Kingfisher
 struct AvatarView: View {
     let url: String?
     let size: CGFloat
-    /// Optional name — used to show an initial when no photo is set
+    /// Optional name - used to show an initial when no photo is set
     var name: String? = nil
 
     var body: some View {
-        // Treat empty/whitespace strings as no URL — otherwise KFImage spins forever
+        // Treat empty/whitespace strings as no URL - otherwise KFImage spins forever
         // on the placeholder for a row that has no real avatar set.
         let trimmed = url?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let trimmed, !trimmed.isEmpty, let imageURL = URL(string: trimmed) {
@@ -33,7 +33,7 @@ struct AvatarView: View {
                 // in a List/ScrollView, Kingfisher cancels the in-flight download and
                 // the avatar never loads when the row scrolls back into view, leaving
                 // a permanent placeholder. Letting the request finish in the background
-                // is fine — Kingfisher caches the result for next render.
+                // is fine - Kingfisher caches the result for next render.
                 .scaledToFill()
                 .frame(width: size, height: size)
                 .clipShape(Circle())

@@ -22,7 +22,7 @@ struct HomeView: View {
     @State private var challengeProfiles: [UUID: String] = [:]
     /// Poster home cities, keyed by user id. Used to evaluate "is this open
     /// challenge actually nearby?" when the challenge itself has no city or
-    /// location set — we fall back to the poster's home city as a proxy.
+    /// location set - we fall back to the poster's home city as a proxy.
     /// Without this, the home screen's "Open Challenges Nearby" section
     /// happily showed posts from other cities.
     @State private var posterCities: [UUID: String] = [:]
@@ -58,6 +58,10 @@ struct HomeView: View {
 
     // Hero header: family picker + settings
     @State private var showFamilyPicker = false
+    // Managing-parent home: open the management sheet from the home
+    // dashboard card so a non-playing owner doesn't have to dig into
+    // Settings → Family every time they want to add a kid.
+    @State private var showFamilyManagement = false
 
     private let profileRepo = ProfileRepository()
     private let matchRepo = MatchRepository()
@@ -65,7 +69,7 @@ struct HomeView: View {
 
     private var currentChallenges: [Challenge] {
         challenges.filter { $0.isPending || $0.isAccepted || $0.isCounterOffered || $0.isScorePending }
-        // isCancelled is intentionally excluded — those go to cancelledByOpponent action items
+        // isCancelled is intentionally excluded - those go to cancelledByOpponent action items
     }
 
     // Pending received challenges that need a response
@@ -73,7 +77,7 @@ struct HomeView: View {
         challenges.filter { $0.isPending && $0.to_user == auth.userId }
     }
 
-    // Counter-offered challenges where I need to respond — only shown to the person who did NOT send the counter.
+    // Counter-offered challenges where I need to respond - only shown to the person who did NOT send the counter.
     private var counterOffersToMe: [Challenge] {
         guard let uid = auth.userId else { return [] }
         return challenges.filter { c in
@@ -85,8 +89,8 @@ struct HomeView: View {
     }
 
     // Accepted matches that still need a score entered. Covers two cases:
-    //   1. Has a scheduled_for that's passed by 10+ minutes — traditional case.
-    //   2. No scheduled_for (flexible match) but accepted more than a day ago —
+    //   1. Has a scheduled_for that's passed by 10+ minutes - traditional case.
+    //   2. No scheduled_for (flexible match) but accepted more than a day ago -
     //      assume it got played and needs to be scored.
     // Either way, while it sits in "accepted" status, it's a score-pending action.
     private var scoreEntryNeeded: [Challenge] {
@@ -103,7 +107,7 @@ struct HomeView: View {
         }
     }
 
-    // Matches that the opponent cancelled — I need to be aware
+    // Matches that the opponent cancelled - I need to be aware
     private var cancelledByOpponent: [Challenge] {
         guard let uid = auth.userId else { return [] }
         return challenges.filter { c in
@@ -133,6 +137,15 @@ struct HomeView: View {
                     if loading {
                         ProgressView("Loading...")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if let profile, profile.is_managing_parent == true {
+                        // Managing parent: no tennis identity → skip the
+                        // tier card / matches / open-challenges sections
+                        // entirely. They get a single "Manage your family"
+                        // dashboard with quick access to the management
+                        // sheet + the user picker. See ContentView's
+                        // finalizeManagingFamily for how a profile ends up
+                        // in this state.
+                        managingParentDashboard(profile: profile)
                     } else if let profile {
                         ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
@@ -198,7 +211,7 @@ struct HomeView: View {
                             }
 
                             // MARK: Open Challenges Nearby (max 3)
-                            // Filtered by nearbyOpenChallenges() — see that
+                            // Filtered by nearbyOpenChallenges() - see that
                             // method for the city-matching rules. Inlining
                             // the closure here was tripping the SwiftUI
                             // ViewBuilder type-checker.
@@ -241,7 +254,7 @@ struct HomeView: View {
                             // Show only the SINGLE most recent ranked
                             // result (Tara 2026-05-11). Used to show
                             // up to 3, which made the home feed feel
-                            // like a history log — the full record
+                            // like a history log - the full record
                             // lives on the profile, the home screen
                             // should answer "what just happened?".
                             // Tappable into ChallengeDetailView via
@@ -350,7 +363,7 @@ struct HomeView: View {
             .background(homePageGradient.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .fullScreenCover(isPresented: $showFamilyPicker) {
-                // Family picker — fullScreenCover so the tab bar (and
+                // Family picker - fullScreenCover so the tab bar (and
                 // the current Home view underneath) are completely
                 // hidden during the switch. Wrapped in its own
                 // NavigationStack because FamilyPickerView no longer
@@ -361,6 +374,12 @@ struct HomeView: View {
                         showFamilyPicker = false
                     }
                 }
+            }
+            // Managing-parent dashboard CTA - opens the same
+            // FamilyManagementView that SettingsView opens. Sheet (not
+            // fullScreenCover) so dismissing returns to home naturally.
+            .sheet(isPresented: $showFamilyManagement) {
+                FamilyManagementView(auth: auth)
             }
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
@@ -442,6 +461,89 @@ struct HomeView: View {
         }
     }
 
+    // MARK: - Managing-parent dashboard
+    //
+    // Shown when profile.is_managing_parent == true. The user has no
+    // tennis identity (no tier/ntrp/rating), so every section of the
+    // playing-user dashboard is meaningless. We replace the entire
+    // body with a small card that fronts the family management sheet
+    // and the user picker. The hero header (avatar + name + family
+    // picker icon) still renders above this since that lives outside
+    // the conditional.
+
+    @ViewBuilder
+    private func managingParentDashboard(profile: Profile) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                // Identity card - no rating chip, no ladder rank.
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("MANAGING PARENT")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                        .tracking(1.2)
+                    Text("You're set up to manage your family - no tennis profile, no ladder rank, just billing and kids")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+
+                // Primary CTA - open the management sheet inline so the
+                // parent doesn't have to dig into Settings → Family.
+                Button { showFamilyManagement = true } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.3.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                        Text("Manage Family")
+                            .font(.system(size: 15, weight: .semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                }
+                .buttonStyle(.voleePrimary)
+
+                // Secondary CTA - switch into a kid account. Reuses the
+                // existing showFamilyPicker state on this view so the
+                // hero header's people icon and this button surface the
+                // same picker.
+                Button { showFamilyPicker = true } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.2.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.purple)
+                        Text("Switch to a Kid")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity)
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+                }
+                .buttonStyle(.haptic)
+
+                Text("Adults playing tennis sign up under their own account, the family plan covers up to 4 playing members and up to 2 parents")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.sub.opacity(0.85))
+                    .padding(.top, 6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 12)
+        }
+    }
+
     // MARK: - Action Required Section
 
     @ViewBuilder
@@ -516,7 +618,7 @@ struct HomeView: View {
                     onReported: { Task { await loadData() } }
                 )
             } label: {
-                // Score entry rows get a bigger, urgent card — ochre tint so it
+                // Score entry rows get a bigger, urgent card - ochre tint so it
                 // reads in-palette but is clearly the most attention-grabbing item.
                 HStack(spacing: 12) {
                     ZStack {
@@ -657,7 +759,7 @@ struct HomeView: View {
     /// Soft dusty-rose tint that brands the top of the home page
     /// without creating a hard color block. Only a few shades off
     /// the cream `bgGradientTop`, so when it sits at the top of the
-    /// page gradient there's no visible seam — just a subtle warm
+    /// page gradient there's no visible seam - just a subtle warm
     /// wash that fades into the existing cream gradient by ~30%.
     private static let homeTopTint = Color(red: 232/255, green: 201/255, blue: 204/255)
 
@@ -678,13 +780,13 @@ struct HomeView: View {
         )
     }
 
-    /// Hero header — no background of its own anymore. Sits on the
+    /// Hero header - no background of its own anymore. Sits on the
     /// dusty-rose top of `homePageGradient` so there's no hard color
     /// transition. Text + icons use dark/purple tones since the
     /// background is now light.
     private var homeHeroHeader: some View {
         VStack(spacing: 8) {
-            // Top utility row — icon-only switch + settings.
+            // Top utility row - icon-only switch + settings.
             HStack(spacing: 18) {
                 Spacer()
 
@@ -705,7 +807,7 @@ struct HomeView: View {
                 .buttonStyle(.haptic)
             }
 
-            // Avatar + name. Not tappable — see comment on
+            // Avatar + name. Not tappable - see comment on
             // SettingsView's Edit Profile row for why the
             // self-profile screen was retired.
             VStack(spacing: 6) {
@@ -740,7 +842,7 @@ struct HomeView: View {
                     text: "Season \(currentSeasonNumber) · \(daysUntilReset)d left",
                     color: Theme.purple
                 )
-                // Bucket chip — NTRP for adults, tier for juniors. Adults
+                // Bucket chip - NTRP for adults, tier for juniors. Adults
                 // never carry a junior tier so the adult branch wins on
                 // any profile with ntrp set.
                 if let n = profile.ntrp {
@@ -792,7 +894,7 @@ struct HomeView: View {
                 .tracking(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Stats row — wins, losses, ladder rank only. No streak (per CLAUDE.md).
+            // Stats row - wins, losses, ladder rank only. No streak (per CLAUDE.md).
             HStack(spacing: 0) {
                 HomeStatColumn(value: "\(wins)",   label: "WINS",   accent: Theme.sage)
                 HomeGoldDivider()
@@ -805,7 +907,7 @@ struct HomeView: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            // Tier-colored border only — no fill wash. Enough to carry "this is
+            // Tier-colored border only - no fill wash. Enough to carry "this is
             // your tier" without tinting the whole card.
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(tierColor.opacity(0.55), lineWidth: 1.25)
@@ -824,7 +926,7 @@ struct HomeView: View {
         return cal.date(byAdding: .month, value: currentSeason * 4, to: start)!
     }
 
-    /// Only ranked, non-casual matches played in the current season — used
+    /// Only ranked, non-casual matches played in the current season - used
     /// to compute the season W/L tile. Self-logged casual matches are
     /// off-record and excluded explicitly (they're also `is_ranked = false`
     /// by insertion convention, but we double-belt-it here).
@@ -870,7 +972,7 @@ struct HomeView: View {
 
     private func matchOpponentName(for match: Match) -> String {
         guard let uid = auth.userId else { return "Player" }
-        // Self-logged matches store opponent as free text — they don't
+        // Self-logged matches store opponent as free text - they don't
         // have a real Volee account on the other side, so the cache maps
         // are irrelevant.
         if match.isSelfLogged {
@@ -890,7 +992,7 @@ struct HomeView: View {
         return challengeProfiles[opponentId] ?? "Player"
     }
 
-    /// Action-item subtitle formatter — delegates to VoleeDate so action
+    /// Action-item subtitle formatter - delegates to VoleeDate so action
     /// rows match the rest of the app ("Today at 3:00 PM" / "Mon, Apr 29
     /// at 3:00 PM"; never includes year).
     private func formatted(_ date: Date) -> String {
@@ -932,7 +1034,7 @@ struct HomeView: View {
         } catch { loadError = error.localizedDescription }
     }
 
-    /// Dismiss a cancellation notice — mark as declined so it leaves the action items.
+    /// Dismiss a cancellation notice - mark as declined so it leaves the action items.
     /// Uses update (not delete) to avoid RLS issues on rows the user doesn't own.
     private func dismissCancelled(_ challenge: Challenge) async {
         // Clear any leftover notifications for this cancelled challenge
@@ -979,10 +1081,10 @@ struct HomeView: View {
     }
 
     // Range-open-challenge accept now happens inside PickAcceptTimeSheet
-    // directly — the sheet calls the repository and reports success/failure
+    // directly - the sheet calls the repository and reports success/failure
     // via its onCompleted callback (see `.sheet(item: $pickTimeTarget)`).
 
-    /// Refresh data silently (no loading spinner) — used by the background poll.
+    /// Refresh data silently (no loading spinner) - used by the background poll.
     private func silentRefresh() async {
         let previousChallengeIds = Set(challenges.map { $0.id })
         let previousScorePendingIds = Set(challenges.filter { $0.isScorePending }.map { $0.id })
@@ -1004,17 +1106,17 @@ struct HomeView: View {
     /// Open challenges to surface in the home screen's "Nearby" section.
     /// Four filters layered:
     ///   1. Not mine.
-    ///   2. End time > 1h from now — sub-hour windows are unlikely to
+    ///   2. End time > 1h from now - sub-hour windows are unlikely to
     ///      actually get a match arranged and clutter the home screen.
     ///   3. Same bracket as me (Tara hard rule, see CLAUDE.md). Posters
     ///      whose bracket hasn't been resolved yet are hidden rather than
-    ///      shown — fail closed on the safety rule.
+    ///      shown - fail closed on the safety rule.
     ///   4. Same city as me. Source priority: `challenge.city` →
     ///      `location_name` (parsed via LadderView.normalizeCity) →
     ///      poster's home city. If none resolves OR I have no city set,
     ///      hide rather than mislabel as nearby.
     /// Extracted from the body to keep the SwiftUI ViewBuilder type-checker
-    /// happy — inline it and the body stops compiling in reasonable time.
+    /// happy - inline it and the body stops compiling in reasonable time.
     private func nearbyOpenChallenges() -> [Challenge] {
         let oneHourFromNow = Date().addingTimeInterval(3600)
         let myCityNorm = LadderView.normalizeCity(profile?.city ?? "").lowercased()
@@ -1024,7 +1126,7 @@ struct HomeView: View {
             if c.from_user == auth.userId { return false }
             if let endTime = c.scheduled_for_end ?? c.scheduled_for,
                endTime < oneHourFromNow { return false }
-            // Bracket gate — fail closed if poster's bracket isn't cached
+            // Bracket gate - fail closed if poster's bracket isn't cached
             // yet (rare race; resolves on the next loadData).
             guard let theirAdult = posterIsAdult[c.from_user],
                   theirAdult == myAdult else { return false }
@@ -1259,7 +1361,7 @@ private struct HomeMatchResultRow: View {
     private var isWin: Bool { match.winner == myUserId }
 
     private var rankChange: (before: Int, after: Int)? {
-        // Self-logged casual matches have no rank delta — they don't
+        // Self-logged casual matches have no rank delta - they don't
         // touch the ladder. Bail early so the pill doesn't render at all
         // and the row reads cleanly as "off-record."
         if match.isSelfLogged { return nil }
@@ -1323,7 +1425,7 @@ private struct HomeMatchResultRow: View {
                 let improved = rc.after < rc.before
                 let changed = rc.after != rc.before
                 HStack(spacing: 4) {
-                    // Ladder emoji — `Image(systemName: "ladder")` rendered
+                    // Ladder emoji - `Image(systemName: "ladder")` rendered
                     // as missing on every iOS we ship to (no SF Symbol with
                     // that name), which is why the pill looked like just an
                     // arrow. The 🪜 emoji ships in iOS 14.5+ and renders
@@ -1376,7 +1478,7 @@ struct ScoreConfirmationSheet: View {
     @State private var didConfirm = false
 
     private var proposerName: String { opponentName }
-    private var proposedScore: String { challenge.proposed_score ?? "—" }
+    private var proposedScore: String { challenge.proposed_score ?? "-" }
     private var proposedWinnerIsMe: Bool {
         guard let uid = myUserId, let winner = challenge.proposed_winner else { return false }
         return winner == uid
@@ -1471,7 +1573,7 @@ struct ScoreConfirmationSheet: View {
                     .padding(.horizontal)
             }
 
-            // 24-hour auto-accept warning. Loud on purpose — a player
+            // 24-hour auto-accept warning. Loud on purpose - a player
             // who ignores this loses their chance to dispute.
             HStack(spacing: 10) {
                 Image(systemName: "clock.badge.exclamationmark")
@@ -1490,7 +1592,7 @@ struct ScoreConfirmationSheet: View {
             .padding(.horizontal, 20)
 
             VStack(spacing: 12) {
-                // Confirm button — solid sage (positive CTA)
+                // Confirm button - solid sage (positive CTA)
                 Button {
                     Task { await confirm() }
                 } label: {
@@ -1507,7 +1609,7 @@ struct ScoreConfirmationSheet: View {
                 .disabled(isConfirming || isDisputing)
                 .opacity((isConfirming || isDisputing) ? 0.6 : 1.0)
 
-                // Dispute button — tinted warning (ochre, matches pending/re-enter feel)
+                // Dispute button - tinted warning (ochre, matches pending/re-enter feel)
                 Button {
                     Task { await dispute() }
                 } label: {
@@ -1659,7 +1761,7 @@ private struct MatchConfirmedPanel: View {
                 )
                 .padding(.horizontal, 20)
 
-                // Primary CTA — open UTR so the player can log this match.
+                // Primary CTA - open UTR so the player can log this match.
                 // We can't push to UTR via API, so this is a manual nudge.
                 Link(destination: Self.utrURL) {
                     HStack(spacing: 8) {
@@ -1676,7 +1778,7 @@ private struct MatchConfirmedPanel: View {
                 }
                 .padding(.horizontal, 20)
 
-                // Rating explainer — the rules of the road in 4 short lines.
+                // Rating explainer - the rules of the road in 4 short lines.
                 VStack(alignment: .leading, spacing: 10) {
                     Text("How Ratings Work")
                         .font(.system(size: 12, weight: .bold))
@@ -1691,7 +1793,7 @@ private struct MatchConfirmedPanel: View {
                     explainerRow(icon: "tennisball.fill",
                                  text: "Best of 3 counts more than Pro Set. Both still matter.")
                     explainerRow(icon: "chart.line.uptrend.xyaxis",
-                                 text: "Consistency builds your rating — keep playing.")
+                                 text: "Consistency builds your rating - keep playing.")
                 }
                 .padding(14)
                 .background(Theme.card)
@@ -1702,7 +1804,7 @@ private struct MatchConfirmedPanel: View {
                 )
                 .padding(.horizontal, 20)
 
-                // Done — closes the sheet. Home has already refreshed in the
+                // Done - closes the sheet. Home has already refreshed in the
                 // background by the time we get here.
                 Button("Done", action: onDone)
                     .buttonStyle(.voleeTinted(.neutral))
@@ -1850,7 +1952,7 @@ private struct HomeChallengeRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                // Line 1 — "<Format> vs. <Opponent>"
+                // Line 1 - "<Format> vs. <Opponent>"
                 Text(titleLabel)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.text)
@@ -1860,7 +1962,7 @@ private struct HomeChallengeRow: View {
                 HomeStatusBadge(challenge: challenge)
             }
 
-            // Line 2 — Location (venue or city; "No location set" if neither)
+            // Line 2 - Location (venue or city; "No location set" if neither)
             HStack(spacing: 6) {
                 Image(systemName: "mappin.circle.fill")
                     .font(.system(size: 12))
@@ -1878,7 +1980,7 @@ private struct HomeChallengeRow: View {
                 }
             }
 
-            // Line 3 — Date, then "in X hours/minutes" (only for future accepted matches)
+            // Line 3 - Date, then "in X hours/minutes" (only for future accepted matches)
             if let date = challenge.scheduled_for {
                 HStack(spacing: 6) {
                     Image(systemName: "calendar")
@@ -1975,7 +2077,7 @@ private struct HomeStatusBadge: View {
             .clipShape(Capsule())
     }
 
-    /// Disputed beats the underlying status — both players see "Score Disputed"
+    /// Disputed beats the underlying status - both players see "Score Disputed"
     /// until someone proposes a fresh score (which clears score_disputed_at).
     private var statusLabel: String {
         if challenge.isScoreDisputed { return "Score Disputed" }
@@ -2051,7 +2153,7 @@ private struct HomeOpenChallengeRow: View {
                     }
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.sub.opacity(0.8))
-                    // Force the row to fit — shrink slightly before truncating
+                    // Force the row to fit - shrink slightly before truncating
                     // so a "Sat Apr 27, 10:00 AM – 2:00 PM" range never pushes
                     // past the right edge into the Accept button.
                     .lineLimit(1)
@@ -2061,7 +2163,7 @@ private struct HomeOpenChallengeRow: View {
 
             Spacer()
 
-            // "Details" instead of "Accept" — tapping opens the open
+            // "Details" instead of "Accept" - tapping opens the open
                 // challenge respond sheet where the user reviews the post
                 // and then commits via "Select Match Time". Accept here
                 // was misleading; you don't actually accept until the

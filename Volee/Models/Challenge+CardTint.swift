@@ -6,11 +6,11 @@
 //  place so HomeChallengeRow, ChallengeRow, and CompletedChallengeRow all
 //  speak the same color language:
 //
-//    pending          → terracotta (red)   — needs your attention
-//    accepted         → teal       (blue)  — locked in, on the calendar
-//    score_pending    → ochre      (amber) — match played, waiting on a score
-//    counter_offered  → gold              — proposal in flight
-//    completed        → sage       (green) — done
+//    pending          → terracotta (red)   - needs your attention
+//    accepted         → teal       (blue)  - locked in, on the calendar
+//    score_pending    → ochre      (amber) - match played, waiting on a score
+//    counter_offered  → gold              - proposal in flight
+//    completed        → sage       (green) - done
 //    cancelled / declined / no_show → neutral cream
 //
 
@@ -18,7 +18,7 @@ import SwiftUI
 
 extension Challenge {
     /// Tinted card background + border keyed off match status. Subtle on
-    /// purpose — it should color the row, not shout. The user request was
+    /// purpose - it should color the row, not shout. The user request was
     /// "highlight pending in red, upcoming in blue, completed in green."
     var cardTint: (fill: Color, border: Color) {
         let base: Color = {
@@ -28,7 +28,7 @@ extension Challenge {
             if isCompleted         { return Theme.sage }
             if isAccepted          { return Theme.teal }
             if isPending           { return Theme.terracotta }
-            // cancelled, declined, no_show — let neutral cream carry them.
+            // cancelled, declined, no_show - let neutral cream carry them.
             return Color.clear
         }()
         if base == .clear {

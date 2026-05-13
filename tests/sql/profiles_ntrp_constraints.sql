@@ -1,8 +1,8 @@
 -- Regression probe: profiles.ntrp CHECK constraint
 --
 -- The adult-ladder migration adds:
---   ntrp        numeric(2,1) — must be 1.5–7.0 in 0.5 steps when non-null
---   ntrp_source text         — must be 'usta_official' | 'self_rated' | 'pending' | NULL
+--   ntrp        numeric(2,1) - must be 1.5–7.0 in 0.5 steps when non-null
+--   ntrp_source text         - must be 'usta_official' | 'self_rated' | 'pending' | NULL
 --
 -- Re-run via mcp__supabase__execute_sql whenever auditing the schema.
 -- Each block raises if its expectation is wrong; a clean run prints the

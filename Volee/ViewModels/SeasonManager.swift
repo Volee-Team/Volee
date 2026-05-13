@@ -9,7 +9,7 @@ import Supabase
 
 /// Tracks season transitions and triggers server-side resets when a new season starts.
 ///
-/// Season cadence: Season 1 started March 1 2026 — new season every 4 months.
+/// Season cadence: Season 1 started March 1 2026 - new season every 4 months.
 ///
 /// Required Supabase RPC (run once in SQL editor):
 ///
@@ -59,7 +59,7 @@ final class SeasonManager: ObservableObject {
             [.day], from: Date(), to: Self.computeSeasonEndDate()
         ).day ?? 0)
 
-        // 0 means key was never set — don't reset on first launch
+        // 0 means key was never set - don't reset on first launch
         guard last != 0, now > last else {
             if last == 0 {
                 UserDefaults.standard.set(now, forKey: seasonResetKey)
@@ -67,7 +67,7 @@ final class SeasonManager: ObservableObject {
             return
         }
 
-        // New season detected — run the server-side reset once
+        // New season detected - run the server-side reset once
         do {
             try await supabase
                 .rpc("perform_season_reset")
@@ -77,7 +77,7 @@ final class SeasonManager: ObservableObject {
             seasonEndDate = Self.computeSeasonEndDate()
             didJustReset = true
             #if DEBUG
-            print("[Season] Season \(now) started — ladder reset complete.")
+            print("[Season] Season \(now) started - ladder reset complete.")
             #endif
         } catch {
             #if DEBUG

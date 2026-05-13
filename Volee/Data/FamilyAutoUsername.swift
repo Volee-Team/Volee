@@ -3,7 +3,7 @@
 //  Volee
 //
 //  Generates a starter username from a kid's display name. Used during
-//  family signup when the parent enters "Lucy" — we suggest e.g.
+//  family signup when the parent enters "Lucy" - we suggest e.g.
 //  "lucy0473" so the kid auth row can be created without an extra
 //  username-picker step. The parent can rename later from Settings →
 //  Family Plan.
@@ -19,7 +19,7 @@ enum FamilyAutoUsername {
 
     /// Return a username suggestion based on `name`. Always passes the
     /// edge function's regex (`^[a-zA-Z0-9_]+$`) and is at least 3 chars.
-    /// Stable shape, random suffix — `suggestDeterministic(forName:suffix:)`
+    /// Stable shape, random suffix - `suggestDeterministic(forName:suffix:)`
     /// exists for tests where we want predictable output.
     static func suggest(forName name: String) -> String {
         suggestDeterministic(forName: name, suffix: Int.random(in: 0...9999))

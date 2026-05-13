@@ -71,7 +71,7 @@ enum MatchFormat: String, CaseIterable, Codable {
     /// accepter picks a start moment inside an open-challenge window.
     /// Numbers stay in sync with `estimatedTime`'s human-readable strings:
     ///   • bestOf3 → 90 min
-    ///   • proSet  → 60 min   (the high end of "~45–60 min" — better to
+    ///   • proSet  → 60 min   (the high end of "~45–60 min" - better to
     ///                          over-reserve than collide with the next slot)
     ///   • fast4   → 45 min
     ///   • unstructured → nil (no fixed duration; accepter just locks in a
@@ -158,7 +158,7 @@ struct Challenge: Codable, Identifiable {
     /// pre-migration rows where the column is nil but to_user is nil (open challenge heuristic).
     var isOpenChallenge: Bool  { challenge_type == "open" || (challenge_type == nil && to_user == nil) }
 
-    /// True for an open challenge that's still practically acceptable —
+    /// True for an open challenge that's still practically acceptable -
     /// status is open AND its end time is more than an hour out (or has no
     /// end time at all). Mirrors the filter ChallengesView applies to the
     /// list, so the badge count and the visible list always match. The

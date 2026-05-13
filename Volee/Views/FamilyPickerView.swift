@@ -5,7 +5,7 @@
 //  Netflix-style family member picker. Real session switching: tapping a
 //  kid tile signs the parent out and signs in as the kid using the
 //  session_secret stored in family_members (RLS-locked to family owner).
-//  The other-parent tile is hidden — each parent uses their own real
+//  The other-parent tile is hidden - each parent uses their own real
 //  sign-in. The persisted "default tile per device" lives in UserDefaults
 //  under `volee.defaultFamilyMemberId`.
 //
@@ -28,7 +28,7 @@ struct FamilyPickerView: View {
     /// Whether to render the back chevron in the header. Defaults true
     /// for the in-app paths (Settings, Family Management, profile
     /// switch button) where dismissing returns to the previous screen.
-    /// Pass false from the cold-launch picker in ContentView — at app
+    /// Pass false from the cold-launch picker in ContentView - at app
     /// start there's nowhere to go back TO, and the chevron looked
     /// tappable but did nothing useful.
     var showBackButton: Bool = true
@@ -43,13 +43,13 @@ struct FamilyPickerView: View {
 
     private let repo = FamilyRepository()
 
-    /// UserDefaults key for the per-device default tile. Generic — the
+    /// UserDefaults key for the per-device default tile. Generic - the
     /// device hosts multiple family members and the default is the last
     /// tile tapped, regardless of who's signed in right now.
     private static let defaultTileKey = "volee.defaultFamilyMemberId"
 
     var body: some View {
-        // No NavigationStack wrapper here — call sites that present this
+        // No NavigationStack wrapper here - call sites that present this
         // as a sheet wrap it themselves (SettingsView, FamilyManagementView).
         // NavigationLink-push call sites (PlayerProfileView's switch icon)
         // already live inside a parent's nav stack and would silently
@@ -122,7 +122,7 @@ struct FamilyPickerView: View {
     }
 
     /// Switch the current device into `picked`'s session via the
-    /// `family_switch` edge function. Passwordless — service-role mints
+    /// `family_switch` edge function. Passwordless - service-role mints
     /// a magic-link OTP, the client exchanges it for a session. Works
     /// uniformly for kid → parent AND parent → kid (the older
     /// `signInAsKid` + Keychain/family_groups stash paths are kept as
@@ -150,7 +150,7 @@ struct FamilyPickerView: View {
             // Fallback for the kid case: try the legacy session_secret
             // path so testing can still proceed in environments where
             // the edge function isn't deployed yet. Parent fallback is
-            // intentionally NOT wired — that's the case the new flow
+            // intentionally NOT wired - that's the case the new flow
             // exists to fix.
             if picked.member.role == "kid" {
                 #if DEBUG
@@ -172,7 +172,7 @@ struct FamilyPickerView: View {
     }
 
     /// Slots the current user is allowed to see in the picker.
-    ///   - **Owner / parent**: themselves + every kid (no other parent —
+    ///   - **Owner / parent**: themselves + every kid (no other parent -
     ///     parent ↔ parent switching needs the other parent's password
     ///     which we deliberately don't store).
     ///   - **Kid**: themselves + the family OWNER. Tapping the owner tile
@@ -233,7 +233,7 @@ struct FamilyPickerView: View {
         let isSelected = selectedId == slot.id
         // Tap-to-switch (Netflix-style). We pass the slot DIRECTLY into
         // commitSelection rather than relying on the @State `selectedId`
-        // round-trip — SwiftUI sometimes hadn't propagated the State
+        // round-trip - SwiftUI sometimes hadn't propagated the State
         // write by the time the Task body read it back, so the Task saw
         // the previous selectedId and either no-op'd ("same user") or
         // operated on the wrong member. Direct pass eliminates the race.
@@ -291,7 +291,7 @@ struct FamilyPickerView: View {
     /// Persist the per-device default tile + perform a session switch if
     /// the picked tile isn't the currently signed-in user.
     ///
-    /// Caller can pass `picked` directly (preferred — avoids the
+    /// Caller can pass `picked` directly (preferred - avoids the
     /// @State race where the Task body would read a stale selectedId
     /// because SwiftUI hadn't flushed the State write yet). Default-nil
     /// path is for the bottom Continue button which only knows about
@@ -318,7 +318,7 @@ struct FamilyPickerView: View {
         print("[FamilyPicker] commitSelection target=\(target.profile.display_name) role=\(target.member.role) profileId=\(target.profile.id.uuidString.prefix(8))")
         #endif
 
-        // Same user as currently signed in — nothing to switch.
+        // Same user as currently signed in - nothing to switch.
         if target.profile.id == auth.userId {
             #if DEBUG
             print("[FamilyPicker] same user; closing picker")

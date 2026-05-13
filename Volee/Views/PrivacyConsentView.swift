@@ -75,7 +75,7 @@ struct PrivacyConsentView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
                     // Continue Button
-                    Button("I Agree — Let's Play", action: onAgreed)
+                    Button("I Agree - Let's Play", action: onAgreed)
                         .buttonStyle(.voleePrimary)
                         .disabled(!canContinue)
                         .opacity(canContinue ? 1.0 : 0.5)

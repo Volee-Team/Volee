@@ -12,7 +12,7 @@ struct PlayerProfileView: View {
     @ObservedObject var auth: AuthViewModel
 
     @State private var profile: Profile?
-    /// My own profile — needed to evaluate the bracket-based challenge gate
+    /// My own profile - needed to evaluate the bracket-based challenge gate
     /// (both adults → open, anyone under 18 → friendship required).
     @State private var myProfile: Profile?
     @State private var matches: [Match] = []
@@ -35,10 +35,10 @@ struct PlayerProfileView: View {
     /// switch-user icon in the header. Only meaningful when isMe.
     @State private var showFamilyPicker = false
     /// Drives a generic info alert ("request already sent", confirmation,
-    /// etc.) — kept separate from showAddFriendForChallenge so we never have
+    /// etc.) - kept separate from showAddFriendForChallenge so we never have
     /// two competing alert bindings on the same view.
     @State private var challengeGateInfo: String? = nil
-    /// About starts collapsed — the Q&A cards were dominating the profile
+    /// About starts collapsed - the Q&A cards were dominating the profile
     /// scroll. Tapping the section header toggles.
     @State private var aboutExpanded = false
 
@@ -56,7 +56,7 @@ struct PlayerProfileView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Custom header replaces system nav bar — back + edit/settings
+            // Custom header replaces system nav bar - back + edit/settings
             // actions without Liquid Glass pills on iOS 26.
             VoleeHeader(
                 title: "Profile",
@@ -64,35 +64,30 @@ struct PlayerProfileView: View {
                 trailing: {
                     if isMe {
                         HStack(spacing: 12) {
-                            // Switch user — promoted to a labeled purple
-                            // pill so it stops disappearing among the
-                            // edit + settings icons. Testers couldn't
-                            // find it as a third purple glyph in the
-                            // header. The pill reads as the primary
-                            // header action; pencil + gear stay as
-                            // pure icons for secondary actions.
+                            // Switch user - labeled purple pill so it
+                            // stops disappearing among the edit + settings
+                            // icons (testers couldn't find it as a third
+                            // purple glyph). Shrunk 2026-05-12 because it
+                            // was crowding the "Profile" header text on
+                            // narrow widths; keeping the text label but at
+                            // tighter font + padding so it still reads as
+                            // the primary header action without dominating
+                            // the title.
                             //
-                            // Uses fullScreenCover (not NavigationLink)
-                            // for two reasons: NavigationLink-push
-                            // leaves the tab bar visible (the picker
-                            // should be a focused take-over screen),
-                            // and push lands INSIDE PlayerProfileView's
-                            // nav stack so after a switch the stale
-                            // PlayerProfileView is still on screen with
-                            // the previous user's playerId.
-                            // fullScreenCover + the .onChange(of:
-                            // auth.userId) below makes the whole
-                            // post-switch transition clean.
+                            // Uses fullScreenCover (not NavigationLink) so
+                            // the picker is a focused take-over and the
+                            // post-switch .onChange(of:auth.userId) below
+                            // tears down the stale PlayerProfileView.
                             Button { showFamilyPicker = true } label: {
-                                HStack(spacing: 5) {
+                                HStack(spacing: 4) {
                                     Image(systemName: "person.2.fill")
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(.system(size: 10, weight: .semibold))
                                     Text("Switch")
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(.system(size: 11, weight: .semibold))
                                 }
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
                                 .background(Theme.purple)
                                 .clipShape(Capsule())
                             }
@@ -141,7 +136,7 @@ struct PlayerProfileView: View {
                 }
             }
         }
-        // Family picker — fullScreenCover so the tab bar (and the
+        // Family picker - fullScreenCover so the tab bar (and the
         // current PlayerProfileView underneath) are completely hidden
         // while the user is choosing whose tile to enter. Wrapped in
         // its own NavigationStack because the picker no longer wraps
@@ -156,7 +151,7 @@ struct PlayerProfileView: View {
         // After a successful switch, auth.userId changes. PlayerProfileView's
         // playerId is captured at construction (not bindable), so the view
         // would still show the OLD user's profile until the user manually
-        // navigates away. Auto-dismiss instead — this view doesn't make
+        // navigates away. Auto-dismiss instead - this view doesn't make
         // sense for the new active user, and ContentView's MainView (with
         // .id(auth.userId)) is already rebuilding underneath.
         .onChange(of: auth.userId) { _, _ in
@@ -178,10 +173,10 @@ struct PlayerProfileView: View {
                         // Layout (per design pass):
                         //   Avatar
                         //   Display name
-                        //   Tier name pill (e.g. "Yellow Competitive") — sits
+                        //   Tier name pill (e.g. "Yellow Competitive") - sits
                         //     ABOVE the UTR/ladder line so the player's level
                         //     reads first.
-                        //   UTR / Ladder line (e.g. "UTR 4.69 · 14U Girls") —
+                        //   UTR / Ladder line (e.g. "UTR 4.69 · 14U Girls") -
                         //     yellow players show their age-group bucket;
                         //     others show their gender ladder label.
                         //   City (small mappin pill)
@@ -193,7 +188,7 @@ struct PlayerProfileView: View {
                                 .font(.system(size: 26, weight: .semibold, design: .serif))
                                 .foregroundStyle(Theme.text)
 
-                            // Placement pill — NTRP for adults, Volee tier
+                            // Placement pill - NTRP for adults, Volee tier
                             // for juniors. Adults never carry a tier so the
                             // adult branch wins whenever ntrp is set.
                             if let n = profile.ntrp {
@@ -274,7 +269,7 @@ struct PlayerProfileView: View {
                             .padding(.vertical, 2)
 
                         // MARK: Stats Card
-                        // Wins / Losses only — no win rate (per CLAUDE.md).
+                        // Wins / Losses only - no win rate (per CLAUDE.md).
                         VStack(spacing: 14) {
                             HStack(spacing: 0) {
                                 StatColumn(value: "\(wins)", label: "WINS")
@@ -292,7 +287,10 @@ struct PlayerProfileView: View {
                                 // same "#X in <city> <bucket> Ladder" sentence.
                                 let bucketLabel: String = {
                                     if let n = profile.ntrp {
-                                        let g = profile.gender ?? ""
+                                        // displayLadderGender heals stale "Boys"/"Girls"
+                                        // values that an earlier UI bug let through onto
+                                        // adult rows (Tara 2026-05-13).
+                                        let g = profile.displayLadderGender ?? ""
                                         let ntrp = NTRP.label(for: n)
                                         return g.isEmpty ? "NTRP \(ntrp)" : "\(g) NTRP \(ntrp)"
                                     }
@@ -340,7 +338,7 @@ struct PlayerProfileView: View {
                             }
                         }
 
-                        // MARK: Profile Questions — current compact set (3).
+                        // MARK: Profile Questions - current compact set (3).
                         // Legacy fields (favorite_shot, known_for, biggest_moment)
                         // are no longer surfaced here.
                         let hingeAnswers: [(String, String?)] = [
@@ -351,7 +349,7 @@ struct PlayerProfileView: View {
                         let filledAnswers = hingeAnswers.filter { $0.1 != nil && !$0.1!.isEmpty }
 
                         if !filledAnswers.isEmpty {
-                            // Collapsed by default — tap header to expand.
+                            // Collapsed by default - tap header to expand.
                             // Q&A cards were eating most of the profile scroll
                             // even when they weren't being read.
                             Button {
@@ -530,7 +528,7 @@ struct PlayerProfileView: View {
         } message: {
             Text("You must add \(profile?.display_name ?? "this player") as a friend before challenging them.")
         }
-        // Generic info alert — used for "request already sent", "they sent
+        // Generic info alert - used for "request already sent", "they sent
         // you a request", and the post-Send Request confirmation. Kept
         // separate from showAddFriendForChallenge so the two never compete
         // for the same alert binding.
@@ -546,7 +544,7 @@ struct PlayerProfileView: View {
 
     private var actionButtons: some View {
         VStack(spacing: 10) {
-            // Challenge + Message row — voleePrimary + voleeTinted; the
+            // Challenge + Message row - voleePrimary + voleeTinted; the
             // styles size to their HStack half-width via their own maxWidth.
             HStack(spacing: 10) {
                 Button {
@@ -631,7 +629,7 @@ struct PlayerProfileView: View {
                                 .stroke(Theme.sub.opacity(0.3), lineWidth: 1)
                         )
                 } else {
-                    // They sent the request — show accept
+                    // They sent the request - show accept
                     HStack(spacing: 10) {
                         Button("Accept Friend Request") {
                             Task { await acceptFriend(friendship) }
@@ -677,12 +675,15 @@ struct PlayerProfileView: View {
         guard let profile else { return "" }
         if let n = profile.ntrp {
             let ntrp = NTRP.label(for: n)
-            let gender = profile.gender ?? ""
+            // displayLadderGender heals stale junior-side labels on
+            // adult rows so the subtitle never shows "Boys"/"Girls" on
+            // an NTRP profile.
+            let gender = profile.displayLadderGender ?? ""
             return gender.isEmpty ? "NTRP \(ntrp)" : "NTRP \(ntrp) · \(gender)"
         }
         let isYellow = (profile.tier ?? 0) >= 5
         let bucket: String? = isYellow ? profile.age_group : profile.tier.map { "T\($0)" }
-        let gender = profile.gender ?? ""
+        let gender = profile.displayLadderGender ?? ""
         let ladderTag: String = {
             switch (bucket, gender.isEmpty) {
             case (let b?, false): return "\(b) \(gender)"
@@ -698,7 +699,7 @@ struct PlayerProfileView: View {
         return ladderTag
     }
 
-    /// Career wins. Excludes self-logged casual matches per the spec —
+    /// Career wins. Excludes self-logged casual matches per the spec -
     /// those are off-record. Excludes pending/disputed/void rows too,
     /// matching the existing "career totals on profile" surface.
     private var wins: Int {
@@ -775,7 +776,7 @@ struct PlayerProfileView: View {
             let playerGender = p?.gender
             // Bucket + gender specific ladder: adults rank inside their
             // NTRP bucket, juniors inside their tier. Same-system isolation
-            // is implicit — an adult's `ntrp == playerNTRP` filter excludes
+            // is implicit - an adult's `ntrp == playerNTRP` filter excludes
             // every junior (who has ntrp NULL) and vice versa.
             let bucketMatches: (Profile) -> Bool = { other in
                 if let n = playerNTRP {
@@ -806,7 +807,7 @@ struct PlayerProfileView: View {
 
         // Load MY profile so we can evaluate the challenge gate (we need
         // myProfile.isAdult; profile here is the OTHER player). Cached
-        // across re-appears — only the dynamic state below refetches.
+        // across re-appears - only the dynamic state below refetches.
         if !isMe, let uid = auth.userId, myProfile == nil {
             myProfile = try? await profileRepo.fetchMyProfile(userId: uid)
         }
@@ -821,7 +822,7 @@ struct PlayerProfileView: View {
     /// mounted: friendship status (someone may have accepted in another
     /// tab) and the active-challenge gate that unlocks messaging. Called
     /// from `loadData()` and `.onAppear`. Static profile/match data
-    /// is intentionally NOT refetched here — it doesn't change on a
+    /// is intentionally NOT refetched here - it doesn't change on a
     /// time scale that warrants the round-trip.
     private func refreshDynamicState() async {
         guard !isMe, let uid = auth.userId else { return }
@@ -835,7 +836,7 @@ struct PlayerProfileView: View {
             // list so the Message button on the profile shows in exactly
             // the cases where ConversationView's gate will let messaging
             // through. Without this, the button could appear AND get
-            // gated, or vice versa — the user-visible state was
+            // gated, or vice versa - the user-visible state was
             // inconsistent across the two surfaces.
             let messagingStatuses: Set<String> = [
                 "pending", "accepted", "counter_offered", "score_pending", "completed"
@@ -927,7 +928,7 @@ struct PlayerProfileView: View {
             challengeGateInfo = "Adult and youth ladders are completely separate. To track a match against a parent or sibling outside your age group, log a casual match in Challenges → Past."
             return
         }
-        // Both adults — no friend gate.
+        // Both adults - no friend gate.
         if me.isAdult && profile.isAdult {
             openChallengeSheet(for: profile)
             return
@@ -957,7 +958,8 @@ struct PlayerProfileView: View {
             avatar_url: p.avatar_url,
             distance_miles: 0,
             tier: p.tier,
-            gender: p.gender
+            gender: p.gender,
+            ntrp: p.ntrp
         )
     }
 
@@ -1050,7 +1052,7 @@ private struct ProfileMatchRow: View {
                     let improved = rankChange.after < rankChange.before
                     let changed = rankChange.after != rankChange.before
                     HStack(spacing: 3) {
-                        // Ladder emoji — match the rank-delta pill language
+                        // Ladder emoji - match the rank-delta pill language
                         // used in HomeView, ChallengesView, and the detail
                         // view. See HomeView for why we use 🪜 not an SF
                         // Symbol here.

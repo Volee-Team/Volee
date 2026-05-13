@@ -123,7 +123,41 @@ struct FamilyRepository {
         guard !members.isEmpty else { return [] }
 
         let profileRepo = ProfileRepository()
-        let profilesByUserId = try await profileRepo.fetchProfiles(ids: members.map { $0.user_id })
+        var profilesByUserId = try await profileRepo.fetchProfiles(ids: members.map { $0.user_id })
+
+        // 2026-05-13 (Tara screenshot: "Only showing two of the three
+        // profiles I created. Hard to get to the screen that shows all
+        // three at the same time, it happens sometime and other times
+        // it doesn't").
+        //
+        // The batch IN() query above intermittently returns fewer rows
+        // than requested - likely a decode failure on a single row
+        // taking out the whole batch's response, OR a brief Supabase
+        // RLS evaluation timing window. Fallback: any user_id missing
+        // from the batch result gets a follow-up single-row fetch.
+        // Each per-id fetch is independent so one decode failure can't
+        // poison the others.
+        let missingIds = members
+            .map { $0.user_id }
+            .filter { profilesByUserId[$0] == nil }
+        if !missingIds.isEmpty {
+            #if DEBUG
+            print("[FamilyRepository.members] batch fetch dropped \(missingIds.count) of \(members.count) profile(s); recovering one-by-one")
+            #endif
+            await withTaskGroup(of: (UUID, Profile?).self) { group in
+                for id in missingIds {
+                    group.addTask {
+                        let p = try? await profileRepo.fetchMyProfile(userId: id)
+                        return (id, p)
+                    }
+                }
+                for await (id, profile) in group {
+                    if let profile {
+                        profilesByUserId[id] = profile
+                    }
+                }
+            }
+        }
 
         // Stable role priority: owner → parent → kid.
         let roleRank: (String) -> Int = { role in
@@ -131,7 +165,12 @@ struct FamilyRepository {
         }
         return members
             .compactMap { m -> FamilyMemberSlot? in
-                guard let p = profilesByUserId[m.user_id] else { return nil }
+                guard let p = profilesByUserId[m.user_id] else {
+                    #if DEBUG
+                    print("[FamilyRepository.members] still missing profile for user \(m.user_id.uuidString.prefix(8)) after recovery; dropping slot")
+                    #endif
+                    return nil
+                }
                 return FamilyMemberSlot(member: m, profile: p)
             }
             .sorted { lhs, rhs in

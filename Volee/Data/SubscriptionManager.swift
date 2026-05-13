@@ -1,0 +1,227 @@
+//
+//  SubscriptionManager.swift
+//  Volee
+//
+//  Single source of truth for StoreKit 2 product loading, purchase flow,
+//  and entitlement tracking. Replaces the old PaywallView.mockPurchase()
+//  that shipped during beta when products weren't configured yet in
+//  App Store Connect.
+//
+//  Behavior:
+//    - On init, kicks off `loadProducts()` and starts listening to
+//      `Transaction.updates` so renewals / refunds / family-share
+//      approvals push through automatically.
+//    - `purchase(_ tier:)` is the entry point the paywall calls. It
+//      resolves the right `Product` for the plan tier, runs Apple's
+//      verified purchase flow, calls `finish()` on success, and inserts
+//      the productID into `purchasedProductIDs`.
+//    - When no products are loaded (e.g. ASC products not yet
+//      configured, sandbox account misbehaving, network glitch) the
+//      manager surfaces a clear error AND - in DEBUG - falls back to
+//      a mock so beta testers aren't blocked. RELEASE builds never use
+//      the mock.
+//
+//  Pre-launch checklist:
+//    1. Configure 4 IAP products in App Store Connect at the IDs in
+//       `FamilyPlanTier.storeKitProductID`:
+//         - com.volee.individual    ($5.99 / month)
+//         - com.volee.student       ($3.99 / month, .edu required)
+//         - com.volee.family        ($10.99 / month)
+//         - com.volee.family.plus1  (legacy - same $10.99, hidden in UI)
+//    2. Add a 7-day free trial introductory offer on each product.
+//    3. Add `Volee/Volee.storekit` to the Xcode project for sandbox
+//       testing without hitting Apple. The file already exists in the
+//       repo - drag it into the project navigator under the Volee
+//       target if it's not already a member.
+//    4. Wire the storekit_notifications edge function to flip
+//       family_groups.subscription_status (server-side renewal/cancel
+//       authority - see supabase/functions/storekit_notifications).
+//
+
+import Foundation
+import StoreKit
+import Combine
+
+@MainActor
+final class SubscriptionManager: ObservableObject {
+    static let shared = SubscriptionManager()
+
+    /// All products fetched from StoreKit (one per FamilyPlanTier).
+    @Published private(set) var products: [Product] = []
+
+    /// Product IDs the user has an active entitlement for. Source of
+    /// truth for "is this user subscribed?". Updated whenever a
+    /// transaction lands (initial purchase, renewal, refund clears it).
+    @Published private(set) var purchasedProductIDs: Set<String> = []
+
+    /// True between `loadProducts()` start and finish.
+    @Published private(set) var isLoadingProducts = false
+
+    /// Last error message (product load or purchase). Cleared on next attempt.
+    @Published private(set) var lastError: String?
+
+    private var updateListenerTask: Task<Void, Never>?
+
+    /// All the product IDs we ever ask Apple for. Kept in sync with
+    /// `FamilyPlanTier.storeKitProductID`.
+    private static var allProductIDs: [String] {
+        FamilyPlanTier.allCases.map { $0.storeKitProductID }
+    }
+
+    private init() {
+        updateListenerTask = listenForTransactions()
+        Task {
+            await loadProducts()
+            await refreshEntitlements()
+        }
+    }
+
+    deinit {
+        updateListenerTask?.cancel()
+    }
+
+    // MARK: - Product loading
+
+    /// Fetch product definitions from Apple. Safe to call repeatedly -
+    /// if products were already loaded a second call just refreshes
+    /// localized pricing strings.
+    func loadProducts() async {
+        isLoadingProducts = true
+        defer { isLoadingProducts = false }
+        do {
+            let loaded = try await Product.products(for: Self.allProductIDs)
+            self.products = loaded
+            if loaded.isEmpty {
+                lastError = "No products returned from App Store. Check ASC product IDs."
+            } else {
+                lastError = nil
+            }
+        } catch {
+            lastError = "Could not load products: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Purchase
+
+    /// Purchase the product matching the given plan tier. Returns the
+    /// purchase outcome so the paywall can decide what to show next.
+    ///
+    /// In DEBUG, if no real Product is available (ASC not yet
+    /// configured) we fall through to `mockPurchase` so the team can
+    /// still test the post-purchase flow end-to-end. Release builds
+    /// throw `SubscriptionError.productNotFound` instead - never silent.
+    func purchase(_ tier: FamilyPlanTier) async throws -> PurchaseOutcome {
+        // Try to find the matching Product. If products haven't loaded
+        // yet, take one more pass.
+        if products.isEmpty {
+            await loadProducts()
+        }
+
+        guard let product = products.first(where: { $0.id == tier.storeKitProductID }) else {
+            #if DEBUG
+            // Beta fallback: simulate a successful purchase so QA can
+            // continue exercising the family-creation + entitlement
+            // flow even before ASC products are wired up.
+            try? await Task.sleep(for: .milliseconds(600))
+            return .success
+            #else
+            throw SubscriptionError.productNotFound(tier.storeKitProductID)
+            #endif
+        }
+
+        let result = try await product.purchase()
+        switch result {
+        case .success(let verification):
+            let transaction = try Self.checkVerified(verification)
+            purchasedProductIDs.insert(transaction.productID)
+            await transaction.finish()
+            return .success
+
+        case .userCancelled:
+            return .userCancelled
+
+        case .pending:
+            // Family-sharing approval or parental-approval flow. iOS
+            // will eventually call back through Transaction.updates if
+            // the buyer's parent / family approver clears it.
+            return .pending
+
+        @unknown default:
+            return .userCancelled
+        }
+    }
+
+    // MARK: - Entitlements
+
+    /// Recompute `purchasedProductIDs` from the user's current verified
+    /// transactions. Call this on launch + after sign-in.
+    func refreshEntitlements() async {
+        var ids = Set<String>()
+        for await result in Transaction.currentEntitlements {
+            if case .verified(let tx) = result {
+                ids.insert(tx.productID)
+            }
+        }
+        purchasedProductIDs = ids
+    }
+
+    /// True iff the user has an active entitlement for ANY Volee
+    /// product. Use this for "is the user a paying customer?" checks.
+    /// The server-side `family_groups.subscription_status` is the
+    /// canonical source for family members; this is the local cache
+    /// for the owner's device.
+    var hasActiveSubscription: Bool {
+        !purchasedProductIDs.isEmpty
+    }
+
+    // MARK: - Helpers
+
+    private func listenForTransactions() -> Task<Void, Never> {
+        // Detached so it survives the SubscriptionManager instance's
+        // own MainActor.
+        Task.detached { [weak self] in
+            for await update in Transaction.updates {
+                guard let self else { return }
+                if let safe = try? Self.checkVerified(update) {
+                    await MainActor.run {
+                        self.purchasedProductIDs.insert(safe.productID)
+                    }
+                    await safe.finish()
+                }
+            }
+        }
+    }
+
+    // nonisolated so the detached transactions-updates listener can
+    // call it from off the main actor.
+    nonisolated private static func checkVerified<T>(_ result: VerificationResult<T>) throws -> T {
+        switch result {
+        case .verified(let safe):
+            return safe
+        case .unverified(_, let error):
+            throw SubscriptionError.unverified(error.localizedDescription)
+        }
+    }
+
+    // MARK: - Types
+
+    enum PurchaseOutcome: Equatable {
+        case success
+        case userCancelled
+        case pending
+    }
+
+    enum SubscriptionError: LocalizedError {
+        case productNotFound(String)
+        case unverified(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .productNotFound(let id):
+                return "Product \(id) isn't available in the App Store yet."
+            case .unverified(let msg):
+                return "Couldn't verify purchase: \(msg)"
+            }
+        }
+    }
+}

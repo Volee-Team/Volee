@@ -2,32 +2,41 @@
 //  PaywallView.swift
 //  Volee
 //
-//  StoreKit 2 paywall. During beta this is MOCKED - tapping "Start Free
-//  Trial" succeeds immediately without actually charging anyone, because
-//  family_groups.subscription_status defaults to 'active' and we won't
-//  flip to 'expired' until Phase 3 wires App Store Server Notifications.
+//  StoreKit 2 paywall - the real Apple Pay sheet. Routes through
+//  SubscriptionManager.shared.purchase(_:) which runs the verified
+//  Product.purchase() flow and finishes the transaction. The previous
+//  mockPurchase() shipped during beta as a stop-gap and is now removed
+//  from the release path; SubscriptionManager keeps a DEBUG-only
+//  fallback for when ASC products aren't loaded yet.
 //
-//  To go live:
-//    1. Configure products in App Store Connect with the IDs from
+//  Pre-launch checklist (also see SubscriptionManager.swift):
+//    1. Configure 4 IAP products in App Store Connect at the IDs in
 //       FamilyPlanTier.storeKitProductID.
-//    2. Add a `Volee/Volee.storekit` file with the same products so the
-//       simulator can test purchases without hitting Apple servers.
-//    3. Delete the `mockPurchase` branch below; replace with the real
-//       `Product.products(for:).first?.purchase()` flow.
+//    2. Wire the storekit_notifications edge function (renew + cancel
+//       + refund). Owners get their family_groups.subscription_status
+//       flipped server-side.
+//    3. Test in sandbox with a real device + sandbox Apple ID.
 //
 //  See CLAUDE.md → Family Plan & Subscriptions → "Payment".
 //
 
 import SwiftUI
+import StoreKit
 
 struct PaywallView: View {
     let planTier: FamilyPlanTier
-    /// Includes the +$15 add-on count for family_plus_one. For solo plans
-    /// always 1.
+    /// Member count from the family signup form. With flat $10.99/mo
+    /// pricing the count no longer drives the displayed price (see
+    /// totalPriceLabel) but we keep it on the view's API for back
+    /// compat with existing callsites.
     let memberCount: Int
-    /// Fired when the user successfully completes payment (or the mock).
+    /// Fired when the user successfully completes payment.
     var onPurchased: () -> Void
 
+    // Singleton manager - not @StateObject because we don't own its
+    // lifecycle. @ObservedObject hooks change-publishing without taking
+    // ownership.
+    @ObservedObject private var subscriptions = SubscriptionManager.shared
     @State private var purchasing = false
     @State private var purchaseError: String?
 
@@ -60,14 +69,14 @@ struct PaywallView: View {
                     pricingCard
 
                     Button {
-                        Task { await mockPurchase() }
+                        Task { await runPurchase() }
                     } label: {
                         HStack(spacing: 8) {
                             if purchasing {
                                 ProgressView().tint(.white).scaleEffect(0.9)
                             } else {
                                 Image(systemName: "applelogo").font(.system(size: 14, weight: .semibold))
-                                Text("Start Free Trial · Pay with Apple Pay")
+                                Text("Start Free Trial · Subscribe")
                                     .font(.system(size: 14, weight: .semibold))
                             }
                         }
@@ -83,12 +92,6 @@ struct PaywallView: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
                     }
-
-                    Text("BETA: Payment is mocked for now. No card will be charged. Real Apple Pay flow lands at launch.")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.gold)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
 
                     Text("After your 7-day trial we'll charge \(totalPriceLabel). Cancel anytime in iOS Settings → Apple ID → Subscriptions. If you don't subscribe, your account stays in browse-only mode.")
                         .font(.system(size: 11))
@@ -161,14 +164,33 @@ struct PaywallView: View {
     }
 
     @MainActor
-    private func mockPurchase() async {
+    private func runPurchase() async {
         purchasing = true
         defer { purchasing = false }
         purchaseError = nil
-        // Simulate network latency so the UI doesn't feel suspiciously
-        // instant in beta. ~600ms matches a real StoreKit purchase.
-        try? await Task.sleep(for: .milliseconds(600))
-        Haptics.notification(.success)
-        onPurchased()
+        do {
+            let outcome = try await subscriptions.purchase(planTier)
+            switch outcome {
+            case .success:
+                Haptics.notification(.success)
+                onPurchased()
+            case .userCancelled:
+                // Silent - user dismissed the Apple Pay sheet. No
+                // error, no spinner, no onPurchased callback.
+                break
+            case .pending:
+                // Family-sharing approval flow. Tell the user the
+                // request was sent; their parent / family approver
+                // will get the prompt. Transaction.updates will fire
+                // when it clears, but we don't keep the user blocked
+                // on this screen.
+                purchaseError = "Waiting for approval. We'll let you know when it's ready"
+            }
+        } catch {
+            purchaseError = error.localizedDescription
+            #if DEBUG
+            print("[PaywallView] purchase error:", error)
+            #endif
+        }
     }
 }

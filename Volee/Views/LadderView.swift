@@ -672,46 +672,25 @@ struct LadderView: View {
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if ladderPlayers.isEmpty {
-            emptyState(icon: "person.3", message: "No players in \(activeCity) yet\nBe the first!")
         } else {
+            // Standardized cross-ladder notice. Tara 2026-05-13: "if you
+            // change from mens to womens, or you city, it should say
+            // 'challenges on another ladder wont affect your standing' -
+            // this message should go for 18U and 18+, any time ur not
+            // on your exact ladder, just have that standardized message".
+            // One message text covers all three browsing dimensions
+            // (city, gender, bracket) - no bracket-specific wording,
+            // no special casing for "city + gender". And the banner
+            // renders BEFORE the populated/empty branch so it shows
+            // even when the cross-ladder has zero players.
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-
-                    // Unranked notice when browsing another city, another
-                    // gender ladder, or another age bracket.
                     if isBrowsingOtherCity || isBrowsingOtherGender || isBrowsingOtherBracket {
-                        let message: String = {
-                            if isBrowsingOtherBracket {
-                                let bracketLabel = activeAdult ? "18+" : "under-18"
-                                return "Viewing the \(bracketLabel) ladder. Cross-bracket matches aren't allowed."
-                            }
-                            // Bracket-aware label so adults see "mens"/"womens"
-                            // instead of the junior "boys"/"girls" wording.
-                            // Tara 2026-05-13 screenshot: "Challenges on the
-                            // boys ladder won't affect your ranking" was
-                            // appearing for a USTA 4.0 Mens user.
-                            let filter = genderFilter?.lowercased() ?? ""
-                            let ladderLabel: String = {
-                                if activeAdult {
-                                    return (filter == "girls" || filter == "womens") ? "womens" : "mens"
-                                } else {
-                                    return (filter == "girls" || filter == "womens") ? "girls" : "boys"
-                                }
-                            }()
-                            if isBrowsingOtherCity && isBrowsingOtherGender {
-                                return "Challenges on the \(ladderLabel) ladder won't affect your ranking."
-                            } else if isBrowsingOtherCity {
-                                return "Challenges here won't affect your home city ranking."
-                            } else {
-                                return "Challenges on the \(ladderLabel) ladder won't affect your ranking."
-                            }
-                        }()
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle.fill")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.gold)
-                            Text(message)
+                            Text("Challenges on another ladder won't affect your standing")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.text.opacity(0.80))
                         }
@@ -724,10 +703,15 @@ struct LadderView: View {
                         .padding(.top, 8)
                     }
 
-                    // Player list
-                    rankListNew(ladderPlayers)
-                        .padding(.horizontal, 18)
-                        .padding(.top, (isBrowsingOtherCity || isBrowsingOtherGender || isBrowsingOtherBracket) ? 0 : 8)
+                    if ladderPlayers.isEmpty {
+                        emptyState(icon: "person.3", message: "No players in \(activeCity) yet\nBe the first!")
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
+                    } else {
+                        rankListNew(ladderPlayers)
+                            .padding(.horizontal, 18)
+                            .padding(.top, (isBrowsingOtherCity || isBrowsingOtherGender || isBrowsingOtherBracket) ? 0 : 8)
+                    }
 
                     Spacer(minLength: 100)
                 }

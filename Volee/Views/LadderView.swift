@@ -686,7 +686,19 @@ struct LadderView: View {
                                 let bracketLabel = activeAdult ? "18+" : "under-18"
                                 return "Viewing the \(bracketLabel) ladder. Cross-bracket matches aren't allowed."
                             }
-                            let ladderLabel = (genderFilter?.lowercased() == "girls") ? "girls" : "boys"
+                            // Bracket-aware label so adults see "mens"/"womens"
+                            // instead of the junior "boys"/"girls" wording.
+                            // Tara 2026-05-13 screenshot: "Challenges on the
+                            // boys ladder won't affect your ranking" was
+                            // appearing for a USTA 4.0 Mens user.
+                            let filter = genderFilter?.lowercased() ?? ""
+                            let ladderLabel: String = {
+                                if activeAdult {
+                                    return (filter == "girls" || filter == "womens") ? "womens" : "mens"
+                                } else {
+                                    return (filter == "girls" || filter == "womens") ? "girls" : "boys"
+                                }
+                            }()
                             if isBrowsingOtherCity && isBrowsingOtherGender {
                                 return "Challenges on the \(ladderLabel) ladder won't affect your ranking."
                             } else if isBrowsingOtherCity {

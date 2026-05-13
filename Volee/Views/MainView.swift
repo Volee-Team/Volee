@@ -311,45 +311,40 @@ struct MainView: View {
             let challenges = try await challengesFetch
 
             // ----- Bottom-tab Challenges badge -----
-            // Mirrors the sum of the three inner-tab badges (Upcoming + Open + Past)
-            // shown in ChallengesView.swift, so the bottom badge always equals what
-            // you'd see by summing the little numbers on the inner tabs.
+            //
+            // 2026-05-13 (Tara): the badge counted "upcoming + open +
+            // score-to-confirm" - i.e. all stuff on every inner tab.
+            // Problem: the Open count was computed WITHOUT the
+            // bracket/city/skill gates that ChallengesView applies, so
+            // bottom said "2" while the visible Open tab showed 0.
+            // Off-by-one mismatch reported in Tara's screenshot.
+            //
+            // Re-scoped: the bottom badge now reflects ACTION-REQUIRED
+            // items only (pending received, counter offers to me,
+            // scores to confirm). Open challenges are browse content,
+            // not actions - they don't belong in a "you have N things
+            // waiting" badge. The user's mental model matches this:
+            // "if I see a 2, I expect 2 things needing my response."
+            //
+            // The upcoming sent-by-me tab still shows live state inside
+            // ChallengesView; this just stops it being mirrored on the
+            // bottom tab.
 
-            // Upcoming: all non-open pending + counter-offered (excluding ones *I*
-            // countered, those are waiting on the opponent).
-            let upcoming = challenges.filter { c in
-                guard !c.isOpenChallenge else { return false }
-                if c.isPending { return true }
-                if c.isCounterOffered {
-                    if let by = c.counter_offer_by { return by != uid }
-                    return c.to_user != uid
-                }
-                return false
-            }.count
-
-            // Open: open challenges posted by other players (already
-            // skill-window-filtered above when we know myRating). Apply
-            // the SAME "still acceptable" cushion the inner list uses,
-            // otherwise the bottom-tab number can outpace what the user
-            // sees on the Open tab and stay stuck at "1" with nothing
-            // to act on. Filter source: Challenge.isAcceptableOpenChallenge.
-            let openFromOthers = (await openFetch).filter { $0.from_user != uid && $0.isAcceptableOpenChallenge }.count
-
-            // Past: score-pending matches where the opponent proposed and I need to confirm.
+            // Score-pending matches where the opponent proposed and I need to confirm.
             let scoreToConfirm = challenges.filter { $0.isScorePending && $0.proposed_by != uid }.count
 
-            // Used below for the "new pending action" notification - only the
-            // genuinely action-required items (not open browsing).
+            // Pending challenges I received - I need to accept / decline.
             let pendingReceived   = challenges.filter { $0.isPending && $0.to_user == uid }.count
+
+            // Counter offers waiting on my response.
             let counterOffersToMe = challenges.filter { c in
                 guard c.isCounterOffered else { return false }
                 if let by = c.counter_offer_by { return by != uid }
                 return c.from_user == uid
             }.count
 
-            let badgeTotal      = upcoming + openFromOthers + scoreToConfirm
             let actionRequired  = pendingReceived + counterOffersToMe + scoreToConfirm
-            pendingBadgeCount   = badgeTotal
+            pendingBadgeCount   = actionRequired
 
             // The "New Activity" notification should only fire on genuinely
             // action-required growth - not when a stranger posts an open

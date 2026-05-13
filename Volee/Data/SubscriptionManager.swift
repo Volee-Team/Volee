@@ -106,11 +106,17 @@ final class SubscriptionManager: ObservableObject {
     /// Purchase the product matching the given plan tier. Returns the
     /// purchase outcome so the paywall can decide what to show next.
     ///
+    /// `userId` is passed to Apple as the `appAccountToken` so the
+    /// server-side storekit_notifications webhook can map every
+    /// renewal / refund / cancel back to the right Volee user. Without
+    /// it the webhook still records the event but can't update
+    /// family_groups.subscription_status.
+    ///
     /// In DEBUG, if no real Product is available (ASC not yet
-    /// configured) we fall through to `mockPurchase` so the team can
-    /// still test the post-purchase flow end-to-end. Release builds
-    /// throw `SubscriptionError.productNotFound` instead - never silent.
-    func purchase(_ tier: FamilyPlanTier) async throws -> PurchaseOutcome {
+    /// configured) we fall through to a mock so the team can still
+    /// test the post-purchase flow end-to-end. Release builds throw
+    /// `SubscriptionError.productNotFound` instead - never silent.
+    func purchase(_ tier: FamilyPlanTier, userId: UUID? = nil) async throws -> PurchaseOutcome {
         // Try to find the matching Product. If products haven't loaded
         // yet, take one more pass.
         if products.isEmpty {
@@ -129,7 +135,14 @@ final class SubscriptionManager: ObservableObject {
             #endif
         }
 
-        let result = try await product.purchase()
+        // Include the Volee user_id as appAccountToken so the server
+        // webhook can update the right family_groups row on renewal,
+        // refund, cancel, etc.
+        var purchaseOptions: Set<Product.PurchaseOption> = []
+        if let userId {
+            purchaseOptions.insert(.appAccountToken(userId))
+        }
+        let result = try await product.purchase(options: purchaseOptions)
         switch result {
         case .success(let verification):
             let transaction = try Self.checkVerified(verification)

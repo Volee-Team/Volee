@@ -265,7 +265,13 @@ struct ContentView: View {
                 // playing - managing parents are free seats and shouldn't
                 // bump the price tier (Tara confirmed 2026-05-12).
                 memberCount: (familySignupDrafts?.kids.count ?? 0)
-                    + ((familySignupDrafts?.parentIsPlaying ?? true) ? 1 : 0)
+                    + ((familySignupDrafts?.parentIsPlaying ?? true) ? 1 : 0),
+                // Passed to Apple as appAccountToken so the
+                // storekit_notifications webhook can map renewals back
+                // to this user's family_groups row. Optional - the
+                // purchase still succeeds without it, but server-side
+                // renewal updates won't fire.
+                userId: auth.userId
             ) {
                 hasPurchased = true
             }

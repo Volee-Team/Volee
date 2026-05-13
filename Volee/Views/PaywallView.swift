@@ -30,6 +30,11 @@ struct PaywallView: View {
     /// totalPriceLabel) but we keep it on the view's API for back
     /// compat with existing callsites.
     let memberCount: Int
+    /// Volee user_id, passed to Apple as `appAccountToken` so the
+    /// server webhook can map renewals + refunds back to the right
+    /// family_groups row. Optional - purchase still completes without
+    /// it but server-side status updates won't fire.
+    var userId: UUID? = nil
     /// Fired when the user successfully completes payment.
     var onPurchased: () -> Void
 
@@ -169,7 +174,7 @@ struct PaywallView: View {
         defer { purchasing = false }
         purchaseError = nil
         do {
-            let outcome = try await subscriptions.purchase(planTier)
+            let outcome = try await subscriptions.purchase(planTier, userId: userId)
             switch outcome {
             case .success:
                 Haptics.notification(.success)

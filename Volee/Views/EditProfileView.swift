@@ -45,11 +45,53 @@ struct EditProfileView: View {
         _city           = State(initialValue: currentProfile.city ?? "")
         _utrText        = State(initialValue: currentProfile.utr.map { String(format: "%.1f", $0) } ?? "")
         _avatarUrl      = State(initialValue: currentProfile.avatar_url)
-        _gender         = State(initialValue: currentProfile.gender ?? "")
+        // Canonicalize the stored gender to the current bracket's label
+        // set on init. Without this, an adult whose row somehow stored
+        // "Boys" would land here with `gender = "Boys"` and the picker
+        // (Mens/Womens) would highlight NEITHER option, leaving them
+        // in an invalid state. Map junior labels -> adult equivalents
+        // when the profile is on the adult ladder, and vice versa.
+        let storedGender = currentProfile.gender ?? ""
+        _gender = State(initialValue: Self.canonicalGender(
+            stored: storedGender,
+            isAdult: currentProfile.isAdult
+        ))
         _parentName     = State(initialValue: currentProfile.parent_name ?? "")
         _outsideTennis  = State(initialValue: currentProfile.outside_tennis ?? "")
         _favoritePlayer = State(initialValue: currentProfile.favorite_player ?? "")
         _otherSports    = State(initialValue: currentProfile.other_sports ?? "")
+    }
+
+    /// Bracket-correct ladder options shown in the picker. Adults see
+    /// Mens / Womens; juniors see Boys / Girls. The decision keys off
+    /// `currentProfile.isAdult` (ntrp != nil) - that's the source of
+    /// truth for which ladder this user is actually on.
+    private var ladderGenderOptions: [String] {
+        currentProfile.isAdult ? ["Mens", "Womens"] : ["Boys", "Girls"]
+    }
+
+    /// Normalize a stored gender value to the active bracket's label
+    /// set. Used on init so a stale label (e.g. an adult whose row has
+    /// "Boys" because of an earlier bug) shows the correct picker
+    /// selection. Also called from save() so we write the canonical
+    /// value back to the DB.
+    private static func canonicalGender(stored: String, isAdult: Bool) -> String {
+        let trimmed = stored.trimmingCharacters(in: .whitespaces)
+        if isAdult {
+            switch trimmed {
+            case "Boys":  return "Mens"
+            case "Girls": return "Womens"
+            case "Mens", "Womens": return trimmed
+            default: return ""
+            }
+        } else {
+            switch trimmed {
+            case "Mens":   return "Boys"
+            case "Womens": return "Girls"
+            case "Boys", "Girls": return trimmed
+            default: return ""
+            }
+        }
     }
 
     private var canSave: Bool {
@@ -133,13 +175,24 @@ struct EditProfileView: View {
                             CityPickerButton(label: "CITY", city: $city)
 
                             // Gender / Ladder
+                            //
+                            // Bracket-aware. Adults (currentProfile.isAdult,
+                            // i.e. ntrp != nil) get the Mens / Womens
+                            // picker - the Boys / Girls labels belong to
+                            // the junior ladder ONLY and tapping them
+                            // would silently flip an adult into the
+                            // wrong bracket (Tara, 2026-05-13: "if you
+                            // click boys or girls it changes it to that
+                            // on the ladder THIS IS BAD"). Saving
+                            // canonicalizes any stale junior label on an
+                            // adult profile (or vice versa) - see save().
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("LADDER")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Theme.sub)
                                     .tracking(1.2)
                                 HStack(spacing: 8) {
-                                    ForEach(["Boys", "Girls"], id: \.self) { option in
+                                    ForEach(ladderGenderOptions, id: \.self) { option in
                                         Button {
                                             withAnimation(.spring(duration: 0.2)) { gender = option }
                                         } label: {
@@ -252,6 +305,17 @@ struct EditProfileView: View {
                 let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
                 return t.isEmpty ? nil : t
             }
+            // Canonicalize the gender to the active bracket's label set
+            // before saving. This way an adult who somehow had "Boys"
+            // stored gets healed to "Mens" the moment they touch this
+            // screen, and a junior who picked "Mens" via a stale UI
+            // gets healed back to "Boys". Source of truth is
+            // currentProfile.isAdult (i.e. ntrp != nil).
+            let canonicalized = Self.canonicalGender(
+                stored: gender,
+                isAdult: currentProfile.isAdult
+            )
+
             try await repo.upsertMyProfile(
                 userId: uid,
                 displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -262,7 +326,7 @@ struct EditProfileView: View {
                 vRating: currentProfile.rating,
                 utr: utrValue,
                 ageRange: currentProfile.age_range,
-                gender: gender.isEmpty ? nil : gender,
+                gender: canonicalized.isEmpty ? nil : canonicalized,
                 city: cityValue.isEmpty ? nil : cityValue,
                 parentName: trim(parentName),
                 outsideTennis: trim(outsideTennis),

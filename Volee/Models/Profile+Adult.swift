@@ -130,3 +130,39 @@ extension String {
         }
     }
 }
+
+// MARK: - Bracket-correct ladder gender for display
+//
+// Adults must NEVER see "Boys" / "Girls" labels on their own profile -
+// those belong to the junior ladder. A pre-2026-05-13 bug in
+// EditProfileView let an adult tap the Boys/Girls picker and save the
+// wrong-bracket label into profiles.gender, which then surfaced as
+// "#X in Atlanta Boys NTRP 3.5" on PlayerProfileView. Rather than
+// relying on a one-time DB migration, this read-time helper maps any
+// stored value to the bracket-correct label so the display always
+// reads the right side. EditProfileView's save also canonicalizes,
+// healing the row the next time the user edits.
+
+extension Profile {
+    /// Bracket-correct ladder-gender label for rendering. Returns
+    /// "Mens"/"Womens" for adults, "Boys"/"Girls" for juniors, regardless
+    /// of which side the DB row stored. Nil if no gender is set.
+    var displayLadderGender: String? {
+        guard let raw = gender else { return nil }
+        let t = raw.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return nil }
+        if isAdult {
+            switch t {
+            case "Boys":  return "Mens"
+            case "Girls": return "Womens"
+            default:      return t
+            }
+        } else {
+            switch t {
+            case "Mens":   return "Boys"
+            case "Womens": return "Girls"
+            default:       return t
+            }
+        }
+    }
+}

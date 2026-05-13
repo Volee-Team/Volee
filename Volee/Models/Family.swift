@@ -2,9 +2,11 @@
 //  Family.swift
 //  Volee
 //
-//  Family plan models — one Apple subscription covers up to 6 Volee
-//  accounts. See supabase/migrations/2026_04_28_family_groups_and_members.sql
-//  for the table definitions and RLS.
+//  Family plan models - one subscription covers a household of up to 4
+//  playing members + up to 2 parents (any combo of playing/managing).
+//  See supabase/migrations/2026_04_28_family_groups_and_members.sql for
+//  the base tables and 2026_05_12_family_any_combo_playing_cap.sql for
+//  the current is_playing cap rules.
 //
 
 import Foundation
@@ -17,7 +19,7 @@ struct FamilyGroup: Codable, Identifiable, Equatable {
     let owner_id: UUID
     let name: String?
     let apple_family_id: String?
-    /// 'active' | 'expired' | 'unknown'. During beta everything is 'active' —
+    /// 'active' | 'expired' | 'unknown'. During beta everything is 'active' -
     /// Apple IAP receipt validation lands in Phase 3. Treat 'expired' as
     /// "browse only, no challenge actions" once the gate logic is wired up.
     let subscription_status: String
@@ -29,9 +31,9 @@ struct FamilyGroup: Codable, Identifiable, Equatable {
 
 /// One row in `family_members`. Joins a Volee `auth.users` row to a family.
 /// Roles:
-///   - 'owner'  — the user who created the family / pays the bill.
-///   - 'parent' — adult co-manager. Can be added later (Phase 1b).
-///   - 'kid'    — minor. Signs in via username only; password reset routes
+///   - 'owner'  - the user who created the family / pays the bill.
+///   - 'parent' - adult co-manager. Can be added later (Phase 1b).
+///   - 'kid'    - minor. Signs in via username only; password reset routes
 ///                to the family owner's email.
 struct FamilyMember: Codable, Identifiable, Equatable {
     let id: UUID
@@ -40,13 +42,23 @@ struct FamilyMember: Codable, Identifiable, Equatable {
     let role: String
     let pin_hash: String?
     let joined_at: Date?
+    /// True for playing seats (counts toward the 4-playing cap), false
+    /// for managing parents (free seats, no tennis identity, hidden from
+    /// ladder/discovery/social). Added 2026-05-12 with the any-combo
+    /// composition trigger. Optional in the model so older RPC results
+    /// missing the column still decode - the helper `isPlaying` below
+    /// defaults to true.
+    let is_playing: Bool?
 
-    var isOwner: Bool  { role == "owner" }
-    var isParent: Bool { role == "parent" }
-    var isKid: Bool    { role == "kid" }
+    var isOwner: Bool   { role == "owner" }
+    var isParent: Bool  { role == "parent" }
+    var isKid: Bool     { role == "kid" }
+    /// Safe accessor: missing column → default true. Use this anywhere
+    /// you need to render the "playing vs managing" distinction.
+    var isPlaying: Bool { is_playing ?? true }
 }
 
-/// Convenience tuple used by the picker — pair a member row with their
+/// Convenience tuple used by the picker - pair a member row with their
 /// profile so the picker can show name + avatar without an extra fetch
 /// path on every render.
 struct FamilyMemberSlot: Identifiable {
@@ -66,7 +78,7 @@ extension FamilyMemberSlot: Equatable {
 // MARK: - Synthetic email convention for kid accounts
 //
 // Supabase requires an email per auth.users row. Kids never see this
-// address — it's a placeholder so the auth row can exist. Format:
+// address - it's a placeholder so the auth row can exist. Format:
 //     <username>@kid.volee.local
 // `volee.local` is a TLD that doesn't resolve, so even if the address
 // leaks somewhere it can't be emailed.

@@ -20,7 +20,7 @@ struct SocialView: View {
     /// so the in-app "X wants to be your friend!" banner doesn't fire
     /// for requests that already existed when the app launched. Tester
     /// reported getting a banner with no corresponding request visible
-    /// — root cause was that the requester had cancelled (DELETE) the
+    /// - root cause was that the requester had cancelled (DELETE) the
     /// row, but the banner still fired on this scene's first load
     /// against `knownRequestIds = []`. Push notifications still cover
     /// the cold-launch case.
@@ -44,8 +44,8 @@ struct SocialView: View {
 
     // Nearby players state. `nearbyPlayers` is the within-25mi result
     // (rendered under "Recommended Friends"); `fallbackPlayers` is the
-    // broader sweep we run only when the local list is empty — same
-    // bracket-and-block filtering, just a wider radius — so "no one
+    // broader sweep we run only when the local list is empty - same
+    // bracket-and-block filtering, just a wider radius - so "no one
     // nearby" doesn't leave the user staring at an empty screen.
     @State private var nearbyPlayers: [NearbyPlayer] = []
     @State private var fallbackPlayers: [NearbyPlayer] = []
@@ -64,7 +64,7 @@ struct SocialView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Custom header — messages + profile in top right (no Liquid Glass)
+                // Custom header - messages + profile in top right (no Liquid Glass)
                 VoleeHeader(title: "Friends", trailing: {
                     HStack(spacing: 14) {
                         NavigationLink {
@@ -197,12 +197,16 @@ struct SocialView: View {
                 do {
                     let all = try await profileRepo.searchPlayers(query: newValue)
                     // Hard wall (Tara, see CLAUDE.md): no cross-bracket
-                    // discovery, even by name match. This was the loudest
-                    // gap from the audit because username search is the
-                    // path most likely to surface a cross-bracket profile.
+                    // discovery, even by name match. searchPlayers
+                    // already strips managing parents server-side; this
+                    // is the bracket gate + block list + defense-in-depth
+                    // managing-parent strip in case the server filter is
+                    // ever bypassed.
                     let myAdult = myProfile?.isAdult ?? false
                     searchResults = all.filter { p in
-                        p.isAdult == myAdult && !blockManager.isHidden(p.id)
+                        p.isAdult == myAdult
+                            && p.is_managing_parent != true
+                            && !blockManager.isHidden(p.id)
                     }
                 } catch {
                     if !Task.isCancelled {
@@ -275,7 +279,7 @@ struct SocialView: View {
                             }
                         } else {
                             // Filter out players the viewer has already
-                            // acted on so refresh surfaces NEW faces —
+                            // acted on so refresh surfaces NEW faces -
                             // without this the same cards just changed
                             // their button to "Request Sent" and stuck
                             // around, hiding everyone behind them.
@@ -284,7 +288,7 @@ struct SocialView: View {
                             let visibleFallback = fallbackPlayers.filter { !actedOn.contains($0.id) }
 
                             if !visibleNearby.isEmpty {
-                                // Headline section — players within ~25 mi.
+                                // Headline section - players within ~25 mi.
                                 // Renamed from "Players in Your Area" so it
                                 // reads as a discovery surface, not a
                                 // location dump.
@@ -308,7 +312,7 @@ struct SocialView: View {
                             if !visibleFallback.isEmpty {
                                 // Always shown alongside "Recommended
                                 // Friends" when there are more people
-                                // further out — used to be either-or,
+                                // further out - used to be either-or,
                                 // which capped discovery at the 25 mi
                                 // radius even when the local list had
                                 // only a handful of people.
@@ -416,7 +420,7 @@ struct SocialView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
-                .padding(.bottom, 100)  // clearance for custom tab bar — last friend was hidden underneath without this
+                .padding(.bottom, 100)  // clearance for custom tab bar - last friend was hidden underneath without this
             }
             .refreshableNonCancelling { await loadData() }
         }
@@ -442,7 +446,7 @@ struct SocialView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
 
-                    // Incoming requests — action required
+                    // Incoming requests - action required
                     if !requests.isEmpty {
                         SectionHeader(title: "Incoming")
                         VStack(spacing: 8) {
@@ -458,7 +462,7 @@ struct SocialView: View {
                         }
                     }
 
-                    // Sent requests — waiting on the other person
+                    // Sent requests - waiting on the other person
                     if !sentRequests.isEmpty {
                         SectionHeader(title: "Sent")
                         VStack(spacing: 8) {
@@ -475,7 +479,7 @@ struct SocialView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
-                .padding(.bottom, 100)  // clearance for custom tab bar — last sent row was hidden underneath without this
+                .padding(.bottom, 100)  // clearance for custom tab bar - last sent row was hidden underneath without this
             }
             .refreshableNonCancelling { await loadData() }
         }
@@ -491,7 +495,7 @@ struct SocialView: View {
         // Reported by Tara 2026-05-03: she had pending sent + incoming
         // friend requests in the DB but the Requests tab showed empty.
         // Root cause: the original loadData was a single sequential
-        // do/catch chain — if ANY fetch (e.g. fetchAcceptedFriends, or
+        // do/catch chain - if ANY fetch (e.g. fetchAcceptedFriends, or
         // a stray fetchProfiles failure) threw, every fetch after it was
         // skipped and the @State arrays stayed at their initial empty
         // values. The fix: each fetch in its own try?/catch so an early
@@ -506,11 +510,11 @@ struct SocialView: View {
 
         // Accepted friends + profile dict. Sorted alphabetically by the
         // friend's display name (case-insensitive) so the Friends tab
-        // reads like a contacts list — the old order was
+        // reads like a contacts list - the old order was
         // `created_at desc`, which buried long-time friends below the
         // newest add and meant the same person bounced around the list
         // when someone else got added. Friends without a matching
-        // profile row (rare — profile fetch failure) fall to the end.
+        // profile row (rare - profile fetch failure) fall to the end.
         do {
             let acceptedFriends = try await friendshipRepo.fetchAcceptedFriends(userId: uid)
             let friendIds = acceptedFriends.map { f in
@@ -533,7 +537,7 @@ struct SocialView: View {
             #endif
         }
 
-        // Sent pending — drives the "Sent" section AND the
+        // Sent pending - drives the "Sent" section AND the
         // friendRequestsSent set used to disable duplicate-send buttons.
         do {
             let sentRequestRows = try await friendshipRepo.fetchSentPendingRequests(userId: uid)
@@ -548,7 +552,7 @@ struct SocialView: View {
             #endif
         }
 
-        // Incoming pending — drives the "Incoming" section + the
+        // Incoming pending - drives the "Incoming" section + the
         // "Friend Request" in-app notification.
         do {
             let pendingRequests = try await friendshipRepo.fetchPendingRequests(userId: uid)
@@ -558,7 +562,7 @@ struct SocialView: View {
             requestProfiles = reqProfiles
 
             let newRequestIds = Set(pendingRequests.map { $0.id }).subtracting(knownRequestIds)
-            // Suppress the banner on the FIRST fetch of this scene —
+            // Suppress the banner on the FIRST fetch of this scene -
             // anything we find here was pending before the app even
             // opened, not "new." Subsequent fetches (refresh,
             // background-poll-on-foreground) treat additions as real
@@ -580,7 +584,7 @@ struct SocialView: View {
             #endif
         }
 
-        // Unread message count is independent — its own try?.
+        // Unread message count is independent - its own try?.
         unreadMessageCount = (try? await messageRepo.fetchUnreadCount(userId: uid)) ?? 0
     }
 
@@ -600,29 +604,50 @@ struct SocialView: View {
             // (≤25 mi → "Recommended Friends") and farther (> 25 mi →
             // "Others"). Single RPC call avoids the previous bug where
             // the wide fallback only fired when the local list was
-            // empty — with 4 nearby people the user never saw the
+            // empty - with 4 nearby people the user never saw the
             // hundreds of others further out. Capped wide at 30 to
             // keep the list scannable.
             let allPlayers = try await nearbyRepo.fetchNearby(lat: lat, lng: lng, radiusMiles: 99_999)
-            // Hard wall (Tara, see CLAUDE.md): no cross-bracket discovery.
-            // Adults appear with `tier == nil` (they're on the NTRP ladder);
-            // juniors appear with `tier` set (1-6). The brackets share the
-            // nearby_players RPC so we filter at this seam. Blocks hidden too.
+
+            // Two-layer client filter (the RPC already strips managing
+            // parents + pre-onboarding profiles server-side):
+            //
+            //   1. Bracket: adults see all adults, juniors see all
+            //      juniors. Hard wall - no cross-bracket discovery, ever.
+            //      Use `isAdult` (ntrp != nil) instead of the old
+            //      `tier == nil` check so a pre-onboarding kid stuck at
+            //      tier=null can't sneak through as an adult.
+            //   2. Block list.
+            //
+            // 2026-05-12: the tier/NTRP-window narrowing (±2 tiers /
+            // ±1.0 NTRP) was REVERTED on Tara's call - every U18 user
+            // can see every other U18, every adult can see every adult.
+            // Skill closeness drives sort order, not visibility.
+            //
+            // Sort:
+            //   • Closest skill first (smallest |rating diff|) so the
+            //     top of the list is people you could realistically
+            //     play. Tiebreaker = distance ASC.
             let myAdult = myProfile?.isAdult ?? false
+            let myRating = myProfile?.rating ?? 100
+
             var seen = Set<UUID>()
             let filtered = allPlayers
                 .filter { player in
-                    let theirAdult = (player.tier == nil)
-                    return theirAdult == myAdult && !blockManager.isHidden(player.id)
+                    // 1. Bracket
+                    guard player.isAdult == myAdult else { return false }
+                    // 2. Blocks
+                    return !blockManager.isHidden(player.id)
                 }
-                // Defensive dedupe — guards against the RPC's DISTINCT
+                // Defensive dedupe - guards against the RPC's DISTINCT
                 // ON ordering producing duplicates after the filter.
                 .filter { seen.insert($0.id).inserted }
-                // Order by distance ascending. The RPC's `DISTINCT ON
-                // (p.id) ... ORDER BY p.id` produces rows in id order,
-                // not distance order. Sorting client-side is cheap and
-                // gives the "nearest first" UX the user expects.
-                .sorted { $0.distance_miles < $1.distance_miles }
+                .sorted { a, b in
+                    let da = abs(a.rating - myRating)
+                    let db = abs(b.rating - myRating)
+                    if da != db { return da < db }
+                    return a.distance_miles < b.distance_miles
+                }
 
             nearbyPlayers   = filtered.filter { $0.distance_miles <= 25 }
             fallbackPlayers = filtered.filter { $0.distance_miles >  25 }.prefix(30).map { $0 }
@@ -663,10 +688,10 @@ struct SocialView: View {
     }
 
     /// Cancel an outgoing friend request. Uses DELETE (via
-    /// `removeFriend`) — the friendships UPDATE policy is
+    /// `removeFriend`) - the friendships UPDATE policy is
     /// `auth.uid() = friend_id`, so a sender-side UPDATE would silently
     /// no-op under RLS. The DELETE policy permits both sides. Symmetric
-    /// with `declineFriendRequest` — both decline (recipient) and
+    /// with `declineFriendRequest` - both decline (recipient) and
     /// cancel (sender) drop the row entirely so the unique
     /// (user_id, friend_id) constraint never gets stuck.
     private func cancelSentRequest(_ f: Friendship) async {
@@ -763,7 +788,7 @@ private struct NearbyPlayerCard: View {
     }
 }
 
-// (NearestPlayerCard removed 2026-05-11 — the "Nearest Player" fallback
+// (NearestPlayerCard removed 2026-05-11 - the "Nearest Player" fallback
 // path was replaced by the broader `fallbackPlayers` list shown under
 // the "Others" section header. NearbyPlayerCard is reused for both
 // the local "Recommended Friends" list and the wider-radius fallback.)
@@ -839,7 +864,7 @@ private struct FriendRow: View {
 // MARK: - Sent Request Row
 //
 // Mirror of FriendRequestRow for the OUTGOING side. Lighter visual
-// weight (no Accept/Decline pair) — name + "Request sent" pill + a
+// weight (no Accept/Decline pair) - name + "Request sent" pill + a
 // destructive Cancel chip on the right. Tapping the row navigates to
 // the player profile, same as incoming.
 

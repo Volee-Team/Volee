@@ -2,7 +2,7 @@
 //  PaywallView.swift
 //  Volee
 //
-//  StoreKit 2 paywall. During beta this is MOCKED — tapping "Start Free
+//  StoreKit 2 paywall. During beta this is MOCKED - tapping "Start Free
 //  Trial" succeeds immediately without actually charging anyone, because
 //  family_groups.subscription_status defaults to 'active' and we won't
 //  flip to 'expired' until Phase 3 wires App Store Server Notifications.
@@ -32,17 +32,11 @@ struct PaywallView: View {
     @State private var purchaseError: String?
 
     private var totalPriceLabel: String {
-        // Monthly subscription pricing (Tara 2026-05-11). For family
-        // plans the price scales with `memberCount` — see
-        // `FamilyPlanTier.familyPrice(memberCount:)` for the schedule.
-        // Solo plans (individual, student) use the static label since
-        // they're inherently 1 person.
-        switch planTier {
-        case .family, .familyPlusOne:
-            return FamilyPlanTier.familyPrice(memberCount: memberCount)
-        case .individual, .student:
-            return planTier.displayPrice
-        }
+        // Monthly subscription pricing. Tara 2026-05-13 flattened Family
+        // to a single $10.99/mo regardless of member count - the
+        // `memberCount` field is preserved on the view's API for back
+        // compat but no longer affects the displayed price.
+        planTier.displayPrice
     }
 
     var body: some View {
@@ -122,10 +116,10 @@ struct PaywallView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sub)
             Divider().opacity(0.4).padding(.vertical, 4)
-            featureRow(text: "7-day free trial — card up front via Apple Pay")
+            featureRow(text: "7-day free trial - card up front via Apple Pay")
             featureRow(text: "Cancel anytime in iOS Settings")
             if planTier.allowsKids {
-                featureRow(text: "Kids never pay or sign in separately — one parent's subscription covers everyone")
+                featureRow(text: "Kids never pay or sign in separately - one parent's subscription covers everyone")
             }
         }
         .padding(16)

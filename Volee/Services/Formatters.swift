@@ -25,7 +25,7 @@ func ordinal(_ n: Int) -> String {
 //   • Today        → "Today"
 //   • Tomorrow     → "Tomorrow"
 //   • This year    → "Mon, Apr 29"
-//   • Past/future  → "Mon, Apr 29"  (still no year — simpler is better)
+//   • Past/future  → "Mon, Apr 29"  (still no year - simpler is better)
 //
 // We deliberately NEVER show the year. The product is about matches in
 // the near future and past results in the current season; year clutter

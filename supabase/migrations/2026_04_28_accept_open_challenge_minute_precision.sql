@@ -3,7 +3,7 @@
 -- amounts. Strict `<` / `>` against the stored timestamps was rejecting
 -- the literal start of the window when a tester picked it.
 --
--- date_trunc('minute', ...) doesn't help because trunc rounds DOWN — a
+-- date_trunc('minute', ...) doesn't help because trunc rounds DOWN - a
 -- chosen time of 16:59:59.999 trunc's to 16:59 and is still less than the
 -- 17:00 start. So instead, allow ±1 minute of slack on each end. The
 -- picker can't even express "30 seconds before start", so this is exactly

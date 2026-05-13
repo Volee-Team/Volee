@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Drop-in toolbar back button for sheets — chevron + "Back" so the
+/// Drop-in toolbar back button for sheets - chevron + "Back" so the
 /// gesture matches what users expect from NavigationStack screens.
 /// Use inside `ToolbarItem(placement: .cancellationAction) { BackButton { ... } }`.
 struct BackButton: View {

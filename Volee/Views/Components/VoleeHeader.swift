@@ -36,7 +36,7 @@ struct VoleeHeader<Leading: View, Trailing: View>: View {
         .padding(.top, 14)
         .padding(.bottom, 12)
         // Same color as the gradient top so the header blends into the page
-        // — no hairline, no seam, reads as one continuous surface.
+        // - no hairline, no seam, reads as one continuous surface.
         .background(Theme.bgGradientTop)
     }
 }

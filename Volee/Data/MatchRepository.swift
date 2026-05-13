@@ -15,7 +15,7 @@ struct MatchRepository {
         let p_score: String
     }
 
-    /// Ranked match — calls the RPC which updates both players' V-Ratings.
+    /// Ranked match - calls the RPC which updates both players' V-Ratings.
     /// Falls back to a direct DB insert if the RPC is unavailable (SQL not yet deployed).
     func reportResult(challengeId: UUID, winner: UUID, score: String) async throws {
         // Pre-patch: ensure sport is set so the NOT NULL constraint in matches is satisfied.
@@ -27,7 +27,7 @@ struct MatchRepository {
             .is("sport", value: nil)
             .execute()
 
-        // Try the RPC first — it updates ratings and inserts the match in one step.
+        // Try the RPC first - it updates ratings and inserts the match in one step.
         do {
             let params = ReportParams(
                 p_challenge_id: challengeId.uuidString,
@@ -37,7 +37,7 @@ struct MatchRepository {
             try await supabase
                 .rpc("report_match_result", params: params)
                 .execute()
-            return  // success — done
+            return  // success - done
         } catch {
             #if DEBUG
             print("⚠️ report_match_result RPC unavailable, using direct fallback: \(error)")
@@ -108,7 +108,7 @@ struct MatchRepository {
         }
 
         // Fetch ALL profiles so we can compute each player's position on THEIR OWN ladder.
-        // Earlier versions used the winner's ladder for both players — that produced bogus
+        // Earlier versions used the winner's ladder for both players - that produced bogus
         // "1st → 2nd" labels whenever the loser actually lived on a different ladder.
         let allProfiles: [LadderProfile] = (try? await supabase
             .from("profiles")
@@ -116,7 +116,7 @@ struct MatchRepository {
             .execute()
             .value) ?? []
 
-        // Need full profiles for p1/p2 (city/tier/gender) — winProfile/loseProfile above
+        // Need full profiles for p1/p2 (city/tier/gender) - winProfile/loseProfile above
         // only contain the two, but they already have everything we need.
         let p1Id = info.from_user
         let p2Id = info.to_user ?? loser
@@ -150,7 +150,7 @@ struct MatchRepository {
                 .eq("id", value: winner.uuidString).execute()
         }
 
-        // AFTER positions: same — each player on their OWN ladder, after winner's rating bump.
+        // AFTER positions: same - each player on their OWN ladder, after winner's rating bump.
         // Winner's tier may have shifted, so re-read p1/p2 tiers from afterProfiles.
         var afterProfiles = allProfiles
         if let newWR, let idx = afterProfiles.firstIndex(where: { $0.id == winner }) {
@@ -219,7 +219,7 @@ struct MatchRepository {
             .execute()
     }
 
-    /// Unranked match — inserts the match record directly without touching ratings.
+    /// Unranked match - inserts the match record directly without touching ratings.
     /// Used when players are from different cities/ladders.
     func reportUnrankedResult(
         challengeId: UUID,
@@ -300,7 +300,7 @@ struct MatchRepository {
         let p1: String
         let winner: String?      // p1 if won, nil if lost
         let reported_by: String
-        let status: String       // always "confirmed" — nothing to verify
+        let status: String       // always "confirmed" - nothing to verify
         let score: String?
         let played_at: Date?
         let is_ranked: Bool      // always false

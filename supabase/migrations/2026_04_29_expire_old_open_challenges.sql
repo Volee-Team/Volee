@@ -1,12 +1,12 @@
 -- Auto-expire pending open challenges whose available window has ended.
 -- Called by the client at the top of fetchOpenChallenges() so the list a
 -- user sees is always free of dead posts. Status flips to 'cancelled' so
--- nothing in the existing data model has to special-case "expired" — the
+-- nothing in the existing data model has to special-case "expired" - the
 -- cancellation card / hide-from-list logic already exists for that status.
 --
 -- Expiration cutoff: scheduled_for_end if set (range posts), else
 -- scheduled_for (single-time posts). Posts with no time set stay live
--- indefinitely — they're "I want to play, ping me" placeholders.
+-- indefinitely - they're "I want to play, ping me" placeholders.
 
 CREATE OR REPLACE FUNCTION public.expire_old_open_challenges()
 RETURNS integer
@@ -30,4 +30,4 @@ $function$;
 GRANT EXECUTE ON FUNCTION public.expire_old_open_challenges() TO authenticated;
 
 COMMENT ON FUNCTION public.expire_old_open_challenges() IS
-  'Marks pending open challenges as cancelled once their available window has ended. Returns the row count for diagnostics. Idempotent — running it twice in a row is safe.';
+  'Marks pending open challenges as cancelled once their available window has ended. Returns the row count for diagnostics. Idempotent - running it twice in a row is safe.';

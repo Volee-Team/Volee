@@ -5,7 +5,7 @@ import SwiftUI
 /// the AuthView flash that used to appear for ~200ms before
 /// `loadSession()` resolved + give the brand a confident entrance.
 ///
-/// Composition lives in `LaunchAnimationView` — see that file for the
+/// Composition lives in `LaunchAnimationView` - see that file for the
 /// timing and shape rationale. SplashView is just the wrapper that
 /// hands the `onComplete` signal back to ContentView.
 struct SplashView: View {

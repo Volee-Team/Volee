@@ -33,7 +33,7 @@ DECLARE u uuid;
 BEGIN
   SELECT id INTO u FROM auth.users LIMIT 1;
   IF u IS NULL THEN
-    RAISE NOTICE 'no auth users to probe with — skipping insert probe';
+    RAISE NOTICE 'no auth users to probe with - skipping insert probe';
     RETURN;
   END IF;
   INSERT INTO public.feedback(user_id, message, app_version, os_version)

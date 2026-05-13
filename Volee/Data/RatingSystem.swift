@@ -7,7 +7,7 @@
 
 /*
  ═══════════════════════════════════════════════════════════════════════
-  SUPABASE MIGRATIONS NEEDED — run these in the Supabase SQL editor:
+  SUPABASE MIGRATIONS NEEDED - run these in the Supabase SQL editor:
 
   1. Add cancelled_by column (for cancel notifications):
      ALTER TABLE challenges ADD COLUMN IF NOT EXISTS cancelled_by uuid;
@@ -22,13 +22,13 @@
   Loser: rating unchanged
  ═══════════════════════════════════════════════════════════════════════
 
-  EFFORT — Growth XP, awarded after EVERY match:
+  EFFORT - Growth XP, awarded after EVERY match:
     Competitive win:          +3 XP
     Competitive loss:         +2 XP  (you showed up, you improve)
     Close competitive loss:   +3 XP  (going 3 sets = extra point)
     Casual / Unstructured:    +2 XP  (still earns time-on-court)
 
-  SKILL — Elo-style, winners only, no deductions for losing:
+  SKILL - Elo-style, winners only, no deductions for losing:
     K factor by format:
       best_of_3     K = 32  (full weight)
       pro_set       K = 26  (80%)
@@ -43,7 +43,7 @@
     Loser:   +growthXP only  (NEVER subtract points)
 
  ═══════════════════════════════════════════════════════════════════════
-  SQL — run once in Supabase SQL editor to replace existing function
+  SQL - run once in Supabase SQL editor to replace existing function
  ═══════════════════════════════════════════════════════════════════════
 
  Also run these ALTER statements first if not already done:

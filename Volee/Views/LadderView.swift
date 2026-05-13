@@ -23,7 +23,7 @@ enum TierMeta {
     }
 
     static func color(for tier: Int) -> Color {
-        // Ceramic glaze palette — each ball tier gets a distinct earthy tone
+        // Ceramic glaze palette - each ball tier gets a distinct earthy tone
         // that feels like a material progression: clay → moss → bronze.
         switch tier {
         case 6: return Color(red: 161/255, green: 106/255, blue:  46/255)  // #A16A2E bronze
@@ -89,7 +89,7 @@ struct LadderView: View {
     /// keeping the button visible so users aren't left guessing.
     @State private var ineligibleAlert: String? = nil
 
-    // City browsing — nil = my home city
+    // City browsing - nil = my home city
     @State private var browseCity: String? = nil
     @State private var browseTier: Int? = nil   // nil = all tiers when browsing (juniors)
     @State private var browseNTRP: Double? = nil  // nil = my own bucket (adults). Non-nil when browsing other adult NTRP buckets.
@@ -97,7 +97,7 @@ struct LadderView: View {
     /// (adult NTRP ladders). false = browsing under-18 (junior tiered ladders).
     /// Set from the Browse sheet so users can see ladders on the other side
     /// without having to switch accounts. Cross-bracket challenges remain
-    /// blocked — see canChallenge(_:).
+    /// blocked - see canChallenge(_:).
     @State private var browseAdult: Bool? = nil
     @State private var showCityBrowser = false
     @State private var showMyProfile = false
@@ -111,7 +111,7 @@ struct LadderView: View {
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
     @State private var filterByAgeGroup = false
     @State private var filterByTier = true   // default: show only my tier
-    @State private var genderFilter: String? = nil  // "Boys" / "Girls" — defaults to user's own gender
+    @State private var genderFilter: String? = nil  // "Boys" / "Girls" - defaults to user's own gender
     @State private var showTierInfoSheet = false
 
     // Friendship gate (Apr 2026 policy):
@@ -131,7 +131,7 @@ struct LadderView: View {
 
     // MARK: - Season
 
-    // Season 1 started March 1, 2026 — resets every 4 months
+    // Season 1 started March 1, 2026 - resets every 4 months
     private var seasonEndDate: Date {
         let cal = Calendar.current
         let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
@@ -233,7 +233,7 @@ struct LadderView: View {
     ///
     /// 🚨 Hard rule (Tara 2026-05-04, see CLAUDE.md): 18+ and U18 users NEVER
     /// see each other or interact. The `browseAdult` cross-bracket toggle that
-    /// briefly existed in dd9f4fd is intentionally ignored here — there is no
+    /// briefly existed in dd9f4fd is intentionally ignored here - there is no
     /// supported way to view the other bracket's ladder. The state variable is
     /// kept only because the CityBrowserSheet binding signature still uses it;
     /// it's effectively dead.
@@ -241,13 +241,13 @@ struct LadderView: View {
         myProfile?.isAdult ?? false
     }
 
-    /// Always false — cross-bracket browsing is forbidden by the safety rule.
+    /// Always false - cross-bracket browsing is forbidden by the safety rule.
     /// Kept as a property so any caller (banner, pill, rank suppression) reads
     /// `false` and renders the same-bracket experience unconditionally.
     private var isBrowsingOtherBracket: Bool { false }
 
     /// Is the user browsing a gender ladder other than their own?
-    /// Each gender has its own independent ladder — cross-gender matches don't affect ranking.
+    /// Each gender has its own independent ladder - cross-gender matches don't affect ranking.
     private var isBrowsingOtherGender: Bool {
         guard let gf = genderFilter,
               let myGender = myProfile?.gender,
@@ -270,12 +270,12 @@ struct LadderView: View {
         var cityFiltered = players.filter {
             Self.normalizeCity($0.city ?? "").lowercased() == normActive
         }
-        // Bracket isolation — adults and juniors are on different ladders.
+        // Bracket isolation - adults and juniors are on different ladders.
         // The user can browse the OTHER bracket via `browseAdult`; cross-
         // bracket challenges remain blocked in canChallenge(_:).
         cityFiltered = cityFiltered.filter { $0.isAdult == activeAdult }
         // Bucket filter: 18+ uses NTRP, under-18 uses tier. Fallback to the
-        // user's own bucket only when browsing their own bracket — when
+        // user's own bucket only when browsing their own bracket - when
         // browsing the OTHER side they may not have a counterpart bucket.
         if activeAdult {
             let myNTRP = (myProfile?.isAdult == true) ? myProfile?.ntrp : nil
@@ -307,7 +307,7 @@ struct LadderView: View {
     }
 
     /// Rank within the current tier ladder (not across all tiers).
-    /// Mirrors `ladderPlayers` filtering — including system isolation —
+    /// Mirrors `ladderPlayers` filtering - including system isolation -
     /// so the rank shown in the info card matches the displayed list.
     private var myRankInCity: Int? {
         guard let uid = userId else { return nil }
@@ -328,7 +328,7 @@ struct LadderView: View {
                 cityAll = cityAll.filter { $0.tier == bt }
             }
         }
-        // Gender filter — must match the ladder view's gender filter
+        // Gender filter - must match the ladder view's gender filter
         if let gf = genderFilter {
             cityAll = cityAll.filter { ($0.gender ?? "").lowercased() == gf.lowercased() }
         }
@@ -351,7 +351,7 @@ struct LadderView: View {
         NavigationStack {
             VStack(spacing: 0) {
 
-                // Custom header — avatar in top right without Liquid Glass pill
+                // Custom header - avatar in top right without Liquid Glass pill
                 VoleeHeader(title: "Ladder", trailing: {
                     Button { showMyProfile = true } label: {
                         AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 36, name: myProfile?.display_name)
@@ -409,7 +409,7 @@ struct LadderView: View {
             async let players: () = loadPlayers()
             async let friends: () = loadFriendships()
             _ = await (players, friends)
-            // Default bucket filter to my own — tier for juniors, NTRP for adults.
+            // Default bucket filter to my own - tier for juniors, NTRP for adults.
             if let me = myProfile {
                 if me.isAdult {
                     if browseNTRP == nil { browseNTRP = me.ntrp }
@@ -421,7 +421,7 @@ struct LadderView: View {
             if genderFilter == nil { genderFilter = myProfile?.gender }
         }
         .onAppear {
-            // Refresh the friend cache when the user returns to this tab —
+            // Refresh the friend cache when the user returns to this tab -
             // they may have just accepted a request in the Social tab and
             // the cached map would otherwise still say "not friends" until
             // the next app launch.
@@ -493,7 +493,7 @@ struct LadderView: View {
         let tier = me?.tier ?? 0
         let tierColor = TierMeta.color(for: tier)
         let normMyCity = Self.normalizeCity(myCity).lowercased()
-        // Count players in the current ladder (tier OR NTRP bucket — keep
+        // Count players in the current ladder (tier OR NTRP bucket - keep
         // the same system isolation as `ladderPlayers`).
         let tierFilteredCount: Int = {
             var cityPlayers = players.filter { Self.normalizeCity($0.city ?? "").lowercased() == normMyCity }
@@ -522,7 +522,7 @@ struct LadderView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.text)
                 // ("Unranked" chip on other-city browse removed
-                // 2026-05-11 — Tara wants the word gone. The existing
+                // 2026-05-11 - Tara wants the word gone. The existing
                 // "Challenges here won't affect your home ranking"
                 // banner below still conveys the same meaning in full
                 // sentences without the chip.)
@@ -548,9 +548,9 @@ struct LadderView: View {
 
             Divider().opacity(0.5)
 
-            // Row 2: rank · season · tier — all in one line
+            // Row 2: rank · season · tier - all in one line
             HStack(spacing: 0) {
-                // Rank (within tier). Hidden when browsing another bracket —
+                // Rank (within tier). Hidden when browsing another bracket -
                 // you don't have a rank on a ladder you're not on.
                 if !isBrowsingOtherCity, !isBrowsingOtherBracket, let rank = myRankInCity, tierFilteredCount > 0 {
                     LadderInfoChip(
@@ -560,7 +560,7 @@ struct LadderView: View {
                     )
                 } else if !isBrowsingOtherCity, !isBrowsingOtherBracket {
                     // Player has joined but hasn't played any ladder
-                    // matches yet — they don't have a position. "No
+                    // matches yet - they don't have a position. "No
                     // Rank Yet" reads as a state ("you're not on the
                     // board yet") rather than the verboten "Unranked"
                     // tag.
@@ -580,16 +580,16 @@ struct LadderView: View {
                     color: Theme.purple
                 )
 
-                // Bucket chip — NTRP for the 18+ bracket, tier for under 18.
+                // Bucket chip - NTRP for the 18+ bracket, tier for under 18.
                 // Follows `activeAdult` (so cross-bracket browsing flips the
                 // chip type). Falls back to the user's own bucket only when
-                // browsing their own bracket — otherwise we render "All NTRPs"
+                // browsing their own bracket - otherwise we render "All NTRPs"
                 // / "All Tiers" to match the unfiltered list below.
                 if activeAdult {
                     let myNTRP = (me?.isAdult == true) ? me?.ntrp : nil
                     if let activeNTRP = browseNTRP ?? myNTRP {
                         // Tara 2026-05-03: "take out the NTRP". USTA already
-                        // implies NTRP — saying both is redundant. Mirrors
+                        // implies NTRP - saying both is redundant. Mirrors
                         // the city-browser FilterRow value (also "USTA X.X").
                         LadderInfoChip(
                             icon: "figure.tennis",
@@ -604,7 +604,7 @@ struct LadderView: View {
                         )
                     }
                 } else {
-                    // Tier is required when viewing under-18 — no "All
+                    // Tier is required when viewing under-18 - no "All
                     // Tiers" path. Defensive fallback to T1.
                     let myT = (me?.isAdult == false) ? me?.tier : nil
                     let bt = browseTier ?? myT ?? 1
@@ -619,7 +619,7 @@ struct LadderView: View {
                     .buttonStyle(.haptic)
                 }
 
-                // Gender filter chip — display-only. Per CLAUDE.md, gender
+                // Gender filter chip - display-only. Per CLAUDE.md, gender
                 // can only be changed via the Browse sheet (CityBrowserSheet),
                 // not by tapping the chip on the ladder itself.
                 if let gf = genderFilter {
@@ -768,7 +768,8 @@ struct LadderView: View {
             avatar_url: profile.avatar_url,
             distance_miles: 0,
             tier: profile.tier,
-            gender: profile.gender
+            gender: profile.gender,
+            ntrp: profile.ntrp
         )
     }
 
@@ -809,14 +810,14 @@ struct LadderView: View {
     /// prompt, or an info alert if a request is already pending.
     private func handleChallengeTap(player: Profile) {
         guard let me = myProfile, player.id != userId else { return }
-        // Hard wall — cross-bracket cannot challenge. Direct the user to
+        // Hard wall - cross-bracket cannot challenge. Direct the user to
         // the self-logged casual match flow (Challenges → Past → "Log a
         // match") instead of pretending a friendship would help.
         if me.isAdult != player.isAdult {
             ineligibleAlert = "Adult and youth ladders are completely separate. To track a match against a parent or sibling outside your age group, log a casual match in Challenges → Past."
             return
         }
-        // Both adults — open challenge, no friend gate.
+        // Both adults - open challenge, no friend gate.
         if me.isAdult && player.isAdult {
             challengeTarget = makeNearbyPlayer(player)
             return
@@ -895,7 +896,7 @@ struct LadderView: View {
             ScrollView {
                 VStack(spacing: 8) {
                     ForEach(searchResults) { profile in
-                        // Same overlay pattern as the main ladder list — the
+                        // Same overlay pattern as the main ladder list - the
                         // row card stays full-width and the chip sits on top
                         // of the trailing edge.
                         ZStack(alignment: .trailing) {
@@ -1030,7 +1031,7 @@ private struct LadderSearchRow: View {
                 }
                 // Search results span tiers, so the tier pill stays here as
                 // the disambiguator. (On per-tier ladders the pill is dropped
-                // because every row is the same tier — redundant.)
+                // because every row is the same tier - redundant.)
                 HStack(spacing: 6) {
                     if let tier = profile.tier {
                         Text("Tier \(tier) · \(TierMeta.name(for: tier))")
@@ -1159,7 +1160,7 @@ private struct MyRankCard: View {
 
             Spacer()
 
-            // Podium flourish for top 3 — subtle SF Symbol in the metal color
+            // Podium flourish for top 3 - subtle SF Symbol in the metal color
             // replaces the emoji medal. Reads as tournament-y without clashing.
             if let symbol = podiumIcon {
                 Image(systemName: symbol)
@@ -1235,7 +1236,7 @@ private struct LadderRow: View {
 
 // MARK: - Inline Challenge Chip
 //
-// Slightly smaller than the global .voleeChip() style — designed to sit on
+// Slightly smaller than the global .voleeChip() style - designed to sit on
 // top of a ladder row card without dominating it. Used as an overlay on the
 // trailing edge of the row's NavigationLink so the row keeps its full width
 // while the chip remains independently tappable.
@@ -1260,7 +1261,7 @@ private struct InlineChallengeChip: View {
 // MARK: - UTR Pill
 //
 // Compact "UTR 8.2" pill shown next to a player's name on the ladder. Renders
-// nothing when utr is nil — keeps the row clean for players who haven't set
+// nothing when utr is nil - keeps the row clean for players who haven't set
 // one. UTR is always rendered with one decimal place (matches PlayerProfileView).
 
 private struct UTRPill: View {
@@ -1323,7 +1324,7 @@ private struct CityBrowserSheet: View {
     @Binding var genderFilter: String?
     @Environment(\.dismiss) private var dismiss
 
-    // Staged selections — only committed to the bound filters on Confirm.
+    // Staged selections - only committed to the bound filters on Confirm.
     @State private var stagedCity: String?
     @State private var stagedTier: Int?
     @State private var stagedNTRP: Double?
@@ -1369,7 +1370,7 @@ private struct CityBrowserSheet: View {
         return myCity.isEmpty ? "Pick a city" : "\(myCity) · Home"
     }
 
-    /// Tinting hint — gold when the user is browsing somewhere other than home.
+    /// Tinting hint - gold when the user is browsing somewhere other than home.
     private var cityIsHome: Bool { stagedCity == nil || stagedCity?.lowercased() == myCity.lowercased() }
 
     var body: some View {
@@ -1385,10 +1386,10 @@ private struct CityBrowserSheet: View {
                         // 🚨 Hard rule (Tara 2026-05-04, see CLAUDE.md): 18+
                         // and U18 NEVER see each other. The 2-segment bracket
                         // toggle that briefly existed here is intentionally
-                        // removed — `stagedAdult` is locked to the user's own
+                        // removed - `stagedAdult` is locked to the user's own
                         // bracket from .onAppear and never changes.
 
-                        // Filter rows — settings-style, uniform, all on Theme.card
+                        // Filter rows - settings-style, uniform, all on Theme.card
                         // with chevron + value. Each opens a focused picker.
                         VStack(spacing: 10) {
                             FilterRow(
@@ -1425,10 +1426,10 @@ private struct CityBrowserSheet: View {
                     .padding(.bottom, 24)
                 }
 
-                // Apply button — filters don't take effect until this is tapped.
+                // Apply button - filters don't take effect until this is tapped.
                 Button {
                     browseCity = stagedCity
-                    // Bracket override is permanently nil — the cross-bracket
+                    // Bracket override is permanently nil - the cross-bracket
                     // toggle was removed (see CLAUDE.md). stagedAdult always
                     // equals myIsAdult.
                     browseAdult = nil
@@ -1456,7 +1457,7 @@ private struct CityBrowserSheet: View {
                 stagedNTRP = browseNTRP ?? myNTRP
                 stagedGender = genderFilter
                 stagedAdult = browseAdult ?? myIsAdult
-                // Under-18 bracket requires a specific tier — never nil.
+                // Under-18 bracket requires a specific tier - never nil.
                 // Default to T1 if we couldn't derive one (e.g., adult
                 // viewing under-18 for the first time). Picker no longer
                 // offers an "All Tiers" option, so stagedTier must be real.
@@ -1473,7 +1474,7 @@ private struct CityBrowserSheet: View {
                 }
             }
             .sheet(isPresented: $showTierPicker) {
-                // No "All Tiers" option — each tier is its own ladder per
+                // No "All Tiers" option - each tier is its own ladder per
                 // CLAUDE.md ("Each tier's ladder is completely separate"),
                 // so mixing them in one view isn't meaningful. Caller code
                 // guarantees stagedTier is always set when this picker
@@ -1493,7 +1494,7 @@ private struct CityBrowserSheet: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
             }
-            // Adult NTRP picker — 7 buckets, 2.0 → 5.0+. Junior ladders are
+            // Adult NTRP picker - 7 buckets, 2.0 → 5.0+. Junior ladders are
             // intentionally absent: cross-system browsing isn't meaningful
             // (different rating math) and would just confuse.
             .sheet(isPresented: $showNTRPPicker) {
@@ -1538,7 +1539,7 @@ private struct CityBrowserSheet: View {
 
     /// Two-segment bracket toggle. Inline (not a sheet) because there are only
     /// two options and switching brackets fundamentally rearranges the rest of
-    /// the form — the user should see the change instantly.
+    /// the form - the user should see the change instantly.
     private var bracketSection: some View {
         let off = (stagedAdult != myIsAdult)
         let activeTint: Color = off ? Theme.gold : Theme.purple
@@ -1598,7 +1599,7 @@ private struct CityBrowserSheet: View {
     /// Flip the staged bracket. Bucket pickers are mutually exclusive across
     /// brackets (NTRP for adults, tier for juniors), so we reset the inactive
     /// bucket and translate gender across naming conventions where possible.
-    /// Stays in `staged*` only — nothing commits until Apply.
+    /// Stays in `staged*` only - nothing commits until Apply.
     private func switchBracket(toAdult: Bool) {
         stagedAdult = toAdult
         if toAdult {
@@ -1608,7 +1609,7 @@ private struct CityBrowserSheet: View {
             if stagedNTRP == nil { stagedNTRP = myIsAdult ? myNTRP : nil }
         } else {
             // Moving to under-18. Drop NTRP (adults-only). Tier picker no
-            // longer has "All Tiers" — must always commit to a real tier.
+            // longer has "All Tiers" - must always commit to a real tier.
             // Default to my tier (juniors) or T1 (adults browsing under-18).
             stagedNTRP = nil
             if stagedTier == nil {
@@ -1675,7 +1676,7 @@ private struct FilterRow: View {
 
 // MARK: - Browse City Picker Sheet (search + scrollable list)
 
-/// Dedicated city picker for the Browse sheet. Owns its own search state —
+/// Dedicated city picker for the Browse sheet. Owns its own search state -
 /// clears every time you reopen, so search context never leaks across
 /// sessions. Selecting a city commits and dismisses; the parent's stagedCity
 /// binding is updated through the onPick callback.
@@ -1705,7 +1706,7 @@ private struct BrowseCityPickerSheet: View {
                     leading: { VoleeBackButton { dismiss() } }
                 )
 
-                // Search bar — matches the search style used elsewhere in
+                // Search bar - matches the search style used elsewhere in
                 // the app (cream card, gold border, magnifying glass icon).
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
@@ -1987,7 +1988,7 @@ private struct CityBrowserSectionHeader: View {
 // MARK: - Rank Badge (replaces emoji medals)
 
 /// Top-3 ranks get an earthy metallic filled circle; ranks 4+ get a plain
-/// monospaced number. No emojis — the badge carries tournament feel while
+/// monospaced number. No emojis - the badge carries tournament feel while
 /// staying inside the earth palette.
 struct RankBadge: View {
     let rank: Int

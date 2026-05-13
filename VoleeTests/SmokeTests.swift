@@ -3,7 +3,7 @@
 //  VoleeTests
 //
 //  Smoke tests + regression coverage for bugs that hit production.
-//  Every entry here corresponds to a real failure mode — when a tester
+//  Every entry here corresponds to a real failure mode - when a tester
 //  reports a bug, add a test here that reproduces it BEFORE writing the
 //  fix. Then running `xcodebuild test` proves the fix and catches future
 //  regressions.
@@ -26,7 +26,7 @@ final class SmokeTests: XCTestCase {
 // MARK: - Profile decoding (regression for the "Could not load profile" bug)
 //
 // The DOB onboarding round shipped a Profile model with `date_of_birth: Date?`.
-// The Postgres column is DATE, which PostgREST emits as `"yyyy-MM-dd"` —
+// The Postgres column is DATE, which PostgREST emits as `"yyyy-MM-dd"` -
 // supabase-swift's default decoder can't parse a date-only string, so any
 // row with a DOB took down the whole fetch and the home screen showed
 // "Could not load profile". Fixed by changing the field to `String?`.
@@ -146,7 +146,7 @@ final class NTRPTests: XCTestCase {
     }
 
     func testBucketRecomputationFloorsToHalfStep() {
-        // Bucket clamp range is [2.0, 5.0] now — recalibrated by the
+        // Bucket clamp range is [2.0, 5.0] now - recalibrated by the
         // April 2026 NTRP migration when the self-rate set narrowed from
         // 1.5–7.0 to 2.0–5.0+. 5.0 is the ceiling ("5.0+").
 
@@ -172,7 +172,7 @@ final class NTRPTests: XCTestCase {
         XCTAssertTrue(NTRP.isValidBucket(5.0))
         XCTAssertFalse(NTRP.isValidBucket(3.3),  "3.3 is not a 0.5 step")
         XCTAssertFalse(NTRP.isValidBucket(1.5),  "1.5 is below the 2.0 floor")
-        XCTAssertFalse(NTRP.isValidBucket(5.5),  "5.5 is above the 5.0 ceiling — collapses to 5.0+")
+        XCTAssertFalse(NTRP.isValidBucket(5.5),  "5.5 is above the 5.0 ceiling - collapses to 5.0+")
         XCTAssertFalse(NTRP.isValidBucket(7.0),  "7.0 is above the 5.0 ceiling")
     }
 
@@ -192,7 +192,7 @@ final class NTRPTests: XCTestCase {
 // MARK: - Ladder ordering (regression for the rank-delta bug)
 //
 // The original report_match_result RPC used Olympic-style ranking
-// (COUNT(rating > X) + 1 — ties share a rank), but the Swift UI uses
+// (COUNT(rating > X) + 1 - ties share a rank), but the Swift UI uses
 // sequential ranking. With three players where two were tied, the card
 // said "1st → 2nd" but the live ladder showed "1st → 3rd". Fixed by
 // using ROW_NUMBER OVER (ORDER BY rating DESC, id ASC) on the SQL side
@@ -213,7 +213,8 @@ final class LadderSortTests: XCTestCase {
             parent_name: nil, outside_tennis: nil, favorite_player: nil,
             other_sports: nil, gender: "Boys", no_show_count: 0,
             date_of_birth: nil, age_group: nil, username: nil,
-            ntrp: nil, ntrp_source: nil
+            ntrp: nil, ntrp_source: nil,
+            ball_type: nil, is_managing_parent: nil
         )
     }
 
@@ -332,11 +333,14 @@ final class FamilyPlanTierTests: XCTestCase {
     }
 
     func testDisplayPricesMatchTaraSpec() {
-        // Tara 2026-05-04: $59.99 / $99.99 / $114.99 / $29.99.
-        XCTAssertEqual(FamilyPlanTier.individual.displayPrice,    "$59.99 / yr")
-        XCTAssertEqual(FamilyPlanTier.family.displayPrice,        "$99.99 / yr")
-        XCTAssertEqual(FamilyPlanTier.familyPlusOne.displayPrice, "$114.99 / yr")
-        XCTAssertEqual(FamilyPlanTier.student.displayPrice,       "$29.99 / yr")
+        // Tara 2026-05-13: Individual $5.99/mo, Student $3.99/mo, Family
+        // FLAT $10.99/mo (up to 4 playing members in any mix of parents
+        // and kids). familyPlusOne kept at the same price as a holding
+        // value for legacy rows; UI no longer surfaces it.
+        XCTAssertEqual(FamilyPlanTier.individual.displayPrice,    "$5.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.family.displayPrice,        "$10.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPlusOne.displayPrice, "$10.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.student.displayPrice,       "$3.99 / mo")
     }
 
     func testStoreKitProductIDsMatchAppStoreConnectExpectations() {
@@ -371,7 +375,7 @@ final class FamilyKidEmailTests: XCTestCase {
         XCTAssertTrue(FamilyKidEmail.isSynthetic("LUCY_V@kid.volee.local"))
         XCTAssertFalse(FamilyKidEmail.isSynthetic("alex@gmail.com"))
         XCTAssertFalse(FamilyKidEmail.isSynthetic("kid@volee.local"),
-                       "Email must end with @kid.volee.local exactly — different subdomain isn't synthetic.")
+                       "Email must end with @kid.volee.local exactly - different subdomain isn't synthetic.")
     }
 }
 
@@ -394,7 +398,7 @@ final class FamilyAutoUsernameTests: XCTestCase {
     }
 
     func testNoSpecialCharactersLeak() {
-        // Name with apostrophes, hyphens, accents — the edge function's
+        // Name with apostrophes, hyphens, accents - the edge function's
         // regex `^[a-zA-Z0-9_]+$` would reject any of these surviving.
         let result = FamilyAutoUsername.suggestDeterministic(
             forName: "John O'Sully-Greene",
@@ -408,7 +412,7 @@ final class FamilyAutoUsernameTests: XCTestCase {
     }
 
     func testSuffixWrapsAt9999() {
-        // Defensive — even an absurd suffix should still produce a 4-digit
+        // Defensive - even an absurd suffix should still produce a 4-digit
         // tail, not a 5-digit overflow.
         let result = FamilyAutoUsername.suggestDeterministic(forName: "Lucy", suffix: 12_345_678)
         XCTAssertTrue(result.hasPrefix("lucy"))
@@ -496,7 +500,7 @@ final class OpenChallengeAcceptableTests: XCTestCase {
 
     func testDirectChallengeNeverAcceptableAsOpen() {
         XCTAssertFalse(makeDirect().isAcceptableOpenChallenge,
-                       "A direct challenge isn't an open post — should never count toward the Open tab.")
+                       "A direct challenge isn't an open post - should never count toward the Open tab.")
     }
 }
 
@@ -592,7 +596,7 @@ final class MatchFormatDurationTests: XCTestCase {
         XCTAssertEqual(MatchFormat.bestOf3.estimatedDuration, 90 * 60)
     }
     func testCasualHasNoFixedDuration() {
-        // Casual matches are open-ended — the accepter locks in a single
+        // Casual matches are open-ended - the accepter locks in a single
         // moment and there's no end timestamp written. Surfacing nil here
         // tells PickAcceptTimeSheet to skip the implied-end UI for Casual.
         XCTAssertNil(MatchFormat.unstructured.estimatedDuration)
@@ -613,13 +617,13 @@ final class MatchFormatDurationTests: XCTestCase {
         XCTAssertEqual(VoleeDate.day(yesterday, calendar: cal, now: now), "Yesterday")
     }
 
-    /// Days more than a day out should render as "EEE, MMM d" — and the
+    /// Days more than a day out should render as "EEE, MMM d" - and the
     /// string must NEVER contain a 4-digit year. This is the regression
     /// guard for the "April 29 2026" cluttered-output bug.
     func testVoleeDateNeverIncludesYear() {
         let cal = Calendar.current
         // Pick a date a couple weeks out so it's neither Today/Tomorrow
-        // nor Yesterday — we hit the EEE, MMM d branch.
+        // nor Yesterday - we hit the EEE, MMM d branch.
         let future = cal.date(byAdding: .day, value: 14, to: Date())!
         let s = VoleeDate.day(future, calendar: cal, now: Date())
         // Comma between weekday and month, e.g. "Mon, Apr 29".
@@ -629,7 +633,7 @@ final class MatchFormatDurationTests: XCTestCase {
         let yearRegex = try! NSRegularExpression(pattern: "\\b(19|20)\\d{2}\\b")
         let range = NSRange(s.startIndex..<s.endIndex, in: s)
         XCTAssertEqual(yearRegex.numberOfMatches(in: s, range: range), 0,
-                       "Date string '\(s)' must not contain a year — VoleeDate rules.")
+                       "Date string '\(s)' must not contain a year - VoleeDate rules.")
     }
 
     /// dayAndTime must compose the day part with " at <time>". Verifies

@@ -19,7 +19,7 @@ struct EditProfileView: View {
     @State private var city: String
     @State private var utrText: String
     @State private var parentName: String
-    // Fun questions — three optional answers, one shown at a time via the
+    // Fun questions - three optional answers, one shown at a time via the
     // FunQuestionsPicker dropdown. Replaces the older 4-question disclosure.
     @State private var outsideTennis: String
     @State private var favoritePlayer: String
@@ -187,7 +187,7 @@ struct EditProfileView: View {
                             EditProfileField(label: "PARENT / GUARDIAN NAME (OPTIONAL)", placeholder: "e.g. Sarah Johnson",
                                       text: $parentName)
 
-                            // Compact fun questions — same dropdown picker as
+                            // Compact fun questions - same dropdown picker as
                             // onboarding so the two flows feel identical.
                             FunQuestionsPicker(
                                 outsideTennis: $outsideTennis,

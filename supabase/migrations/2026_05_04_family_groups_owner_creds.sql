@@ -5,7 +5,7 @@
 -- Why this exists: the picker's kid → parent path needs the parent's
 -- credentials to call supabase.auth.signIn() on the device. We already
 -- stash them in the iOS Keychain on every parent sign-in, but Keychain
--- is per-device — if the parent created the family on Device A and the
+-- is per-device - if the parent created the family on Device A and the
 -- kid is now using Device A but the parent never re-signed-in after
 -- the Keychain stashing code shipped, the Keychain entry is empty.
 -- Worse, if the kid uses Device B (parent never signed in there),
@@ -14,12 +14,12 @@
 -- Storing the creds in family_groups (RLS-protected so only family
 -- members can read) gives any device a fallback when its Keychain is
 -- empty. The existing family_groups_select policy already permits
--- family members to SELECT — no new RLS work needed.
+-- family members to SELECT - no new RLS work needed.
 --
 -- Security note: owner_secret is the parent's plaintext password.
 -- Equivalent threat model to family_members.session_secret (which is
 -- already plaintext for kids). For a TRUSTED FAMILY context this is
--- acceptable — every family member with the parent's credential can
+-- acceptable - every family member with the parent's credential can
 -- already do everything the parent can. If the kid's account is
 -- compromised, the parent's credential is also compromised; the
 -- family is the unit of trust.

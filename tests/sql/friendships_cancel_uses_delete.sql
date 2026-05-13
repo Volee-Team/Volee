@@ -2,14 +2,14 @@
 -- recipient-decline) MUST use DELETE, not UPDATE-status-to-declined.
 --
 -- Why DELETE:
---   1. The UPDATE policy is `auth.uid() = friend_id` — only the
+--   1. The UPDATE policy is `auth.uid() = friend_id` - only the
 --      RECIPIENT can update status. A sender's UPDATE on their own
 --      outgoing request silently no-ops (RLS-filtered to 0 rows, no
 --      error returned), shipping as "Cancel friend requests not
 --      working" until 2026-05-09.
 --   2. The friendships table has UNIQUE (user_id, friend_id). A
 --      stuck `declined` row from a prior decline permanently blocks
---      the sender from ever re-sending — INSERT throws. So even when
+--      the sender from ever re-sending - INSERT throws. So even when
 --      the recipient (who CAN UPDATE) declined a request, that
 --      created a permanent unique-constraint landmine for the sender.
 --
@@ -22,7 +22,7 @@
 -- (`auth.uid() = user_id OR auth.uid() = friend_id`), so this works
 -- from either session and leaves no row behind. No code path reads
 -- `status='declined'` for friendships, so the behaviour is identical
--- to the old UPDATE — just without the landmine.
+-- to the old UPDATE - just without the landmine.
 --
 -- Probe contents:
 --   1. Print the policies so anyone touching them sees the constraint.

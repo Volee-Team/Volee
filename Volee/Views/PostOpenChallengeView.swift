@@ -78,7 +78,7 @@ struct PostOpenChallengeView: View {
         case specific = "Specific Court"
     }
 
-    /// Time and location are optional — the user can post a flexible open
+    /// Time and location are optional - the user can post a flexible open
     /// challenge without committing to either. We do gate on a valid time
     /// range though (end strictly after start) so we don't ship a malformed
     /// post to the server.
@@ -132,7 +132,7 @@ struct PostOpenChallengeView: View {
                                 Image(systemName: "info.circle.fill")
                                     .font(.system(size: 14))
                                     .foregroundStyle(Theme.sub)
-                                Text("Practice mode — your ranking isn't affected.")
+                                Text("Practice mode - your ranking isn't affected.")
                                     .font(.system(size: 13))
                                     .foregroundStyle(Theme.text.opacity(0.75))
                             }
@@ -141,7 +141,7 @@ struct PostOpenChallengeView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
 
-                        // Schedule — date + time range. Open challenges
+                        // Schedule - date + time range. Open challenges
                         // advertise a window of availability, not a single
                         // moment, so opponents can suggest a time that fits.
                         scheduleSection
@@ -149,7 +149,7 @@ struct PostOpenChallengeView: View {
                         // Location
                         locationSection
 
-                        // Visibility — limit to similar skill levels
+                        // Visibility - limit to similar skill levels
                         visibilitySection
 
                         // Message
@@ -180,7 +180,7 @@ struct PostOpenChallengeView: View {
                                 .multilineTextAlignment(.center)
                         }
 
-                        // Post button — mauve primary (same as Send Challenge),
+                        // Post button - mauve primary (same as Send Challenge),
                         // for consistency across "submit a challenge" actions.
                         Button {
                             Task { await post() }
@@ -210,7 +210,7 @@ struct PostOpenChallengeView: View {
                         // vertical-only scroll surface.
                         .frame(maxWidth: .infinity, alignment: .center)
                     }
-                    // Belt & braces — the ScrollView itself fills its
+                    // Belt & braces - the ScrollView itself fills its
                     // container, so even an over-wide child can't extend
                     // the scrollable region beyond the visible width.
                     .scrollClipDisabled(false)
@@ -253,7 +253,7 @@ struct PostOpenChallengeView: View {
                                         .background(matchFormat == format ? .white.opacity(0.18) : Theme.bg)
                                         .clipShape(Capsule())
                                     // ("Unranked" tag removed 2026-05-11.
-                                    // The format's row stays — the
+                                    // The format's row stays - the
                                     // shortSummary below ("Just hit
                                     // around…") implicitly conveys
                                     // off-ladder status without using
@@ -332,7 +332,7 @@ struct PostOpenChallengeView: View {
                 if let loc = selectedLocation {
                     // interactionModes: [] kills the map's pan/zoom gestures
                     // entirely. .allowsHitTesting(false) alone wasn't enough
-                    // on iOS 26 — MapKit's underlying UIKit view still ate
+                    // on iOS 26 - MapKit's underlying UIKit view still ate
                     // horizontal drags, which made the surrounding ScrollView
                     // feel like it scrolled left/right.
                     Map(position: .constant(.region(MKCoordinateRegion(
@@ -386,12 +386,12 @@ struct PostOpenChallengeView: View {
         VStack(alignment: .leading, spacing: 12) {
             // Reframed from "Match Time" → "When You're Available". Open
             // challenges are an offer of a window the poster can play, not
-            // a fixed appointment — the labels should match.
+            // a fixed appointment - the labels should match.
             Text("When You're Available")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.sub)
 
-            // Date — full date picker, restricted to today and later.
+            // Date - full date picker, restricted to today and later.
             HStack {
                 Image(systemName: "calendar")
                     .font(.system(size: 13))
@@ -410,7 +410,7 @@ struct PostOpenChallengeView: View {
 
             Divider()
 
-            // Time window — read as "Available from 10:00 AM until 2:00 PM"
+            // Time window - read as "Available from 10:00 AM until 2:00 PM"
             // with one row per bound. Two rows (rather than one cramped row)
             // because two compact pickers + labels + icons don't fit on
             // smaller screens without overflowing horizontally.
@@ -457,7 +457,7 @@ struct PostOpenChallengeView: View {
                 // Auto-expiration notice. Server runs
                 // expire_old_open_challenges() at the top of every fetch,
                 // so the post disappears for everyone the moment its
-                // window ends — no one wastes time tapping into a dead
+                // window ends - no one wastes time tapping into a dead
                 // listing.
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "hourglass")
@@ -487,7 +487,7 @@ struct PostOpenChallengeView: View {
 
     // MARK: - Visibility
     //
-    // Restricts who sees this open challenge. The toggle is off by default —
+    // Restricts who sees this open challenge. The toggle is off by default -
     // skill-window matchmaking is a quality-of-life feature, not a gate.
     // The actual window (50 V-rating points) is hardcoded; we never show
     // the raw rating number in the UI (per CLAUDE.md).
@@ -587,7 +587,7 @@ struct PostOpenChallengeView: View {
                             .padding(10)
                             .background(Theme.bg)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
-                        // "Who pays?" selector — appears once the fee
+                        // "Who pays?" selector - appears once the fee
                         // field has any content. Two chips because the
                         // poster needs to disambiguate "I'll cover the
                         // guest pass" from "the player coming in pays."
@@ -662,7 +662,7 @@ struct PostOpenChallengeView: View {
 
     /// Combine the typed fee with the payer choice into the single
     /// string we save to `challenges.guest_fee`. Preserves "I pay" /
-    /// "You pay" in the poster's voice — when an opponent later
+    /// "You pay" in the poster's voice - when an opponent later
     /// reads "(You pay)" it correctly addresses them. When the
     /// payer hasn't been picked yet (or the fee is empty) we save
     /// just the raw text (or nil) so legacy posts still display.
@@ -698,7 +698,7 @@ struct PostOpenChallengeView: View {
             locationLat = selectedLocation?.coordinate.latitude
             locationLng = selectedLocation?.coordinate.longitude
             // Reverse-geocode the picked venue so we ALSO store the
-            // city — testers reported posting an Atlanta venue from a
+            // city - testers reported posting an Atlanta venue from a
             // Charlotte account and the challenge showing up to
             // Charlotte players instead of Atlanta ones. The home feed
             // and the (future) Open-tab city filter cascade through
@@ -728,7 +728,7 @@ struct PostOpenChallengeView: View {
                 locationLat: locationLat,
                 locationLng: locationLng,
                 city: city,
-                rangeMiles: 50, // broad default — viewers can filter
+                rangeMiles: 50, // broad default - viewers can filter
                 isRanked: matchFormat.isRanked,
                 matchFormat: matchFormat,
                 guestFee: composedGuestFee(),
@@ -753,7 +753,7 @@ struct PostOpenChallengeView: View {
     /// Prefers CLPlacemark.locality (the city proper, e.g. "Atlanta")
     /// and falls back to subAdministrativeArea (the county, used by
     /// some venues that aren't pinned to a city polygon). Returns nil
-    /// rather than guessing — the cascade in HomeView /
+    /// rather than guessing - the cascade in HomeView /
     /// nearbyOpenChallenges already has a sensible chain when city
     /// isn't set.
     private func cityFromCoordinate(lat: Double, lng: Double) async -> String? {
@@ -781,32 +781,40 @@ struct FormatInfoPopover: View {
 
     private var bullets: [(icon: String, text: String)] {
         // First-line icon for the three structured formats is
-        // `tennisball.fill` per Tara — the previous `sportscourt`
+        // `tennisball.fill` per Tara - the previous `sportscourt`
         // glyph reads as a soccer field. CLAUDE.md note: "Best of 3
         // icon: tennis court (not soccer field)." Tennis ball is the
         // most universally-recognized tennis glyph in SF Symbols.
         switch format {
         case .bestOf3:
+            // Tara 2026-05-13: first two bullets rewritten to "2 out of 3
+            // sets" + "Players decide 3rd set...". Rest of the bullets
+            // unchanged.
             return [
-                ("tennisball.fill", "3 sets, first to 6 games per set (win by 2)"),
-                ("equal.circle", "Tiebreak at 6-6"),
+                ("tennisball.fill", "2 out of 3 sets"),
+                ("equal.circle", "Players decide 3rd set full or super tiebreaker (10 point tiebreaker)"),
                 ("trophy", "First to win 2 sets wins the match"),
-                ("chart.line.uptrend.xyaxis", "Fully competitive — ranking points at full weight"),
+                ("chart.line.uptrend.xyaxis", "Fully competitive - ranking points at full weight"),
                 ("sparkle", "Winner climbs the ladder. Loser earns activity points."),
                 ("clock", "About 90 minutes")
             ]
         case .proSet:
+            // Tara 2026-05-13: first two bullets rewritten. "Tiebreak at
+            // 8-8" uses a regular hyphen for consistency with the other
+            // score formats.
             return [
-                ("tennisball.fill", "1 set, first to 8 games"),
-                ("xmark.circle", "No tiebreak. Must win by 2"),
+                ("tennisball.fill", "First to 8 games (win by 2)"),
+                ("equal.circle", "Tiebreak at 8-8"),
                 ("bolt", "Quick but fully competitive"),
                 ("chart.line.uptrend.xyaxis", "Ranking points at 80% weight"),
                 ("sparkle", "Both players earn ranking points."),
                 ("clock", "About 45-60 minutes")
             ]
         case .fast4:
+            // Tara 2026-05-13: first bullet rewritten to "2 out of 3
+            // sets, sets to 4 games".
             return [
-                ("tennisball.fill", "Best of 3 sets, sets to 4 games"),
+                ("tennisball.fill", "2 out of 3 sets, sets to 4 games"),
                 ("bolt.circle", "No-ad scoring. Sudden death at deuce"),
                 ("equal.circle", "Tiebreak at 3-3 in each set"),
                 ("chart.line.uptrend.xyaxis", "Ranking points at 70% weight"),
@@ -814,6 +822,7 @@ struct FormatInfoPopover: View {
                 ("clock", "About 45 minutes")
             ]
         case .unstructured:
+            // Casual unchanged - Tara: "casual looks great".
             return [
                 ("figure.tennis", "No format or score tracking required"),
                 ("hand.wave", "Play and hit casually"),
@@ -827,7 +836,7 @@ struct FormatInfoPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Title row — centered horizontally so it reads as the
+            // Title row - centered horizontally so it reads as the
             // sheet's header rather than a flush-left line. Bullets
             // below stay left-aligned for scan-ability.
             HStack(spacing: 10) {
@@ -888,7 +897,7 @@ struct FormatInfoPopover: View {
         .padding(.bottom, 22)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(Theme.bg)
-        // Detent sized to the natural content height — `.medium` was
+        // Detent sized to the natural content height - `.medium` was
         // taking 50% of the screen which left a ton of dead space
         // above the title. `.height(420)` is enough for the 6-bullet
         // formats plus the unranked disclosure pill when present.

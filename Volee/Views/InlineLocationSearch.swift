@@ -46,7 +46,7 @@ private class InlineSearchCompleter: ObservableObject {
 // MARK: - View
 
 /// Inline location search field with live autocomplete dropdown.
-/// Binds to a plain `String` (location name only — no coordinates needed for the label).
+/// Binds to a plain `String` (location name only - no coordinates needed for the label).
 /// Pass `onLocationSelected(name:lat:lng:)` if you also want coordinates.
 struct InlineLocationSearch: View {
     let placeholder: String

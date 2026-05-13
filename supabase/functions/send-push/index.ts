@@ -1,5 +1,5 @@
 /**
- * Volee — send-push Edge Function
+ * Volee - send-push Edge Function
  *
  * Sends APNs push notifications to one or more users.
  * Called from Supabase Database Webhooks (Triggers) or from the iOS client.
@@ -92,7 +92,7 @@ async function sendApnsPush(
     ...data,
   };
 
-  // APNs production endpoint — use api.sandbox.push.apple.com for development
+  // APNs production endpoint - use api.sandbox.push.apple.com for development
   const url = `https://api.push.apple.com/3/device/${token}`;
 
   const resp = await fetch(url, {

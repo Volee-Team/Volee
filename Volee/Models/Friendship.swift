@@ -13,7 +13,7 @@ struct Friendship: Codable, Identifiable {
     let friend_id: UUID
     /// "pending" | "accepted". The CHECK constraint also allows
     /// "declined" for legacy reasons, but no code path sets it anymore
-    /// — both sender-cancel and recipient-decline DELETE the row. See
+    /// - both sender-cancel and recipient-decline DELETE the row. See
     /// FriendshipRepository.declineFriendRequest for why.
     let status: String
     let created_at: Date?

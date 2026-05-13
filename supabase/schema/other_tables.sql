@@ -71,5 +71,5 @@ CREATE TABLE public.push_tokens (
     updated_at timestamptz DEFAULT now()
 );
 
--- LEGACY: open_challenges table — 0 rows, unused. App uses challenges WHERE challenge_type='open'.
+-- LEGACY: open_challenges table - 0 rows, unused. App uses challenges WHERE challenge_type='open'.
 -- Do not write to this table.

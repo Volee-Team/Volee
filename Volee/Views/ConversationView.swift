@@ -27,7 +27,7 @@ struct ConversationView: View {
     /// both on appear; nil = still loading, true = open the input bar,
     /// false = render the "Add as friend first" banner instead.
     @State private var canMessage: Bool? = nil
-    /// Tracks whether we've already sent a friend request from this view —
+    /// Tracks whether we've already sent a friend request from this view -
     /// drives the "Request sent" confirmation copy under the gate banner.
     @State private var friendRequestSent = false
     /// Drives the keyboard reliably. Tapping the input bar's outer container
@@ -45,7 +45,7 @@ struct ConversationView: View {
     private let profileRepo = ProfileRepository()
 
     var body: some View {
-        // NUCLEAR APPROACH — combine every layout-forcing tool at
+        // NUCLEAR APPROACH - combine every layout-forcing tool at
         // once. GeometryReader gives explicit available size.
         // ZStack stacks the messages behind, and the input bar is
         // positioned with `.position(x:y:)` which uses ABSOLUTE
@@ -103,7 +103,7 @@ struct ConversationView: View {
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
 
-                // INPUT BAR — absolute positioning. Width = parent
+                // INPUT BAR - absolute positioning. Width = parent
                 // width. Height = 80. Positioned 50pt above the
                 // bottom of the available area (clears the home
                 // indicator and gives breathing room).
@@ -129,7 +129,7 @@ struct ConversationView: View {
                 // floating VoleeTabBar overlay. The custom tab bar
                 // adds ~90pt to the bottom safe area via MainView's
                 // safeAreaInset. .toolbar(.hidden, for: .tabBar)
-                // doesn't affect that custom inset — it only hides
+                // doesn't affect that custom inset - it only hides
                 // the system tab bar. We compensate by lifting the
                 // input bar above the tab bar zone.
                 //   - geo.size.height = visible chat area bottom
@@ -159,7 +159,7 @@ struct ConversationView: View {
     private var inputBar: some View {
         // FIX: use explicit `height` not `minHeight` on the outer
         // frame. safeAreaInset reserves whatever height the content
-        // claims as its natural size — TextField inside HStack was
+        // claims as its natural size - TextField inside HStack was
         // reporting ~0pt as its ideal height, and minHeight wasn't
         // bumping that up because SwiftUI's layout chose the smaller
         // proposal. Explicit `.frame(height: 70)` forces the bar to
@@ -168,7 +168,7 @@ struct ConversationView: View {
         // capsule renders at 44pt even if the TextField itself
         // collapses internally.
         // Restructure: ZStack with Color.yellow as the base anchor
-        // (Color is infinitely flexible — it fills the frame), then
+        // (Color is infinitely flexible - it fills the frame), then
         // HStack content overlaid. `.frame(height: 80)` is on the
         // OUTERMOST modifier so safeAreaInset definitely sees 80pt.
         // Previous approach put padding before frame, which seemed
@@ -269,7 +269,7 @@ struct ConversationView: View {
         .padding(.top, 10)
         // Match the inputBar's bottom padding + same no-inner-background
         // rule so the gate banner doesn't visually merge into the tab
-        // bar's cream — see inputBar for the full reasoning.
+        // bar's cream - see inputBar for the full reasoning.
         .padding(.bottom, 18)
     }
 
@@ -289,7 +289,7 @@ struct ConversationView: View {
         // Hard wall (Tara, see CLAUDE.md): no cross-bracket DMs, even if a
         // legacy friendship row exists from before the rule. Fetches both
         // profiles concurrently to keep the gate snappy. If either profile
-        // fails to load we fail open to the existing checks below — the
+        // fails to load we fail open to the existing checks below - the
         // server-side friend gate would still block any cross-bracket
         // INSERT into challenges, but DMs themselves don't have an RLS
         // bracket check yet so a cautious failure here would over-block.

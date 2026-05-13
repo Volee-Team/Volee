@@ -1,14 +1,14 @@
 -- public.profiles
 -- Live schema as of 2026-04-28 (pulled via Supabase MCP)
--- NOTE: No lat/lng here — coordinates live in player_locations.location (PostGIS geography)
--- NOTE: `username` is citext UNIQUE — case-insensitive collision protection so
+-- NOTE: No lat/lng here - coordinates live in player_locations.location (PostGIS geography)
+-- NOTE: `username` is citext UNIQUE - case-insensitive collision protection so
 --       "Alex" and "alex" can't coexist. Used by AuthView for username login.
 -- NOTE: `date_of_birth` is DATE (not timestamptz). PostgREST emits it as a
 --       plain "yyyy-MM-dd" string, not ISO8601 with a time component, so the
 --       iOS Profile model wraps it in `PostgresDate` for decoding.
 -- NOTE: A profile is EITHER junior (tier non-null, ntrp null) OR adult
 --       (tier null, ntrp non-null). The continuous `rating` column is the
---       internal score for both — bucketed to either tier or ntrp depending
+--       internal score for both - bucketed to either tier or ntrp depending
 --       on which side the user is on. `gender` for adults is 'Mens'/'Womens';
 --       for juniors it's 'Boys'/'Girls'.
 

@@ -4,14 +4,14 @@
 //
 //  Created by Claude on 5/4/26.
 //
-//  "Log a casual match" sheet — see CLAUDE.md self-logged matches section.
+//  "Log a casual match" sheet - see CLAUDE.md self-logged matches section.
 //  Two modes:
 //    .create → user is logging a brand-new past match
 //    .edit(match) → user tapped an existing self-logged match row
 //
 //  Off-record by design: never affects the ladder, never notifies anyone,
 //  opponent is a free-text label (no Volee account on the other side).
-//  This is the safety-valve for the hard 18+/U18 isolation rule — when a
+//  This is the safety-valve for the hard 18+/U18 isolation rule - when a
 //  junior wants to track a match they played their parent / older sibling,
 //  this is the supported path.
 
@@ -27,7 +27,7 @@ struct LogPastMatchSheet: View {
     let mode: Mode
     let myUserId: UUID
     /// Fired after a successful save / delete so the parent can refresh
-    /// its match list. Parent is responsible for dismissal — this sheet
+    /// its match list. Parent is responsible for dismissal - this sheet
     /// dismisses itself via @Environment(\.dismiss).
     var onChanged: () -> Void = {}
 
@@ -64,7 +64,7 @@ struct LogPastMatchSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
 
-                        // Off-record explainer — sets expectations up
+                        // Off-record explainer - sets expectations up
                         // front so the user doesn't think this affects
                         // their rank.
                         offRecordCard
@@ -117,7 +117,7 @@ struct LogPastMatchSheet: View {
                 Text("Off the record")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.text)
-                Text("Casual matches don't affect your ladder rank or career stats. Use this to track a match you played outside the app — like with a parent or older sibling.")
+                Text("Casual matches don't affect your ladder rank or career stats. Use this to track a match you played outside the app - like with a parent or older sibling.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.sub)
                     .fixedSize(horizontal: false, vertical: true)

@@ -1,47 +1,48 @@
-# Volee — Project Context
+# Volee - Project Context
 
 iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage + Realtime + RPC). Image loading via Kingfisher.
 
 ---
 
-## ⚠️ Testing & Verification Protocol — READ FIRST
+## ⚠️ Testing & Verification Protocol - READ FIRST
 
 **A clean build is not proof a feature works.** Compiling Swift just means the syntax is right; it tells you nothing about user-visible behavior. Before claiming any task is done, produce one of the artifacts below for it. No artifact = the work isn't finished.
 
 ### Required artifacts by change type
 
-* **SQL / RPC changes** — call the function via `mcp__supabase__execute_sql` with realistic args **and the boundary cases the user would hit** (start of window, end of window, empty input, the exact data from the bug report). Show the result. Apply via `mcp__supabase__apply_migration` — never ask the user to run SQL. Drop a permanent regression probe in `tests/sql/` so the same check runs in future audits.
-* **Pure Swift logic** — add an XCTest in `VoleeTests/`. Run with `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test`. Test target uses synchronized groups; new files in `VoleeTests/` auto-compile. Tests are fast (sub-second) — there's no excuse not to write one when you change a model, helper, or extension.
-* **UI flow changes** — build → install on the booted simulator (`iPhone 17 Pro` is what's currently booted; `iPhone 17` is also installed) → launch → `xcrun simctl io <UDID> screenshot /tmp/volee-shots/<name>.png` → read the PNG back and visually verify. For multi-step flows, screenshot each step.
-* **Data model changes** — `SELECT` from the live DB after the change to confirm the column shape and existing rows still decode. Add a Profile-decoding test in `VoleeTests/SmokeTests.swift` for any new column.
-* **Permission / cross-user changes** — test from BOTH sides via two simulator instances or two auth tokens. Don't assume symmetry.
-* **Bug-report fixes** — reproduce the exact failure mode the tester reported BEFORE writing the fix. After fixing, exercise that same path again. If you can't reproduce it, ask the user for clarification — don't guess.
+* **SQL / RPC changes** - call the function via `mcp__supabase__execute_sql` with realistic args **and the boundary cases the user would hit** (start of window, end of window, empty input, the exact data from the bug report). Show the result. Apply via `mcp__supabase__apply_migration` - never ask the user to run SQL. Drop a permanent regression probe in `tests/sql/` so the same check runs in future audits.
+* **Pure Swift logic** - add an XCTest in `VoleeTests/`. Run with `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test`. Test target uses synchronized groups; new files in `VoleeTests/` auto-compile. Tests are fast (sub-second) - there's no excuse not to write one when you change a model, helper, or extension.
+* **UI flow changes** - build → install on the booted simulator (`iPhone 17 Pro` is what's currently booted; `iPhone 17` is also installed) → launch → `xcrun simctl io <UDID> screenshot /tmp/volee-shots/<name>.png` → read the PNG back and visually verify. For multi-step flows, screenshot each step.
+* **Data model changes** - `SELECT` from the live DB after the change to confirm the column shape and existing rows still decode. Add a Profile-decoding test in `VoleeTests/SmokeTests.swift` for any new column.
+* **Permission / cross-user changes** - test from BOTH sides via two simulator instances or two auth tokens. Don't assume symmetry.
+* **Bug-report fixes** - reproduce the exact failure mode the tester reported BEFORE writing the fix. After fixing, exercise that same path again. If you can't reproduce it, ask the user for clarification - don't guess.
 
 ### Test infrastructure
 
-* **`VoleeTests/`** — Xcode unit-test target. Currently covers Profile decoding (catches the date_of_birth regression that broke the home screen), `Profile.ladderSorted()` ordering, `Challenge.cardTint` color mapping, and age helpers. Run via `xcodebuild test`.
-* **`tests/sql/`** — SQL regression probes. One `.sql` per bug or RPC behavior. Run via `mcp__supabase__execute_sql`. See `tests/sql/README.md` for the convention.
-* **`/tmp/volee-shots/`** — scratch dir for screenshots taken during verification. Not committed.
+* **`VoleeTests/`** - Xcode unit-test target. Currently covers Profile decoding (catches the date_of_birth regression that broke the home screen), `Profile.ladderSorted()` ordering, `Challenge.cardTint` color mapping, and age helpers. Run via `xcodebuild test`.
+* **`tests/sql/`** - SQL regression probes. One `.sql` per bug or RPC behavior. Run via `mcp__supabase__execute_sql`. See `tests/sql/README.md` for the convention.
+* **`/tmp/volee-shots/`** - scratch dir for screenshots taken during verification. Not committed.
 
 ### Edge cases to always probe
 
 When validating a feature, deliberately try the things a tester will do that you didn't think of:
 
-* Boundary values — start of window, end of window, exact equality, empty string, zero, max.
-* Time zones — both client and server local time, DST transitions if relevant.
-* Sub-second / float precision — JSON round-trips can drift; never use strict `<` / `>` on user-pickable timestamps without slack.
-* Already-acted-on state — accepting a declined challenge, declining an accepted one, scoring twice, etc.
-* Cross-account state — what does the OTHER user see right after you act?
-* The "I tapped it again" case — idempotency.
+* Boundary values - start of window, end of window, exact equality, empty string, zero, max.
+* Time zones - both client and server local time, DST transitions if relevant.
+* Sub-second / float precision - JSON round-trips can drift; never use strict `<` / `>` on user-pickable timestamps without slack.
+* Already-acted-on state - accepting a declined challenge, declining an accepted one, scoring twice, etc.
+* Cross-account state - what does the OTHER user see right after you act?
+* The "I tapped it again" case - idempotency.
 
 ### Hard rules
 
-1. **Never give false confidence.** If you haven't tested the user-visible behavior, say so explicitly. The phrase "build clean" alone is not a green light. Phrases like "this should work" or "I think this fixes it" are red flags — replace with "I verified by..." or "I haven't verified yet — want me to test before declaring done?"
+1. **Never give false confidence.** If you haven't tested the user-visible behavior, say so explicitly. The phrase "build clean" alone is not a green light. Phrases like "this should work" or "I think this fixes it" are red flags - replace with "I verified by..." or "I haven't verified yet - want me to test before declaring done?"
 2. **Reproduce before fixing.** When a tester reports a bug, the first move is to reproduce it (SQL probe, screenshot, log). Only then write the fix.
 3. **Apply migrations yourself.** Use `mcp__supabase__apply_migration`. After applying, save a canonical copy to `supabase/migrations/<date>_<name>.sql` and update `supabase/schema/` if the change is structural.
-4. **Ask clarifying questions before building anything non-trivial.** If a feature request has open questions — UX choice, edge case behavior, what to call something, whether to gate by gender/age/tier, paid vs free — STOP and ask before writing code. A 60-second clarification beats half a day of rework.
+4. **Ask clarifying questions before building anything non-trivial.** If a feature request has open questions - UX choice, edge case behavior, what to call something, whether to gate by gender/age/tier, paid vs free - STOP and ask before writing code. A 60-second clarification beats half a day of rework.
 5. **Trust the tester's exact words.** If a tester says "I picked 1:00 and it failed," the bug is in the 1:00 path, not in their understanding. Investigate the data, not the user.
 6. **Don't ship without a screenshot or SQL probe in the response.** Show the artifact in the message that declares the work done. Anything less is asking the user to take it on faith.
+7. **NEVER revert existing functionality without explicit permission.** If you're editing a file, leave everything you weren't asked to change exactly as it was. Don't "clean up," don't "simplify," don't delete a column / migration / helper / branch of logic because it looks unused - it might be load-bearing for someone else's in-flight feature. If you genuinely think something should be removed, STOP and ask first. The default state of any code, migration, RPC, edge function, or schema column you didn't write is "keep it." A merge that silently drops a teammate's feature is worse than no merge at all.
 
 ### When in doubt
 
@@ -53,13 +54,13 @@ Earned the hard way over 5 rounds chasing the open-challenge accept bug. When a 
 
 1. **Verify the server side cleanly.** Call the RPC directly via `mcp__supabase__execute_sql` with the exact arguments the user's flow would produce. If the server accepts them in isolation, the bug is on the client.
 2. **Add a `print` at every boundary in the call chain.** For an async UI flow that's: the View's action handler → the closure passed to it → the parent's intermediate function → the repository → the formatted payload. Print the value at every step. The user will paste back which step is the criminal.
-3. **Trust nothing about SwiftUI's value-passing across closures + `await`.** Re-render races can clobber captured values silently — Date became Date 0 in this codebase. If a value flips between two prints in your debug log, the architecture is the bug, not the value.
-4. **Eliminate the architecture, don't fix it.** When a closure-based handoff is silently clobbering values across SwiftUI render boundaries, don't try to fix the closure — remove it. Have the leaf view call the repository directly and report success/failure to the parent. Keep value-typed payloads in one stack frame end-to-end.
+3. **Trust nothing about SwiftUI's value-passing across closures + `await`.** Re-render races can clobber captured values silently - Date became Date 0 in this codebase. If a value flips between two prints in your debug log, the architecture is the bug, not the value.
+4. **Eliminate the architecture, don't fix it.** When a closure-based handoff is silently clobbering values across SwiftUI render boundaries, don't try to fix the closure - remove it. Have the leaf view call the repository directly and report success/failure to the parent. Keep value-typed payloads in one stack frame end-to-end.
 5. **Pin the diagnosis with a comment + unit test** so the next person doesn't re-architect it back. See `PickAcceptTimeSheet.accept()` and `UTCISO8601Tests` for the live example.
 
 The principle: when "this should work" stops being predictive, **add eyes** (prints, screenshots, SQL probes) until you can SEE which value is wrong at which moment. Then collapse the architecture so the wrongness can't happen again.
 
-This file is committed to the repo, so every Claude session reading the codebase — yours, John's, anyone else's — operates under these rules. Update them here when the team agrees, not in a private memory.
+This file is committed to the repo, so every Claude session reading the codebase - yours, John's, anyone else's - operates under these rules. Update them here when the team agrees, not in a private memory.
 
 ---
 
@@ -67,11 +68,11 @@ This file is committed to the repo, so every Claude session reading the codebase
 
 Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift fetch code. Never assume a table exists.
 
-* **`public.profiles`** — user profiles. No `lat`/`lng` here — coordinates are in `player_locations`.
-* **`public.player_locations`** — one row per user: `user_id`, `location` (PostGIS `geography`), `updated_at`. Written via `upsert_player_location` RPC. There is **NO** `user_locations` table.
-* **`public.challenges`** — all match data. Open matches use `challenge_type = 'open'`. The legacy `open_challenges` table exists with 0 rows and is unused.
+* **`public.profiles`** - user profiles. No `lat`/`lng` here - coordinates are in `player_locations`.
+* **`public.player_locations`** - one row per user: `user_id`, `location` (PostGIS `geography`), `updated_at`. Written via `upsert_player_location` RPC. There is **NO** `user_locations` table.
+* **`public.challenges`** - all match data. Open matches use `challenge_type = 'open'`. The legacy `open_challenges` table exists with 0 rows and is unused.
 * **`challenges.status`** values: `pending`, `accepted`, `declined`, `completed`, `counter_offered`, `cancelled`, `score_pending`, `no_show`.
-* **`profiles.no_show_count`** — integer default 0, incremented via `increment_no_show` RPC.
+* **`profiles.no_show_count`** - integer default 0, incremented via `increment_no_show` RPC.
 * **SQL is applied directly via `mcp__supabase__apply_migration`.** Never ask the user to run SQL manually. Save canonical copies to `supabase/rpc/` or `supabase/migrations/` after applying.
 
 ---
@@ -80,7 +81,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 
 * Always say **ladder**, never "league" or "V-rating".
 * Always say **Boys ladder** / **Girls ladder**, never "boys league".
-* Tiers are shown as display names only — **never show the raw 100–700 rating number in UI**.
+* Tiers are shown as display names only - **never show the raw 100–700 rating number in UI**.
 * Tier display names: T1=Orange Recreational, T2=Orange Competitive, T3=Green Recreational, T4=Green Competitive, T5=Yellow Recreational, T6=Yellow Competitive.
 
 ---
@@ -88,27 +89,27 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 ## Tier & Ladder System
 
 * 6 tiers (T1–T6), each spanning 100 rating points backend-side. The 100–700 number is never shown.
-* **Each tier's ladder is completely separate.** T5 and T6 are independent ladders — ranked 1 through N players each. Never mix them.
+* **Each tier's ladder is completely separate.** T5 and T6 are independent ladders - ranked 1 through N players each. Never mix them.
 * **Boys and girls ladders are completely separate.** There can be a #1 boy and a #1 girl. No combined gender ladder exists.
 * Position labels within a tier: **Low / Mid / High** (not beginner/intermediate/advanced).
-* **Orange Ball players (T1/T2):** Do not show Low/Mid/High picker — place them based on years of experience and playing background during onboarding.
-* **T6 players:** Skip the "how much match experience do you have" onboarding question — it's obvious.
+* **Orange Ball players (T1/T2):** Do not show Low/Mid/High picker - place them based on years of experience and playing background during onboarding.
+* **T6 players:** Skip the "how much match experience do you have" onboarding question - it's obvious.
 * Rank on home screen and profile = local ladder position (e.g. "#3 in Atlanta Boys T5").
 
 ---
 
 ## Safety Rules
 
-* **🚨 Hard rule (Tara 2026-05-04): 18+ and U18 users NEVER see each other or interact.** Any UI that surfaces players to other players (ladder browse, suggested friends, search, nearby, profile previews from a username search, open challenges feed, challenge eligibility, message reachability, family-plan tile picker for unrelated families) MUST filter strictly by age bracket. There is no "junior↔adult unranked" path, no "find an opponent across brackets," no "discover friends across brackets." Even within the same family, kids and adults each see only their own bracket on the ladder/discovery surfaces. The only crossing point is the family roster (a parent managing a kid's account from the picker — that's account management, not gameplay/social).
-* **Challenge eligibility (Apr 2026 policy — supersedes the old tier-adjacency rule):**
+* **🚨 Hard rule (Tara 2026-05-04): 18+ and U18 users NEVER see each other or interact.** Any UI that surfaces players to other players (ladder browse, suggested friends, search, nearby, profile previews from a username search, open challenges feed, challenge eligibility, message reachability, family-plan tile picker for unrelated families) MUST filter strictly by age bracket. There is no "junior↔adult unranked" path, no "find an opponent across brackets," no "discover friends across brackets." Even within the same family, kids and adults each see only their own bracket on the ladder/discovery surfaces. The only crossing point is the family roster (a parent managing a kid's account from the picker - that's account management, not gameplay/social).
+* **Challenge eligibility (Apr 2026 policy - supersedes the old tier-adjacency rule):**
   * **Both adults (18+):** open. Any 18+ user can challenge any other 18+ user. No NTRP-adjacency check.
   * **Both juniors (under 18):** must be accepted friends in either direction. The friend gate replaces the old T1↔T2 / T3↔T4 / T5↔T6 tier-adjacency rule for juniors. A T1 friend CAN challenge a T6 friend.
   * **Cross-bracket (18+ ↔ U18): blocked entirely.** No challenges, no messages, no discovery. See the hard rule above.
   * When the gate fails, the UI shows an **"Add as Friend?"** alert with a **Send Request** button (`LadderView.handleChallengeTap`, `PlayerProfileView.handleChallengeTap`). Don't silently no-op.
-  * When a friend request is already pending, surface an info alert ("Friend request already sent." / "They sent you a request — accept it from Friends.") instead of the actionable prompt.
+  * When a friend request is already pending, surface an info alert ("Friend request already sent." / "They sent you a request - accept it from Friends.") instead of the actionable prompt.
   * Friendship state is loaded once into a `[UUID: Friendship]` cache keyed by the OTHER user's id, so the tap handler can check in O(1) without a network round-trip.
-* "Suggested friends in your area" — discovery list still scoped to a sensible radius/age range; the friend gate applies once a junior tries to actually challenge.
-* **Messaging is gated:** users can DM only when they have an active scheduled match OR an accepted friend request. Do not loosen this — it's a safety rule for junior players.
+* "Suggested friends in your area" - discovery list still scoped to a sensible radius/age range; the friend gate applies once a junior tries to actually challenge.
+* **Messaging is gated:** users can DM only when they have an active scheduled match OR an accepted friend request. Do not loosen this - it's a safety rule for junior players.
 
 ---
 
@@ -120,11 +121,11 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 * When browsing another city, show a similar banner.
 * Gender selector lives in the browse/filter UI, not as a clickable element on the ladder itself.
 * Users can change their gender in their profile later.
-* No boy/girl icons or logos anywhere in the app (removed — was considered sexist).
+* No boy/girl icons or logos anywhere in the app (removed - was considered sexist).
 
 ---
 
-## Challenges — Direct
+## Challenges - Direct
 
 * **Time AND location are required** to send a direct challenge. Block the send button until both are filled.
 * Pending tab shows **both sent and received** pending challenges. Badge counts both.
@@ -132,7 +133,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 * A match reminder can be set after accepting. Reminder presets in `MatchReminderSheet`: **2 days before**, **1 day before**, **Night before** (inline time picker, default 8 PM), **Morning of** (inline time picker, default 9 AM), and **Custom** (full date+time picker, clamped to ≤ matchDate). Multi-select, single rounded card. Picker only renders for selected rows.
 * **Cannot report the result until after the scheduled date/time.**
 * Suggesting a new time = counter offer. The counter offer sheet is called **"Edit Time/Location"** (not "Suggest New Time", not "Change Time/Location"). It lets the proposer enter a new time AND a new location (with map UI). Uses `ChallengeRepository.rescheduleChallenge(id:newDate:locationName:locationLat:locationLng:)`.
-* When a time/location change is proposed, it goes to **pending** for the OTHER player to accept — it should NOT stay in upcoming for the sender.
+* When a time/location change is proposed, it goes to **pending** for the OTHER player to accept - it should NOT stay in upcoming for the sender.
 * The counter offer should only be sent to the OTHER person, not also to yourself.
 * Either player can cancel a challenge, including after it's been accepted.
 * When a match is cancelled, the other player gets a notification and an action center item to dismiss.
@@ -140,7 +141,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 
 ---
 
-## Challenges — Open
+## Challenges - Open
 
 * Time and location are **optional**. Do not gate the Post button on either. Only block while a send is in flight.
 * On the open challenges browse page: button says **"Details"** (not "I'm in").
@@ -180,13 +181,18 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 ## Onboarding
 
 * Ask for **first name** then **last name** separately (required, red asterisk).
-* Home city is required (red asterisk). City picker shows only real cities (Atlanta, Charlotte, etc.) — not neighborhoods like "Downtown ATL" or "Atlantic Station Atlanta".
+* Home city is required (red asterisk). City picker shows only real cities (Atlanta, Charlotte, etc.) - not neighborhoods like "Downtown ATL" or "Atlantic Station Atlanta".
 * Ball selection screen: show age ranges (e.g. "recommended up to age 10"), NOT beginner/intermediate/advanced labels.
-* "Which ladder will you be playing in? Boys / Girls" — not "gender".
+* "Which ladder will you be playing in? Boys / Girls" - not "gender".
 * Playing motivation options: "I play for fun, exercise, and enjoy meeting new players" vs "I compete to improve my level and prepare for tournament play".
-* Low/Mid/High position picker (not beginner/int/adv). Orange ball (T1/T2) players skip this — placed by experience.
+* Low/Mid/High position picker (not beginner/int/adv). Orange ball (T1/T2) players skip this - placed by experience.
 * T6 players skip the match experience question.
 * Tutorial: no V-ratings, no raw rating numbers. Show tiers. Say "anyone in your tier can pick up an open challenge."
+* **Tutorial final page must match the user's bracket (Tara 2026-05-13).** Both brackets see a 7-page tutorial; only the LAST page swaps:
+  * **Juniors → `TutorialRatingPage`** — the orange/green/yellow tier explainer (six tier rows, "you" highlight on T3 by default).
+  * **Adults → `TutorialNTRPPage`** — the USTA 2.0-5.0+ bucket explainer (seven NTRP rows, "you" highlight on 3.5 by default).
+  * The flag that drives the swap is `MainView` → `myIsAdult` → `TutorialView.isAdult`. Managing parents never see the tutorial at all (gated in `MainView.onAppear`).
+  * If you ever delete one of these pages, you MUST also delete the other and update this rule. Hidden gotcha: a managing parent has `ntrp == nil`, so they'd otherwise be treated as junior — the managing skip is what protects them.
 * User can re-watch the tutorial later from settings.
 * User can view the privacy policy later from settings.
 * Tier placement screen shows all 6 tiers with descriptions to help the player self-place.
@@ -202,7 +208,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 ## Notifications
 
 * Push notifications for: new challenge received, challenge accepted, challenge cancelled, counter offer received, counter offer accepted, score proposed, score confirmed, friend request received, friend request accepted, time/location change proposed.
-* **No push notifications when the user is IN the app** — use in-app banners/action center only.
+* **No push notifications when the user is IN the app** - use in-app banners/action center only.
 * When out of the app: send push notification to notification center.
 * Badge on app icon updates for pending items.
 * Badges on tabs disappear immediately after the user reads/acts on them.
@@ -222,7 +228,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 
 ## UI Rules
 
-* **`AvatarView` (KFImage):** Never use `.cancelOnDisappear(true)` in scroll lists — avatars won't reload when rows scroll back into view.
+* **`AvatarView` (KFImage):** Never use `.cancelOnDisappear(true)` in scroll lists - avatars won't reload when rows scroll back into view.
 * **Pull-to-refresh:** Filter out `CancellationError` / `NSURLErrorCancelled` before setting `loadError`. See `isCancellationError(_:)` in `ChallengesView.swift`.
 * **Pending tab badge:** Counts `pendingChallenges.count` (sent + received).
 * **AppStorage / per-user keys:** Use suffix `_<uuid>`. On sign-out clear generic keys, keep per-user ones.
@@ -233,16 +239,16 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 * Distance filter options: **5, 15, 50 miles**.
 * No boy/girl gender icons on the ladder browse tab.
 * Tier pill on home screen: fits on one line.
-* On ladder view, tier shown as just "T5" — tappable to see full description.
+* On ladder view, tier shown as just "T5" - tappable to see full description.
 * "View/Edit Details" button on challenge cards: text vertically centered, visually smooth/rounded as part of the card.
 * No paywall. `PaywallView` and `SubscriptionManager` were deleted. Do not reintroduce any subscription gate.
 * No `$30/month` or any pricing UI anywhere in the app.
 
 ---
 
-## Known Bugs (likely stale — verify before fixing)
+## Known Bugs (likely stale - verify before fixing)
 
-* Ladder position not updating correctly after a win — should be: beat someone above you → your rating = their rating + 1.
+* Ladder position not updating correctly after a win - should be: beat someone above you → your rating = their rating + 1.
 * Set match reminder button on upcoming challenges does nothing.
 * Navigating to someone's profile from challenge detail still buggy (sometimes requires pressing Back first).
 * Counter offer being sent to both parties (should only go to the other person).
@@ -277,11 +283,11 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 2. Open `Local.xcconfig` and fill in your `DEVELOPMENT_TEAM` (Xcode → Settings → Accounts → your Apple ID → Team ID column) and `PRODUCT_BUNDLE_IDENTIFIER` (e.g. `com.your-name.volee`).
 3. Open the project in Xcode. Signing should pick up your team automatically; the values in `project.pbxproj` are overridden by your `Local.xcconfig`.
 
-This is why pulling someone else's commits no longer hijacks your bundle ID / team — every developer keeps their own xcconfig locally.
+This is why pulling someone else's commits no longer hijacks your bundle ID / team - every developer keeps their own xcconfig locally.
 
 ### Test with two players from one Mac
 
-Run `./scripts/run-two-sims.sh` — boots two simulators, builds Volee, installs on both, launches both, tiles them left/right. Sign in as a different account on each to play challenges against yourself.
+Run `./scripts/run-two-sims.sh` - boots two simulators, builds Volee, installs on both, launches both, tiles them left/right. Sign in as a different account on each to play challenges against yourself.
 
 Override the device pair: `./scripts/run-two-sims.sh "iPhone 17" "iPhone 16e"`.
 
@@ -291,7 +297,7 @@ Override the device pair: `./scripts/run-two-sims.sh "iPhone 17" "iPhone 16e"`.
 
 * Sign-in field accepts **email or username**. Username is resolved server-side via `get_email_for_username` RPC, then the email is handed to `supabase.auth.signIn`.
 * Sign-up requires email, **username (min 3 chars, unique)**, and password. Username gets written to `profiles.username` (citext, unique) immediately after the auth account is created.
-* `bootstrapped` flag on `AuthViewModel` is what `ContentView` waits on before showing AuthView — kills the launch flash.
+* `bootstrapped` flag on `AuthViewModel` is what `ContentView` waits on before showing AuthView - kills the launch flash.
 * Splash shown during bootstrap: `LaunchAnimationView` (mauve background, ball bounces 3× into the V wordmark, ~1.55s). ContentView waits for BOTH bootstrap-complete AND animation-complete before showing the next view.
 
 ---
@@ -313,18 +319,18 @@ This is the architectural spine for everything billing-, roster-, and account-sw
 
 ### Payment
 
-* **StoreKit 2 IAP, NOT Apple Family Sharing IAP.** A normal non-shareable subscription. The owner's Apple ID pays once via the Apple Pay sheet. **iCloud Family is NOT required and NOT used.** Other family members in our roster are unlocked because `family_groups.subscription_status='active'` in our DB — they don't pay, don't have their own Apple subscriptions, don't need their own Apple IDs.
+* **StoreKit 2 IAP, NOT Apple Family Sharing IAP.** A normal non-shareable subscription. The owner's Apple ID pays once via the Apple Pay sheet. **iCloud Family is NOT required and NOT used.** Other family members in our roster are unlocked because `family_groups.subscription_status='active'` in our DB - they don't pay, don't have their own Apple subscriptions, don't need their own Apple IDs.
 * This was the source of confusion in early discussions: "Apple Family-Shareable IAP" requires every member to have their own Apple ID + iCloud Family Sharing setup. We deliberately rejected that model. The picker is on **the owner's device**; account switching uses our auth, not Apple's.
 * StoreKit product IDs (configure in App Store Connect): `com.volee.individual`, `com.volee.family`, `com.volee.family.plus1`, `com.volee.student`. Mirror them in the local `.storekit` configuration file checked in for simulator testing.
-* During beta, `family_groups.subscription_status` defaults to `'active'` — the gate logic exists but nothing flips it to `'expired'` until Phase 3 wires App Store Server Notifications V2.
+* During beta, `family_groups.subscription_status` defaults to `'active'` - the gate logic exists but nothing flips it to `'expired'` until Phase 3 wires App Store Server Notifications V2.
 
-### Auth model — the password situation
+### Auth model - the password situation
 
 The big question we untangled (Tara: *"u have like 4 passwords idk"*): **only parents have passwords. Kids never type one.**
 
 * Parent (owner): real auth.users row, real email, real password. Standard sign-in.
-* Kid: real auth.users row, **synthetic email** (`<username>@kid.volee.local`), random server-generated password the user never sees. Sign-in is via the family picker on the parent's device — the picker fetches the kid's `session_secret` from `family_members` (RLS-locked to family owner) and calls `auth.signIn(email: synthEmail, password: secret)` transparently.
-* This means kids can't (yet) sign in on their own iPad — that's a Phase 1c feature (will use a magic-link to the parent's email).
+* Kid: real auth.users row, **synthetic email** (`<username>@kid.volee.local`), random server-generated password the user never sees. Sign-in is via the family picker on the parent's device - the picker fetches the kid's `session_secret` from `family_members` (RLS-locked to family owner) and calls `auth.signIn(email: synthEmail, password: secret)` transparently.
+* This means kids can't (yet) sign in on their own iPad - that's a Phase 1c feature (will use a magic-link to the parent's email).
 
 ### Access rules in the picker
 
@@ -332,16 +338,16 @@ The big question we untangled (Tara: *"u have like 4 passwords idk"*): **only pa
 * **Kid signed in** → sees only their own tile. No switching. The picker becomes a no-op confirmation screen.
 * **No PIN gating** in MVP. Anyone holding the phone with the parent signed in can switch into any kid. If you ever need a PIN, `family_members.pin_hash` is reserved for that.
 
-### Cross-bracket isolation — see Safety Rules
+### Cross-bracket isolation - see Safety Rules
 
-🚨 18+ and U18 users **never see each other** in any discovery/social/ladder surface. The only crossing point is account management (a parent managing a kid's account from the picker). Family roster includes mixed brackets (a 35yo parent + a 12yo kid is normal) — but the kid still appears only on junior ladders, the parent only on adult ladders. They never cross-browse.
+🚨 18+ and U18 users **never see each other** in any discovery/social/ladder surface. The only crossing point is account management (a parent managing a kid's account from the picker). Family roster includes mixed brackets (a 35yo parent + a 12yo kid is normal) - but the kid still appears only on junior ladders, the parent only on adult ladders. They never cross-browse.
 
 ### Database
 
-* `family_groups` — one row per family. `owner_id` (uuid, the paying user), `subscription_status`, optional `apple_family_id` (kept for future receipt cross-ref but unused in v1).
-* `family_members` — joins `family_groups` ↔ `auth.users`. Columns: `family_id`, `user_id`, `role` ('owner' | 'parent' | 'kid'), `pin_hash`, `session_secret` (kid auth password — RLS-locked to family owner only), `joined_at`.
+* `family_groups` - one row per family. `owner_id` (uuid, the paying user), `subscription_status`, optional `apple_family_id` (kept for future receipt cross-ref but unused in v1).
+* `family_members` - joins `family_groups` ↔ `auth.users`. Columns: `family_id`, `user_id`, `role` ('owner' | 'parent' | 'kid'), `pin_hash`, `session_secret` (kid auth password - RLS-locked to family owner only), `joined_at`.
 * CHECK constraints enforce composition: max 2 parents (including owner), max 3 kids ($15 add-on path), 5 people total.
-* `is_family_member(uuid)` is a SECURITY DEFINER helper that breaks RLS recursion. Used by the SELECT policies on both family tables. **Do not write a recursive `EXISTS` against family_members inside its own RLS policy** — recursion will explode. Always go through `is_family_member()`.
+* `is_family_member(uuid)` is a SECURITY DEFINER helper that breaks RLS recursion. Used by the SELECT policies on both family tables. **Do not write a recursive `EXISTS` against family_members inside its own RLS policy** - recursion will explode. Always go through `is_family_member()`.
 
 ### Edge function: `create_family_kid`
 
@@ -349,7 +355,7 @@ Creating a kid auth.users row from the parent's session needs admin privileges (
 
 1. Verify caller's JWT belongs to a family owner.
 2. Generate synthetic email + random 32-char password.
-3. `auth.admin.createUser({ email, password, email_confirm: true })` — bypasses email verification because the email is fake.
+3. `auth.admin.createUser({ email, password, email_confirm: true })` - bypasses email verification because the email is fake.
 4. Insert `profiles` row with the chosen username + family-derived defaults (city inherited from parent, gender unset until kid finishes onboarding).
 5. Insert `family_members` row with `role='kid'` and the random password in `session_secret`.
 6. Return the new user_id.
@@ -360,26 +366,26 @@ Source: `supabase/functions/create_family_kid/index.ts`.
 
 **Individual / Student:** unchanged. Welcome → DOB → junior or adult branch → ProfileSetup → StoreKit purchase → done.
 
-**Family:** Welcome → Plan choice → Family signup form (parent name, parent DOB, kid name + DOB rows) → StoreKit purchase ($99 + $15 per extra kid) → set parent password → for each kid pick a username → land on picker. Each kid runs their OWN onboarding the first time someone taps their tile (deferred placement — keeps signup short).
+**Family:** Welcome → Plan choice → Family signup form (parent name, parent DOB, kid name + DOB rows) → StoreKit purchase ($99 + $15 per extra kid) → set parent password → for each kid pick a username → land on picker. Each kid runs their OWN onboarding the first time someone taps their tile (deferred placement - keeps signup short).
 
 ### Files to know
 
-* `Volee/Models/Family.swift` — FamilyGroup, FamilyMember, FamilyMemberSlot, FamilyKidEmail.
-* `Volee/Data/FamilyRepository.swift` — all reads/writes against family tables. Edge function call lives here too.
-* `Volee/Views/PlanChoiceView.swift` — Single / Family / Student picker (post-auth, pre-onboarding).
-* `Volee/Views/FamilySignupView.swift` — collect parent + kids before payment.
-* `Volee/Views/FamilyManagementView.swift` — settings sheet for managing roster after the fact.
-* `Volee/Views/FamilyPickerView.swift` — Netflix-tile picker, real session switching.
-* `Volee/Views/PaywallView.swift` — StoreKit 2 product display + purchase + entitlement check.
-* `supabase/functions/create_family_kid/` — edge function (Deno).
+* `Volee/Models/Family.swift` - FamilyGroup, FamilyMember, FamilyMemberSlot, FamilyKidEmail.
+* `Volee/Data/FamilyRepository.swift` - all reads/writes against family tables. Edge function call lives here too.
+* `Volee/Views/PlanChoiceView.swift` - Single / Family / Student picker (post-auth, pre-onboarding).
+* `Volee/Views/FamilySignupView.swift` - collect parent + kids before payment.
+* `Volee/Views/FamilyManagementView.swift` - settings sheet for managing roster after the fact.
+* `Volee/Views/FamilyPickerView.swift` - Netflix-tile picker, real session switching.
+* `Volee/Views/PaywallView.swift` - StoreKit 2 product display + purchase + entitlement check.
+* `supabase/functions/create_family_kid/` - edge function (Deno).
 
 ---
 
 ## Reusable Components
 
-* **`HapticButtonStyle` (`.haptic`, `.haptic(.medium)`, `.haptic(.rigid)`)** — drop-in for `.plain` that fires a pre-warmed haptic on press AND scales the label down 3% so taps feel responsive. Generators are cached in `HapticEngine` to kill cold-start latency.
-* **`BackButton { dismiss() }`** — chevron + "Back" toolbar button. Use in every sheet's `ToolbarItem(placement: .cancellationAction)`. Replaces the old `Button("Cancel") { dismiss() }` pattern.
-* **`Haptics.impact(.medium)` / `.notification(.success)` / `.selection()`** — fire haptics from code (e.g., score confirmed).
+* **`HapticButtonStyle` (`.haptic`, `.haptic(.medium)`, `.haptic(.rigid)`)** - drop-in for `.plain` that fires a pre-warmed haptic on press AND scales the label down 3% so taps feel responsive. Generators are cached in `HapticEngine` to kill cold-start latency.
+* **`BackButton { dismiss() }`** - chevron + "Back" toolbar button. Use in every sheet's `ToolbarItem(placement: .cancellationAction)`. Replaces the old `Button("Cancel") { dismiss() }` pattern.
+* **`Haptics.impact(.medium)` / `.notification(.success)` / `.selection()`** - fire haptics from code (e.g., score confirmed).
 
 ---
 
@@ -410,8 +416,8 @@ Active development: `21-more-updates` branch. `main` = deployable.
 ## Working Style
 
 * Tone: senior CS professor. Direct, no fluff, no product pitches.
-* Respond to numbered feedback (`1)`, `2)`, ...) with the same numbered structure — drop nothing.
+* Respond to numbered feedback (`1)`, `2)`, ...) with the same numbered structure - drop nothing.
 * Before touching any DB query: check live schema via MCP or read `supabase/schema/`.
-* Apply SQL via `mcp__supabase__apply_migration` — never ask user to run SQL manually.
+* Apply SQL via `mcp__supabase__apply_migration` - never ask user to run SQL manually.
 * After any schema change: update the relevant `supabase/schema/` or `supabase/rpc/` file.
 * When in doubt about a column or RPC signature: query the live DB, don't guess.

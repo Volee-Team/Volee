@@ -8,9 +8,9 @@
 -- set on the winner profile after the +1/+3 rating bump.
 --
 -- ntrp_source records how the rating was obtained:
---   'usta_official' — user typed in their existing USTA NTRP
---   'self_rated'    — user picked from the descriptions wall
---   'pending'       — reserved (Option B "get USTA later"); we never write
+--   'usta_official' - user typed in their existing USTA NTRP
+--   'self_rated'    - user picked from the descriptions wall
+--   'pending'       - reserved (Option B "get USTA later"); we never write
 --                     a profile row in that state, but the value is in the
 --                     CHECK so the column matches the spec exactly.
 

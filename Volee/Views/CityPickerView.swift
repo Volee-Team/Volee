@@ -32,7 +32,7 @@ final class CitySearchCompleter: ObservableObject {
 
     init() {
         searchDelegate.onUpdate = { [weak self] completions in
-            // Only keep city/town-level results — skip streets and specific addresses
+            // Only keep city/town-level results - skip streets and specific addresses
             let streetWords = ["Dr", "Ave", "St", "Blvd", "Rd", "Ln", "Ct", "Pl",
                                "NW", "NE", "SW", "SE", "Hwy", "Way", "Pkwy", "Loop"]
             self?.results = completions.filter { c in
@@ -257,7 +257,7 @@ struct CityPickerSheet: View {
                     : "\(completion.title), \(completion.subtitle)"
             }
         } catch {
-            // Network/search failure — fall back to raw text
+            // Network/search failure - fall back to raw text
             selected = completion.subtitle.isEmpty
                 ? completion.title
                 : "\(completion.title), \(completion.subtitle)"

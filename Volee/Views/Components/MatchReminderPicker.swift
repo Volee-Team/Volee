@@ -24,12 +24,12 @@ struct ReminderPrefs {
     var oneDay:  Bool = false
 
     var nightBefore: Bool = false
-    /// Hour/minute for the "night before" alert. Day component is ignored —
+    /// Hour/minute for the "night before" alert. Day component is ignored -
     /// fire date is computed against the match's calendar day - 1.
     var nightBeforeTime: Date
 
     var morningOf: Bool = false
-    /// Hour/minute for the "morning of" alert. Day component is ignored —
+    /// Hour/minute for the "morning of" alert. Day component is ignored -
     /// fire date is computed against the match's calendar day.
     var morningOfTime: Date
 
@@ -38,7 +38,7 @@ struct ReminderPrefs {
     var customDate: Date
 
     /// Defaults: Night = 8 PM, Morning = 9 AM, Custom = matchDate − 1 hour.
-    /// Toggles all start off — this is just an information offer, not a nag.
+    /// Toggles all start off - this is just an information offer, not a nag.
     static func `default`(for matchDate: Date) -> ReminderPrefs {
         let cal = Calendar.current
         let night   = cal.date(bySettingHour: 20, minute: 0, second: 0, of: Date()) ?? Date()
@@ -151,7 +151,7 @@ struct ReminderPrefs {
 // MARK: - Match Reminder Picker
 
 /// 5-row card. Each row is a tap-to-toggle. Rows that have user-pickable times
-/// reveal an inline picker only when selected — resting state stays a clean
+/// reveal an inline picker only when selected - resting state stays a clean
 /// 5-line list. Past fire dates auto-disable so users can't schedule into the
 /// past.
 struct MatchReminderPicker: View {
@@ -245,7 +245,7 @@ struct MatchReminderPicker: View {
             .buttonStyle(.haptic)
             .disabled(!isFuture)
 
-            // Inline picker only when selected — keeps the resting card minimal.
+            // Inline picker only when selected - keeps the resting card minimal.
             if selected {
                 HStack {
                     Spacer()

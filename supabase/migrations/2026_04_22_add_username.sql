@@ -1,5 +1,5 @@
 -- Add a unique username so players can sign in without remembering their email.
--- citext = case-insensitive text — "Alex", "alex", "ALEX" all collide.
+-- citext = case-insensitive text - "Alex", "alex", "ALEX" all collide.
 -- Existing rows get NULL until the user picks one (handled in onboarding/profile edit).
 
 CREATE EXTENSION IF NOT EXISTS citext;
@@ -9,7 +9,7 @@ ALTER TABLE public.profiles
 
 -- Lookup helper for the login flow: anon clients can resolve a username
 -- to an email so we can hand it off to supabase.auth.signIn(). Returns
--- NULL for unknown usernames (don't leak existence — the auth call will
+-- NULL for unknown usernames (don't leak existence - the auth call will
 -- fail with a generic "invalid credentials" anyway).
 
 CREATE OR REPLACE FUNCTION public.get_email_for_username(p_username citext)
@@ -22,7 +22,7 @@ LANGUAGE sql STABLE SECURITY DEFINER AS $function$
   LIMIT 1;
 $function$;
 
--- Allow anon (pre-auth) calls — needed because the user isn't logged in yet
+-- Allow anon (pre-auth) calls - needed because the user isn't logged in yet
 -- when they're trying to sign in.
 GRANT EXECUTE ON FUNCTION public.get_email_for_username(citext) TO anon, authenticated;
 

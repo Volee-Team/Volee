@@ -4,7 +4,7 @@
 --
 -- age_group is stored explicitly (rather than recomputed every time from DOB)
 -- so it can be overridden if a tournament director places a player in a
--- non-default group. For T5/T6 only — null for orange/green ladders.
+-- non-default group. For T5/T6 only - null for orange/green ladders.
 
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS date_of_birth date,

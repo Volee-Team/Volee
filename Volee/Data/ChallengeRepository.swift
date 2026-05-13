@@ -170,7 +170,7 @@ struct ChallengeRepository {
     /// `chosenTime` lets the accepter pick a specific moment inside the
     /// poster's available window (range challenges). When supplied, the
     /// RPC locks `scheduled_for` to that time and clears
-    /// `scheduled_for_end` — the match becomes a normal single-time
+    /// `scheduled_for_end` - the match becomes a normal single-time
     /// scheduled match from here on. When nil, the existing
     /// scheduled_for/scheduled_for_end on the row are preserved.
     ///
@@ -178,7 +178,7 @@ struct ChallengeRepository {
     /// We DO NOT trust the Supabase Swift SDK's default Date encoding for
     /// this RPC. Depending on the SDK's encoder configuration it can emit
     /// `Date` as either an unambiguous ISO8601 with offset, or as a
-    /// timezone-stripped string that PostgreSQL re-interprets as UTC —
+    /// timezone-stripped string that PostgreSQL re-interprets as UTC -
     /// which silently shifts the user's local 10 AM into UTC 10 AM
     /// (= 6 AM EDT), throwing the time hours outside the poster's window.
     /// To remove the ambiguity entirely, we hand-format the chosen time
@@ -221,7 +221,7 @@ struct ChallengeRepository {
     /// Format `date` as an unambiguous UTC ISO8601 string PostgreSQL will
     /// always parse the same way regardless of how the SDK might otherwise
     /// encode `Date`. e.g. local 10:00 AM EDT → "2026-04-29T14:00:00Z".
-    /// Uses POSIX DateFormatter (not ISO8601DateFormatter) — deterministic
+    /// Uses POSIX DateFormatter (not ISO8601DateFormatter) - deterministic
     /// and unit-testable across iOS versions.
     static func utcISO8601String(from date: Date) -> String {
         let f = DateFormatter()
@@ -249,7 +249,7 @@ struct ChallengeRepository {
         // Sweep expired open challenges before reading. The RPC marks any
         // pending open post whose available window has ended as cancelled,
         // so the SELECT below never returns a dead post. `try?` because
-        // the cleanup is best-effort — if RLS or a transient error blocks
+        // the cleanup is best-effort - if RLS or a transient error blocks
         // it, we still want to return the live posts. Idempotent + cheap
         // (single UPDATE … WHERE), safe to call on every fetch.
         struct Empty: Encodable, Sendable {}
@@ -267,7 +267,7 @@ struct ChallengeRepository {
 
     /// In-memory filter for already-fetched open challenges. Use when the
     /// caller already has a `[UUID: Int]` map of poster ratings (e.g. from
-    /// a prior `fetchRankedProfiles` call) — avoids a redundant DB round
+    /// a prior `fetchRankedProfiles` call) - avoids a redundant DB round
     /// trip just to evaluate visibility.
     static func visibleOpenChallenges(
         _ challenges: [Challenge],
@@ -280,7 +280,7 @@ struct ChallengeRepository {
         challenges.filter { c in
             if c.from_user == viewerId { return true }
             // Bracket gate (Tara hard rule, see CLAUDE.md). Only enforced
-            // when the caller passes viewerIsAdult — keeps legacy callers
+            // when the caller passes viewerIsAdult - keeps legacy callers
             // working until they migrate. Fails closed for missing posters.
             if let viewerIsAdult {
                 guard let posterAdult = posterIsAdult[c.from_user] else { return false }
@@ -292,19 +292,19 @@ struct ChallengeRepository {
         }
     }
 
-    /// True when these two users have any non-terminated match together —
+    /// True when these two users have any non-terminated match together -
     /// pending, accepted, counter-offered, score-pending, OR completed.
     /// Used as one of the two gates that unlock DMs (the other being an
     /// accepted friendship) per CLAUDE.md's "messaging is gated" rule.
     ///
     /// `completed` is included so the gate doesn't slam shut the second
-    /// a match ends — testers reported tapping Message on a finished
+    /// a match ends - testers reported tapping Message on a finished
     /// match and getting the "add as friend" banner. Excludes only the
     /// hard-no-interaction states (`declined`, `cancelled`, `no_show`)
     /// where the players never actually played together.
     ///
     /// Cross-bracket DMs are still blocked by the bracket check upstream
-    /// in ConversationView.checkMessagingEligibility — broadening the
+    /// in ConversationView.checkMessagingEligibility - broadening the
     /// status list here doesn't loosen the safety rule.
     func hasActiveChallengeBetween(userA: UUID, userB: UUID) async throws -> Bool {
         let a = userA.uuidString
@@ -371,7 +371,7 @@ struct ChallengeRepository {
         return challenges.filter { c in
             // Always show your own posts.
             if c.from_user == viewerId { return true }
-            // Bracket gate first — fails closed when poster is missing.
+            // Bracket gate first - fails closed when poster is missing.
             if let viewerIsAdult {
                 guard let p = posterProfiles[c.from_user] else { return false }
                 if p.isAdult != viewerIsAdult { return false }
@@ -467,7 +467,7 @@ struct ChallengeRepository {
     }
 
     /// Sends a counter offer via SECURITY DEFINER RPC (works for both first counter and counter-counter)
-    /// SQL: see SQL_MIGRATIONS_REQUIRED.md — counter_challenge function
+    /// SQL: see SQL_MIGRATIONS_REQUIRED.md - counter_challenge function
     func counterOfferChallenge(
         id: UUID,
         newDate: Date,
@@ -498,7 +498,7 @@ struct ChallengeRepository {
             .execute()
     }
 
-    /// Decline a counter offer outright — the whole challenge becomes
+    /// Decline a counter offer outright - the whole challenge becomes
     /// `declined` and the counter fields are cleared. Previously this
     /// silently reverted to `accepted` with the original time, which read
     /// to testers as "I declined but it accepted me anyway." If the
@@ -544,14 +544,14 @@ struct ChallengeRepository {
                 .rpc("accept_counter_challenge", params: params)
                 .execute()
         } catch {
-            // Fallback: direct update — moves counter_offer_date into scheduled_for
+            // Fallback: direct update - moves counter_offer_date into scheduled_for
             #if DEBUG
             print("accept_counter_challenge RPC unavailable, using direct fallback: \(error)")
             #endif
             // Fallback: fetch the counter_offer location fields first, then write
             // them into the main location fields + clear the counter fields in
             // one UPDATE. Two round-trips, but correct. The RPC above does this
-            // atomically with COALESCE — that's preferred.
+            // atomically with COALESCE - that's preferred.
             struct CounterLocationRow: Decodable, Sendable {
                 let counter_offer_location: String?
                 let counter_offer_location_lat: Double?
@@ -607,7 +607,7 @@ struct ChallengeRepository {
 
     // MARK: - Score Confirmation
 
-    /// Player proposes a score — sets challenge to "score_pending" with proposed fields.
+    /// Player proposes a score - sets challenge to "score_pending" with proposed fields.
     /// Ratings are NOT updated yet.
     func proposeScore(challengeId: UUID, winner: UUID, score: String, proposedBy: UUID) async throws {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
@@ -625,7 +625,7 @@ struct ChallengeRepository {
             .execute()
     }
 
-    /// The non-proposing player disputes the score — resets challenge to "accepted"
+    /// The non-proposing player disputes the score - resets challenge to "accepted"
     /// so both players can try again.
     func disputeScore(challengeId: UUID) async throws {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }

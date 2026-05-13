@@ -3,7 +3,7 @@
 //  Volee
 //
 //  Compact "fun questions" picker. Three optional questions, one visible at
-//  a time — the user picks which one to answer from a dropdown, types an
+//  a time - the user picks which one to answer from a dropdown, types an
 //  answer, then can switch to another. Smaller footprint than stacking all
 //  three text fields.
 //
@@ -89,7 +89,7 @@ struct FunQuestionsPicker: View {
                 }
             }
 
-            // Dropdown row — tap to expand the question list inline. We
+            // Dropdown row - tap to expand the question list inline. We
             // intentionally avoid SwiftUI's `Menu` here (Liquid Glass popover
             // on iOS 26 clashes with the earth palette).
             Button {
@@ -121,7 +121,7 @@ struct FunQuestionsPicker: View {
             }
             .buttonStyle(.haptic)
 
-            // Inline option list — only shown when expanded. The three
+            // Inline option list - only shown when expanded. The three
             // options live in the same card aesthetic; a checkmark marks
             // any question that already has an answer.
             if pickerOpen {
@@ -166,7 +166,7 @@ struct FunQuestionsPicker: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
-            // Answer field — bound to whichever question is selected.
+            // Answer field - bound to whichever question is selected.
             TextField(selected.placeholder, text: binding, axis: .vertical)
                 .font(.system(size: 15))
                 .lineLimit(2...4)

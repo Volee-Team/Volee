@@ -7,7 +7,7 @@ Sends APNs push notifications from Supabase to Volee users.
 ### 1. APNs Key
 1. Go to [App Store Connect → Keys](https://appstoreconnect.apple.com/access/api)
 2. Create a key with **Apple Push Notifications service (APNs)** enabled
-3. Download the `.p8` file — you only get one chance
+3. Download the `.p8` file - you only get one chance
 
 ### 2. Add Supabase Secrets
 In **Supabase Dashboard → Edge Functions → Secrets**, add:
@@ -42,7 +42,7 @@ https://<your-project>.supabase.co/functions/v1/send-push
 ```
 with a JSON body constructed from the record fields.
 
-### 5. Xcode — Enable Push Capability
+### 5. Xcode - Enable Push Capability
 In Xcode → Target → Signing & Capabilities → **+ Capability** → **Push Notifications**
 
 Also make sure your provisioning profile has Push Notifications enabled in App Store Connect.

@@ -8,7 +8,7 @@
 // plaintext password during signIn() and stash it in iOS Keychain +
 // `family_groups.owner_secret`. That broke for every parent whose
 // session was restored from disk (we never saw the plaintext to grab).
-// Magic-link OTPs sidestep the entire problem — service-role mints a
+// Magic-link OTPs sidestep the entire problem - service-role mints a
 // token, the client exchanges it for a fresh session via verifyOTP.
 //
 // Authorization:
@@ -17,7 +17,7 @@
 //
 // Returns: { email, token, target_user_id }
 //   - email: target's auth email (synthetic for kids, real for parents)
-//   - token: the `hashed_token` from generateLink — pass to
+//   - token: the `hashed_token` from generateLink - pass to
 //            supabase.auth.verifyOTP(tokenHash:, type: .magiclink)
 //   - target_user_id: convenience for the client (lets it skip a
 //                     getSession() round-trip after sign-in)
@@ -67,7 +67,7 @@ Deno.serve(async (req: Request) => {
   }
   const callerId = callerData.user.id;
 
-  // Service-role client for admin operations (bypasses RLS — we enforce
+  // Service-role client for admin operations (bypasses RLS - we enforce
   // family-membership manually below).
   const adminClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -84,7 +84,7 @@ Deno.serve(async (req: Request) => {
   }
 
   // Same-family check. Service-role bypasses RLS so we have to enforce
-  // this explicitly — without it, anyone could mint a token for any user.
+  // this explicitly - without it, anyone could mint a token for any user.
   const { data: callerMember, error: callerMemberErr } = await adminClient
     .from("family_members")
     .select("id")
@@ -102,7 +102,7 @@ Deno.serve(async (req: Request) => {
   }
   const targetEmail = targetUser.user.email;
 
-  // Generate the magic-link token. The link is NOT emailed — generateLink
+  // Generate the magic-link token. The link is NOT emailed - generateLink
   // returns the token in the response body so we can hand it to the client
   // for an in-app verifyOTP call.
   const { data: linkData, error: linkErr } = await adminClient.auth.admin.generateLink({

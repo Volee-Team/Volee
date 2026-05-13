@@ -97,7 +97,7 @@ enum MatchExperience: String, CaseIterable {
         }
     }
 
-    /// Rating multiplier within the tier's 100-point range — mirrors old SkillLevel
+    /// Rating multiplier within the tier's 100-point range - mirrors old SkillLevel
     var ratingFraction: Double {
         switch self {
         case .none: return 0.15
@@ -201,7 +201,7 @@ struct OnboardingView: View {
     /// yellow players, ntrp/ntrpSource nil.
     /// Adult  path: tier nil, vRating derived from picked NTRP, gender is
     /// "Mens"/"Womens", ntrp + ntrpSource non-nil. Option B ("get USTA
-    /// later") never reaches onComplete — the user has no rating yet, so we
+    /// later") never reaches onComplete - the user has no rating yet, so we
     /// don't write a profile row until they come back and pick A or C.
     var onComplete: (_ tier: Int?, _ vRating: Int, _ gender: String,
                      _ dateOfBirth: Date, _ ageGroup: String?,
@@ -231,7 +231,7 @@ struct OnboardingView: View {
 
     /// Total visible step counts for the progress dots. Juniors walk a 7-step
     /// path; adults take a shorter 4-step branch (DOB → Gender → 3 options →
-    /// rating value). The DOB step lives at the top of both — we don't yet
+    /// rating value). The DOB step lives at the top of both - we don't yet
     /// know which side the user is on until Continue is tapped, so we render
     /// it with the junior count (7). One small visual rebalance happens when
     /// an adult routes to step 10; acceptable for an MVP.
@@ -256,7 +256,7 @@ struct OnboardingView: View {
 
             switch step {
             case 0: WelcomeStep { step = 1 }
-            // DOB moved to step 1 (was step 2) — we need the age in hand
+            // DOB moved to step 1 (was step 2) - we need the age in hand
             // BEFORE asking ball type so adults can skip the junior funnel.
             case 1: DOBStep(total: juniorTotal, dob: $dateOfBirth, confirmed: $dobConfirmed,
                             onNext: {
@@ -273,7 +273,7 @@ struct OnboardingView: View {
             case 4: YearsStep(total: juniorTotal, years: $yearsPlaying,
                               onNext: { step = 5 }, onBack: { step = 3 })
             case 5: TournamentStep(total: juniorTotal, selection: $tournaments, onNext: {
-                // Yellow players (T5+T6) skip the L/M/H question — their
+                // Yellow players (T5+T6) skip the L/M/H question - their
                 // starting position is set by UTR instead.
                 step = isYellow ? 7 : 6
             }, onBack: { step = 4 })
@@ -297,7 +297,7 @@ struct OnboardingView: View {
                         .padding(.leading, 16)
                         .padding(.top, 8)
                 }
-            // Adult NTRP path — entered from step 1 when DOB indicates 18+.
+            // Adult NTRP path - entered from step 1 when DOB indicates 18+.
             case 10: AdultGenderStep(total: adultTotal, selection: $adultGender,
                                      onNext: { step = 11 }, onBack: { step = 1 })
             case 11: NTRPSourceStep(total: adultTotal,
@@ -318,7 +318,7 @@ struct OnboardingView: View {
                                               step = 14
                                           },
                                           onBack: { step = 11 })
-            // Adult final summary — visualization of all NTRP buckets with
+            // Adult final summary - visualization of all NTRP buckets with
             // "you are here" highlight. Mirrors the junior TierResultStep
             // (case 9) so adults end on the same kind of confirmation screen
             // before profile setup.
@@ -336,7 +336,7 @@ struct OnboardingView: View {
                         .padding(.top, 8)
                     }
                 } else {
-                    // Defensive fallback — should never happen.
+                    // Defensive fallback - should never happen.
                     Color.clear.onAppear { step = 11 }
                 }
             default: EmptyView()
@@ -362,7 +362,7 @@ func ageInYears(from dob: Date, asOf now: Date = Date()) -> Int {
     Calendar.current.dateComponents([.year], from: dob, to: now).year ?? 0
 }
 
-/// True if `dob` indicates the player is under 18 — drives the
+/// True if `dob` indicates the player is under 18 - drives the
 /// parent-guardian-name-required gating in ProfileSetupView.
 func isMinor(dob: Date) -> Bool { ageInYears(from: dob) < 18 }
 
@@ -840,7 +840,7 @@ private struct MatchExperienceCard: View {
 //   2. yellow-ball age-group bucket (12U/14U/16U/18U) for T5/T6 players
 //
 // Uses a wheel picker bound to a separate "confirmed" flag so the user has
-// to actually touch the dial before Continue enables — otherwise we'd
+// to actually touch the dial before Continue enables - otherwise we'd
 // silently accept the default 14-years-ago seed.
 
 private struct DOBStep: View {
@@ -918,11 +918,11 @@ private struct DOBStep: View {
 //
 // Replaces the L/M/H "match experience" question for yellow-ball players.
 // The user said: "the higher their UTR is, the higher they start on the
-// ladder — you don't get the selector to determine placement like low/
+// ladder - you don't get the selector to determine placement like low/
 // med/high." So for yellow we collect UTR here and let TierResultStep
 // translate it into a within-tier rating fraction.
 //
-// UTR is *optional* — if blank, we fall back to mid-tier placement so the
+// UTR is *optional* - if blank, we fall back to mid-tier placement so the
 // player can still complete onboarding. They can always set it later in
 // Edit Profile.
 
@@ -956,7 +956,7 @@ private struct UTRStep: View {
                 }
                 .padding(.horizontal)
 
-                Text("Your UTR places you on the ladder. Higher UTR = higher starting position. Leave blank if you don't have one — you can add it later.")
+                Text("Your UTR places you on the ladder. Higher UTR = higher starting position. Leave blank if you don't have one - you can add it later.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.85))
                     .multilineTextAlignment(.center)
@@ -1057,7 +1057,7 @@ private struct TierResultStep: View {
     let matchExperience: MatchExperience
     /// Yellow players' starting position is set by UTR rather than match
     /// experience. Nil for non-yellow paths (and yellow players who skipped
-    /// the optional UTR field — they fall through to mid-tier).
+    /// the optional UTR field - they fall through to mid-tier).
     let utr: Double?
     let isYellow: Bool
     var onContinue: (Int) -> Void
@@ -1119,7 +1119,7 @@ private struct TierResultStep: View {
                         .multilineTextAlignment(.center)
                 }
 
-                // Visual tier bar — all 6 tiers
+                // Visual tier bar - all 6 tiers
                 VStack(spacing: 0) {
                     ForEach(allTiers, id: \.tier) { entry in
                         let isMe = entry.tier == result.tier
@@ -1320,7 +1320,7 @@ private struct LadderOrientationStep: View {
                     OrientationCard(
                         icon: "mappin.circle.fill",
                         title: "City Rankings",
-                        detail: "Your home city is where ranked matches count. You can browse other cities and challenge players there too — those matches are unranked, great for travel."
+                        detail: "Your home city is where ranked matches count. You can browse other cities and challenge players there too - those matches are unranked, great for travel."
                     )
                     OrientationCard(
                         icon: "calendar.badge.clock",
@@ -1470,7 +1470,7 @@ private struct NTRPSourceStep: View {
                         bullets: []
                     ) { onPickedOfficial() }
 
-                    // 2) Self-rate (free) — second so the cheap path is right under "I already have one".
+                    // 2) Self-rate (free) - second so the cheap path is right under "I already have one".
                     SourceCard(
                         icon: "person.fill.questionmark",
                         tint: Theme.teal,
@@ -1485,7 +1485,7 @@ private struct NTRPSourceStep: View {
                         ]
                     ) { onPickedSelfRate() }
 
-                    // 3) Paid USTA rating — last so we're not steering users into the cost.
+                    // 3) Paid USTA rating - last so we're not steering users into the cost.
                     Link(destination: ustaURL) {
                         SourceCardBody(
                             icon: "arrow.up.forward.app.fill",
@@ -1697,7 +1697,7 @@ private struct NTRPDescriptionsStep: View {
                         .buttonStyle(.haptic)
                     }
 
-                    Text("You can refine your rating later by playing matches — every win nudges your placement.")
+                    Text("You can refine your rating later by playing matches - every win nudges your placement.")
                         .font(.caption)
                         .foregroundStyle(Theme.text.opacity(0.75))
                         .multilineTextAlignment(.center)
@@ -1715,7 +1715,7 @@ private struct NTRPDescriptionsStep: View {
 // MARK: - Adult Final Summary: USTA NTRP ladders visualization
 //
 // Shown after the user picks (or types) their NTRP. Mirrors the junior
-// TierResultStep — replaces the 6-tier "Volee Tiers" pill stack with the
+// TierResultStep - replaces the 6-tier "Volee Tiers" pill stack with the
 // 7 USTA NTRP buckets (2.0 → 5.0+). Highlights the user's bucket with a
 // "YOU" badge.
 
@@ -1731,15 +1731,15 @@ private struct AdultNTRPResultStep: View {
     }
 
     // Trimmed to the 7-bucket NTRP set (Apr 2026). 5.0 is the ceiling
-    // and renders as "5.0+" — anyone above 5.0 lives in this bucket.
+    // and renders as "5.0+" - anyone above 5.0 lives in this bucket.
     private let buckets: [BucketEntry] = [
-        BucketEntry(value: 2.0, label: "USTA 2.0",  blurb: "Very new — learning basic strokes."),
-        BucketEntry(value: 2.5, label: "USTA 2.5",  blurb: "Beginner with limited consistency."),
-        BucketEntry(value: 3.0, label: "USTA 3.0",  blurb: "Developing player, short rallies."),
-        BucketEntry(value: 3.5, label: "USTA 3.5",  blurb: "Intermediate, directional control."),
-        BucketEntry(value: 4.0, label: "USTA 4.0",  blurb: "Solid, dependable strokes."),
-        BucketEntry(value: 4.5, label: "USTA 4.5",  blurb: "Advanced — can dictate play."),
-        BucketEntry(value: 5.0, label: "USTA 5.0+", blurb: "High-level competitor (sectional / national / pro).")
+        BucketEntry(value: 2.0, label: "USTA 2.0",  blurb: "Very new"),
+        BucketEntry(value: 2.5, label: "USTA 2.5",  blurb: "Beginner with limited consistency"),
+        BucketEntry(value: 3.0, label: "USTA 3.0",  blurb: "Developing player, short rallies"),
+        BucketEntry(value: 3.5, label: "USTA 3.5",  blurb: "Intermediate, directional control"),
+        BucketEntry(value: 4.0, label: "USTA 4.0",  blurb: "Solid, dependable strokes"),
+        BucketEntry(value: 4.5, label: "USTA 4.5",  blurb: "Advanced, dictates play"),
+        BucketEntry(value: 5.0, label: "USTA 5.0+", blurb: "High-level competitor")
     ]
 
     private var pickedLabel: String {
@@ -1763,7 +1763,7 @@ private struct AdultNTRPResultStep: View {
                 }
 
                 // Vertical bar of all 12 NTRP buckets. The user's bucket
-                // gets a tinted background + "YOU" badge — same visual
+                // gets a tinted background + "YOU" badge - same visual
                 // language as the junior tier list.
                 VStack(spacing: 0) {
                     ForEach(buckets, id: \.value) { entry in
@@ -1806,7 +1806,7 @@ private struct AdultNTRPResultStep: View {
                         .padding(.vertical, 10)
                         .background(isMe ? Theme.purple.opacity(0.10) : Color.clear)
 
-                        // No divider after the 5.0+ ceiling — it's the last
+                        // No divider after the 5.0+ ceiling - it's the last
                         // row in the trimmed bucket set.
                         if entry.value < 5.0 - 1e-6 {
                             Divider().padding(.leading, 56)

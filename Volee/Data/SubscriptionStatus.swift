@@ -3,7 +3,7 @@
 //  Volee
 //
 //  Single source of truth for "is this user allowed to take billable
-//  actions right now?" — challenge send/accept, post open, counter-offer.
+//  actions right now?" - challenge send/accept, post open, counter-offer.
 //
 //  Scope of this file is INTENTIONALLY narrow during beta:
 //
@@ -12,7 +12,7 @@
 //      So `Subscription.isActive(forUserId:)` returns true for beta users.
 //
 //    • Users without a family_groups row (anyone signed up before the family
-//      plan landed) get treated as active too — we don't retroactively gate
+//      plan landed) get treated as active too - we don't retroactively gate
 //      legacy accounts.
 //
 //    • The Swift call sites that check this (challenge send, etc.) ARE wired

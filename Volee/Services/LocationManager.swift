@@ -28,7 +28,7 @@ final class LocationManager: NSObject {
         manager.requestWhenInUseAuthorization()
     }
 
-    /// One-shot location fix — fires delegate once then stops.
+    /// One-shot location fix - fires delegate once then stops.
     func requestSingleLocation() {
         manager.requestLocation()
     }

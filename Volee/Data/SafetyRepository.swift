@@ -3,7 +3,7 @@
 //  Volee
 //
 //  Reports + blocks for user safety. Junior players need clear escape
-//  hatches from bad actors — this is the backend for those.
+//  hatches from bad actors - this is the backend for those.
 //
 
 import Foundation
@@ -90,7 +90,7 @@ struct SafetyRepository {
         let blocked_id: String
     }
 
-    /// Block another user. Idempotent — duplicate inserts are swallowed (unique constraint).
+    /// Block another user. Idempotent - duplicate inserts are swallowed (unique constraint).
     func block(blockerId: UUID, blockedId: UUID) async throws {
         let payload = BlockInsert(
             blocker_id: blockerId.uuidString,
@@ -102,7 +102,7 @@ struct SafetyRepository {
                 .insert(payload)
                 .execute()
         } catch {
-            // Unique-constraint violation means "already blocked" — not an error.
+            // Unique-constraint violation means "already blocked" - not an error.
             let msg = error.localizedDescription.lowercased()
             if msg.contains("duplicate") || msg.contains("unique") || msg.contains("23505") {
                 return
@@ -111,7 +111,7 @@ struct SafetyRepository {
         }
     }
 
-    /// Unblock — remove the blocker→blocked row.
+    /// Unblock - remove the blocker→blocked row.
     func unblock(blockerId: UUID, blockedId: UUID) async throws {
         try await supabase
             .from("blocks")
@@ -132,7 +132,7 @@ struct SafetyRepository {
             .value
     }
 
-    /// All block rows involving the current user — both directions. Used to
+    /// All block rows involving the current user - both directions. Used to
     /// compute the "hide this user from everywhere" set (union of people I
     /// blocked and people who blocked me).
     func fetchAllInvolving(userId: UUID) async throws -> [Block] {

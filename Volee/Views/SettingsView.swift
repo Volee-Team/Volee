@@ -44,7 +44,7 @@ struct SettingsView: View {
     @State private var showFamilySheet = false
     @State private var showFamilyPicker = false
     // Edit profile sheet. The full self-profile view was retired
-    // (Tara 2026-05-11) — Home is the profile, and edits live here.
+    // (Tara 2026-05-11) - Home is the profile, and edits live here.
     @State private var showEditProfile = false
 
     private let feedbackRepo = FeedbackRepository()
@@ -120,7 +120,7 @@ struct SettingsView: View {
                 .tracking(1.2)
 
             // Edit Profile entry. The standalone self-profile page was
-            // retired (Tara 2026-05-11) — Home is now the dashboard
+            // retired (Tara 2026-05-11) - Home is now the dashboard
             // and edits live here. Disabled while `profile` is still
             // loading so we never open EditProfileView with no data.
             Button {
@@ -266,7 +266,7 @@ struct SettingsView: View {
         }
     }
 
-    // (Ladder Variant section removed 2026-05-04 per Tara — adults don't
+    // (Ladder Variant section removed 2026-05-04 per Tara - adults don't
     // have variants and the Recreational↔Competitive flip never got real
     // testing on the junior side either. The helpers
     // `ProfileRepository.variantPartner(of:)` /
@@ -284,7 +284,7 @@ struct SettingsView: View {
                     icon: "house.fill",
                     iconColor: Theme.purple,
                     title: "Manage your family",
-                    subtitle: "Add kids, see who's on the plan, billing."
+                    subtitle: "Add kids, see who's on the plan, billing"
                 ) { showFamilySheet = true }
 
                 Divider().opacity(0.4).padding(.horizontal, 4)
@@ -293,7 +293,7 @@ struct SettingsView: View {
                     icon: "person.crop.circle.badge.checkmark",
                     iconColor: Theme.gold,
                     title: "Switch user",
-                    subtitle: "Hand the phone to a kid — they'll see only their own tile."
+                    subtitle: "Hand the phone to a kid - they'll see only their own tile"
                 ) { showFamilyPicker = true }
             }
             .padding(12)
@@ -494,7 +494,7 @@ struct SettingsView: View {
     // MARK: - Feedback Section
     //
     // Tara 2026-05-03: moved to top of Settings, smaller / more compact.
-    // The full editor surfaces only when the user taps the chip — keeps
+    // The full editor surfaces only when the user taps the chip - keeps
     // the rest of Settings the visual focus until they actively want to
     // send feedback.
 
@@ -502,7 +502,7 @@ struct SettingsView: View {
 
     private var feedbackSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Compact header row — tappable to expand the editor.
+            // Compact header row - tappable to expand the editor.
             Button {
                 withAnimation(.easeInOut(duration: 0.2)) { feedbackExpanded.toggle() }
             } label: {
@@ -534,7 +534,7 @@ struct SettingsView: View {
                         .foregroundStyle(Theme.sub)
                         .padding(.top, 2)
                 } else {
-                    Text("Bugs, ideas, anything that feels off — write a sentence.")
+                    Text("Bugs, ideas, anything that feels off - write a sentence.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.85))
                     TextField("What's on your mind?", text: $feedbackText, axis: .vertical)
@@ -575,7 +575,7 @@ struct SettingsView: View {
     // MARK: - Privacy & Safety Section
     //
     // Combines what used to be two separate single-link sections (Legal and
-    // Safety). Tara called the page "messy" 2026-05-03 — collapsing two cards
+    // Safety). Tara called the page "messy" 2026-05-03 - collapsing two cards
     // with one row each into one card with two rows is the load-bearing
     // visual fix.
 
@@ -637,7 +637,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(icon: "rectangle.portrait.and.arrow.right", title: "Session")
 
-            // Solid terracotta CTA — the muted tinted version was reading
+            // Solid terracotta CTA - the muted tinted version was reading
             // as a regular pill instead of "this ends your session." Bumped
             // to the filled .destructive primary so it's unmistakably an
             // earthy-red sign-out button.
@@ -679,7 +679,7 @@ struct SettingsView: View {
         } catch {
             let msg = error.localizedDescription.lowercased()
             if msg.contains("relation") || msg.contains("does not exist") || msg.contains("42p01") {
-                feedbackError = "Feedback table not set up yet — run the SQL migration in Supabase and try again."
+                feedbackError = "Feedback table not set up yet - run the SQL migration in Supabase and try again."
             } else {
                 feedbackError = "Couldn't send feedback. Please try again."
             }

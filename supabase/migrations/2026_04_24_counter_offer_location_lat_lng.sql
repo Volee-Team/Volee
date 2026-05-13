@@ -1,7 +1,7 @@
 -- Add lat/lng columns for counter offer location so the map pin survives
 -- the counter-offer round-trip. Without these, countering with a new venue
 -- kept only the name string; lat/lng were dropped, and on accept the main
--- location fields weren't updated at all — location appeared to "revert".
+-- location fields weren't updated at all - location appeared to "revert".
 
 ALTER TABLE challenges
   ADD COLUMN IF NOT EXISTS counter_offer_location_lat double precision,

@@ -21,7 +21,7 @@ struct PickAcceptTimeSheet: View {
     /// Called AFTER the accept network call completes (success or failure).
     /// Failure is surfaced via the `error` argument so the caller can show
     /// it on whatever surface they came from. We deliberately do NOT pass
-    /// the chosen Date through a closure here — that path was clobbering
+    /// the chosen Date through a closure here - that path was clobbering
     /// the value somewhere between the View struct's `accept()` and the
     /// caller's closure body, surfacing as Date 0 (2001-01-01) on the
     /// wire. Calling the repository directly from within the sheet
@@ -50,7 +50,7 @@ struct PickAcceptTimeSheet: View {
 
         // Clamp the initial value INSIDE the poster's window. SwiftUI's
         // `in: range` only restricts what the picker UI lets the user
-        // scrub to — it does NOT clamp the bound @State. If we initialize
+        // scrub to - it does NOT clamp the bound @State. If we initialize
         // outside the window, the picker shows the in-range value but the
         // @State still holds the out-of-range value, and tapping Accept
         // sends the bad value (the original Tara bug).
@@ -149,7 +149,7 @@ struct PickAcceptTimeSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
 
-                        // Implied match window — derived from format duration.
+                        // Implied match window - derived from format duration.
                         // Hidden for Casual since there's no fixed duration.
                         if let end = computedEnd, let format = challenge.matchFormatEnum {
                             HStack(spacing: 8) {
@@ -252,15 +252,15 @@ struct PickAcceptTimeSheet: View {
         let chosenEnd: Date? = challenge.matchFormatEnum?.estimatedDuration
             .map { clampedStart.addingTimeInterval($0) }
 
-        // IMPORTANT — DO NOT refactor this to take an async closure that
+        // IMPORTANT - DO NOT refactor this to take an async closure that
         // hands the Date back to the parent view. We tried that. It works
         // for direct prints, but somewhere between `await onAccept(date)`
         // here and the closure body executing in the parent, SwiftUI
         // re-renders the view struct and the Date value is silently
         // replaced with Date(0) (epoch 978307200, the Foundation
         // reference date). Five rounds of fixes chasing that ghost. The
-        // architecture below — sheet calls the repository directly,
-        // parent learns success/failure via onCompleted — keeps the Date
+        // architecture below - sheet calls the repository directly,
+        // parent learns success/failure via onCompleted - keeps the Date
         // in this stack frame end-to-end.
         do {
             try await repo.acceptOpenChallenge(

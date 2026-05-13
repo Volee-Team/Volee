@@ -27,56 +27,40 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     }
 
     /// Human-readable price string for the paywall.
-    /// Monthly billing (Tara 2026-05-11). For Family plans the price
-    /// scales with the number of family members — use
-    /// `FamilyPlanTier.familyPrice(memberCount:)` when you know how
-    /// many people are on the plan; this `displayPrice` returns the
-    /// 2-person starting price for menus/listings where the count
-    /// isn't known yet.
+    /// Monthly billing.
     ///
-    /// Schedule:
-    ///   - Individual: $6.99 / mo (1 person)
-    ///   - Student:    $2.99 / mo (1 person, .edu verified)
-    ///   - Family:     scales with members (see `familyPrice(...)`).
-    ///                 2 ppl = $10.99, 3 = $14.99, 4 = $17.99,
-    ///                 5 = $21.99 (each extra ≈ $3.99/mo)
-    ///   - Family +1:  surfaced at the 5-person price ($21.99/mo)
-    ///                 since enabling the "+1" upgrade implies 5 ppl.
+    /// Schedule (Tara 2026-05-13 simplification):
+    ///   - Individual: $5.99 / mo   (1 person)
+    ///   - Student:    $3.99 / mo   (1 person, .edu verified)
+    ///   - Family:     $10.99 / mo  FLAT, up to 4 playing members in
+    ///                 any mix of parents and kids. Managing parents
+    ///                 are free seats and don't count toward the 4.
+    ///   - Family +1:  same $10.99 / mo, kept as a separate plan_tier
+    ///                 only because the DB column may still have rows
+    ///                 with that value. Hidden from the picker.
     ///
-    /// IMPORTANT: the actual IAP products in App Store Connect still
-    /// need to be reconfigured as monthly subscriptions with these
-    /// prices. Code-side display is updated; the .storekit local
-    /// file + ASC products are a separate task.
+    /// IMPORTANT: the IAP products in App Store Connect still need to
+    /// be reconfigured as monthly subscriptions at these prices. Code
+    /// side is correct; ASC + the .storekit file are a separate task.
     var displayPrice: String {
         switch self {
-        case .individual:    return "$6.99 / mo"
-        case .student:       return "$2.99 / mo"
-        case .family:        return Self.familyPrice(memberCount: 2)
-        case .familyPlusOne: return Self.familyPrice(memberCount: 5)
+        case .individual:    return "$5.99 / mo"
+        case .student:       return "$3.99 / mo"
+        case .family:        return Self.familyPrice(memberCount: 0)
+        case .familyPlusOne: return Self.familyPrice(memberCount: 0)
         }
     }
 
-    /// Monthly price string for a Family plan of `memberCount` people.
-    /// Anchored to the four data points Tara gave (2 → $10.99,
-    /// 3 → $14.99, 4 → $17.99, ≈$3.99 per extra) and extrapolated to
-    /// 5 → $21.99 (the CLAUDE.md ceiling — 1-2 parents + 3 kids).
-    /// Member counts outside the supported range fall back to the
-    /// nearest tier so callers never get a malformed price string.
+    /// Family plans are now a FLAT $10.99 / mo regardless of member count.
+    /// Kept as a function (instead of inlining the string) so the live
+    /// price label in FamilySignupView and the PaywallView's memberCount
+    /// callsite can stay shape-compatible. The parameter is ignored.
     static func familyPrice(memberCount n: Int) -> String {
-        switch n {
-        case ...1:  return "$6.99 / mo"   // shouldn't be on Family — use Individual
-        case 2:     return "$10.99 / mo"
-        case 3:     return "$14.99 / mo"
-        case 4:     return "$17.99 / mo"
-        default:    return "$21.99 / mo"  // 5+ — capped at "+1" per CLAUDE.md
-        }
+        _ = n
+        return "$10.99 / mo"
     }
 
-    /// Cost-per-extra-person add-on label for UI that wants to
-    /// surface the marginal cost ("add another player: $3.99 / mo").
-    static let perAddedPersonMonthly: String = "$3.99 / mo"
-
-    /// StoreKit 2 product ID — must match what's configured in App Store
+    /// StoreKit 2 product ID - must match what's configured in App Store
     /// Connect AND in the local `.storekit` configuration file.
     var storeKitProductID: String {
         switch self {
@@ -104,7 +88,7 @@ struct FamilyRepository {
     /// user isn't on a family plan. RLS guarantees this returns at most
     /// one row.
     func myFamily(userId: UUID) async throws -> FamilyGroup? {
-        // Pull the family_member row first — if there isn't one, no family.
+        // Pull the family_member row first - if there isn't one, no family.
         struct MemberRow: Decodable, Sendable { let family_id: UUID }
         let memberRows: [MemberRow] = try await supabase
             .from("family_members")
@@ -164,8 +148,18 @@ struct FamilyRepository {
     /// the family_groups row first, then the owner's family_members
     /// entry. RLS enforces the second insert, so a hostile edit can't
     /// land an owner row pointing at someone else's family.
+    ///
+    /// `ownerIsPlaying` flips the managing-parent path: false → owner
+    /// gets `family_members.is_playing=false` and (caller responsibility)
+    /// `profiles.is_managing_parent=true`. Default true preserves the
+    /// existing flow for solo plans and playing-parent family owners.
     @discardableResult
-    func createFamily(ownerId: UUID, name: String?, planTier: FamilyPlanTier) async throws -> FamilyGroup {
+    func createFamily(
+        ownerId: UUID,
+        name: String?,
+        planTier: FamilyPlanTier,
+        ownerIsPlaying: Bool = true
+    ) async throws -> FamilyGroup {
         struct GroupInsert: Encodable, Sendable {
             let owner_id: String
             let name: String?
@@ -187,13 +181,15 @@ struct FamilyRepository {
             let family_id: String
             let user_id: String
             let role: String
+            let is_playing: Bool
         }
         try await supabase
             .from("family_members")
             .insert(MemberInsert(
                 family_id: group.id.uuidString,
                 user_id: ownerId.uuidString,
-                role: "owner"
+                role: "owner",
+                is_playing: ownerIsPlaying
             ))
             .execute()
 
@@ -204,7 +200,7 @@ struct FamilyRepository {
     /// `create_family_kid` Supabase edge function which (server-side, as
     /// service role) creates the auth.users row + profile + family_members
     /// link. The kid's password is generated server-side and stored in
-    /// family_members.session_secret — the user never sees it. See
+    /// family_members.session_secret - the user never sees it. See
     /// `signInAsKid` for how the picker uses that secret to switch sessions.
     @discardableResult
     func addKid(
@@ -214,12 +210,16 @@ struct FamilyRepository {
         dateOfBirth: Date?,
         city: String?,
         gender: String?,
-        parentName: String?
+        parentName: String?,
+        ballType: String? = nil
     ) async throws -> CreateKidResponse {
-        // Match the edge function's schema: date_of_birth is now optional,
-        // and parent_name + city are inherited from the parent profile so
-        // the kid's onboarding finds them pre-populated. Encoding nil →
-        // omits the key.
+        // Match the edge function's schema: date_of_birth is optional,
+        // parent_name + city are inherited from the parent profile so the
+        // kid's onboarding finds them pre-populated, and ball_type - if
+        // set - picks the starting tier (Orange→T1, Green→T3, Yellow→T5).
+        // When ball_type is nil the edge function leaves tier null and
+        // placement is deferred to first tile-tap. Encoding nil → omits
+        // the key.
         struct Body: Encodable, Sendable {
             let family_id: String
             let username: String
@@ -228,6 +228,7 @@ struct FamilyRepository {
             let city: String?
             let gender: String?
             let parent_name: String?
+            let ball_type: String?
         }
         let dobString: String? = dateOfBirth.map { date in
             let f = DateFormatter()
@@ -244,7 +245,8 @@ struct FamilyRepository {
             date_of_birth: dobString,
             city: city,
             gender: gender,
-            parent_name: parentName
+            parent_name: parentName,
+            ball_type: ballType
         )
 
         let response: CreateKidResponse = try await supabase.functions
@@ -258,7 +260,7 @@ struct FamilyRepository {
         // doesn't see a terms-of-service prompt. The parent already
         // accepted on the family's behalf during their own signup. (If
         // the kid ever signs in on a DIFFERENT device, that device will
-        // re-prompt — that's fine, expected behaviour.)
+        // re-prompt - that's fine, expected behaviour.)
         UserDefaults.standard.set(
             true,
             forKey: "hasAgreedToTerms_\(response.user_id.uuidString)"
@@ -287,7 +289,7 @@ struct FamilyRepository {
     }
 
     /// Remove a member from a family. RLS only lets the owner do this.
-    /// Note: this leaves the auth.users row stranded — a Phase 1c cleanup
+    /// Note: this leaves the auth.users row stranded - a Phase 1c cleanup
     /// edge function would fully delete it. For MVP an orphaned auth row
     /// just means the username can't be reused until manual cleanup.
     func removeMember(familyMemberId: UUID) async throws {
@@ -346,7 +348,7 @@ struct FamilyRepository {
     // MARK: - Magic-link switch (preferred)
 
     /// Edge function response for `family_switch`. The token is a
-    /// Supabase magic-link OTP we exchange for a session — no password
+    /// Supabase magic-link OTP we exchange for a session - no password
     /// needed at all.
     struct FamilySwitchResponse: Decodable, Sendable {
         let email: String
@@ -357,7 +359,7 @@ struct FamilyRepository {
     /// Switch the current device's session into `memberId`'s account
     /// using a passwordless magic-link OTP minted by the `family_switch`
     /// edge function. Replaces both `signInAsKid` (kid case) and the
-    /// Keychain/family_groups.owner_secret dance (parent case) — works
+    /// Keychain/family_groups.owner_secret dance (parent case) - works
     /// uniformly for any direction within a family without ever needing
     /// a password.
     ///
@@ -379,7 +381,7 @@ struct FamilyRepository {
         // HomeView/ChallengesView/LadderView/SocialView (all read
         // @AppStorage("myAvatarUrl")). Done BEFORE signOut so the brief
         // window between signOut and verifyOTP doesn't render the wrong
-        // avatar — by the time the new MainView mounts (its `.id` flips
+        // avatar - by the time the new MainView mounts (its `.id` flips
         // when auth.userId changes), the cache is empty and KFImage
         // fetches fresh against the new profile's avatar_url.
         UserDefaults.standard.removeObject(forKey: "myAvatarUrl")
@@ -396,13 +398,13 @@ struct FamilyRepository {
     ///   1. Fetch the kid's session_secret (RLS enforces caller-is-owner).
     ///   2. Build the synthetic email from the kid's username.
     ///   3. Sign out the parent, sign in as the kid.
-    /// On any failure we restore nothing — caller should reload state
+    /// On any failure we restore nothing - caller should reload state
     /// based on the new auth.session.user.id (which will be the previous
     /// user if sign-in failed, or the kid if it succeeded).
     ///
     /// Note: kept as a fallback for environments where the
     /// `family_switch` edge function isn't deployed yet. New code should
-    /// use `switchToFamilyMember(memberId:)` — it works for any
+    /// use `switchToFamilyMember(memberId:)` - it works for any
     /// direction (kid → parent, parent → kid, etc.) without needing a
     /// password.
     func signInAsKid(memberId: UUID) async throws {

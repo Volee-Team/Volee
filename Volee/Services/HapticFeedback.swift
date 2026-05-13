@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Cached generators (warmed once, fired many times — kills the
+// MARK: - Cached generators (warmed once, fired many times - kills the
 // 10–30ms cold-start penalty you'd otherwise eat on every tap).
 private enum HapticEngine {
     static let light:  UIImpactFeedbackGenerator = make(.light)
@@ -34,7 +34,7 @@ private enum HapticEngine {
 // Drop-in replacement for `.plain` that:
 //   1. Fires a pre-warmed haptic the instant the finger lands.
 //   2. Snaps the label down 3% so the user gets immediate visual proof
-//      the tap registered (this is what was making things feel laggy —
+//      the tap registered (this is what was making things feel laggy -
 //      .plain strips ALL feedback, so users wait for the action to
 //      run before they see anything).
 //   3. Fires the action on touch-up (default Button behavior).
@@ -58,7 +58,7 @@ struct HapticButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == HapticButtonStyle {
     /// Light haptic + tiny press-down. Use anywhere you used to use `.plain`.
     static var haptic: HapticButtonStyle { HapticButtonStyle() }
-    /// Custom intensity — `.medium` for primary CTAs, `.rigid` for destructive.
+    /// Custom intensity - `.medium` for primary CTAs, `.rigid` for destructive.
     static func haptic(_ intensity: UIImpactFeedbackGenerator.FeedbackStyle) -> HapticButtonStyle {
         HapticButtonStyle(intensity: intensity)
     }
@@ -66,7 +66,7 @@ extension ButtonStyle where Self == HapticButtonStyle {
 
 // MARK: - Canonical Volee Button Styles
 //
-// Three shapes — Primary (solid mauve CTA), Tinted (colored surface + matching
+// Three shapes - Primary (solid mauve CTA), Tinted (colored surface + matching
 // text, role-parameterized), and Chip (small capsule for inline actions).
 // Any new button should pick one of these. Extending the palette means adding
 // a case to VoleeTintRole, NOT inventing a new style.
@@ -128,7 +128,7 @@ enum VoleeTintRole {
     }
 }
 
-/// Solid filled button with white text — the main CTA for a screen or sheet.
+/// Solid filled button with white text - the main CTA for a screen or sheet.
 /// Defaults to mauve (neutral). Pass a role for semantic primary variants:
 /// `.voleePrimary(.warning)` for pending-action CTAs, `.voleePrimary(.positive)`
 /// for confirm CTAs, etc.
@@ -207,7 +207,7 @@ extension ButtonStyle where Self == VoleePrimaryButtonStyle {
     /// Main call-to-action. One per screen. Solid mauve (neutral).
     static var voleePrimary: VoleePrimaryButtonStyle { VoleePrimaryButtonStyle() }
     /// Main call-to-action in a specific semantic role. Solid fill picks up
-    /// the role color — ochre for warning CTAs (Review Score, Respond to
+    /// the role color - ochre for warning CTAs (Review Score, Respond to
     /// Counter), sage for positive CTAs (Confirm), etc.
     static func voleePrimary(_ role: VoleeTintRole) -> VoleePrimaryButtonStyle {
         VoleePrimaryButtonStyle(role: role)

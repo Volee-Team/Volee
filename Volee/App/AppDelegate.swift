@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     /// Tap handler for notifications (both APNs push and local schedule). Reads
     /// `userInfo["type"]` (set by send-push edge function and
     /// InAppNotificationManager.scheduleLocalNotification) and posts a
-    /// .deepLinkRoute notification — MainView listens and switches to the
+    /// .deepLinkRoute notification - MainView listens and switches to the
     /// right tab. Without this, tapping a notification only opened the app
     /// to wherever it was last (usually Home) regardless of context.
     func userNotificationCenter(

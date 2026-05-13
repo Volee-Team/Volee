@@ -2,7 +2,7 @@
 -- must stay in lock-step with the iOS NTRP.bucket / tierFromRating math.
 -- We can't easily exercise the full RPC without auth.users + challenges,
 -- so this probe runs the bucket expressions in isolation with the same
--- thresholds as the function body — anything that breaks here means the
+-- thresholds as the function body - anything that breaks here means the
 -- bucket math drifted on one side of the wire.
 
 DO $$
@@ -55,7 +55,7 @@ BEGIN
     RAISE EXCEPTION 'rating 700 should bucket to NTRP 7.0, got %', computed_ntrp;
   END IF;
 
-  -- Junior: rating 350 → tier 3 (existing behaviour — guard against future drift)
+  -- Junior: rating 350 → tier 3 (existing behaviour - guard against future drift)
   r := 350;
   computed_tier := CASE
       WHEN r < 200 THEN 1 WHEN r < 300 THEN 2 WHEN r < 400 THEN 3

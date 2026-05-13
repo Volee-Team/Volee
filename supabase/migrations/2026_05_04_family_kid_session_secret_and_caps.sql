@@ -6,7 +6,7 @@
 --    family-picker on the parent's device can read it (RLS-locked to family
 --    owner) and call supabase.auth.signIn transparently when the parent taps
 --    a kid tile.
---    See CLAUDE.md → Family Plan & Subscriptions → "Auth model — the password
+--    See CLAUDE.md → Family Plan & Subscriptions → "Auth model - the password
 --    situation" for the full design + Phase 1c hardening note (replace with
 --    edge-function-issued one-time JWTs once we have time).
 --

@@ -146,7 +146,7 @@ struct ReportMatchView: View {
         guard s1HasResult && s2HasResult else { return false }
         let p1WonS1 = s1m > s1t
         let p1WonS2 = s2m > s2t
-        return p1WonS1 != p1WonS2 // one each — need decider
+        return p1WonS1 != p1WonS2 // one each - need decider
     }
 
     var body: some View {
@@ -183,14 +183,14 @@ struct ReportMatchView: View {
                                     .font(.system(size: 15))
                                     .foregroundStyle(Theme.gold)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    // Title dropped 2026-05-11 — Tara
+                                    // Title dropped 2026-05-11 - Tara
                                     // wants the word "Unranked" gone.
                                     // The single-sentence body line
                                     // already conveys the meaning.
                                     Text("This match won't affect your ladder position.")
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(Theme.gold)
-                                    Text("Different cities — result stays off the ladder.")
+                                    Text("Different cities - result stays off the ladder.")
                                         .font(.system(size: 12))
                                         .foregroundStyle(Theme.text.opacity(0.65))
                                 }
@@ -221,7 +221,7 @@ struct ReportMatchView: View {
                                 Image(systemName: "exclamationmark.triangle.fill")
                                     .font(.system(size: 13))
                                     .foregroundStyle(.orange)
-                                Text(iWon ? "Score doesn't match a win — check your sets." : "Score doesn't match a loss — check your sets.")
+                                Text(iWon ? "Score doesn't match a win - check your sets." : "Score doesn't match a loss - check your sets.")
                                     .font(.system(size: 13, weight: .medium))
                                     .foregroundStyle(.orange)
                             }
@@ -263,7 +263,7 @@ struct ReportMatchView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .toolbar {
-                // Numeric keyboards don't have a return key — add a Done
+                // Numeric keyboards don't have a return key - add a Done
                 // button so users can dismiss after entering scores.
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -474,7 +474,7 @@ struct ReportMatchView: View {
         let finalScore = compiledScore
 
         do {
-            // Use proposeScore — ratings won't update until opponent confirms
+            // Use proposeScore - ratings won't update until opponent confirms
             try await challengeRepo.proposeScore(
                 challengeId: challenge.id,
                 winner: winner,
@@ -488,7 +488,7 @@ struct ReportMatchView: View {
                 .invoke("send-push", options: .init(body: [
                     "recipientUserId": opponentId.uuidString,
                     "title": "Score to Confirm",
-                    "body": "\(opponentName) reported a score — confirm or dispute"
+                    "body": "\(opponentName) reported a score - confirm or dispute"
                 ] as [String: String]))
 
             onReported()

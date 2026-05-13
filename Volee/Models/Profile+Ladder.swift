@@ -4,7 +4,7 @@
 //
 //  Single source of truth for ladder ordering. Both the on-screen ranks
 //  AND the rank deltas stamped onto a completed match (server-side, in
-//  report_match_result) must use the SAME ordering — otherwise the card
+//  report_match_result) must use the SAME ordering - otherwise the card
 //  on the past-match list says one rank and the live ladder shows
 //  another. The RPC sorts by (rating DESC, id ASC); this matches.
 //

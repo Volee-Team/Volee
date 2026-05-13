@@ -23,7 +23,7 @@ private func formatBalls(_ raw: String, challengerName: String) -> String {
 struct ChallengesView: View {
     @ObservedObject var auth: AuthViewModel
     @EnvironmentObject private var notificationManager: InAppNotificationManager
-    /// Used by the Open tab's "Closest" sort. Nil-safe — when there's no
+    /// Used by the Open tab's "Closest" sort. Nil-safe - when there's no
     /// fix yet, the sort falls back to "Soonest" so order stays
     /// deterministic instead of looking randomized.
     @Environment(LocationManager.self) private var locationManager
@@ -72,7 +72,7 @@ struct ChallengesView: View {
 
     // Open challenges sort/filter. The old V-rating-window slider was
     // removed (players don't think in points). The new `skillFilterMine`
-    // toggle is a single bool — when ON, the list narrows to posters at
+    // toggle is a single bool - when ON, the list narrows to posters at
     // the viewer's exact skill level: same tier for juniors, same NTRP
     // value for adults. Failure-closed if either profile isn't cached
     // (mirrors the bracket gate). Toggling is one-tap, no opaque slider.
@@ -80,7 +80,7 @@ struct ChallengesView: View {
     @State private var skillFilterMine: Bool = false
     /// City filter for the Open tab. Empty = "use my home city" (the
     /// default). Set explicitly when the user wants to browse another
-    /// city's open challenges — e.g., booking a match before a trip.
+    /// city's open challenges - e.g., booking a match before a trip.
     /// Round-trips through the same `LadderView.normalizeCity` cascade
     /// as `passesCityGate`, so "Atlanta, GA" and "atlanta" both resolve
     /// to the same canonical city.
@@ -94,7 +94,7 @@ struct ChallengesView: View {
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
     @AppStorage("challengeAlertsEnabled") private var alertsEnabled = false
     @AppStorage("challengeAlertMiles") private var alertMiles: Double = 10
-    // alertRatingWindow removed — see MatchAlertConfigSheet below.
+    // alertRatingWindow removed - see MatchAlertConfigSheet below.
     @State private var knownOpenIds: Set<UUID> = []
     @State private var postChallengeCity: String = ""
 
@@ -113,7 +113,7 @@ struct ChallengesView: View {
     private var pendingChallenges: [Challenge] {
         // "Pending" for me = something I need to act on. Pending challenges
         // always count. Counter-offered challenges only count if *I* didn't
-        // send the counter — otherwise it's waiting on the opponent and
+        // send the counter - otherwise it's waiting on the opponent and
         // belongs on their side, not mine.
         challenges.filter { c in
             guard !c.isOpenChallenge else { return false }
@@ -152,7 +152,7 @@ struct ChallengesView: View {
 
     private var openBadgeCount: Int {
         // Mirror the SAME filter the user actually sees in the Open list
-        // (sortedFilteredOpen below) — otherwise the badge counts posts
+        // (sortedFilteredOpen below) - otherwise the badge counts posts
         // hidden by the "ending in next hour" cushion and you get a "1"
         // badge over a "0 available" list. Reported by Tara 2026-05-03.
         // Bracket gate (Tara hard rule, see CLAUDE.md): never count posts
@@ -167,7 +167,7 @@ struct ChallengesView: View {
     }
 
     /// True when the open-challenge poster shares the viewer's bracket.
-    /// Fails closed when poster profile isn't cached yet — the row will
+    /// Fails closed when poster profile isn't cached yet - the row will
     /// reappear after the next loadData populates posterProfiles.
     private func passesBracketGate(_ c: Challenge) -> Bool {
         let myAdult = myProfile?.isAdult ?? false
@@ -178,7 +178,7 @@ struct ChallengesView: View {
     /// "My Level" filter: when ON, the poster's skill must match mine.
     /// Juniors → same tier (1-6); adults → same NTRP value (3.0 = 3.0).
     /// Fails closed if either profile isn't cached so a row never sneaks
-    /// in unverified — matches passesBracketGate's defensive pattern.
+    /// in unverified - matches passesBracketGate's defensive pattern.
     private func passesSkillGate(_ c: Challenge) -> Bool {
         guard skillFilterMine else { return true }
         guard let me = myProfile, let poster = posterProfiles[c.from_user] else { return false }
@@ -191,7 +191,7 @@ struct ChallengesView: View {
         }
     }
 
-    /// The city the Open tab is currently filtering against — either
+    /// The city the Open tab is currently filtering against - either
     /// the user's explicit `openBrowseCity` override (set via the
     /// "City" chip picker, e.g. for trip planning) OR their home city
     /// when no override is set. Empty string means "no usable city",
@@ -201,7 +201,7 @@ struct ChallengesView: View {
         return myProfile?.city ?? ""
     }
 
-    /// Display label for the City chip — the canonical city name from
+    /// Display label for the City chip - the canonical city name from
     /// the normalize cascade (so "Atlanta, GA" reads as "Atlanta").
     /// Falls back to "City" when nothing's set yet.
     private var activeOpenBrowseCityDisplay: String {
@@ -211,12 +211,12 @@ struct ChallengesView: View {
         return norm.isEmpty ? "City" : norm
     }
 
-    /// City gate — the challenge must be IN the viewer's selected
+    /// City gate - the challenge must be IN the viewer's selected
     /// browse city (defaults to their home city; can be overridden via
     /// the "City" chip to scout matches in a different town before a
     /// trip). Cascade: challenge.city → location_name → poster's home
     /// city. Fails closed when the active browse city resolves to
-    /// nothing OR none of the cascade matches — better to under-show
+    /// nothing OR none of the cascade matches - better to under-show
     /// than mislabel a far-away match as nearby. Mirrored by
     /// `HomeView.nearbyOpenChallenges` and `shouldAlert` so all three
     /// surfaces agree on what counts as local.
@@ -287,7 +287,7 @@ struct ChallengesView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Custom header — avatar in top right without Liquid Glass pill
+                // Custom header - avatar in top right without Liquid Glass pill
                 VoleeHeader(title: "Challenges", trailing: {
                     Button { showMyProfile = true } label: {
                         AvatarView(url: myProfile?.avatar_url ?? (cachedAvatarUrl.isEmpty ? nil : cachedAvatarUrl), size: 36, name: myProfile?.display_name)
@@ -297,7 +297,7 @@ struct ChallengesView: View {
                 })
 
                 // Tab bar with badge counts.
-                // Upcoming is the combined Pending+Accepted tab — pendingChallenges
+                // Upcoming is the combined Pending+Accepted tab - pendingChallenges
                 // drive the red badge because they're the ones that need action.
                 HStack(spacing: 8) {
                     let totalPendingCount = pendingChallenges.count
@@ -350,7 +350,7 @@ struct ChallengesView: View {
                         ProgressView("Loading challenges…")
                             .foregroundStyle(Theme.sub)
                     } else if selectedTab == 1 {
-                        // Open tab — pinned "Post Open Challenge" button at top
+                        // Open tab - pinned "Post Open Challenge" button at top
                         VStack(spacing: 0) {
                             Button {
                                 postChallengeCity = myProfile?.city ?? ""
@@ -420,7 +420,7 @@ struct ChallengesView: View {
         }
         .task { await loadChallenges() }
         .task {
-            // Background poll — picks up new incoming challenges every 20s
+            // Background poll - picks up new incoming challenges every 20s
             // Pauses while PostOpenChallengeView is open to prevent form resets.
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(20))
@@ -446,14 +446,14 @@ struct ChallengesView: View {
             )
         }
         // City picker for the Open tab's area filter. CityPickerSheet
-        // binds to a String — empty string means "no city selected",
+        // binds to a String - empty string means "no city selected",
         // which our `activeOpenBrowseCity` reads as "fall back to home
         // city". So tapping Clear in the picker returns the tab to the
         // home-city view automatically.
         .sheet(isPresented: $showOpenCityPicker) {
             CityPickerSheet(selected: $openBrowseCity)
         }
-        // Self-logged casual match — create flow.
+        // Self-logged casual match - create flow.
         .sheet(isPresented: $showCreatePastMatch) {
             if let uid = userId {
                 LogPastMatchSheet(
@@ -463,7 +463,7 @@ struct ChallengesView: View {
                 )
             }
         }
-        // Self-logged casual match — edit flow. Tapping a casual row in
+        // Self-logged casual match - edit flow. Tapping a casual row in
         // the Past tab routes here. Same sheet handles delete.
         .sheet(item: $editPastMatchTarget) { match in
             if let uid = userId {
@@ -487,7 +487,7 @@ struct ChallengesView: View {
                // After the respond sheet finishes dismissing, present the
                // pick-time sheet (if the user tapped Accept on a range
                // challenge). Doing this in onDismiss is what reliably
-               // sequences the two sheets — racing both bindings made the
+               // sequences the two sheets - racing both bindings made the
                // second sheet silently never appear.
                onDismiss: {
                    if let pending = pendingPickTimeChallenge {
@@ -548,7 +548,7 @@ struct ChallengesView: View {
             ForEach(received) { c in
                 let acceptCB: (() -> Void)? = c.isCounterOffered ? { Task { await acceptCounter(c) } } : nil
                 let declineCB: (() -> Void)? = c.isCounterOffered ? { Task { await declineCounter(c) } } : nil
-                // Counter Again reuses the same RespondToChallengeSheet — its
+                // Counter Again reuses the same RespondToChallengeSheet - its
                 // counter form will UPDATE the existing counter row with new
                 // values (the counter_challenge RPC is idempotent in that
                 // sense), and counter_offer_by flips to whoever submitted last.
@@ -587,7 +587,7 @@ struct ChallengesView: View {
             challengeSection("Sent")
             ForEach(sent) { c in
                 if c.isCounterOffered {
-                    // You sent this counter offer — show the challenge info with a
+                    // You sent this counter offer - show the challenge info with a
                     // "Waiting for response" label. No respond button since it's your counter.
                     VStack(spacing: 0) {
                         NavigationLink {
@@ -611,7 +611,7 @@ struct ChallengesView: View {
                         }
                         .buttonStyle(.haptic)
 
-                        // Waiting label — not a button; opponent needs to respond
+                        // Waiting label - not a button; opponent needs to respond
                         HStack(spacing: 6) {
                             Image(systemName: "clock")
                                 .font(.system(size: 12))
@@ -656,7 +656,7 @@ struct ChallengesView: View {
                         }
                         .buttonStyle(.haptic)
 
-                        // Hint button — brings sender into the detail view to edit/cancel
+                        // Hint button - brings sender into the detail view to edit/cancel
                         NavigationLink {
                             ChallengeDetailView(
                                 challenge: c,
@@ -699,7 +699,7 @@ struct ChallengesView: View {
 
     @ViewBuilder
     private var acceptedTabContent: some View {
-        // Header only shown when pending exists too — keeps the single-bucket
+        // Header only shown when pending exists too - keeps the single-bucket
         // case clean (no redundant "Confirmed" label sitting alone at top).
         if !pendingChallenges.isEmpty {
             challengeSection("Confirmed")
@@ -738,7 +738,7 @@ struct ChallengesView: View {
         let completedList = pastChallenges.filter { $0.isCompleted }
         let declinedList = pastChallenges.filter { $0.isDeclined }
 
-        // "+ Log a Casual Match" entry — top of the Past tab so the
+        // "+ Log a Casual Match" entry - top of the Past tab so the
         // safety-valve flow (off-record match against a parent / sibling
         // / coach) is always one tap away. See LogPastMatchSheet.
         Button {
@@ -850,7 +850,7 @@ struct ChallengesView: View {
 
         if !declinedList.isEmpty {
             challengeSection("Declined")
-            // Declined cards used to be display-only — tapping them did
+            // Declined cards used to be display-only - tapping them did
             // nothing, which read as "this card is broken." Same
             // NavigationLink as the other history rows.
             ForEach(declinedList) { c in
@@ -879,7 +879,7 @@ struct ChallengesView: View {
     /// Whether to fire a match-alert banner for a newly-appeared open
     /// challenge. Gates, in order:
     ///   1. `alertsEnabled` master switch.
-    ///   2. Bracket gate (Tara hard rule — never alert across age groups).
+    ///   2. Bracket gate (Tara hard rule - never alert across age groups).
     ///   3. Same city as the viewer. Cascade mirrors HomeView's
     ///      `nearbyOpenChallenges()` so the two surfaces always agree:
     ///        a. challenge.city (stamped on post via reverse-geocode for
@@ -887,7 +887,7 @@ struct ChallengesView: View {
     ///        b. challenge.location_name parsed via normalizeCity.
     ///        c. poster's home city (last resort).
     ///      Fails closed when the viewer has no city OR none of the
-    ///      cascade resolves — silent-skip rather than over-alert.
+    ///      cascade resolves - silent-skip rather than over-alert.
     private func shouldAlert(for challenge: Challenge) -> Bool {
         guard alertsEnabled else { return false }
         guard passesBracketGate(challenge) else { return false }
@@ -938,7 +938,7 @@ struct ChallengesView: View {
                     }
                 }
 
-                // Sort + filter bar — pulled ABOVE the empty-state check
+                // Sort + filter bar - pulled ABOVE the empty-state check
                 // so the My Level toggle stays reachable even when there
                 // are zero posts (or when the filter itself empties the
                 // list). Without this, toggling on a strict filter when
@@ -975,7 +975,7 @@ struct ChallengesView: View {
                         .clipShape(Capsule())
                     }
 
-                    // My Level filter — one-tap toggle that narrows the
+                    // My Level filter - one-tap toggle that narrows the
                     // list to posters at the viewer's exact skill level
                     // (same tier for juniors, same NTRP for adults).
                     // Replaces the old V-rating-window slider, which
@@ -1001,7 +1001,7 @@ struct ChallengesView: View {
                     }
                     .buttonStyle(.haptic)
 
-                    // City filter — pick a city other than home to scout
+                    // City filter - pick a city other than home to scout
                     // open challenges before a trip. Filled (purple bg,
                     // white text) when overridden away from the home
                     // city; light (default chip styling) when showing
@@ -1055,7 +1055,7 @@ struct ChallengesView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
                 } else {
-                    // One-liner explaining what an open challenge IS — the
+                    // One-liner explaining what an open challenge IS - the
                     // tab used to dump straight into a list with no context.
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "info.circle.fill")
@@ -1248,7 +1248,7 @@ struct ChallengesView: View {
             loadError = nil
         } catch {
             // Swallow task cancellation (happens during pull-to-refresh, view churn,
-            // background polling overlap) — otherwise the UI shows a bogus "cancelled"
+            // background polling overlap) - otherwise the UI shows a bogus "cancelled"
             // banner and the refresh spinner appears to fail.
             if !isCancellationError(error) {
                 loadError = error.localizedDescription
@@ -1342,7 +1342,7 @@ struct ChallengesView: View {
             try await repo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
             loadError = nil
             await loadChallenges()
-            // Single notification — banner at top only (avoid toast + banner double-up)
+            // Single notification - banner at top only (avoid toast + banner double-up)
             notificationManager.show(icon: "bolt.fill",
                                      title: "You're In!",
                                      message: "Open challenge accepted. Check your schedule.",
@@ -1357,7 +1357,7 @@ struct ChallengesView: View {
     /// and locks scheduled_for to it (clearing scheduled_for_end so the
     /// match looks like a normal scheduled match from here on).
     // Range-open-challenge accept now happens inside PickAcceptTimeSheet
-    // directly — the sheet calls the repository and reports success/failure
+    // directly - the sheet calls the repository and reports success/failure
     // via its onCompleted callback (see `.sheet(item: $pickTimeTarget)`).
 }
 
@@ -1381,13 +1381,13 @@ private struct SelfLoggedMatchRow: View {
         switch didIWin {
         case .some(true):  return ("Won",  Theme.sage)
         case .some(false): return ("Lost", Theme.terracotta)
-        case .none:        return ("—",    Theme.sub)
+        case .none:        return ("-",    Theme.sub)
         }
     }
 
     var body: some View {
         HStack(spacing: 12) {
-            // Casual icon — distinguishes from ladder match rows at a glance
+            // Casual icon - distinguishes from ladder match rows at a glance
             ZStack {
                 Circle()
                     .fill(Theme.gold.opacity(0.18))
@@ -1494,7 +1494,7 @@ private struct CompletedChallengeRow: View {
                 Spacer()
 
                 // "Ladder Match" badge for ranked results. For unranked
-                // results we render NOTHING — per Tara 2026-05-11 there
+                // results we render NOTHING - per Tara 2026-05-11 there
                 // is no "Unranked" label anymore, the absence of the
                 // chip is the signal that a match was off-ladder.
                 if isRanked {
@@ -1577,7 +1577,7 @@ private struct LadderPositionBadge: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            // Ladder emoji — see the matching note in HomeView; the SF
+            // Ladder emoji - see the matching note in HomeView; the SF
             // Symbol named "ladder" doesn't exist on iOS, so we render the
             // 🪜 character instead.
             Text("🪜")
@@ -1610,12 +1610,12 @@ private struct ChallengeRow: View {
     /// Re-opens the counter sheet so the recipient can propose yet another
     /// time/location instead of having to choose between accepting the
     /// counter and dropping the match entirely. Per tester request: three
-    /// options on a counter — Accept / Counter Again / Decline.
+    /// options on a counter - Accept / Counter Again / Decline.
     var onCounterAgain: (() -> Void)? = nil
     /// When true, bottom corners are squared off to connect to a footer button below
     var hasFooter: Bool = false
 
-    /// "Fast4 vs. John D." — falls back to just "vs. John D." if no format set.
+    /// "Fast4 vs. John D." - falls back to just "vs. John D." if no format set.
     private var titleLabel: String {
         if let format = challenge.matchFormatEnum {
             return "\(format.shortName) vs. \(opponentName)"
@@ -1630,7 +1630,7 @@ private struct ChallengeRow: View {
                     Text(titleLabel)
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Theme.text)
-                    // (Unranked chip removed 2026-05-11 — Tara wants no
+                    // (Unranked chip removed 2026-05-11 - Tara wants no
                     // "Unranked" labels anywhere; absence of any chip is
                     // the signal that a challenge is off-ladder.)
                 }
@@ -1754,7 +1754,7 @@ private struct StatusBadge: View {
             .clipShape(Capsule())
     }
 
-    /// Disputed beats the underlying status — both players see "Score Disputed"
+    /// Disputed beats the underlying status - both players see "Score Disputed"
     /// until someone proposes a fresh score (which clears score_disputed_at).
     private var statusLabel: String {
         if challenge.isScoreDisputed { return "Score Disputed" }
@@ -1826,13 +1826,13 @@ private struct OpenChallengeCard: View {
                     .clipShape(Capsule())
                 }
 
-                // (Second "Unranked" chip removed 2026-05-11 — no
+                // (Second "Unranked" chip removed 2026-05-11 - no
                 // "Unranked" labels anywhere per Tara.)
 
                 Spacer()
             }
 
-            // Time row — single point or range, on its own line.
+            // Time row - single point or range, on its own line.
             if let date = challenge.scheduled_for {
                 HStack(spacing: 4) {
                     Image(systemName: "calendar")
@@ -1857,7 +1857,7 @@ private struct OpenChallengeCard: View {
                     .foregroundStyle(Theme.sub)
             }
 
-            // Location — big and prominent
+            // Location - big and prominent
             if let loc = locationText {
                 HStack(spacing: 6) {
                     Image(systemName: challenge.location_name != nil ? "mappin.circle.fill" : "mappin.circle")
@@ -1998,7 +1998,7 @@ struct OpenChallengeRespondSheet: View {
                 ScrollView {
                     VStack(spacing: 20) {
 
-                        // Poster info header — tappable to view profile
+                        // Poster info header - tappable to view profile
                         NavigationLink(destination: PlayerProfileView(playerId: challenge.from_user, auth: auth)) {
                             VStack(spacing: 8) {
                             AvatarView(
@@ -2030,7 +2030,7 @@ struct OpenChallengeRespondSheet: View {
                         DetailRow2(icon: format.icon, label: "Format", value: "\(format.displayName) · \(format.estimatedTime)")
                     }
 
-                    // Location — map if lat/lng available, otherwise plain text
+                    // Location - map if lat/lng available, otherwise plain text
                     if challenge.hasLocation, let lat = challenge.location_lat, let lng = challenge.location_lng {
                         VStack(alignment: .leading, spacing: 10) {
                             if let name = challenge.location_name {
@@ -2097,7 +2097,7 @@ struct OpenChallengeRespondSheet: View {
                         DetailRow2(icon: "mappin.circle.fill", label: "Location", value: loc)
                     }
 
-                    // Date/time — uses VoleeDate so the row reads
+                    // Date/time - uses VoleeDate so the row reads
                     // "Today, 10:00 AM – 2:00 PM" / "Mon, Apr 29 at 6:30 PM"
                     // depending on range vs single point. Never includes year.
                     if let date = challenge.scheduled_for {
@@ -2165,7 +2165,7 @@ struct OpenChallengeRespondSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                     }
 
-                    // Accept button — leads into the pick-time sheet for
+                    // Accept button - leads into the pick-time sheet for
                     // range challenges (or a direct accept for single-time
                     // posts), so the label reads as the next step the user
                     // actually takes.
@@ -2235,7 +2235,7 @@ struct DetailRow2: View {
 
 // MARK: - Open Filter Sheet
 
-// OpenFilterSheet (skill-range filter on the open tab) was removed — see
+// OpenFilterSheet (skill-range filter on the open tab) was removed - see
 // the comment at `openSortOption` in the parent struct.
 
 // MARK: - Match Alert Config Sheet
@@ -2279,7 +2279,7 @@ private struct MatchAlertConfigSheet: View {
                         }
                     }
 
-                    // SKILL RANGE section removed — alerts now fire purely on
+                    // SKILL RANGE section removed - alerts now fire purely on
                     // distance. Players don't think in V-rating points; the
                     // skill window was hiding otherwise-valid alerts without
                     // explanation.

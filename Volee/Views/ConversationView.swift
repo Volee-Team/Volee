@@ -180,21 +180,29 @@ struct ConversationView: View {
             Theme.bgGradient
 
             HStack(spacing: 10) {
-                ZStack {
-                    Capsule()
-                        .fill(Theme.card)
-                        .overlay(
-                            Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1)
-                        )
-                    TextField("Message...", text: $newMessage)
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.text)
-                        .focused($inputFocused)
-                        .submitLabel(.send)
-                        .onSubmit { Task { await sendMessage() } }
-                        .padding(.horizontal, 16)
-                }
-                .frame(height: 44)
+                // Tester report 2026-05-13: "Pretty cool app - here's an
+                // issue, I can't see the text in writing n". The
+                // previous shape - TextField sitting on top of a
+                // Capsule in a ZStack, with an explicit
+                // foregroundStyle(Theme.text) - intermittently rendered
+                // the input glyphs invisible on iOS 26 (foreground
+                // override not picked up against the layered
+                // background). Reworked to apply the background +
+                // capsule clip directly to the TextField (matching the
+                // working EditProfileView pattern) and let the
+                // foreground inherit the system color so it's always
+                // legible in both light and dark mode.
+                TextField("Message...", text: $newMessage)
+                    .font(.system(size: 16))
+                    .focused($inputFocused)
+                    .submitLabel(.send)
+                    .onSubmit { Task { await sendMessage() } }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .frame(height: 44)
+                    .background(Theme.card)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
 
                 Button {
                     Task { await sendMessage() }

@@ -137,17 +137,21 @@ struct ContentView: View {
                         needsProfileSetup = false
                         needsKidOnboarding = false
                         // If this is the family-plan parent and there are
-                        // kids to set up, leave hasProfile=false so
+                        // kids to set up, FORCE hasProfile=false so
                         // ContentView routes through the KidSetupCarousel.
-                        // The carousel's handleKidSaved flips hasProfile
-                        // to true after the last kid commits.
+                        // Previously this branch relied on hasProfile
+                        // "staying" false, but a background refreshHasProfile
+                        // could have flipped it to true between sign-up and
+                        // here - causing the carousel to be skipped and the
+                        // user to land on MainView with no kids set up.
                         if let plan = chosenPlan, plan.allowsKids,
                            let drafts = familySignupDrafts {
                             Task { await finalizeFamily(plan: plan, drafts: drafts) }
                             if drafts.kidCount == 0 {
                                 hasProfile = true
+                            } else {
+                                hasProfile = false   // explicit: route through newUserFlow → carousel
                             }
-                            // else: hasProfile stays false; carousel will flip it.
                         } else {
                             // Non-family flow (individual / student): we're done.
                             hasProfile = true
@@ -160,16 +164,11 @@ struct ContentView: View {
                     // their tile. Run the placement onboarding now.
                     kidOnboardingFlow
                 } else if finalizingFamily {
-                    VStack(spacing: 14) {
-                        ProgressView()
-                            .scaleEffect(1.2)
-                            .tint(Theme.purple)
-                        Text("Setting up your family…")
-                            .font(.system(size: 14))
-                            .foregroundStyle(Theme.sub)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.bgGradient.ignoresSafeArea())
+                    // Spinner WITH an escape hatch. If finalizeFamily errors
+                    // (RLS denial, network glitch, dup row), finalizeError
+                    // is set and we surface a Retry + Continue button so the
+                    // user is never stuck staring at a spinner forever.
+                    finalizingFamilySpinner
                 } else {
                     MainView(auth: auth)
                         .id(auth.userId)
@@ -359,6 +358,62 @@ struct ContentView: View {
         }
     }
 
+    /// Top-level "Setting up your family…" spinner shown between
+    /// ProfileSetupView completing and finalizeFamily resolving.
+    /// Replaces the old plain ProgressView so failures and hangs have
+    /// an escape hatch.
+    @ViewBuilder
+    private var finalizingFamilySpinner: some View {
+        ZStack {
+            Theme.bgGradient.ignoresSafeArea()
+            VStack(spacing: 18) {
+                if finalizeError == nil {
+                    ProgressView()
+                        .scaleEffect(1.2)
+                        .tint(Theme.purple)
+                    Text("Setting up your family…")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.sub)
+                } else {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 32))
+                        .foregroundStyle(Theme.terracotta)
+                    Text("Couldn't finish family setup")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    if let err = finalizeError {
+                        Text(err)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 28)
+                    }
+                    Button("Retry") {
+                        guard let plan = chosenPlan,
+                              let drafts = familySignupDrafts else { return }
+                        Task { await finalizeFamily(plan: plan, drafts: drafts) }
+                    }
+                    .buttonStyle(.voleePrimary)
+                    .padding(.horizontal, 40)
+                    .padding(.top, 4)
+
+                    Button("Continue anyway") {
+                        // User has waited too long; let them into the app.
+                        // They can re-add kids later from Settings → Family.
+                        familySignupDrafts = nil
+                        kidsCompleted = 0
+                        hasProfile = true
+                        finalizeError = nil
+                    }
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.sub)
+                    .padding(.top, 2)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
     /// Increment kidsCompleted after a kid is saved. When the last kid
     /// commits, clear the drafts + flip the routing state so the user
     /// lands on MainView.
@@ -404,19 +459,24 @@ struct ContentView: View {
     /// "set up the profile sequentially for the parent(s), then the
     /// kid(s) - so everything is set up by the time youre done").
     private func finalizeFamily(plan: FamilyPlanTier, drafts: (parentName: String, kidCount: Int, parentIsPlaying: Bool)) async {
-        guard auth.userId != nil else { return }
+        guard let uid = auth.userId else { return }
         finalizingFamily = true
         finalizeError = nil
         defer { finalizingFamily = false }
         do {
-            // Only the family_groups row + the owner family_members row
-            // get written here. Kids land via the carousel.
-            _ = try await familyRepo.createFamily(
-                ownerId: auth.userId!,
-                name: nil,
-                planTier: plan,
-                ownerIsPlaying: true
-            )
+            // 20s overall timeout so a stalled network / Supabase call
+            // can't leave the user staring at a spinner forever. Race
+            // the createFamily call against a sleep; the first to win
+            // throws on the slow side and the catch block surfaces a
+            // visible error in `finalizingFamilySpinner`.
+            try await withTimeout(seconds: 20) {
+                _ = try await familyRepo.createFamily(
+                    ownerId: uid,
+                    name: nil,
+                    planTier: plan,
+                    ownerIsPlaying: true
+                )
+            }
             // Leave drafts in place so newUserFlow's KidSetupCarousel
             // can pick it up if kidCount > 0. The carousel clears
             // familySignupDrafts when the last kid commits.
@@ -424,10 +484,34 @@ struct ContentView: View {
                 familySignupDrafts = nil
             }
         } catch {
-            finalizeError = error.localizedDescription
+            finalizeError = "\(error.localizedDescription) - tap Retry, or Continue anyway to add kids from Settings later."
             #if DEBUG
             print("finalizeFamily error:", error)
             #endif
+        }
+    }
+
+    /// Race an async operation against a deadline. Throws
+    /// `FinalizeTimeoutError` when the deadline wins.
+    private func withTimeout<T: Sendable>(
+        seconds: Double,
+        operation: @Sendable @escaping () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Task.sleep(for: .seconds(seconds))
+                throw FinalizeTimeoutError()
+            }
+            let result = try await group.next()!
+            group.cancelAll()
+            return result
+        }
+    }
+
+    private struct FinalizeTimeoutError: LocalizedError {
+        var errorDescription: String? {
+            "Family setup timed out after 20 seconds. Check your internet connection."
         }
     }
 

@@ -45,23 +45,17 @@ struct ConversationView: View {
     private let profileRepo = ProfileRepository()
 
     var body: some View {
-        // SwiftUI-native layout: header + scroll, with the input bar
-        // attached as a .safeAreaInset(edge: .bottom). The inset
-        // automatically:
-        //   * Lifts above the keyboard when it appears (no more
-        //     hardcoded .position offsets).
-        //   * Stacks above MainView's custom tab-bar inset (the input
-        //     sits between messages and the tab bar, fully visible).
+        // The footer (input bar / gate banner) goes in safeAreaInset so
+        // it stacks ABOVE MainView's custom tab-bar inset. Previous
+        // inline-VStack version put the footer at the bottom of the
+        // VStack but MainView's safeAreaInset reserved the bottom
+        // 90pt for the tab bar - which sat OVER the inline footer.
+        // User saw the footer-zone as empty (covered by tab bar).
         //
-        // 2026-05-13 (Tara): the previous "NUCLEAR APPROACH" used a
-        // GeometryReader + ZStack + absolute `.position` to anchor the
-        // input bar 95pt above the bottom, with `.ignoresSafeArea(
-        // .keyboard, edges: .bottom)`. That combo left the input bar
-        // covered by both the keyboard AND the custom tab bar - the
-        // keyboard pushed nothing because of ignoresSafeArea, and the
-        // 95pt offset wasn't enough to clear the tab bar zone on every
-        // device. Rewriting on safeAreaInset gives keyboard + tab-bar
-        // awareness for free.
+        // safeAreaInset stacks: ConversationView inset above MainView
+        // inset. Forcing an explicit `.frame(height: 64)` on the inset
+        // content guarantees SwiftUI reserves a known amount of space -
+        // no more "inset collapsed to 0pt" failure mode.
         VStack(spacing: 0) {
             VoleeHeader(
                 title: partnerName,
@@ -104,27 +98,17 @@ struct ConversationView: View {
                 }
             }
         }
-        // Input bar attached as a bottom safeAreaInset. Auto-lifts
-        // above the keyboard (no .ignoresSafeArea hack), auto-stacks
-        // above MainView's tab-bar inset.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Group {
-                if canMessage == true {
-                    inputBar
-                } else if canMessage == false {
-                    gateBanner
-                } else {
-                    HStack(spacing: 8) {
-                        ProgressView().scaleEffect(0.7)
-                        Text("Checking if you can message…")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.sub)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(Theme.bgGradient)
-                }
-            }
+            footer
+                .frame(maxWidth: .infinity)
+                .frame(height: 64)
+                .background(Theme.bgGradient)
+                .overlay(
+                    Rectangle()
+                        .fill(Theme.gold.opacity(0.25))
+                        .frame(height: 0.5),
+                    alignment: .top
+                )
         }
         .background(Theme.bgGradient.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -138,86 +122,64 @@ struct ConversationView: View {
         .onDisappear { stopPolling() }
     }
 
-    // MARK: - Input bar (only when canMessage == true)
+    // MARK: - Footer (always renders something)
+
+    /// Pick the right bottom content. `canMessage == nil` should be the
+    /// brief loading window only; we still render the input bar shape
+    /// (disabled) so the screen is never empty even mid-load.
+    @ViewBuilder
+    private var footer: some View {
+        if canMessage == false {
+            gateBanner
+        } else {
+            inputBar
+        }
+    }
+
+    // MARK: - Input bar (renders whenever canMessage != false)
 
     private var inputBar: some View {
-        // FIX: use explicit `height` not `minHeight` on the outer
-        // frame. safeAreaInset reserves whatever height the content
-        // claims as its natural size - TextField inside HStack was
-        // reporting ~0pt as its ideal height, and minHeight wasn't
-        // bumping that up because SwiftUI's layout chose the smaller
-        // proposal. Explicit `.frame(height: 70)` forces the bar to
-        // 70pt regardless of inner content height. TextField is then
-        // wrapped in a ZStack with a fixed-height Capsule so the
-        // capsule renders at 44pt even if the TextField itself
-        // collapses internally.
-        // Restructure: ZStack with Color.yellow as the base anchor
-        // (Color is infinitely flexible - it fills the frame), then
-        // HStack content overlaid. `.frame(height: 80)` is on the
-        // OUTERMOST modifier so safeAreaInset definitely sees 80pt.
-        // Previous approach put padding before frame, which seemed
-        // to confuse safeAreaInset's natural-size computation.
-        ZStack {
-            // Theme.bgGradient matches the page background so the
-            // input bar reads as part of the chat surface, not a
-            // separate strip.
-            Theme.bgGradient
+        // Lives inside a .frame(height: 64) container provided by the
+        // safeAreaInset, so this HStack just centers in that space.
+        // No internal background / border - the wrapper handles those.
+        HStack(spacing: 10) {
+            TextField("Message", text: $newMessage)
+                .font(.system(size: 16))
+                .focused($inputFocused)
+                .submitLabel(.send)
+                .onSubmit { Task { await sendMessage() } }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(Theme.card)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                .disabled(canMessage != true)
+                // Belt-and-suspenders tap-to-focus (Tara 2026-05-14):
+                // explicit hit shape + tap so the TextField captures
+                // hits reliably even when iOS 26's gesture system
+                // fights the safeAreaInset layout. Matches the comment-
+                // block promise at the top of this struct.
+                .contentShape(Capsule())
+                .onTapGesture { inputFocused = true }
 
-            HStack(spacing: 10) {
-                // Tester report 2026-05-13: "Pretty cool app - here's an
-                // issue, I can't see the text in writing n". The
-                // previous shape - TextField sitting on top of a
-                // Capsule in a ZStack, with an explicit
-                // foregroundStyle(Theme.text) - intermittently rendered
-                // the input glyphs invisible on iOS 26 (foreground
-                // override not picked up against the layered
-                // background). Reworked to apply the background +
-                // capsule clip directly to the TextField (matching the
-                // working EditProfileView pattern) and let the
-                // foreground inherit the system color so it's always
-                // legible in both light and dark mode.
-                TextField("Message...", text: $newMessage)
-                    .font(.system(size: 16))
-                    .focused($inputFocused)
-                    .submitLabel(.send)
-                    .onSubmit { Task { await sendMessage() } }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    .frame(height: 44)
-                    .background(Theme.card)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
-                    // Belt-and-suspenders: even though the TextField
-                    // owns its own hit area, layering it inside a
-                    // safeAreaInset ZStack on iOS 26 occasionally
-                    // dropped touches (per the report driving the
-                    // 2026-05-13 fix). An explicit tap on the field
-                    // itself force-focuses, eliminating that race.
-                    .contentShape(Capsule())
-                    .onTapGesture { inputFocused = true }
-
-                Button {
-                    Task { await sendMessage() }
-                } label: {
-                    Image(systemName: isSending ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
-                        .font(.system(size: 32))
-                        .foregroundStyle(
-                            newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? Theme.sub.opacity(0.3)
-                                : Theme.purple
-                        )
-                }
-                .frame(width: 44, height: 44)
-                .disabled(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+            Button {
+                Task { await sendMessage() }
+            } label: {
+                Image(systemName: isSending ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(
+                        newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? Theme.sub.opacity(0.3)
+                            : Theme.purple
+                    )
             }
-            .padding(.horizontal, 14)
+            .disabled(canMessage != true || newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 14)
         // Outer fallback: if the inner TextField hit-test fails for
         // any reason (e.g. Theme.bgGradient absorbing the tap before
         // SwiftUI's gesture system reaches the field), tapping anywhere
-        // on the input bar still focuses the field. Matches the
-        // comment-block promise at the top of this struct.
+        // on the input bar still focuses the field.
         .contentShape(Rectangle())
         .onTapGesture { inputFocused = true }
     }

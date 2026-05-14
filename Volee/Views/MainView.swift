@@ -23,11 +23,13 @@ struct MainView: View {
     @State private var previousAcceptedFriendsCount = -1
     @State private var previousScoreConfirmedCount = -1
     @State private var playerDisplayName = ""
-    /// Cached so refreshBadges() can filter open challenges by skill range
-    /// (rating_window) without round-tripping the profile every poll.
+    /// Cached profile fields. Previously used to filter open challenges
+    /// in refreshBadges() for the bottom-tab Challenges badge, but the
+    /// open-challenge contribution was removed 2026-05-13 (the bottom
+    /// badge now counts actionable items only - see refreshBadges). The
+    /// state stays cached because `myIsAdult` is still used for the
+    /// tutorial bracket selection in the fullScreenCover below.
     @State private var myRating: Int? = nil
-    /// Cached alongside myRating so the open-challenge fetch can apply the
-    /// hard bracket gate (Tara, see CLAUDE.md). Adults: ntrp != nil.
     @State private var myIsAdult: Bool? = nil
     // Per-challenge ID diffs. We track sets (not just counts) so we can fire a
     // banner the moment a NEW challenge arrives or a score I proposed gets
@@ -287,21 +289,6 @@ struct MainView: View {
         guard let uid = auth.userId else { return }
         do {
             async let challengesFetch = challengeRepo.fetchMyChallenges(userId: uid)
-            // If we know our rating, filter posts that limit visibility by
-            // skill window. Falls back to the unfiltered fetch on first load
-            // (before profile is cached).
-            async let openFetch: [Challenge] = {
-                if let rating = myRating {
-                    // viewerIsAdult activates the bracket gate inside the
-                    // repo so cross-bracket posts never reach the badge math.
-                    return (try? await challengeRepo.fetchOpenChallengesVisibleTo(
-                        viewerId: uid,
-                        viewerRating: rating,
-                        viewerIsAdult: myIsAdult
-                    )) ?? []
-                }
-                return (try? await challengeRepo.fetchOpenChallenges()) ?? []
-            }()
             async let messageFetch = messageRepo.fetchUnreadCount(userId: uid)
             async let friendsFetch = friendshipRepo.fetchPendingRequests(userId: uid)
             // Use outgoing-only so "they accepted your request" notification doesn't
@@ -311,9 +298,20 @@ struct MainView: View {
             let challenges = try await challengesFetch
 
             // ----- Bottom-tab Challenges badge -----
-            // Mirrors the sum of the three inner-tab badges (Upcoming + Open + Past)
-            // shown in ChallengesView.swift, so the bottom badge always equals what
-            // you'd see by summing the little numbers on the inner tabs.
+            //
+            // Counts ACTIONABLE things only: matches waiting on my response
+            // (Upcoming column) + scores my opponent proposed that I need
+            // to confirm (Past column). Open challenges from strangers
+            // are deliberately EXCLUDED - they're browsable feed content,
+            // not actions on me, and surfacing them in the tab badge
+            // implied "you have things to do" when the user could just be
+            // browsing.
+            //
+            // Previously this also added `openFromOthers`, which broke
+            // because MainView can't see ChallengesView's user-specific
+            // open filters (My Level toggle, city chip override). Result:
+            // bottom badge showed 4 over a "0 available" inner list.
+            // Removed entirely 2026-05-13 (John).
 
             // Upcoming: all non-open pending + counter-offered (excluding ones *I*
             // countered, those are waiting on the opponent).
@@ -327,14 +325,6 @@ struct MainView: View {
                 return false
             }.count
 
-            // Open: open challenges posted by other players (already
-            // skill-window-filtered above when we know myRating). Apply
-            // the SAME "still acceptable" cushion the inner list uses,
-            // otherwise the bottom-tab number can outpace what the user
-            // sees on the Open tab and stay stuck at "1" with nothing
-            // to act on. Filter source: Challenge.isAcceptableOpenChallenge.
-            let openFromOthers = (await openFetch).filter { $0.from_user != uid && $0.isAcceptableOpenChallenge }.count
-
             // Past: score-pending matches where the opponent proposed and I need to confirm.
             let scoreToConfirm = challenges.filter { $0.isScorePending && $0.proposed_by != uid }.count
 
@@ -347,7 +337,7 @@ struct MainView: View {
                 return c.from_user == uid
             }.count
 
-            let badgeTotal      = upcoming + openFromOthers + scoreToConfirm
+            let badgeTotal      = upcoming + scoreToConfirm
             let actionRequired  = pendingReceived + counterOffersToMe + scoreToConfirm
             pendingBadgeCount   = badgeTotal
 

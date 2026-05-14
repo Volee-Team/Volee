@@ -541,8 +541,12 @@ struct RespondToChallengeSheet: View {
 
     /// Delegates to the shared scheduler in ReminderPrefs so the at-accept
     /// flow and the post-accept "Set Match Reminder" sheet schedule the same
-    /// notifications using the same stable IDs.
+    /// notifications using the same stable IDs. Also persists via
+    /// ReminderStore so a later counter-accept (which shifts scheduled_for)
+    /// gets picked up by ReminderSync's sweep and rescheduled cleanly.
     private func scheduleMatchReminders(matchDate: Date) {
+        guard reminderPrefs.anySelected else { return }
+        ReminderStore.save(reminderPrefs, challengeId: challenge.id)
         reminderPrefs.schedule(
             challengeId: challenge.id,
             opponentName: opponentName,

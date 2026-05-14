@@ -71,6 +71,10 @@ struct ChallengeRepository {
 
     // MARK: - Direct Challenge
 
+    /// Returns the inserted challenge's UUID. SendChallengeView needs this
+    /// so it can hand the ID to `ReminderPrefs.schedule(challengeId:)` for
+    /// sender-side reminders that participate in `ReminderSync` reconciliation.
+    @discardableResult
     func sendChallenge(
         fromUser: UUID,
         toUser: UUID,
@@ -85,7 +89,7 @@ struct ChallengeRepository {
         ballsProvided: String? = nil,
         courtInfo: String? = nil,
         advice: String? = nil
-    ) async throws {
+    ) async throws -> UUID {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         let payload = ChallengeInsert(
             from_user: fromUser.uuidString,
@@ -109,14 +113,31 @@ struct ChallengeRepository {
             advice: advice,
             rating_window: nil  // direct challenges don't have a visibility window
         )
-        try await supabase
+        // Select-back the inserted row so we can hand the caller the UUID
+        // without a separate round-trip. .single() decodes one row;
+        // PostgREST returns the inserted row when `Prefer: return=representation`
+        // is set (the SDK does this for .select() chained off .insert()).
+        struct InsertedId: Decodable, Sendable { let id: UUID }
+        let inserted: InsertedId = try await supabase
             .from("challenges")
             .insert(payload)
+            .select("id")
+            .single()
             .execute()
+            .value
+        return inserted.id
     }
 
     // MARK: - Open Challenge
 
+    /// Returns the inserted challenge's UUID. PostOpenChallengeView needs
+    /// this so it can save the poster's reminder prefs to `ReminderStore`
+    /// keyed by challenge id - those prefs are picked up by `ReminderSync`
+    /// the next time the poster refreshes their challenges list AFTER
+    /// someone accepts (status flips to 'accepted' + scheduled_for becomes
+    /// the accepter's chosen time), at which point the notifications get
+    /// scheduled relative to the actual match time.
+    @discardableResult
     func sendOpenChallenge(
         fromUser: UUID,
         sport: String,
@@ -135,7 +156,7 @@ struct ChallengeRepository {
         courtInfo: String? = nil,
         advice: String? = nil,
         ratingWindow: Int? = nil
-    ) async throws {
+    ) async throws -> UUID {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         let payload = ChallengeInsert(
             from_user: fromUser.uuidString,
@@ -159,10 +180,15 @@ struct ChallengeRepository {
             advice: advice,
             rating_window: ratingWindow
         )
-        try await supabase
+        struct InsertedId: Decodable, Sendable { let id: UUID }
+        let inserted: InsertedId = try await supabase
             .from("challenges")
             .insert(payload)
+            .select("id")
+            .single()
             .execute()
+            .value
+        return inserted.id
     }
 
     /// Accept an open challenge via SECURITY DEFINER RPC (bypasses RLS).
@@ -441,6 +467,12 @@ struct ChallengeRepository {
             .update(["status": "declined"])
             .eq("id", value: id.uuidString)
             .execute()
+        // Receiver clears any local reminders they may have set for this
+        // challenge. Idempotent - cancel() no-ops on unknown IDs and
+        // ReminderStore.clear() no-ops when nothing's saved. The SENDER's
+        // reminders for this challenge get cleaned up on their next
+        // ChallengesView refresh via ReminderSync.
+        await MainActor.run { ReminderPrefs.cancel(challengeId: id) }
     }
 
     /// Hard-deletes a challenge row (used to dismiss a cancellation notice after reading it)
@@ -464,6 +496,12 @@ struct ChallengeRepository {
             .update(CancelUpdate(status: "cancelled", cancelled_by: cancelledBy.uuidString))
             .eq("id", value: id.uuidString)
             .execute()
+        // Either party can cancel after accept. Whoever this device is,
+        // clear local reminders they may have set. Idempotent - safe
+        // when nothing's stored. The OTHER party's reminders (if any)
+        // get cleaned up on their next ChallengesView refresh via
+        // ReminderSync.
+        await MainActor.run { ReminderPrefs.cancel(challengeId: id) }
     }
 
     /// Sends a counter offer via SECURITY DEFINER RPC (works for both first counter and counter-counter)

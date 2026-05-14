@@ -1208,6 +1208,12 @@ private struct LadderRow: View {
                             .background(Theme.purple)
                             .clipShape(Capsule())
                     }
+                    // Inactive pill - renders only when the player has
+                    // been idle for >= 4 weeks (matches the server-side
+                    // activity-decay grace window). Lets viewers spot
+                    // ghost accounts at the top of the ladder without
+                    // wasting a challenge on them.
+                    InactivePill(weeks: player.inactiveWeeks)
                 }
                 if let utr = player.utr {
                     UTRPill(utr: utr)

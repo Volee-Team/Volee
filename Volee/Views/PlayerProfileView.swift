@@ -188,6 +188,14 @@ struct PlayerProfileView: View {
                                 .font(.system(size: 26, weight: .semibold, design: .serif))
                                 .foregroundStyle(Theme.text)
 
+                            // Inactive pill - >=4 weeks since last
+                            // ranked match means the server-side decay
+                            // cron is already drifting their rating
+                            // down. Surfacing it here lets viewers know
+                            // this player is a "ghost" before they
+                            // bother challenging them.
+                            InactivePill(weeks: profile.inactiveWeeks)
+
                             // Placement pill - NTRP for adults, Volee tier
                             // for juniors. Adults never carry a tier so the
                             // adult branch wins whenever ntrp is set.

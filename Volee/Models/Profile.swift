@@ -79,6 +79,35 @@ struct Profile: Codable, Identifiable {
     // false. Defense-in-depth filter: every discovery query should
     // `AND COALESCE(is_managing_parent, false) = false`.
     let is_managing_parent: Bool?
+
+    // ---- Glicko-2 rating fields (Tara 2026-05-13) ----------------------
+    // These three columns power the Glicko-2 update inside the
+    // report_match_result RPC and the weekly apply_activity_decay cron.
+    //
+    // The iOS app does not run the math itself - all updates happen
+    // server-side. The fields are exposed in the model so:
+    //   - LadderView + PlayerProfileView can render the "Inactive Xw"
+    //     pill driven by `inactiveWeeks` (see Profile+Activity.swift).
+    //   - Future debug surfaces can show RD ("± confidence band") if we
+    //     ever decide it's worth surfacing.
+    //
+    // Optional in the model so rows pre-dating the 2026-05-13 columns
+    // still decode (defaults in the DB: RD=100, vol=0.06).
+
+    /// Glicko-2 rating deviation. Lower = more confident in the rating.
+    /// New accounts: 350. Established active accounts: ~30-100.
+    let rating_deviation: Double?
+
+    /// Glicko-2 volatility. Standard default 0.06. Higher = rating swings
+    /// more on upsets.
+    let rating_volatility: Double?
+
+    /// Timestamp of the most recent RANKED match this player completed.
+    /// Drives activity decay - the weekly cron starts drifting rating
+    /// down once this is older than 4 weeks. NULL = no ranked match
+    /// recorded under the new system yet (decay falls back to created_at
+    /// for the grace check).
+    let last_ranked_match_at: Date?
 }
 
 // MARK: - SQL migrations

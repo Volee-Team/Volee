@@ -157,7 +157,8 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 * Completing a match should update wins/losses and ladder position in the profile immediately.
 * Wins/losses in profile = **career totals** (not seasonal).
 * Past matches show: final score, ranked or unranked label, and how it affected ladder position (e.g. "5th → 3rd").
-* Ladder position update rule: beat someone ranked above you → your new rating = their rating + 1. That's it. No more complicated formula for now.
+* **Ladder rating: Glicko-2** (Tara 2026-05-13). The old "+1 above / +3 below, loser unchanged" rule was replaced before launch. Math lives in `glicko2_update_after_period()` (`supabase/rpc/glicko2_math.sql`), called per-match from `report_match_result`. Both players' ratings update; the loser drops. Validated against Glickman's 2013 worked example (`tests/sql/glicko2_glickman_worked_example.sql`). Profile columns: `rating` (Volee 100-700, unchanged), `rating_deviation` (Glicko RD, default 100 for existing, 350 for new accounts), `rating_volatility` (default 0.06), `last_ranked_match_at` (drives activity decay).
+* **Activity decay**: weekly pg_cron at Sunday 23:00 UTC runs `apply_activity_decay()`. After 4-week grace, drift rating 3%/week toward the absolute floor (100), widen RD per Glicko-2 between-period growth, re-bucket tier/NTRP. Managing parents excluded. Profile.inactiveWeeks (Swift) + the `InactivePill` component surface the pill at the same 4-week threshold.
 * 5 minutes after a match's scheduled start time: move it to "past" with a button to enter the score. Show a clear action center notification to score the match.
 * Score confirmation notification must fire when the other player confirms.
 * If someone proposes a score, the other player gets a notification.
@@ -248,7 +249,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 
 ## Known Bugs (likely stale - verify before fixing)
 
-* Ladder position not updating correctly after a win - should be: beat someone above you → your rating = their rating + 1.
+* ~~Ladder position not updating correctly after a win~~ - fixed 2026-05-13 by Glicko-2 swap (see Score Reporting section). Loser now drops too; +1/+3 ratchet is gone.
 * Set match reminder button on upcoming challenges does nothing.
 * Navigating to someone's profile from challenge detail still buggy (sometimes requires pressing Back first).
 * Counter offer being sent to both parties (should only go to the other person).

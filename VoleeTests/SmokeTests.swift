@@ -214,7 +214,9 @@ final class LadderSortTests: XCTestCase {
             other_sports: nil, gender: "Boys", no_show_count: 0,
             date_of_birth: nil, age_group: nil, username: nil,
             ntrp: nil, ntrp_source: nil,
-            ball_type: nil, is_managing_parent: nil
+            ball_type: nil, is_managing_parent: nil,
+            rating_deviation: nil, rating_volatility: nil,
+            last_ranked_match_at: nil
         )
     }
 
@@ -679,5 +681,779 @@ final class MatchFormatDurationTests: XCTestCase {
         let bo3 = MatchFormat.bestOf3.estimatedDuration!
         XCTAssertEqual(windowEnd.addingTimeInterval(-bo3),
                        windowStart.addingTimeInterval(30 * 60))
+    }
+}
+
+// MARK: - Reminder persistence (sender-side option-b auto-cancel/reschedule)
+//
+// Pins ReminderStore's roundtrip + index behavior. The sweep in ReminderSync
+// relies on `allStoredChallengeIds()` to enumerate stored entries, so an
+// off-by-one in the index would silently leak stale local notifications.
+//
+// All tests use a fresh UUID() per case so they don't collide with each
+// other or with any real challenges that happened to be stored on the
+// simulator's UserDefaults from a previous run.
+
+final class ReminderStoreTests: XCTestCase {
+
+    private func samplePrefs() -> ReminderPrefs {
+        var p = ReminderPrefs.default(for: Date().addingTimeInterval(86400))
+        p.oneDay = true
+        p.morningOf = true
+        return p
+    }
+
+    func testSaveLoadRoundtrip() {
+        let id = UUID()
+        let prefs = samplePrefs()
+        ReminderStore.save(prefs, challengeId: id)
+        defer { ReminderStore.clear(challengeId: id) }
+
+        let loaded = ReminderStore.load(challengeId: id)
+        XCTAssertNotNil(loaded)
+        XCTAssertEqual(loaded?.oneDay,    true)
+        XCTAssertEqual(loaded?.morningOf, true)
+        XCTAssertEqual(loaded?.twoDays,   false)
+        XCTAssertEqual(loaded?.custom,    false)
+    }
+
+    func testLoadMissingReturnsNil() {
+        // Brand-new UUID has never been saved.
+        XCTAssertNil(ReminderStore.load(challengeId: UUID()))
+    }
+
+    func testClearRemovesEntryAndIndex() {
+        let id = UUID()
+        ReminderStore.save(samplePrefs(), challengeId: id)
+        XCTAssertTrue(ReminderStore.allStoredChallengeIds().contains(id),
+                      "Saved id should appear in the index.")
+
+        ReminderStore.clear(challengeId: id)
+        XCTAssertNil(ReminderStore.load(challengeId: id))
+        XCTAssertFalse(ReminderStore.allStoredChallengeIds().contains(id),
+                       "Cleared id should NOT appear in the index. If this regresses, ReminderSync will keep re-scheduling cancelled reminders.")
+    }
+
+    func testIndexTracksMultipleChallenges() {
+        // Both ids saved → both in the index. Order doesn't matter.
+        let idA = UUID()
+        let idB = UUID()
+        ReminderStore.save(samplePrefs(), challengeId: idA)
+        ReminderStore.save(samplePrefs(), challengeId: idB)
+        defer {
+            ReminderStore.clear(challengeId: idA)
+            ReminderStore.clear(challengeId: idB)
+        }
+        let stored = ReminderStore.allStoredChallengeIds()
+        XCTAssertTrue(stored.contains(idA))
+        XCTAssertTrue(stored.contains(idB))
+    }
+
+    /// notificationIds(for:) is the contract ReminderPrefs.cancel relies on:
+    /// 5 stable IDs derived from the challenge UUID. If anyone renames a
+    /// preset suffix without updating both schedule + cancel, alerts will
+    /// stack instead of overwrite. This test pins the contract.
+    func testNotificationIdsAreStableAndUnique() {
+        let id = UUID()
+        let ids = ReminderPrefs.notificationIds(for: id)
+        XCTAssertEqual(ids.count, 5, "Five presets: 2d, 1d, night, morning, custom.")
+        XCTAssertEqual(Set(ids).count, 5, "All ids must be unique.")
+        let uuidStr = id.uuidString
+        for id in ids {
+            XCTAssertTrue(id.hasPrefix("match_reminder_\(uuidStr)"),
+                          "Id \(id) should namespace by challenge uuid so cancel() can find it.")
+        }
+    }
+
+    /// ReminderPrefs is Codable so the JSON roundtrip stays stable across
+    /// app launches. Pins both the toggle fields and the Date fields.
+    func testCodableRoundtripPreservesAllFields() throws {
+        var original = samplePrefs()
+        original.twoDays = true
+        original.nightBefore = true
+        original.custom = true
+
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(ReminderPrefs.self, from: data)
+
+        XCTAssertEqual(decoded, original,
+                       "If this fails, ReminderStore can't reliably resurrect saved prefs after an app relaunch.")
+    }
+}
+
+// MARK: - ReminderSync (sweep behavior)
+//
+// These pin the cancel-vs-reschedule decision tree per challenge state.
+// We can't easily assert what got scheduled (UNUserNotificationCenter
+// is async + system-controlled), but we CAN assert what ReminderStore
+// looks like after the sweep, which is the observable side effect for
+// downstream callers.
+//
+// Key invariants:
+//   - declined / cancelled / completed → stored prefs removed
+//   - row missing in current list      → stored prefs removed
+//   - unaccepted open challenge        → stored prefs remain (poster
+//                                          is holding for someone to
+//                                          accept)
+//   - accepted with scheduled_for      → stored prefs remain
+//                                          (reschedule keeps them, just
+//                                          updates the local notifs)
+
+final class ReminderSyncTests: XCTestCase {
+
+    private func sample() -> ReminderPrefs {
+        var p = ReminderPrefs.default(for: Date().addingTimeInterval(86400))
+        p.oneDay = true
+        return p
+    }
+
+    /// Build a Challenge with any status / type. Defaults match an
+    /// accepted direct challenge an hour from now - tests override only
+    /// the fields they care about.
+    private func makeChallenge(
+        id: UUID = UUID(),
+        type: String = "direct",
+        status: String = "accepted",
+        toUser: UUID? = UUID(),
+        scheduledFor: Date? = Date().addingTimeInterval(3600)
+    ) -> Challenge {
+        Challenge(
+            id: id,
+            from_user: UUID(),
+            to_user: toUser,
+            sport: "tennis", message: nil, status: status,
+            scheduled_for: scheduledFor, scheduled_for_end: nil,
+            location_name: nil, location_lat: nil, location_lng: nil,
+            counter_offer_date: nil, counter_offer_message: nil,
+            counter_offer_location: nil, counter_offer_by: nil,
+            match_format: nil,
+            challenge_type: type,
+            range_miles: nil, city: nil, is_ranked: nil,
+            guest_fee: nil, balls_provided: nil, court_info: nil, advice: nil,
+            created_at: nil, updated_at: nil,
+            proposed_score: nil, proposed_winner: nil, proposed_by: nil,
+            cancelled_by: nil, score_disputed_at: nil, rating_window: nil
+        )
+    }
+
+    @MainActor
+    func testDeclinedChallengeClearsStoredPrefs() {
+        let id = UUID()
+        ReminderStore.save(sample(), challengeId: id)
+        defer { ReminderStore.clear(challengeId: id) }
+
+        let declined = makeChallenge(id: id, status: "declined")
+        ReminderSync.syncWithCurrentChallenges([declined]) { _ in "Alex" }
+
+        XCTAssertNil(ReminderStore.load(challengeId: id),
+                     "A declined challenge must drop its stored reminder prefs.")
+    }
+
+    @MainActor
+    func testCancelledChallengeClearsStoredPrefs() {
+        let id = UUID()
+        ReminderStore.save(sample(), challengeId: id)
+        defer { ReminderStore.clear(challengeId: id) }
+
+        let cancelled = makeChallenge(id: id, status: "cancelled")
+        ReminderSync.syncWithCurrentChallenges([cancelled]) { _ in "Alex" }
+
+        XCTAssertNil(ReminderStore.load(challengeId: id))
+    }
+
+    @MainActor
+    func testCompletedChallengeClearsStoredPrefs() {
+        let id = UUID()
+        ReminderStore.save(sample(), challengeId: id)
+        defer { ReminderStore.clear(challengeId: id) }
+
+        let completed = makeChallenge(id: id, status: "completed")
+        ReminderSync.syncWithCurrentChallenges([completed]) { _ in "Alex" }
+
+        XCTAssertNil(ReminderStore.load(challengeId: id),
+                     "A completed match is over - reminders for it are noise.")
+    }
+
+    @MainActor
+    func testMissingChallengeClearsStoredPrefs() {
+        let id = UUID()
+        ReminderStore.save(sample(), challengeId: id)
+        defer { ReminderStore.clear(challengeId: id) }
+
+        // Empty current-challenges list: the row we have prefs for isn't
+        // visible to the user anymore (RLS hid it or it was deleted).
+        ReminderSync.syncWithCurrentChallenges([]) { _ in "Alex" }
+
+        XCTAssertNil(ReminderStore.load(challengeId: id),
+                     "Row missing from the live list must clear local prefs - otherwise stale notifications keep firing.")
+    }
+
+    /// CRITICAL: unaccepted open challenges must NOT drop their prefs.
+    /// The poster set reminders intending them to fire relative to the
+    /// accepter's chosen time. If we clear here, the poster's reminders
+    /// would silently vanish before the match got scheduled.
+    @MainActor
+    func testUnacceptedOpenChallengePreservesPrefs() {
+        let id = UUID()
+        ReminderStore.save(sample(), challengeId: id)
+        defer { ReminderStore.clear(challengeId: id) }
+
+        let openPending = makeChallenge(
+            id: id,
+            type: "open",
+            status: "pending",
+            toUser: nil,
+            scheduledFor: Date().addingTimeInterval(86400)
+        )
+        ReminderSync.syncWithCurrentChallenges([openPending]) { _ in "Anyone" }
+
+        XCTAssertNotNil(ReminderStore.load(challengeId: id),
+                        "Unaccepted open challenge MUST keep its prefs - the sweep is waiting for someone to lock the match time.")
+    }
+
+    /// Once accepted, the open challenge has a real scheduled_for and a
+    /// real to_user. Sweep falls through to the reschedule path; stored
+    /// prefs stay put (the schedule() call inside reschedule is a side
+    /// effect we can't observe from this test, but the store stays
+    /// authoritative for the NEXT sweep too).
+    @MainActor
+    func testAcceptedOpenChallengePreservesPrefs() {
+        let id = UUID()
+        ReminderStore.save(sample(), challengeId: id)
+        defer { ReminderStore.clear(challengeId: id) }
+
+        let openAccepted = makeChallenge(
+            id: id,
+            type: "open",
+            status: "accepted",
+            toUser: UUID(),
+            scheduledFor: Date().addingTimeInterval(3600)
+        )
+        ReminderSync.syncWithCurrentChallenges([openAccepted]) { _ in "Alex" }
+
+        XCTAssertNotNil(ReminderStore.load(challengeId: id),
+                        "Accepted challenges trigger a reschedule, not a cancel - stored prefs must remain so future sweeps stay coherent.")
+    }
+
+    @MainActor
+    func testAcceptedDirectChallengeWithFutureTimePreservesPrefs() {
+        let id = UUID()
+        ReminderStore.save(sample(), challengeId: id)
+        defer { ReminderStore.clear(challengeId: id) }
+
+        let direct = makeChallenge(id: id, type: "direct", status: "accepted")
+        ReminderSync.syncWithCurrentChallenges([direct]) { _ in "Alex" }
+
+        XCTAssertNotNil(ReminderStore.load(challengeId: id))
+    }
+
+    @MainActor
+    func testChallengeWithoutScheduledTimeClearsStoredPrefs() {
+        let id = UUID()
+        ReminderStore.save(sample(), challengeId: id)
+        defer { ReminderStore.clear(challengeId: id) }
+
+        // Direct challenge with no time. This shouldn't happen in practice
+        // (CLAUDE.md: direct challenges require both time and location),
+        // but defensive: we can't anchor reminders without a time.
+        let untimed = makeChallenge(
+            id: id, type: "direct", status: "accepted",
+            scheduledFor: nil
+        )
+        ReminderSync.syncWithCurrentChallenges([untimed]) { _ in "Alex" }
+
+        XCTAssertNil(ReminderStore.load(challengeId: id),
+                     "No scheduled_for = no anchor for reminders = clear them.")
+    }
+}
+
+// MARK: - Reminder iOS notification integration
+//
+// Pure-logic tests above prove our decision tree. THIS test class proves
+// the iOS plumbing actually works - that schedule() really adds requests
+// to UNUserNotificationCenter, that cancel() really removes them, and
+// that reschedule() snaps a request from one fire date to another via
+// the stable IDs.
+//
+// Requires notification authorization on the test runner. If denied
+// (e.g., fresh simulator with no permission), schedule() silently
+// no-ops behind the auth gate and the test reports a skip. On a sim
+// where Volee has been launched at least once and notifications were
+// granted, these tests give real proof of iOS integration.
+//
+// Cleanup is mandatory - every test removes its own request IDs in a
+// defer so an aborted run doesn't leak phantom reminders into the host
+// app's notification queue.
+import UserNotifications
+
+final class ReminderNotificationIntegrationTests: XCTestCase {
+
+    /// Polls authorization status. Returns true only if explicitly
+    /// authorized - .notDetermined means we'd trigger a UI prompt that
+    /// would hang an automated test, so we treat it as "skip".
+    private func notificationsAuthorized() async -> Bool {
+        await withCheckedContinuation { cont in
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                cont.resume(returning: settings.authorizationStatus == .authorized
+                                       || settings.authorizationStatus == .provisional)
+            }
+        }
+    }
+
+    /// Reads what's actually queued in the OS for a given challenge.
+    private func pendingIds(matching challengeId: UUID) async -> [String] {
+        let prefix = "match_reminder_\(challengeId.uuidString)"
+        let all = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        return all.map(\.identifier).filter { $0.hasPrefix(prefix) }
+    }
+
+    /// Pulls the fire date components for a specific request.
+    private func fireDate(forId id: String) async -> DateComponents? {
+        let all = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        guard let req = all.first(where: { $0.identifier == id }) else { return nil }
+        return (req.trigger as? UNCalendarNotificationTrigger)?.dateComponents
+    }
+
+    /// Build prefs with 2-day + 1-day selected so schedule should add
+    /// exactly two requests. Picking presets that anchor on a long
+    /// horizon (a future date) so the test doesn't actually fire any
+    /// alerts during the test run.
+    private func prefsWith2dAnd1d() -> ReminderPrefs {
+        let future = Date().addingTimeInterval(7 * 86400) // 7 days out
+        var p = ReminderPrefs.default(for: future)
+        p.twoDays = true
+        p.oneDay  = true
+        return p
+    }
+
+    func testScheduleAddsExactlyTheSelectedPresets() async throws {
+        guard await notificationsAuthorized() else {
+            throw XCTSkip("Notification authorization not granted on this runner. To run this test, grant Volee notification permission in Simulator → Settings → Notifications.")
+        }
+
+        let challengeId = UUID()
+        defer { ReminderPrefs.cancel(challengeId: challengeId) }
+
+        let matchDate = Date().addingTimeInterval(7 * 86400)
+        let prefs = prefsWith2dAnd1d()
+
+        // schedule() is async via DispatchGroup → completion. Wrap in a
+        // continuation so the test waits for the request adds to actually
+        // hit UNUserNotificationCenter.
+        await withCheckedContinuation { cont in
+            prefs.schedule(challengeId: challengeId,
+                           opponentName: "TestOpponent",
+                           matchDate: matchDate) {
+                cont.resume()
+            }
+        }
+
+        let ids = await pendingIds(matching: challengeId)
+        XCTAssertEqual(Set(ids),
+                       ["match_reminder_\(challengeId.uuidString)_2d",
+                        "match_reminder_\(challengeId.uuidString)_1d"],
+                       "schedule() must add exactly the toggled-on presets - no extras, no misses.")
+    }
+
+    func testCancelRemovesAllScheduledRequests() async throws {
+        guard await notificationsAuthorized() else {
+            throw XCTSkip("Notification authorization not granted.")
+        }
+
+        let challengeId = UUID()
+        // No defer cancel - we cancel as part of the test itself.
+
+        let matchDate = Date().addingTimeInterval(7 * 86400)
+        let prefs = prefsWith2dAnd1d()
+
+        await withCheckedContinuation { cont in
+            prefs.schedule(challengeId: challengeId,
+                           opponentName: "TestOpponent",
+                           matchDate: matchDate) {
+                cont.resume()
+            }
+        }
+        let preCount = await pendingIds(matching: challengeId).count
+        XCTAssertEqual(preCount, 2, "Pre-condition: 2 requests should be pending.")
+
+        ReminderPrefs.cancel(challengeId: challengeId)
+        // removePendingNotificationRequests is fire-and-forget; give the
+        // OS a beat to propagate. 200ms is plenty in practice.
+        try await Task.sleep(nanoseconds: 200_000_000)
+
+        let postCount = await pendingIds(matching: challengeId).count
+        XCTAssertEqual(postCount, 0,
+                       "cancel() must remove every request belonging to this challenge.")
+    }
+
+    /// The crown jewel: rescheduling shifts the fire dates to a new
+    /// match time. This pins the counter-offer-accept behavior - same
+    /// challenge id, new scheduled_for, notifications snap to the new
+    /// times.
+    func testRescheduleShiftsFireDatesToNewMatchTime() async throws {
+        guard await notificationsAuthorized() else {
+            throw XCTSkip("Notification authorization not granted.")
+        }
+
+        let challengeId = UUID()
+        defer { ReminderPrefs.cancel(challengeId: challengeId) }
+
+        let cal = Calendar.current
+        // Match originally scheduled for noon, 7 days out. 1-day-before
+        // would fire at noon, 6 days out.
+        let originalMatch = cal.date(byAdding: .day, value: 7, to: cal.startOfDay(for: Date()))!
+            .addingTimeInterval(12 * 3600)
+        let originalFireDay = cal.date(byAdding: .day, value: 6, to: cal.startOfDay(for: Date()))!.addingTimeInterval(12 * 3600)
+
+        var prefs = ReminderPrefs.default(for: originalMatch)
+        prefs.oneDay = true
+        ReminderStore.save(prefs, challengeId: challengeId)
+
+        await withCheckedContinuation { cont in
+            prefs.schedule(challengeId: challengeId,
+                           opponentName: "TestOpponent",
+                           matchDate: originalMatch) {
+                cont.resume()
+            }
+        }
+
+        let originalId = "match_reminder_\(challengeId.uuidString)_1d"
+        let originalComps = await fireDate(forId: originalId)
+        XCTAssertEqual(originalComps?.day, cal.component(.day, from: originalFireDay))
+
+        // Counter-accept moves the match 2 hours later. reschedule() with
+        // the new time should overwrite the existing request (stable ID).
+        let newMatch = originalMatch.addingTimeInterval(2 * 3600)
+        let newFireDay = originalFireDay.addingTimeInterval(2 * 3600)
+
+        await withCheckedContinuation { cont in
+            ReminderPrefs.reschedule(
+                challengeId: challengeId,
+                opponentName: "TestOpponent",
+                newMatchDate: newMatch,
+                completion: { cont.resume() }
+            )
+        }
+
+        let newComps = await fireDate(forId: originalId)
+        XCTAssertEqual(newComps?.day,    cal.component(.day, from: newFireDay))
+        XCTAssertEqual(newComps?.hour,   cal.component(.hour, from: newFireDay),
+                       "Reschedule must shift the hour component to match the new match time, not retain the original.")
+    }
+
+    /// CROWN JEWEL: full chain. ReminderSync.syncWithCurrentChallenges is
+    /// what ChallengesView calls on every refresh; this test simulates the
+    /// poster-side post-acceptance state and verifies that the iOS
+    /// notification queue ends up with the right fire dates for the
+    /// accepter's chosen time.
+    ///
+    /// Scenario:
+    ///   1. Alice posts an open challenge with window Sat 2-4pm (the
+    ///      poster's intended start), selects "1 day before" reminder.
+    ///   2. PostOpenChallengeView.post() saved prefs to ReminderStore
+    ///      WITHOUT scheduling iOS notifications (because no specific
+    ///      match time yet).
+    ///   3. Bob accepts and picks Sat 3pm. The challenge row now has
+    ///      status=accepted, to_user=Bob, scheduled_for=Sat 3pm.
+    ///   4. Alice opens the app → ChallengesView refreshes → calls
+    ///      ReminderSync.syncWithCurrentChallenges → sweep sees the
+    ///      accepted state with scheduled_for → calls reschedule →
+    ///      iOS notification gets scheduled at Fri 3pm (1 day before
+    ///      Bob's chosen 3pm time).
+    @MainActor
+    func testFullChainOpenPostThenAcceptScheduledAtChosenTime() async throws {
+        guard await notificationsAuthorized() else {
+            throw XCTSkip("Notification authorization not granted.")
+        }
+
+        let challengeId = UUID()
+        defer {
+            ReminderPrefs.cancel(challengeId: challengeId)
+        }
+
+        let cal = Calendar.current
+        // Bob picks Sat 3pm.
+        let bobsChosenTime = cal.date(byAdding: .day, value: 7, to: cal.startOfDay(for: Date()))!
+            .addingTimeInterval(15 * 3600)
+        // 1 day before Bob's 3pm = Fri 3pm.
+        let expectedFire = bobsChosenTime.addingTimeInterval(-86400)
+
+        // Step 1 + 2: Alice saved prefs at post time. No iOS scheduling yet.
+        var alicesPrefs = ReminderPrefs.default(for: bobsChosenTime)
+        alicesPrefs.oneDay = true
+        ReminderStore.save(alicesPrefs, challengeId: challengeId)
+
+        // Sanity: nothing in the iOS queue yet (this is what
+        // PostOpenChallengeView's post() leaves us with).
+        let preSweepIds = await pendingIds(matching: challengeId)
+        XCTAssertEqual(preSweepIds, [],
+                       "PRE-CONDITION: PostOpenChallengeView should NOT schedule iOS notifications - we hold prefs until acceptance.")
+
+        // Step 3: build the post-acceptance challenge row state.
+        let accepted = Challenge(
+            id: challengeId,
+            from_user: UUID(),      // Alice
+            to_user: UUID(),        // Bob
+            sport: "tennis", message: nil,
+            status: "accepted",     // <-- the key transition
+            scheduled_for: bobsChosenTime,  // <-- Bob's chosen time, locked in
+            scheduled_for_end: nil,  // open RPC clears the range
+            location_name: nil, location_lat: nil, location_lng: nil,
+            counter_offer_date: nil, counter_offer_message: nil,
+            counter_offer_location: nil, counter_offer_by: nil,
+            match_format: nil,
+            challenge_type: "open",
+            range_miles: nil, city: nil, is_ranked: nil,
+            guest_fee: nil, balls_provided: nil, court_info: nil, advice: nil,
+            created_at: nil, updated_at: nil,
+            proposed_score: nil, proposed_winner: nil, proposed_by: nil,
+            cancelled_by: nil, score_disputed_at: nil, rating_window: nil
+        )
+
+        // Step 4: ChallengesView refresh → sync. This is the exact call
+        // ChallengesView.loadChallenges makes.
+        ReminderSync.syncWithCurrentChallenges([accepted]) { _ in "Bob" }
+
+        // Sync's reschedule path is async (DispatchGroup → completion).
+        // Give it a beat to land in the OS queue.
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        // The proof: iOS now has a 1-day-before request anchored to
+        // Bob's chosen time, not Alice's window start.
+        let scheduledId = "match_reminder_\(challengeId.uuidString)_1d"
+        let comps = await fireDate(forId: scheduledId)
+        XCTAssertNotNil(comps,
+                        "After the sweep on an accepted challenge, iOS should hold a 1-day-before reminder. If this fails, the chain SendOpenChallenge → DB → refresh → sweep → reschedule → UNUserNotificationCenter is broken somewhere.")
+        XCTAssertEqual(comps?.day,    cal.component(.day, from: expectedFire))
+        XCTAssertEqual(comps?.hour,   cal.component(.hour, from: expectedFire))
+        XCTAssertEqual(comps?.minute, cal.component(.minute, from: expectedFire))
+    }
+
+    /// Symmetric decline-side proof: sender's iOS notification queue gets
+    /// cleaned out when the receiver declines, just from running the
+    /// sweep over the updated DB state. No per-event push handlers needed.
+    @MainActor
+    func testFullChainSendThenDeclineCancelsIOSNotifications() async throws {
+        guard await notificationsAuthorized() else {
+            throw XCTSkip("Notification authorization not granted.")
+        }
+
+        let challengeId = UUID()
+        defer { ReminderPrefs.cancel(challengeId: challengeId) }
+
+        // Sender sends a direct challenge, schedules reminders at post time.
+        let matchDate = Date().addingTimeInterval(7 * 86400)
+        var prefs = ReminderPrefs.default(for: matchDate)
+        prefs.oneDay = true
+        prefs.twoDays = true
+        ReminderStore.save(prefs, challengeId: challengeId)
+        await withCheckedContinuation { cont in
+            prefs.schedule(challengeId: challengeId,
+                           opponentName: "Bob",
+                           matchDate: matchDate) {
+                cont.resume()
+            }
+        }
+
+        let preCount = await pendingIds(matching: challengeId).count
+        XCTAssertEqual(preCount, 2,
+                       "Pre-condition: 2 iOS notifications should be pending after the sender's send.")
+
+        // Receiver declines on their device. Next time the SENDER refreshes
+        // their challenges list, this is the row they see.
+        let declined = Challenge(
+            id: challengeId,
+            from_user: UUID(),
+            to_user: UUID(),
+            sport: "tennis", message: nil,
+            status: "declined",   // <-- key transition
+            scheduled_for: matchDate, scheduled_for_end: nil,
+            location_name: nil, location_lat: nil, location_lng: nil,
+            counter_offer_date: nil, counter_offer_message: nil,
+            counter_offer_location: nil, counter_offer_by: nil,
+            match_format: nil,
+            challenge_type: "direct",
+            range_miles: nil, city: nil, is_ranked: nil,
+            guest_fee: nil, balls_provided: nil, court_info: nil, advice: nil,
+            created_at: nil, updated_at: nil,
+            proposed_score: nil, proposed_winner: nil, proposed_by: nil,
+            cancelled_by: nil, score_disputed_at: nil, rating_window: nil
+        )
+
+        // The exact call ChallengesView.loadChallenges makes after the
+        // refreshed list lands.
+        ReminderSync.syncWithCurrentChallenges([declined]) { _ in "Bob" }
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        let postCount = await pendingIds(matching: challengeId).count
+        XCTAssertEqual(postCount, 0,
+                       "After a decline → sweep, the sender's iOS notification queue should be empty. If this fails, declined-challenge reminders will keep firing stale.")
+        XCTAssertNil(ReminderStore.load(challengeId: challengeId),
+                     "Stored prefs should also be cleared so the next sweep doesn't try to reschedule.")
+    }
+}
+
+// MARK: - Glicko-2 rating system (Profile decode + inactiveWeeks math)
+//
+// Server-side math is validated against Glickman's published worked
+// example by tests/sql/glicko2_glickman_worked_example.sql. This
+// Swift-side block covers:
+//   - Profile decodes cleanly with the new RD/volatility/last_match
+//     columns present.
+//   - Profile decodes cleanly with those columns ABSENT (back-compat
+//     for any rows pre-dating the 2026-05-13 migration).
+//   - inactiveWeeks honors the 4-week grace window.
+//   - inactiveWeeks falls back to created_at when last_ranked_match_at
+//     is nil (matches the server-side COALESCE in apply_activity_decay).
+
+final class Glicko2ProfileTests: XCTestCase {
+
+    private var decoder: JSONDecoder {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }
+
+    /// Profile JSON includes the new Glicko-2 columns (RD, volatility,
+    /// last_ranked_match_at). All three round-trip into the model.
+    func testProfileDecodesWithGlicko2Columns() throws {
+        let json = """
+        {
+          "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+          "display_name": "Glicko Tester",
+          "sport": "tennis",
+          "rating": 425,
+          "tier": 4,
+          "bio": null, "avatar_url": null, "utr": null,
+          "age_range": null, "city": "Atlanta",
+          "created_at": "2026-04-01T10:00:00+00:00",
+          "updated_at": "2026-05-13T10:00:00+00:00",
+          "parent_name": null,
+          "outside_tennis": null, "favorite_player": null, "other_sports": null,
+          "gender": "Boys", "no_show_count": 0,
+          "date_of_birth": null, "age_group": null, "username": null,
+          "ntrp": null, "ntrp_source": null,
+          "ball_type": null,
+          "is_managing_parent": false,
+          "rating_deviation": 97.4321,
+          "rating_volatility": 0.060015,
+          "last_ranked_match_at": "2026-05-10T18:30:00+00:00"
+        }
+        """.data(using: .utf8)!
+
+        let profile = try decoder.decode(Profile.self, from: json)
+        XCTAssertEqual(try XCTUnwrap(profile.rating_deviation),  97.4321, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(profile.rating_volatility), 0.060015, accuracy: 0.000001)
+        XCTAssertNotNil(profile.last_ranked_match_at)
+    }
+
+    /// Older rows (or rows from the pre-Glicko era) lack the three new
+    /// columns entirely. Must still decode - new fields default to nil.
+    func testProfileDecodesWithoutGlicko2Columns() throws {
+        let json = """
+        {
+          "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+          "display_name": "Legacy Row",
+          "sport": "tennis",
+          "rating": 300,
+          "tier": 3,
+          "bio": null, "avatar_url": null, "utr": null,
+          "age_range": null, "city": "Atlanta",
+          "created_at": "2026-04-01T10:00:00+00:00",
+          "updated_at": "2026-05-13T10:00:00+00:00",
+          "parent_name": null,
+          "outside_tennis": null, "favorite_player": null, "other_sports": null,
+          "gender": "Boys", "no_show_count": 0,
+          "date_of_birth": null, "age_group": null, "username": null,
+          "ntrp": null, "ntrp_source": null
+        }
+        """.data(using: .utf8)!
+
+        let profile = try decoder.decode(Profile.self, from: json)
+        XCTAssertNil(profile.rating_deviation,
+                     "Missing rating_deviation should decode to nil, NOT throw - otherwise legacy profiles can't load.")
+        XCTAssertNil(profile.rating_volatility)
+        XCTAssertNil(profile.last_ranked_match_at)
+    }
+}
+
+final class InactiveWeeksTests: XCTestCase {
+
+    private let cal = Calendar(identifier: .gregorian)
+
+    /// Build a minimal Profile fixture with the two date anchors we care
+    /// about. All the tennis-identity fields are nil since they don't
+    /// affect inactiveWeeks.
+    private func makeProfile(
+        lastMatch: Date?,
+        createdAt: Date?
+    ) -> Profile {
+        Profile(
+            id: UUID(),
+            display_name: "T",
+            sport: "tennis",
+            rating: 400,
+            tier: 4,
+            bio: nil, avatar_url: nil, utr: nil, age_range: nil,
+            city: nil,
+            created_at: createdAt,
+            updated_at: nil,
+            parent_name: nil,
+            outside_tennis: nil, favorite_player: nil, other_sports: nil,
+            gender: nil, no_show_count: 0,
+            date_of_birth: nil, age_group: nil, username: nil,
+            ntrp: nil, ntrp_source: nil, ball_type: nil,
+            is_managing_parent: false,
+            rating_deviation: 100, rating_volatility: 0.06,
+            last_ranked_match_at: lastMatch
+        )
+    }
+
+    private func date(daysAgo days: Int) -> Date {
+        Date().addingTimeInterval(-Double(days) * 86_400)
+    }
+
+    func testReturnsNilWithinGracePeriod() {
+        // 3 weeks since last match = still in grace, no pill.
+        let p = makeProfile(lastMatch: date(daysAgo: 21), createdAt: date(daysAgo: 365))
+        XCTAssertNil(p.inactiveWeeks, "3 weeks idle is still within the 4-week grace window.")
+    }
+
+    func testReturnsValueAtFourWeeks() {
+        // 28 days = exactly 4 weeks. Pill should now show.
+        let p = makeProfile(lastMatch: date(daysAgo: 28), createdAt: date(daysAgo: 365))
+        XCTAssertEqual(p.inactiveWeeks, 4)
+    }
+
+    func testReturnsHigherValueWhenLongIdle() {
+        // 12 weeks idle.
+        let p = makeProfile(lastMatch: date(daysAgo: 84), createdAt: date(daysAgo: 365))
+        XCTAssertEqual(p.inactiveWeeks, 12)
+    }
+
+    /// Mirrors apply_activity_decay's `COALESCE(last_ranked_match_at,
+    /// created_at, NOW())`: a brand-new account with no matches yet
+    /// should NOT show the inactive pill during their grace period.
+    func testFallsBackToCreatedAtWhenNoMatchYet() {
+        // Created 2 weeks ago, never played a ranked match: still in
+        // grace.
+        let p = makeProfile(lastMatch: nil, createdAt: date(daysAgo: 14))
+        XCTAssertNil(p.inactiveWeeks,
+                     "New account that's never played a ranked match shouldn't be flagged inactive during the 4-week grace.")
+    }
+
+    func testFallsBackToCreatedAtAfterGrace() {
+        // Created 6 weeks ago, never played: pill SHOULD show.
+        let p = makeProfile(lastMatch: nil, createdAt: date(daysAgo: 42))
+        XCTAssertEqual(p.inactiveWeeks, 6,
+                       "Account that's existed for 6 weeks without a single ranked match should surface as 6 weeks inactive.")
+    }
+
+    func testReturnsNilWhenBothAnchorsMissing() {
+        // Theoretically impossible (created_at is NOT NULL in the DB)
+        // but defensive: nil out both anchors and confirm we don't
+        // crash and don't surface a phantom pill.
+        let p = makeProfile(lastMatch: nil, createdAt: nil)
+        XCTAssertNil(p.inactiveWeeks)
     }
 }

@@ -711,6 +711,7 @@ private struct KidSetupCarousel: View {
     @State private var dobTouched: Bool  = false
     @State private var gender: String?   = nil   // "Boys" / "Girls"
     @State private var ballType: String? = nil   // "Orange" / "Green" / "Yellow"
+    @State private var selectedTier: Int? = nil  // T1-T6; mirrors ballType for the 6-tier picker
     @State private var saving: Bool      = false
     /// Last addKid error, surfaced inline above the save button so the
     /// user can see why "Save & Continue" failed instead of staring at
@@ -888,18 +889,37 @@ private struct KidSetupCarousel: View {
         .buttonStyle(.haptic)
     }
 
+    // Tara 2026-05-14: kid tier picker should show all 6 tiers, not
+    // just the 3 ball categories. Each row maps to the matching ball
+    // type the create_family_kid edge function understands.
+    //
+    // Mapping (matches TierMeta + edge function placementFor):
+    //   T1 Orange Recreational  → ballType "Orange" (starting rating 150)
+    //   T2 Orange Competitive   → ballType "Orange"
+    //   T3 Green Recreational   → ballType "Green"  (rating 350)
+    //   T4 Green Competitive    → ballType "Green"
+    //   T5 Yellow Recreational  → ballType "Yellow" (rating 550)
+    //   T6 Yellow Competitive   → ballType "Yellow"
+    //
+    // For now T1/T2 both anchor at 150 (Orange bucket), T3/T4 at 350,
+    // T5/T6 at 550 - the kid's first ranked match will refine within
+    // the bucket. If we ever want exact T2/T4/T6 placement we extend
+    // placementFor in the edge function to accept tier directly.
+    private static let kidTierOptions: [(tier: Int, label: String, blurb: String, ballType: String)] = [
+        (1, "Orange Recreational",  "Beginner playing for fun",        "Orange"),
+        (2, "Orange Competitive",   "Beginner tournament players",     "Orange"),
+        (3, "Green Recreational",   "Intermediate playing for fun",    "Green"),
+        (4, "Green Competitive",    "Intermediate tournament players", "Green"),
+        (5, "Yellow Recreational",  "Advanced playing for fun",        "Yellow"),
+        (6, "Yellow Competitive",   "Advanced tournament players",     "Yellow"),
+    ]
+
     private var ballSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("BALL (OPTIONAL)")
-            HStack(spacing: 6) {
-                ballChip("Orange", isSelected: ballType == "Orange") {
-                    ballType = (ballType == "Orange") ? nil : "Orange"
-                }
-                ballChip("Green", isSelected: ballType == "Green") {
-                    ballType = (ballType == "Green") ? nil : "Green"
-                }
-                ballChip("Yellow", isSelected: ballType == "Yellow") {
-                    ballType = (ballType == "Yellow") ? nil : "Yellow"
+            sectionHeader("TIER (OPTIONAL)")
+            VStack(spacing: 6) {
+                ForEach(Self.kidTierOptions, id: \.tier) { opt in
+                    tierRow(opt)
                 }
             }
             Text(ballType == nil
@@ -912,21 +932,51 @@ private struct KidSetupCarousel: View {
     }
 
     @ViewBuilder
-    private func ballChip(_ label: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .foregroundStyle(isSelected ? .white : Theme.text)
-                .background(isSelected ? Theme.purple : Theme.card)
-                .clipShape(Capsule())
-                .overlay(
-                    Capsule().stroke(
-                        isSelected ? Theme.purple : Theme.gold.opacity(0.4),
-                        lineWidth: 1
-                    )
+    private func tierRow(_ opt: (tier: Int, label: String, blurb: String, ballType: String)) -> some View {
+        let isSelected = (selectedTier == opt.tier)
+        Button {
+            if isSelected {
+                selectedTier = nil
+                ballType = nil
+            } else {
+                selectedTier = opt.tier
+                ballType = opt.ballType
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Text("T\(opt.tier)")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .foregroundStyle(isSelected ? .white : Theme.purple)
+                    .background(isSelected ? Theme.purple : Theme.purple.opacity(0.12))
+                    .clipShape(Capsule())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(opt.label)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(opt.blurb)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub)
+                }
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.purple)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? Theme.purple.opacity(0.08) : Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10).stroke(
+                    isSelected ? Theme.purple.opacity(0.5) : Theme.gold.opacity(0.25),
+                    lineWidth: 1
                 )
+            )
         }
         .buttonStyle(.haptic)
     }
@@ -995,6 +1045,7 @@ private struct KidSetupCarousel: View {
             dobTouched = false
             gender = nil
             ballType = nil
+            selectedTier = nil
             onKidSaved()
         } catch {
             localError = error.localizedDescription

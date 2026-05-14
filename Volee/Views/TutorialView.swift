@@ -412,7 +412,7 @@ private struct TutorialRatingPage: View {
     var body: some View {
         TutorialPageShell(
             title: "Tiers & Seasons",
-            subtitle: "Six tiers, grouped by ball color. You only play players in your color - beat someone above you to climb. Seasons run 4 months, then the ladder soft-resets."
+            subtitle: "Six tiers, grouped by ball color. You only play players in your color - beat someone above you to climb. Want to play stronger? Make a friend in the next color and challenge them. Seasons run 4 months, then the ladder soft-resets."
         ) {
             VStack(spacing: 6) {
                 ForEach(tiers, id: \.tier) { entry in

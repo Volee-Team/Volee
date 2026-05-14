@@ -739,7 +739,7 @@ struct LadderView: View {
                             Image(systemName: "info.circle.fill")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.gold)
-                            Text("Challenges on another ladder won't affect your standing")
+                            Text("Challenges on another ladder won't affect standing")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.text.opacity(0.80))
                         }

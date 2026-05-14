@@ -2,12 +2,19 @@
 //  DistanceFormatter.swift
 //  Volee
 //
-//  Converts a raw distance in miles to a vague, privacy-friendly label.
-//  < 1 mi     → "<1 mi away"
-//  1 – 4 mi   → "X mi away"  (nearest whole number)
-//  5 – 9 mi   → "Under 10 mi away"
-//  10 – 14 mi → "Under 15 mi away"
-//  …and so on in 5-mile buckets.
+//  Converts a raw distance in miles to a display label.
+//
+//  Tara 2026-05-14: "nothing should say under 50 miles, it should
+//  be <1 then the exact amount rounded to the nearest mile, so <1,
+//  1, 2, 3, 4, 5, ... all the way up to 50, then 100, 150, 200".
+//
+//  Mapping:
+//    < 1 mi       → "<1 mi away"
+//    1 – 50 mi    → "N mi away"     (nearest whole number)
+//    50 – 100 mi  → "100 mi away"
+//    100 – 150 mi → "150 mi away"
+//    150 – 200 mi → "200 mi away"
+//    etc.         (round up to next 50-mi step past 50)
 //
 
 import Foundation
@@ -17,16 +24,13 @@ func vagueDistance(_ miles: Double) -> String {
     if miles < 1.0 {
         return "<1 mi away"
     }
-    if miles < 5.0 {
+    if miles <= 50.0 {
+        // Exact whole-mile granularity up through 50.
         let rounded = Int(miles.rounded())
         return "\(rounded) mi away"
     }
-    // 5-mile buckets: 5→10, 10→15, 15→20, 20→25, 25→30, 30→35, 35→50, 50+
-    let thresholds = [10, 15, 20, 25, 30, 35, 50]
-    for t in thresholds {
-        if miles < Double(t) {
-            return "Under \(t) mi away"
-        }
-    }
-    return "50+ mi away"
+    // Past 50, bucket in 50-mi steps: anything over 50 -> "100 mi",
+    // over 100 -> "150 mi", etc. Always rounds UP to the next step.
+    let bucket = Int(((miles - 50.0) / 50.0).rounded(.up)) * 50 + 50
+    return "\(bucket) mi away"
 }

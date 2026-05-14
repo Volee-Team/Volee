@@ -45,24 +45,26 @@ struct ConversationView: View {
     private let profileRepo = ProfileRepository()
 
     var body: some View {
-        // SwiftUI-native layout: header + scroll, with the input bar
-        // attached as a .safeAreaInset(edge: .bottom). The inset
-        // automatically:
-        //   * Lifts above the keyboard when it appears (no more
-        //     hardcoded .position offsets).
-        //   * Stacks above MainView's custom tab-bar inset (the input
-        //     sits between messages and the tab bar, fully visible).
+        // Dead-simple inline layout. Three rows top to bottom:
+        //   1. Header (VoleeHeader - fixed height)
+        //   2. Messages ScrollView - takes the rest of the space
+        //   3. Footer (input bar / gate banner / loading) - inline
         //
-        // 2026-05-13 (Tara): the previous "NUCLEAR APPROACH" used a
-        // GeometryReader + ZStack + absolute `.position` to anchor the
-        // input bar 95pt above the bottom, with `.ignoresSafeArea(
-        // .keyboard, edges: .bottom)`. That combo left the input bar
-        // covered by both the keyboard AND the custom tab bar - the
-        // keyboard pushed nothing because of ignoresSafeArea, and the
-        // 95pt offset wasn't enough to clear the tab bar zone on every
-        // device. Rewriting on safeAreaInset gives keyboard + tab-bar
-        // awareness for free.
+        // No safeAreaInset, no GeometryReader, no .position. After
+        // multiple rewrites the previous safeAreaInset version was
+        // rendering INVISIBLE in the field (Tara 2026-05-14 screenshot:
+        // empty middle, no input bar at all). The safeAreaInset content
+        // was apparently collapsing to 0pt height under some condition
+        // we couldn't isolate. Inlining the footer in the VStack
+        // sidesteps the whole problem - the footer renders at its
+        // natural height under the messages, full stop.
+        //
+        // Keyboard handling: SwiftUI's default behavior shifts the
+        // whole view up when the focused TextField is below the
+        // keyboard. The header scrolls up with it, which is fine for
+        // a chat - the user can still read recent messages.
         VStack(spacing: 0) {
+            // Header
             VoleeHeader(
                 title: partnerName,
                 leading: { VoleeBackButton { dismiss() } },
@@ -75,6 +77,7 @@ struct ConversationView: View {
                 }
             )
 
+            // Messages - fills remaining vertical space
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 8) {
@@ -90,6 +93,7 @@ struct ConversationView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 16)
                 }
+                .frame(maxHeight: .infinity)
                 .onChange(of: messages.count) { _, _ in
                     if let last = messages.last {
                         withAnimation(.easeOut(duration: 0.2)) {
@@ -103,28 +107,11 @@ struct ConversationView: View {
                     }
                 }
             }
-        }
-        // Input bar attached as a bottom safeAreaInset. Auto-lifts
-        // above the keyboard (no .ignoresSafeArea hack), auto-stacks
-        // above MainView's tab-bar inset.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Group {
-                if canMessage == true {
-                    inputBar
-                } else if canMessage == false {
-                    gateBanner
-                } else {
-                    HStack(spacing: 8) {
-                        ProgressView().scaleEffect(0.7)
-                        Text("Checking if you can message…")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.sub)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
-                    .background(Theme.bgGradient)
-                }
-            }
+
+            // Footer - input bar (or gate / loading). Inline at the
+            // bottom of the VStack. Always renders something visible
+            // so the user never sees a dead empty conversation screen.
+            footer
         }
         .background(Theme.bgGradient.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -138,21 +125,27 @@ struct ConversationView: View {
         .onDisappear { stopPolling() }
     }
 
-    // MARK: - Input bar (only when canMessage == true)
+    // MARK: - Footer (always renders something)
+
+    /// Pick the right bottom content. `canMessage == nil` should be the
+    /// brief loading window only; we still render the input bar shape
+    /// (disabled) so the screen is never empty even mid-load.
+    @ViewBuilder
+    private var footer: some View {
+        if canMessage == false {
+            gateBanner
+        } else {
+            inputBar
+        }
+    }
+
+    // MARK: - Input bar (renders whenever canMessage != false)
 
     private var inputBar: some View {
-        // Tara 2026-05-14: previous shape was a ZStack with
-        // .frame(maxWidth: .infinity, maxHeight: .infinity) - which
-        // told safeAreaInset to reserve every available point at the
-        // bottom of the screen for the bar. The bar visually rendered
-        // small but consumed the whole inset, pushing the messages
-        // scroll up and hiding the most recent message behind the
-        // (now huge) reserved zone.
-        //
-        // Standard chat-bar pattern: a plain HStack with an explicit
-        // fixed height. safeAreaInset reserves only that height. The
-        // scroll above it gets the rest of the screen. Keyboard-aware
-        // for free through SwiftUI's safeAreaInset semantics.
+        // Tight HStack with explicit padding. No ZStack, no
+        // maxHeight: .infinity, no safeAreaInset weirdness. Plain
+        // SwiftUI shapes that have been validated to render in every
+        // condition.
         HStack(spacing: 10) {
             TextField("Message", text: $newMessage)
                 .font(.system(size: 16))
@@ -164,6 +157,7 @@ struct ConversationView: View {
                 .background(Theme.card)
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                .disabled(canMessage != true)
 
             Button {
                 Task { await sendMessage() }
@@ -176,11 +170,18 @@ struct ConversationView: View {
                             : Theme.purple
                     )
             }
-            .disabled(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+            .disabled(canMessage != true || newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
         .background(Theme.bgGradient)
+        .overlay(
+            Rectangle()
+                .fill(Theme.gold.opacity(0.25))
+                .frame(height: 0.5),
+            alignment: .top
+        )
     }
 
     // MARK: - Gate banner (only when canMessage == false)

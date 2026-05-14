@@ -36,7 +36,7 @@ struct PlanChoiceView: View {
                         Text("Pick your plan")
                             .font(.voleeWordmark(size: 28))
                             .foregroundStyle(Theme.text)
-                        Text("7-day free trial on every plan, card up front via Apple Pay")
+                        Text("Monthly subscription via Apple Pay, cancel anytime")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)

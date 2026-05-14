@@ -90,6 +90,14 @@ struct ContentView: View {
     @State private var hasPurchased: Bool = false
     @State private var finalizingFamily: Bool = false
     @State private var finalizeError: String? = nil
+    /// True once the family-plan parent has completed their OWN
+    /// OnboardingView + ProfileSetupView (tier/NTRP/display_name/etc).
+    /// Gates the KidSetupCarousel branch so the parent always goes
+    /// through their tennis-identity setup BEFORE kid setup - without
+    /// this gate the kid carousel matched first and the parent landed
+    /// on MainView with no tier/ntrp set ("Could not load profile" on
+    /// home). Tara 2026-05-14 bug fix.
+    @State private var parentProfileComplete: Bool = false
 
     private let repo = ProfileRepository()
     private let familyRepo = FamilyRepository()
@@ -136,6 +144,11 @@ struct ContentView: View {
                     ) {
                         needsProfileSetup = false
                         needsKidOnboarding = false
+                        // Mark the parent's own tennis-identity setup as
+                        // complete. This unlocks the KidSetupCarousel
+                        // branch in newUserFlow so the parent doesn't
+                        // skip their own onboarding (Tara 2026-05-14).
+                        parentProfileComplete = true
                         // If this is the family-plan parent and there are
                         // kids to set up, FORCE hasProfile=false so
                         // ContentView routes through the KidSetupCarousel.
@@ -277,10 +290,11 @@ struct ContentView: View {
         } else if !hasPurchased {
             PaywallView(
                 planTier: chosenPlan ?? .individual,
-                // Member count includes the parent only if they're
-                // playing - managing parents are free seats and don't
-                // bump the price tier. Flat $10.99/mo means this number
-                // is decorative now but kept for downstream callers.
+                // Member count = playing parent (if any) + kid count.
+                // Drives the scaled family pricing ($10.99/$14.99/$18.99)
+                // both in the headerCard on FamilySignupView AND on the
+                // paywall itself. Managing parents (parentIsPlaying=false)
+                // are free seats, excluded from the count.
                 memberCount: (familySignupDrafts?.kidCount ?? 0)
                     + ((familySignupDrafts?.parentIsPlaying ?? true) ? 1 : 0),
                 // Passed to Apple as appAccountToken so the
@@ -288,15 +302,34 @@ struct ContentView: View {
                 // to this user's family_groups row. Optional - the
                 // purchase still succeeds without it, but server-side
                 // renewal updates won't fire.
-                userId: auth.userId
-            ) {
-                hasPurchased = true
-            }
-        } else if let drafts = familySignupDrafts, !drafts.parentIsPlaying {
+                userId: auth.userId,
+                onPurchased: {
+                    hasPurchased = true
+                },
+                // Back to FamilySignupView - clear drafts so the form
+                // re-renders. User retypes parent name + kid count; OK
+                // tradeoff vs the more invasive change of preserving
+                // FamilySignupView's @State across the round-trip.
+                onBack: {
+                    familySignupDrafts = nil
+                }
+            )
+        } else if let drafts = familySignupDrafts,
+                  !drafts.parentIsPlaying,
+                  !parentProfileComplete {
             // Managing-parent path: skip parent Onboarding + ProfileSetup
             // (they have no tennis identity), spin up the profile + family
             // inline. Kid setup is the same carousel the playing-parent
             // path uses - see below.
+            //
+            // Gate on !parentProfileComplete so this branch ONLY matches
+            // while finalize is running / errored. Once
+            // finalizeManagingFamily flips parentProfileComplete=true,
+            // the routing falls through to the carousel branch below
+            // (which requires parentProfileComplete=true). Without that
+            // gate, this branch matched forever and trapped managing
+            // parents on the landing view - kids never got set up.
+            // Tara 2026-05-14 bug fix.
             ManagingParentLandingView(
                 parentName: drafts.parentName,
                 kidsCount: drafts.kidCount,
@@ -310,13 +343,31 @@ struct ContentView: View {
                     drafts: drafts
                 )
             }
+        } else if let _ = familySignupDrafts,
+                  (finalizingFamily || finalizeError != nil) {
+            // Either finalizeFamily is mid-flight, OR it errored. In
+            // either case show the full spinner-with-retry view rather
+            // than the bare ProgressView. Without the `finalizeError`
+            // branch, an error case would flip finalizingFamily=false
+            // (per the defer in finalizeFamily) and drop the user into
+            // KidSetupCarousel - which then hits "Family not found"
+            // because the family_groups row was never created.
+            // Tara 2026-05-14 bug fix.
+            finalizingFamilySpinner
         } else if let drafts = familySignupDrafts,
                   kidsCompleted < drafts.kidCount,
-                  !finalizingFamily {
-            // Parent has finished their own ProfileSetupView. Now walk
-            // through each kid sequentially - one screen per kid with
-            // name + DOB + gender + ball type. The carousel calls
-            // addKid per kid and signals back via onKidSaved.
+                  !finalizingFamily,
+                  finalizeError == nil,
+                  parentProfileComplete {
+            // Parent has finished their OWN tennis-identity setup
+            // (Onboarding -> ProfileSetup) AND the family_groups row
+            // was created successfully. NOW walk through each kid
+            // sequentially - name + DOB + gender + ball type per kid.
+            // Without the `parentProfileComplete` gate, the carousel
+            // matches IMMEDIATELY after Paywall and the parent never
+            // gets to set their own tier/NTRP - landing on MainView
+            // with a broken profile ("Could not load profile" on home).
+            // Tara 2026-05-14 bug fix.
             KidSetupCarousel(
                 kidIndex: kidsCompleted,
                 kidCount: drafts.kidCount,
@@ -330,19 +381,6 @@ struct ContentView: View {
             // renders. Belt-and-suspenders with the manual reset
             // inside KidSetupCarousel.saveKid.
             .id(kidsCompleted)
-        } else if let _ = familySignupDrafts, finalizingFamily {
-            // Brief moment between ProfileSetupView completing and
-            // finalizeFamily resolving. Show a tiny spinner so the user
-            // isn't dropped back onto OnboardingView mid-async.
-            ZStack {
-                Theme.bgGradient.ignoresSafeArea()
-                VStack(spacing: 14) {
-                    ProgressView().tint(Theme.purple)
-                    Text("Setting up your family…")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.sub)
-                }
-            }
         } else {
             OnboardingView(auth: auth) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
                 pendingTier = tier
@@ -404,6 +442,7 @@ struct ContentView: View {
                         kidsCompleted = 0
                         hasProfile = true
                         finalizeError = nil
+                        parentProfileComplete = false
                     }
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.sub)
@@ -429,6 +468,11 @@ struct ContentView: View {
         hasProfile = true
         needsProfileSetup = false
         needsKidOnboarding = false
+        // Reset the parent-setup gate so a future sign-up on this same
+        // SwiftUI scene (e.g., sign out + sign back in as a new family
+        // owner) starts from a clean slate. Without this, the next
+        // family parent would skip OnboardingView again.
+        parentProfileComplete = false
     }
 
     /// Sub-router for a family-created kid who hasn't placed yet. Skips
@@ -459,7 +503,19 @@ struct ContentView: View {
     /// "set up the profile sequentially for the parent(s), then the
     /// kid(s) - so everything is set up by the time youre done").
     private func finalizeFamily(plan: FamilyPlanTier, drafts: (parentName: String, kidCount: Int, parentIsPlaying: Bool)) async {
-        guard let uid = auth.userId else { return }
+        // BUG fix (Tara 2026-05-14): the original silent `else { return }`
+        // dropped the user into KidSetupCarousel with NO family row
+        // created. The carousel then hit `myFamily()` -> nil -> showed the
+        // misleading "Family not found - try signing in again" without any
+        // recovery path. Now we set `finalizeError` so the spinner UI
+        // surfaces the real problem + offers Retry / Continue anyway.
+        guard let uid = auth.userId else {
+            finalizeError = "Lost your session - sign in again, then try Retry."
+            #if DEBUG
+            print("finalizeFamily error: auth.userId is nil")
+            #endif
+            return
+        }
         finalizingFamily = true
         finalizeError = nil
         defer { finalizingFamily = false }
@@ -520,7 +576,16 @@ struct ContentView: View {
     /// is_playing=false, then defers kid creation to the KidSetupCarousel
     /// just like the playing-parent path.
     private func finalizeManagingFamily(plan: FamilyPlanTier, drafts: (parentName: String, kidCount: Int, parentIsPlaying: Bool)) async {
-        guard let uid = auth.userId else { return }
+        // Same silent-failure fix as `finalizeFamily`: surface the missing
+        // session as a visible error instead of leaving the user stranded
+        // on KidSetupCarousel with no family row.
+        guard let uid = auth.userId else {
+            finalizeError = "Lost your session - sign in again, then try Retry."
+            #if DEBUG
+            print("finalizeManagingFamily error: auth.userId is nil")
+            #endif
+            return
+        }
         finalizingFamily = true
         finalizeError = nil
         defer { finalizingFamily = false }
@@ -543,6 +608,12 @@ struct ContentView: View {
                 planTier: plan,
                 ownerIsPlaying: false
             )
+
+            // Managing parents skip OnboardingView/ProfileSetupView
+            // entirely (no tennis identity), so the playing-parent's
+            // `parentProfileComplete` flag would never get set. Set it
+            // here so the KidSetupCarousel branch can match for them.
+            parentProfileComplete = true
 
             // 4. If kidCount > 0, the carousel takes over from here.
             //    Otherwise we're done: clear drafts and route into MainView.
@@ -707,11 +778,7 @@ private struct KidSetupCarousel: View {
 
     @State private var firstName: String = ""
     @State private var lastName: String  = ""
-    @State private var dob: Date         = Calendar.current.date(byAdding: .year, value: -10, to: Date()) ?? Date()
-    @State private var dobTouched: Bool  = false
     @State private var gender: String?   = nil   // "Boys" / "Girls"
-    @State private var ballType: String? = nil   // "Orange" / "Green" / "Yellow"
-    @State private var selectedTier: Int? = nil  // T1-T6; mirrors ballType for the 6-tier picker
     @State private var saving: Bool      = false
     /// Last addKid error, surfaced inline above the save button so the
     /// user can see why "Save & Continue" failed instead of staring at
@@ -725,7 +792,6 @@ private struct KidSetupCarousel: View {
         !saving
         && !firstName.trimmingCharacters(in: .whitespaces).isEmpty
         && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
-        && dobTouched
         && gender != nil
     }
 
@@ -736,10 +802,17 @@ private struct KidSetupCarousel: View {
                 VStack(alignment: .leading, spacing: 22) {
                     headerCard
                     nameSection
-                    dobSection
                     genderSection
-                    ballSection
 
+                    // DOB + ball type intentionally NOT collected here
+                    // (Tara 2026-05-14). Both are captured during the
+                    // kid's OWN onboarding the first time the parent taps
+                    // their tile in the family picker. Reason: when ball
+                    // was picked here, addKid seeded `tier` server-side
+                    // (Orange→T1, etc) which then made `needsKidOnboarding`
+                    // return false for THAT kid on tile-tap - skipping
+                    // their placement flow asymmetrically. Strip both
+                    // fields so every kid hits the same per-kid onboarding.
                     Text("You can edit any of this later from Settings → Family Plan")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.85))
@@ -827,37 +900,9 @@ private struct KidSetupCarousel: View {
         }
     }
 
-    private var dobSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(dobLabel)
-            DatePicker(
-                "",
-                selection: Binding(
-                    get: { dob },
-                    set: { dob = $0; dobTouched = true }
-                ),
-                in: (Calendar.current.date(byAdding: .year, value: -100, to: Date()) ?? Date())...Date(),
-                displayedComponents: .date
-            )
-            .datePickerStyle(.compact)
-            .labelsHidden()
-            .tint(Theme.purple)
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
-        }
-    }
-
-    /// Name-aware DOB label per Tara's note.
-    private var dobLabel: String {
-        if currentTrimmedFirstName.isEmpty {
-            return "WHEN WAS THIS KID BORN?"
-        } else {
-            return "WHEN WAS \(currentTrimmedFirstName.uppercased()) BORN?"
-        }
-    }
+    // dobSection / dobLabel removed 2026-05-14 - DOB is captured during
+    // each kid's own onboarding on first picker tap. See the comment in
+    // body's VStack for the rationale.
 
     private var genderSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -889,97 +934,17 @@ private struct KidSetupCarousel: View {
         .buttonStyle(.haptic)
     }
 
-    // Tara 2026-05-14: kid tier picker should show all 6 tiers, not
-    // just the 3 ball categories. Each row maps to the matching ball
-    // type the create_family_kid edge function understands.
-    //
-    // Mapping (matches TierMeta + edge function placementFor):
-    //   T1 Orange Recreational  → ballType "Orange" (starting rating 150)
-    //   T2 Orange Competitive   → ballType "Orange"
-    //   T3 Green Recreational   → ballType "Green"  (rating 350)
-    //   T4 Green Competitive    → ballType "Green"
-    //   T5 Yellow Recreational  → ballType "Yellow" (rating 550)
-    //   T6 Yellow Competitive   → ballType "Yellow"
-    //
-    // For now T1/T2 both anchor at 150 (Orange bucket), T3/T4 at 350,
-    // T5/T6 at 550 - the kid's first ranked match will refine within
-    // the bucket. If we ever want exact T2/T4/T6 placement we extend
-    // placementFor in the edge function to accept tier directly.
-    private static let kidTierOptions: [(tier: Int, label: String, blurb: String, ballType: String)] = [
-        (1, "Orange Recreational",  "Beginner playing for fun",        "Orange"),
-        (2, "Orange Competitive",   "Beginner tournament players",     "Orange"),
-        (3, "Green Recreational",   "Intermediate playing for fun",    "Green"),
-        (4, "Green Competitive",    "Intermediate tournament players", "Green"),
-        (5, "Yellow Recreational",  "Advanced playing for fun",        "Yellow"),
-        (6, "Yellow Competitive",   "Advanced tournament players",     "Yellow"),
-    ]
-
-    private var ballSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("TIER (OPTIONAL)")
-            VStack(spacing: 6) {
-                ForEach(Self.kidTierOptions, id: \.tier) { opt in
-                    tierRow(opt)
-                }
-            }
-            Text(ballType == nil
-                 ? "Skip and they'll pick during their first onboarding"
-                 : "Places them directly on a starting tier")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.sub.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private func tierRow(_ opt: (tier: Int, label: String, blurb: String, ballType: String)) -> some View {
-        let isSelected = (selectedTier == opt.tier)
-        Button {
-            if isSelected {
-                selectedTier = nil
-                ballType = nil
-            } else {
-                selectedTier = opt.tier
-                ballType = opt.ballType
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Text("T\(opt.tier)")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .foregroundStyle(isSelected ? .white : Theme.purple)
-                    .background(isSelected ? Theme.purple : Theme.purple.opacity(0.12))
-                    .clipShape(Capsule())
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(opt.label)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                    Text(opt.blurb)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub)
-                }
-                Spacer()
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.purple)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isSelected ? Theme.purple.opacity(0.08) : Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10).stroke(
-                    isSelected ? Theme.purple.opacity(0.5) : Theme.gold.opacity(0.25),
-                    lineWidth: 1
-                )
-            )
-        }
-        .buttonStyle(.haptic)
-    }
+    // ballSection / ballChip / kidTierOptions / tierRow removed 2026-05-14.
+    // Tier + ball + DOB are all collected during each kid's OWN onboarding
+    // on first tile tap so the `needsKidOnboarding` gate fires
+    // symmetrically for every kid. Previously, picking a ball / tier here
+    // seeded `tier` server-side via the create_family_kid edge function,
+    // which then made `needsKidOnboarding` return false for THAT kid -
+    // skipping their placement asymmetrically. Alex's 6-tier picker
+    // (87c1057 "Tara polish bundle") was a refinement of the same flawed
+    // approach so it's dropped here on top of his rebase. If we want a
+    // tier picker reinstated later it belongs in the kid's own
+    // onboarding flow (OnboardingView), not the family-signup carousel.
 
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
@@ -1025,15 +990,22 @@ private struct KidSetupCarousel: View {
                 .joined(separator: " ")
             let suggestedUsername = FamilyAutoUsername.suggest(forName: currentTrimmedFirstName)
 
+            // DOB + ball type are intentionally nil here (Tara 2026-05-14).
+            // Both get captured during the kid's own onboarding on first
+            // tile tap. Sending nil leaves `date_of_birth` and `ball_type`
+            // unset server-side, which keeps `tier` null - so the
+            // `needsKidOnboarding` gate (genderMissing || bracketMissing)
+            // fires for EVERY kid, not just whichever ones didn't get a
+            // ball pick during signup.
             _ = try await familyRepo.addKid(
                 familyId: family.id,
                 username: suggestedUsername,
                 displayName: displayName,
-                dateOfBirth: dob,
+                dateOfBirth: nil,
                 city: inheritedCity,
                 gender: gender,
                 parentName: parentName,
-                ballType: ballType
+                ballType: nil
             )
             // Wipe local form state so when ContentView re-renders us
             // for the NEXT kid the fields start blank instead of
@@ -1041,11 +1013,7 @@ private struct KidSetupCarousel: View {
             // view identity since only kidIndex changes).
             firstName = ""
             lastName = ""
-            dob = Calendar.current.date(byAdding: .year, value: -10, to: Date()) ?? Date()
-            dobTouched = false
             gender = nil
-            ballType = nil
-            selectedTier = nil
             onKidSaved()
         } catch {
             localError = error.localizedDescription

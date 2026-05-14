@@ -334,14 +334,31 @@ final class FamilyPlanTierTests: XCTestCase {
     }
 
     func testDisplayPricesMatchTaraSpec() {
-        // Tara 2026-05-13: Individual $5.99/mo, Family FLAT $10.99/mo
-        // (up to 4 playing members in any mix of parents and kids).
-        // familyPlusOne kept at the same price as a holding value for
-        // legacy rows; UI no longer surfaces it.
+        // Tara 2026-05-14: Individual $5.99/mo, Family STARTING AT
+        // $10.99/mo (scales per playing member - see familyPrice).
+        // displayPrice is the "starting at" label - the live scaled
+        // label comes from FamilyPlanTier.familyPrice(memberCount:).
         // Tara 2026-05-14: student tier dropped entirely.
         XCTAssertEqual(FamilyPlanTier.individual.displayPrice,    "$5.99 / mo")
         XCTAssertEqual(FamilyPlanTier.family.displayPrice,        "$10.99 / mo")
         XCTAssertEqual(FamilyPlanTier.familyPlusOne.displayPrice, "$10.99 / mo")
+    }
+
+    /// Pin the per-member pricing scale Tara locked 2026-05-14.
+    /// Regression guard: the function silently dropped its argument
+    /// once and returned a flat $10.99 - causing "Family of 3 playing"
+    /// to show $10.99 on the paywall. This test fails if anyone
+    /// re-flattens it.
+    func testFamilyPriceScalesByPlayingMemberCount() {
+        // Below 2 clamps to base so a 0-passed `displayPrice` callsite
+        // still shows "starting at $10.99".
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 0), "$10.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 1), "$10.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 2), "$10.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 3), "$14.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 4), "$18.99 / mo")
+        // 5 = .familyPlusOne cap (2 parents + 3 kids).
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 5), "$22.99 / mo")
     }
 
     func testStoreKitProductIDsMatchAppStoreConnectExpectations() {

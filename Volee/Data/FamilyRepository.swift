@@ -55,13 +55,21 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
         }
     }
 
-    /// Family plans are now a FLAT $10.99 / mo regardless of member count.
-    /// Kept as a function (instead of inlining the string) so the live
-    /// price label in FamilySignupView and the PaywallView's memberCount
-    /// callsite can stay shape-compatible. The parameter is ignored.
+    /// Family plan pricing scales with playing-member count (Tara
+    /// 2026-05-14). Anything below 2 clamps to the $10.99 base so a
+    /// 0-passed `displayPrice` callsite still shows the "starting at"
+    /// price correctly.
+    ///   2 players → $10.99 / mo
+    ///   3 players → $14.99 / mo
+    ///   4 players → $18.99 / mo  (cap for .family)
+    ///   5 players → $22.99 / mo  (cap for .familyPlusOne)
     static func familyPrice(memberCount n: Int) -> String {
-        _ = n
-        return "$10.99 / mo"
+        switch max(2, n) {
+        case 2:  return "$10.99 / mo"
+        case 3:  return "$14.99 / mo"
+        case 4:  return "$18.99 / mo"
+        default: return "$22.99 / mo"
+        }
     }
 
     /// StoreKit 2 product ID - must match what's configured in App Store
@@ -88,15 +96,43 @@ struct FamilyRepository {
     // MARK: - Reads
 
     /// The family this user belongs to (as owner OR member). Nil if the
-    /// user isn't on a family plan. RLS guarantees this returns at most
-    /// one row.
+    /// user isn't on a family plan.
+    ///
+    /// **Owner-first lookup (Tara 2026-05-14):** if the user is the
+    /// OWNER of a family, return that. Falls back to family_members
+    /// only if they're not an owner. Eliminates the bug where a user
+    /// who owned a family BUT also (somehow) had a stray member row
+    /// pointing at a different family got the wrong one back.
+    ///
+    /// Pre-2026-05-14 a separate bug let a user own multiple families
+    /// (no UNIQUE constraint on owner_id) and `myFamily` returned an
+    /// arbitrary one. The matching migration adds the UNIQUE constraint,
+    /// so this method now reliably returns the one family per user.
+    /// The `.order("joined_at", descending: true)` on the fallback
+    /// path is belt-and-suspenders for any future schema relaxation.
     func myFamily(userId: UUID) async throws -> FamilyGroup? {
-        // Pull the family_member row first - if there isn't one, no family.
+        // 1. Owner path - cheapest + most authoritative. UNIQUE
+        //    constraint on family_groups.owner_id means at most one.
+        let ownedGroups: [FamilyGroup] = try await supabase
+            .from("family_groups")
+            .select()
+            .eq("owner_id", value: userId.uuidString)
+            .limit(1)
+            .execute()
+            .value
+        if let owned = ownedGroups.first {
+            return owned
+        }
+
+        // 2. Member fallback - they're a kid or co-parent. Order by
+        //    most recent join so a deterministic family wins even if
+        //    multiple member rows exist for the same user.
         struct MemberRow: Decodable, Sendable { let family_id: UUID }
         let memberRows: [MemberRow] = try await supabase
             .from("family_members")
             .select("family_id")
             .eq("user_id", value: userId.uuidString)
+            .order("joined_at", ascending: false)
             .limit(1)
             .execute()
             .value
@@ -202,6 +238,34 @@ struct FamilyRepository {
         planTier: FamilyPlanTier,
         ownerIsPlaying: Bool = true
     ) async throws -> FamilyGroup {
+        // Idempotent: if the user already owns a family, return that
+        // instead of inserting a duplicate. Necessary because the DB
+        // now has a UNIQUE constraint on family_groups.owner_id (added
+        // 2026-05-14) - a second INSERT would throw 23505. Beyond
+        // avoiding the throw, this also recovers from the pre-fix
+        // state where a user partially completed signup, exited, and
+        // came back: their existing family is silently reused instead
+        // of leaving them with a phantom orphan row.
+        let existing: [FamilyGroup] = try await supabase
+            .from("family_groups")
+            .select()
+            .eq("owner_id", value: ownerId.uuidString)
+            .limit(1)
+            .execute()
+            .value
+        if let existing = existing.first {
+            // Defensive: make sure the owner is in family_members too.
+            // If somehow the family was created but the owner-member
+            // row was lost, re-insert it here. The unique (family_id,
+            // user_id) constraint makes this a safe no-op on success.
+            try? await ensureOwnerMember(
+                familyId: existing.id,
+                ownerId: ownerId,
+                ownerIsPlaying: ownerIsPlaying
+            )
+            return existing
+        }
+
         struct GroupInsert: Encodable, Sendable {
             let owner_id: String
             let name: String?
@@ -236,6 +300,45 @@ struct FamilyRepository {
             .execute()
 
         return group
+    }
+
+    /// Defensive helper for the createFamily idempotent path. If a
+    /// pre-existing family is returned but its owner-member row got
+    /// lost somewhere (e.g., a partial-insert race), re-insert it so
+    /// downstream `myFamily(userId)` lookups via the member path keep
+    /// working. The unique (family_id, user_id) constraint makes a
+    /// duplicate INSERT throw 23505 - which we catch and ignore.
+    private func ensureOwnerMember(
+        familyId: UUID,
+        ownerId: UUID,
+        ownerIsPlaying: Bool
+    ) async throws {
+        struct MemberInsert: Encodable, Sendable {
+            let family_id: String
+            let user_id: String
+            let role: String
+            let is_playing: Bool
+        }
+        do {
+            try await supabase
+                .from("family_members")
+                .insert(MemberInsert(
+                    family_id: familyId.uuidString,
+                    user_id: ownerId.uuidString,
+                    role: "owner",
+                    is_playing: ownerIsPlaying
+                ))
+                .execute()
+        } catch {
+            // Most likely 23505 (unique violation) which means the row
+            // already exists - exactly the state we want. Any other
+            // error gets re-thrown so the caller sees it.
+            let msg = (error as NSError).localizedDescription.lowercased()
+            if msg.contains("duplicate") || msg.contains("23505") || msg.contains("unique") {
+                return
+            }
+            throw error
+        }
     }
 
     /// Provision a kid account from the family owner's session. Calls the

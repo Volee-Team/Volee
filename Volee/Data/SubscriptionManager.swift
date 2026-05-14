@@ -28,7 +28,7 @@
 //         - com.volee.family        ($10.99 / month)
 //         - com.volee.family.plus1  (legacy - same $10.99, hidden in UI)
 //       (Student tier was dropped 2026-05-14 per Tara.)
-//    2. Add a 7-day free trial introductory offer on each product.
+//    2. (No free-trial introductory offer - dropped 2026-05-14.)
 //    3. Add `Volee/Volee.storekit` to the Xcode project for sandbox
 //       testing without hitting Apple. The file already exists in the
 //       repo - drag it into the project navigator under the Volee

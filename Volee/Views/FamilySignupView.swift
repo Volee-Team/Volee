@@ -65,6 +65,9 @@ struct FamilySignupView: View {
     /// plays, 4 kids if the parent is managing-only. The DB trigger is
     /// the source of truth (tests/sql/family_members_cap.sql).
     private var maxKids: Int {
+        // Cap at 4 PLAYING total (per CLAUDE.md). Playing parent counts
+        // toward that 4 → 3 kid slots. Managing parent doesn't count →
+        // 4 kid slots.
         parentIsPlaying ? 3 : 4
     }
 
@@ -72,7 +75,14 @@ struct FamilySignupView: View {
     /// member (the family plan is meaningless otherwise); a playing-parent
     /// family is fine with 0 kids (just upgrading from Individual).
     private var minKids: Int {
-        parentIsPlaying ? 0 : 1
+        // Family plan minimum = 2 PLAYING members total. So:
+        //   * Playing parent + kids: parent counts as 1 → need ≥ 1 kid.
+        //   * Managing parent (free seat, doesn't count): need ≥ 2 kids
+        //     to hit the 2-playing-member floor (Tara 2026-05-14).
+        // Without this floor, a managing parent could create a family
+        // with 1 kid - which is functionally an individual plan paid at
+        // family pricing. Not a real family.
+        parentIsPlaying ? 1 : 2
     }
 
     private var parentDisplayName: String {
@@ -132,17 +142,29 @@ struct FamilySignupView: View {
 
     // MARK: - Sections
 
+    /// Live count of playing members: parent (if playing) + each kid.
+    /// Managing parents are FREE seats - they don't count toward the
+    /// pricing tier. Kids in this signup flow are always playing
+    /// (no per-kid managing toggle).
+    private var playingMemberCount: Int {
+        (parentIsPlaying ? 1 : 0) + clampedKidCount
+    }
+
     private var headerCard: some View {
-        // Flat $10.99 / mo for the household (Tara 2026-05-13).
+        // Pricing scales with playing-member count: 2 = $10.99,
+        // 3 = $14.99, 4 = $18.99 (Tara 2026-05-13/14). Updates live as
+        // the user taps the +/- stepper or flips the managing-parent
+        // toggle. Was hardcoded to memberCount=0 -> always $10.99
+        // after the partner's stepper restructure; bug fix 2026-05-14.
         let livePrice = (planTier == .family || planTier == .familyPlusOne)
-            ? FamilyPlanTier.familyPrice(memberCount: 0)
+            ? FamilyPlanTier.familyPrice(memberCount: playingMemberCount)
             : planTier.displayPrice
 
         return VStack(alignment: .leading, spacing: 6) {
             Text("Set up your family")
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Theme.text)
-            Text("\(livePrice) · 7-day free trial. Up to 4 players on one subscription, in any mix of parents and kids. Parents can make manager accounts for their kids at no extra cost")
+            Text("\(livePrice) · Up to 4 players on one subscription, in any mix of parents and kids. Parents can make manager accounts for their kids at no extra cost.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
@@ -286,7 +308,7 @@ struct FamilySignupView: View {
                 .foregroundStyle(Theme.sub.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("You'll set up each kid's name, date of birth, and ball type on the next screens - everyone's profile is ready by the time you enter the app")
+            Text("You'll pick each kid's name and ladder (Boys / Girls) on the next screens. The first time you tap their tile in the family picker, they'll do their own placement - date of birth, ball, and starting tier.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.sub.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)

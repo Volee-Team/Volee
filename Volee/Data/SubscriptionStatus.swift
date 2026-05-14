@@ -74,5 +74,5 @@ enum Subscription {
     /// here so the message stays consistent across challenge-send,
     /// challenge-accept, post-open, and counter-offer entry points.
     static let expiredCTA = "Renew to send & accept matches"
-    static let expiredBody = "Your trial ended. Re-subscribe in Settings → Family Plan to play matches again. You can still browse the ladder for free"
+    static let expiredBody = "Your subscription ended. Re-subscribe in Settings → Family Plan to play matches again. You can still browse the ladder for free."
 }

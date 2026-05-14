@@ -320,6 +320,11 @@ struct ContentView: View {
                 onKidSaved: { handleKidSaved() },
                 onError: { msg in finalizeError = msg }
             )
+            // Force a fresh view identity per kid so SwiftUI does not
+            // accidentally carry the previous kid's form @State across
+            // renders. Belt-and-suspenders with the manual reset
+            // inside KidSetupCarousel.saveKid.
+            .id(kidsCompleted)
         } else if let _ = familySignupDrafts, finalizingFamily {
             // Brief moment between ProfileSetupView completing and
             // finalizeFamily resolving. Show a tiny spinner so the user
@@ -617,6 +622,10 @@ private struct KidSetupCarousel: View {
     @State private var gender: String?   = nil   // "Boys" / "Girls"
     @State private var ballType: String? = nil   // "Orange" / "Green" / "Yellow"
     @State private var saving: Bool      = false
+    /// Last addKid error, surfaced inline above the save button so the
+    /// user can see why "Save & Continue" failed instead of staring at
+    /// a button that looks like it did nothing.
+    @State private var localError: String?
 
     private let familyRepo = FamilyRepository()
     private let profileRepo = ProfileRepository()
@@ -640,28 +649,49 @@ private struct KidSetupCarousel: View {
                     genderSection
                     ballSection
 
-                    Button {
-                        Task { await saveKid() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if saving { ProgressView().tint(.white).scaleEffect(0.9) }
-                            Text(saving ? "Saving…" : continueButtonTitle)
-                                .font(.system(size: 15, weight: .semibold))
-                        }
-                    }
-                    .buttonStyle(.voleePrimary)
-                    .disabled(!canSave)
-                    .opacity(canSave ? 1 : 0.5)
-
                     Text("You can edit any of this later from Settings → Family Plan")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.85))
-                        .padding(.bottom, 24)
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 16)
+                .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
+        }
+        // Sticky save bar - sits above the keyboard via safeAreaInset
+        // so the user can always tap it regardless of which field has
+        // focus. Tara 2026-05-14: "the 'save & continue' button lights
+        // up but does nothing when I press it so i cant move on" - the
+        // button was being covered by the keyboard when name fields
+        // were focused.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
+                if let localError {
+                    Text(localError)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 18)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button {
+                    Task { await saveKid() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if saving { ProgressView().tint(.white).scaleEffect(0.9) }
+                        Text(saving ? "Saving…" : continueButtonTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                }
+                .buttonStyle(.voleePrimary)
+                .disabled(!canSave)
+                .opacity(canSave ? 1 : 0.5)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 8)
+            }
+            .padding(.top, 10)
+            .background(.ultraThinMaterial)
         }
     }
 
@@ -828,16 +858,19 @@ private struct KidSetupCarousel: View {
     private func saveKid() async {
         guard canSave else { return }
         saving = true
+        localError = nil
         defer { saving = false }
         do {
             // Locate the family the caller (parent) just created. The
             // parent is currently signed in so myFamily returns their
             // newly-created family_groups row.
             guard let uid = auth.userId else {
+                localError = "No active session"
                 onError("No active session")
                 return
             }
             guard let family = try await familyRepo.myFamily(userId: uid) else {
+                localError = "Family not found - try signing in again"
                 onError("Family not found - try signing in again")
                 return
             }
@@ -862,8 +895,19 @@ private struct KidSetupCarousel: View {
                 parentName: parentName,
                 ballType: ballType
             )
+            // Wipe local form state so when ContentView re-renders us
+            // for the NEXT kid the fields start blank instead of
+            // showing the previous kid's data (SwiftUI keeps the same
+            // view identity since only kidIndex changes).
+            firstName = ""
+            lastName = ""
+            dob = Calendar.current.date(byAdding: .year, value: -10, to: Date()) ?? Date()
+            dobTouched = false
+            gender = nil
+            ballType = nil
             onKidSaved()
         } catch {
+            localError = error.localizedDescription
             onError(error.localizedDescription)
             #if DEBUG
             print("KidSetupCarousel.saveKid error:", error)

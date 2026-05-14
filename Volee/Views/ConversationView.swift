@@ -45,26 +45,18 @@ struct ConversationView: View {
     private let profileRepo = ProfileRepository()
 
     var body: some View {
-        // Dead-simple inline layout. Three rows top to bottom:
-        //   1. Header (VoleeHeader - fixed height)
-        //   2. Messages ScrollView - takes the rest of the space
-        //   3. Footer (input bar / gate banner / loading) - inline
+        // The footer (input bar / gate banner) goes in safeAreaInset so
+        // it stacks ABOVE MainView's custom tab-bar inset. Previous
+        // inline-VStack version put the footer at the bottom of the
+        // VStack but MainView's safeAreaInset reserved the bottom
+        // 90pt for the tab bar - which sat OVER the inline footer.
+        // User saw the footer-zone as empty (covered by tab bar).
         //
-        // No safeAreaInset, no GeometryReader, no .position. After
-        // multiple rewrites the previous safeAreaInset version was
-        // rendering INVISIBLE in the field (Tara 2026-05-14 screenshot:
-        // empty middle, no input bar at all). The safeAreaInset content
-        // was apparently collapsing to 0pt height under some condition
-        // we couldn't isolate. Inlining the footer in the VStack
-        // sidesteps the whole problem - the footer renders at its
-        // natural height under the messages, full stop.
-        //
-        // Keyboard handling: SwiftUI's default behavior shifts the
-        // whole view up when the focused TextField is below the
-        // keyboard. The header scrolls up with it, which is fine for
-        // a chat - the user can still read recent messages.
+        // safeAreaInset stacks: ConversationView inset above MainView
+        // inset. Forcing an explicit `.frame(height: 64)` on the inset
+        // content guarantees SwiftUI reserves a known amount of space -
+        // no more "inset collapsed to 0pt" failure mode.
         VStack(spacing: 0) {
-            // Header
             VoleeHeader(
                 title: partnerName,
                 leading: { VoleeBackButton { dismiss() } },
@@ -77,7 +69,6 @@ struct ConversationView: View {
                 }
             )
 
-            // Messages - fills remaining vertical space
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 8) {
@@ -93,7 +84,6 @@ struct ConversationView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 16)
                 }
-                .frame(maxHeight: .infinity)
                 .onChange(of: messages.count) { _, _ in
                     if let last = messages.last {
                         withAnimation(.easeOut(duration: 0.2)) {
@@ -107,11 +97,18 @@ struct ConversationView: View {
                     }
                 }
             }
-
-            // Footer - input bar (or gate / loading). Inline at the
-            // bottom of the VStack. Always renders something visible
-            // so the user never sees a dead empty conversation screen.
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             footer
+                .frame(maxWidth: .infinity)
+                .frame(height: 64)
+                .background(Theme.bgGradient)
+                .overlay(
+                    Rectangle()
+                        .fill(Theme.gold.opacity(0.25))
+                        .frame(height: 0.5),
+                    alignment: .top
+                )
         }
         .background(Theme.bgGradient.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -142,10 +139,9 @@ struct ConversationView: View {
     // MARK: - Input bar (renders whenever canMessage != false)
 
     private var inputBar: some View {
-        // Tight HStack with explicit padding. No ZStack, no
-        // maxHeight: .infinity, no safeAreaInset weirdness. Plain
-        // SwiftUI shapes that have been validated to render in every
-        // condition.
+        // Lives inside a .frame(height: 64) container provided by the
+        // safeAreaInset, so this HStack just centers in that space.
+        // No internal background / border - the wrapper handles those.
         HStack(spacing: 10) {
             TextField("Message", text: $newMessage)
                 .font(.system(size: 16))
@@ -153,7 +149,7 @@ struct ConversationView: View {
                 .submitLabel(.send)
                 .onSubmit { Task { await sendMessage() } }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.vertical, 9)
                 .background(Theme.card)
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
@@ -173,15 +169,6 @@ struct ConversationView: View {
             .disabled(canMessage != true || newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
         }
         .padding(.horizontal, 14)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
-        .background(Theme.bgGradient)
-        .overlay(
-            Rectangle()
-                .fill(Theme.gold.opacity(0.25))
-                .frame(height: 0.5),
-            alignment: .top
-        )
     }
 
     // MARK: - Gate banner (only when canMessage == false)

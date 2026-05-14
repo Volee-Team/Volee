@@ -14,10 +14,16 @@ import Foundation
 import Supabase
 
 /// Plan tiers the parent picks at signup. Mirrors the CHECK on
-/// `family_groups.plan_tier`.
+/// `family_groups.plan_tier` MINUS the legacy `student` value.
+///
+/// Tara 2026-05-14: dropped the student discount entirely. The DB CHECK
+/// on `family_groups.plan_tier` still ACCEPTS 'student' for back-compat
+/// (zero rows actually use it - verified via SQL before the swap), but
+/// the Swift enum no longer offers the case. Any future row with
+/// plan_tier='student' would fail to decode, surfacing the orphan
+/// rather than silently allowing the deprecated tier.
 enum FamilyPlanTier: String, CaseIterable, Codable {
     case individual
-    case student
     case family
     case familyPlusOne = "family_plus_one"
 
@@ -31,7 +37,6 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     ///
     /// Schedule (Tara 2026-05-13 simplification):
     ///   - Individual: $5.99 / mo   (1 person)
-    ///   - Student:    $3.99 / mo   (1 person, .edu verified)
     ///   - Family:     $10.99 / mo  FLAT, up to 4 playing members in
     ///                 any mix of parents and kids. Managing parents
     ///                 are free seats and don't count toward the 4.
@@ -45,7 +50,6 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     var displayPrice: String {
         switch self {
         case .individual:    return "$5.99 / mo"
-        case .student:       return "$3.99 / mo"
         case .family:        return Self.familyPrice(memberCount: 0)
         case .familyPlusOne: return Self.familyPrice(memberCount: 0)
         }
@@ -65,7 +69,6 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     var storeKitProductID: String {
         switch self {
         case .individual:    return "com.volee.individual"
-        case .student:       return "com.volee.student"
         case .family:        return "com.volee.family"
         case .familyPlusOne: return "com.volee.family.plus1"
         }

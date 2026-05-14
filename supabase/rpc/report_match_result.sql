@@ -1,35 +1,64 @@
--- report_match_result rewritten to use Glicko-2 (Tara 2026-05-13).
+-- Yellow-ball ladders split by USTA age group (Tara 2026-05-14).
 --
--- Replaces the +1/+3 rule with Glickman's Glicko-2 update applied to
--- BOTH players (winner AND loser). The big behavioral change vs. the
--- previous implementation:
+-- Before: T5 + T6 players were on a single per-city/gender ladder. A
+-- 10-year-old T5 played the same ladder as a 17-year-old T5.
 --
---   * The LOSER's rating now drops. Previously: loser unchanged
---     ("no rating subtraction"). The one-way-ratchet bug listed in
---     CLAUDE.md → Known Bugs ("Ladder position not updating correctly
---     after a win") was a symptom of that asymmetry.
---   * Per-match continuous updates. Each match is treated as a
---     one-element rating period for each player. Glickman recommends
---     batched periods for cleaner volatility math, but per-match is
---     acceptable for sub-10k-player ladders and matches user-facing
---     expectations ("rank updates right after I report the score").
---   * RD + volatility are tracked. New columns: profiles.rating_deviation,
---     profiles.rating_volatility, profiles.last_ranked_match_at.
+-- After: T5 + T6 ladders are bucketed by age group too. Each
+-- (city, gender, tier, age_group) is its own ladder.
 --
--- PRESERVED from the previous implementation:
---   * is_ranked guard. Unstructured / Fast4-Casual matches still
---     record into `matches` but do NOT touch ladder rating / RD /
---     volatility / tier / NTRP / last_ranked_match_at.
---   * Ladder position before/after captured for the rank-change UI.
---   * Tier (juniors) / NTRP (adults) bucket recompute boundaries.
---     Adult NTRP buckets are 50 rating points; junior tier is 100.
---   * 700 ceiling, 100 floor on rating.
---   * matches insert + challenge status flip.
+-- Age group is DERIVED FROM date_of_birth on every read - not stored.
+-- The pre-existing `profiles.age_group` column is now deprecated /
+-- denormalized; no migration of its values is needed. All bucket
+-- comparisons go through `yellow_age_group(date_of_birth)`.
 --
--- The tier/ntrp CASE blocks MUST mirror NTRP.bucket(forRating:) in
--- Profile+Adult.swift and ProfileRepository.tierFromRating - if you
--- change boundaries on one side, change the other and run
--- tests/sql/report_match_result_buckets.sql to confirm.
+-- Bucket rule (current-age, NOT USTA-EOY convention):
+--   age <  12 -> '12U'
+--   age 12-13 -> '14U'
+--   age 14-15 -> '16U'
+--   age 16-17 -> '18U'
+--   age >= 18 -> NULL  (adults are bucketed by NTRP, not age)
+--   DOB NULL  -> NULL  (will bucket with adults; surfaced as "Unknown")
+--
+-- Cross-age challenges still allowed for FRIENDS (the existing junior
+-- friends-gate rule, see CLAUDE.md → Safety Rules → Challenge
+-- eligibility). The split only affects ladder POSITION + discovery
+-- visibility - a 14U friend can still challenge a 16U friend.
+
+-- -----------------------------------------------------------------------
+-- Helper: derive the yellow age group from a date of birth.
+-- STABLE (not IMMUTABLE) because the result depends on CURRENT_DATE.
+-- -----------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.yellow_age_group(p_dob date)
+RETURNS text
+LANGUAGE sql STABLE
+SET search_path TO 'public'
+AS $function$
+  SELECT CASE
+    WHEN p_dob IS NULL                                            THEN NULL
+    WHEN AGE(CURRENT_DATE, p_dob) < INTERVAL '12 years'           THEN '12U'
+    WHEN AGE(CURRENT_DATE, p_dob) < INTERVAL '14 years'           THEN '14U'
+    WHEN AGE(CURRENT_DATE, p_dob) < INTERVAL '16 years'           THEN '16U'
+    WHEN AGE(CURRENT_DATE, p_dob) < INTERVAL '18 years'           THEN '18U'
+    ELSE NULL  -- 18+ adult, no yellow age group
+  END;
+$function$;
+
+COMMENT ON FUNCTION public.yellow_age_group(date) IS
+  'Maps DOB to USTA-style age group for yellow-ball (T5/T6) ladder bucketing. Returns 12U/14U/16U/18U for juniors, NULL for adults or unknown DOB. Tara 2026-05-14.';
+
+-- -----------------------------------------------------------------------
+-- report_match_result rewrite: same Glicko-2 math, same is_ranked guard,
+-- same matches-row insert, BUT the ladder-bucket queries (pos_before
+-- and pos_after) now include a yellow_age_group dimension for T5/T6.
+--
+-- The bucket clause for non-yellow tiers is unchanged: city + gender +
+-- (ntrp OR tier). For yellow tiers it also adds:
+--   yellow_age_group(date_of_birth)
+--     IS NOT DISTINCT FROM
+--   yellow_age_group(v_p1.date_of_birth)
+-- NULL-safe equality so two players with unknown DOB bucket together
+-- under "Unknown" rather than excluding each other.
+-- -----------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.report_match_result(
     p_challenge_id uuid,
@@ -48,22 +77,14 @@ DECLARE
     v_winner         profiles%ROWTYPE;
     v_loser          profiles%ROWTYPE;
     v_is_ranked      BOOLEAN;
-
-    -- Per-player Glicko-2 results
     v_winner_glicko  RECORD;
     v_loser_glicko   RECORD;
-
-    -- Clamped integer ratings to write back
     v_winner_rating_new INT;
     v_loser_rating_new  INT;
-
-    -- Recomputed buckets (mutually exclusive per-player)
     v_winner_tier_new   INT;
     v_winner_ntrp_new   NUMERIC(2,1);
     v_loser_tier_new    INT;
     v_loser_ntrp_new    NUMERIC(2,1);
-
-    -- Ladder positions
     v_p1_pos_before  INT;
     v_p2_pos_before  INT;
     v_p1_pos_after   INT;
@@ -72,15 +93,11 @@ BEGIN
     SELECT * INTO v_challenge FROM challenges WHERE id = p_challenge_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'Challenge not found: %', p_challenge_id; END IF;
 
-    -- Legacy rows pre-dating the is_ranked column should bump (matches
-    -- the previous COALESCE-true default).
     v_is_ranked := COALESCE(v_challenge.is_ranked, true);
 
     SELECT * INTO v_p1 FROM profiles WHERE id = v_challenge.from_user;
     SELECT * INTO v_p2 FROM profiles WHERE id = v_challenge.to_user;
 
-    -- Pos BEFORE: each player's ladder position using their pre-update
-    -- rating + same-ladder filter (city + gender + tier OR ntrp bucket).
     SELECT pos INTO v_p1_pos_before FROM (
         SELECT id, ROW_NUMBER() OVER (ORDER BY COALESCE(rating,100) DESC, id ASC) AS pos
           FROM profiles
@@ -89,6 +106,15 @@ BEGIN
            AND (
                 (v_p1.ntrp IS NOT NULL AND ntrp = v_p1.ntrp)
              OR (v_p1.ntrp IS NULL AND ntrp IS NULL AND COALESCE(tier,1) = COALESCE(v_p1.tier,1))
+           )
+           -- Yellow-ball age-group bucket. Non-yellow tiers don't bucket
+           -- by age; yellow tiers MUST match the player's derived age
+           -- group on both sides of the comparison.
+           AND (
+                COALESCE(v_p1.tier, 1) NOT IN (5, 6)
+             OR public.yellow_age_group(date_of_birth)
+                  IS NOT DISTINCT FROM
+                public.yellow_age_group(v_p1.date_of_birth)
            )
     ) t WHERE id = v_p1.id;
 
@@ -101,6 +127,12 @@ BEGIN
                 (v_p2.ntrp IS NOT NULL AND ntrp = v_p2.ntrp)
              OR (v_p2.ntrp IS NULL AND ntrp IS NULL AND COALESCE(tier,1) = COALESCE(v_p2.tier,1))
            )
+           AND (
+                COALESCE(v_p2.tier, 1) NOT IN (5, 6)
+             OR public.yellow_age_group(date_of_birth)
+                  IS NOT DISTINCT FROM
+                public.yellow_age_group(v_p2.date_of_birth)
+           )
     ) t WHERE id = v_p2.id;
 
     IF p_winner_id = v_p1.id THEN
@@ -109,15 +141,7 @@ BEGIN
         v_winner := v_p2; v_loser := v_p1;
     END IF;
 
-    -- Apply rating updates only on RANKED matches. Casual / Fast4-Casual
-    -- still get a `matches` row so they show up in match history, but
-    -- the ladder is untouched.
     IF v_is_ranked THEN
-
-        -- Snapshot both players' pre-update state into the Glicko-2
-        -- opponents arrays BEFORE either UPDATE runs. Otherwise the
-        -- loser's update would see the winner's already-bumped rating
-        -- and the math would be wrong.
         SELECT * INTO v_winner_glicko
           FROM public.glicko2_update_after_period(
             COALESCE(v_winner.rating, 100)::numeric,
@@ -126,7 +150,7 @@ BEGIN
             jsonb_build_array(jsonb_build_object(
                 'rating', COALESCE(v_loser.rating, 100),
                 'rd',     v_loser.rating_deviation,
-                'score',  1     -- winner's POV: win
+                'score',  1
             ))
           );
 
@@ -138,21 +162,13 @@ BEGIN
             jsonb_build_array(jsonb_build_object(
                 'rating', COALESCE(v_winner.rating, 100),
                 'rd',     v_winner.rating_deviation,
-                'score',  0     -- loser's POV: loss
+                'score',  0
             ))
           );
 
-        -- Round + clamp to [100, 700]. Glicko-2 produces continuous
-        -- numerics; the rating column is INT. Floor 100 keeps the
-        -- junior T1 bucket non-empty even for serial losers; ceiling
-        -- 700 caps at the T6 / NTRP 7.0 top so the bucket CASE stays
-        -- well-defined.
         v_winner_rating_new := GREATEST(100, LEAST(700, ROUND(v_winner_glicko.new_rating)::int));
         v_loser_rating_new  := GREATEST(100, LEAST(700, ROUND(v_loser_glicko.new_rating)::int));
 
-        -- Recompute the winner's bucket. Adult vs junior path mirrors
-        -- the iOS-side bucket math (Profile+Adult.swift NTRP.bucket and
-        -- ProfileRepository.tierFromRating).
         IF v_winner.ntrp IS NULL THEN
             v_winner_tier_new := CASE
                 WHEN v_winner_rating_new < 200 THEN 1
@@ -179,7 +195,6 @@ BEGIN
                 ELSE 7.0 END;
         END IF;
 
-        -- Same for the loser.
         IF v_loser.ntrp IS NULL THEN
             v_loser_tier_new := CASE
                 WHEN v_loser_rating_new < 200 THEN 1
@@ -206,10 +221,6 @@ BEGIN
                 ELSE 7.0 END;
         END IF;
 
-        -- Write back BOTH players. RD and volatility are stored as
-        -- numerics (no clamp). last_ranked_match_at is the timestamp
-        -- used by apply_activity_decay to know when to start drifting
-        -- inactive players.
         UPDATE profiles SET
             rating               = v_winner_rating_new,
             rating_deviation     = v_winner_glicko.new_rd,
@@ -228,8 +239,6 @@ BEGIN
             last_ranked_match_at = NOW()
          WHERE id = v_loser.id;
 
-        -- Reflect updates in the local v_p1/v_p2 so the pos_after query
-        -- finds the right rows when the player has changed buckets.
         v_winner.rating := v_winner_rating_new;
         v_winner.tier   := v_winner_tier_new;
         v_winner.ntrp   := v_winner_ntrp_new;
@@ -243,7 +252,6 @@ BEGIN
         END IF;
     END IF;
 
-    -- Pos AFTER: re-rank against the just-updated rows.
     SELECT pos INTO v_p1_pos_after FROM (
         SELECT id, ROW_NUMBER() OVER (ORDER BY COALESCE(rating,100) DESC, id ASC) AS pos
           FROM profiles
@@ -252,6 +260,12 @@ BEGIN
            AND (
                 (v_p1.ntrp IS NOT NULL AND ntrp = v_p1.ntrp)
              OR (v_p1.ntrp IS NULL AND ntrp IS NULL AND COALESCE(tier,1) = COALESCE(v_p1.tier,1))
+           )
+           AND (
+                COALESCE(v_p1.tier, 1) NOT IN (5, 6)
+             OR public.yellow_age_group(date_of_birth)
+                  IS NOT DISTINCT FROM
+                public.yellow_age_group(v_p1.date_of_birth)
            )
     ) t WHERE id = v_p1.id;
 
@@ -263,6 +277,12 @@ BEGIN
            AND (
                 (v_p2.ntrp IS NOT NULL AND ntrp = v_p2.ntrp)
              OR (v_p2.ntrp IS NULL AND ntrp IS NULL AND COALESCE(tier,1) = COALESCE(v_p2.tier,1))
+           )
+           AND (
+                COALESCE(v_p2.tier, 1) NOT IN (5, 6)
+             OR public.yellow_age_group(date_of_birth)
+                  IS NOT DISTINCT FROM
+                public.yellow_age_group(v_p2.date_of_birth)
            )
     ) t WHERE id = v_p2.id;
 

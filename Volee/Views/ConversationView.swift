@@ -187,6 +187,14 @@ struct ConversationView: View {
                     .background(Theme.card)
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                    // Belt-and-suspenders: even though the TextField
+                    // owns its own hit area, layering it inside a
+                    // safeAreaInset ZStack on iOS 26 occasionally
+                    // dropped touches (per the report driving the
+                    // 2026-05-13 fix). An explicit tap on the field
+                    // itself force-focuses, eliminating that race.
+                    .contentShape(Capsule())
+                    .onTapGesture { inputFocused = true }
 
                 Button {
                     Task { await sendMessage() }
@@ -205,6 +213,13 @@ struct ConversationView: View {
             .padding(.horizontal, 14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Outer fallback: if the inner TextField hit-test fails for
+        // any reason (e.g. Theme.bgGradient absorbing the tap before
+        // SwiftUI's gesture system reaches the field), tapping anywhere
+        // on the input bar still focuses the field. Matches the
+        // comment-block promise at the top of this struct.
+        .contentShape(Rectangle())
+        .onTapGesture { inputFocused = true }
     }
 
     // MARK: - Gate banner (only when canMessage == false)

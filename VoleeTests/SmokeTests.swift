@@ -329,20 +329,19 @@ final class FamilyPlanTierTests: XCTestCase {
 
     func testAllowsKidsOnlyOnFamilyTiers() {
         XCTAssertFalse(FamilyPlanTier.individual.allowsKids)
-        XCTAssertFalse(FamilyPlanTier.student.allowsKids)
         XCTAssertTrue(FamilyPlanTier.family.allowsKids)
         XCTAssertTrue(FamilyPlanTier.familyPlusOne.allowsKids)
     }
 
     func testDisplayPricesMatchTaraSpec() {
-        // Tara 2026-05-13: Individual $5.99/mo, Student $3.99/mo, Family
-        // FLAT $10.99/mo (up to 4 playing members in any mix of parents
-        // and kids). familyPlusOne kept at the same price as a holding
-        // value for legacy rows; UI no longer surfaces it.
+        // Tara 2026-05-13: Individual $5.99/mo, Family FLAT $10.99/mo
+        // (up to 4 playing members in any mix of parents and kids).
+        // familyPlusOne kept at the same price as a holding value for
+        // legacy rows; UI no longer surfaces it.
+        // Tara 2026-05-14: student tier dropped entirely.
         XCTAssertEqual(FamilyPlanTier.individual.displayPrice,    "$5.99 / mo")
         XCTAssertEqual(FamilyPlanTier.family.displayPrice,        "$10.99 / mo")
         XCTAssertEqual(FamilyPlanTier.familyPlusOne.displayPrice, "$10.99 / mo")
-        XCTAssertEqual(FamilyPlanTier.student.displayPrice,       "$3.99 / mo")
     }
 
     func testStoreKitProductIDsMatchAppStoreConnectExpectations() {
@@ -352,16 +351,25 @@ final class FamilyPlanTierTests: XCTestCase {
         XCTAssertEqual(FamilyPlanTier.individual.storeKitProductID,    "com.volee.individual")
         XCTAssertEqual(FamilyPlanTier.family.storeKitProductID,        "com.volee.family")
         XCTAssertEqual(FamilyPlanTier.familyPlusOne.storeKitProductID, "com.volee.family.plus1")
-        XCTAssertEqual(FamilyPlanTier.student.storeKitProductID,       "com.volee.student")
     }
 
     func testRawValuesMatchDBPlanTierCheck() {
-        // The CHECK on family_groups.plan_tier accepts exactly these strings.
-        // If you rename one, update the migration too.
+        // The CHECK on family_groups.plan_tier accepts exactly these strings
+        // (plus the deprecated 'student' value the DB still tolerates for
+        // back-compat). If you rename one, update the migration too.
         XCTAssertEqual(FamilyPlanTier.individual.rawValue,    "individual")
         XCTAssertEqual(FamilyPlanTier.family.rawValue,        "family")
         XCTAssertEqual(FamilyPlanTier.familyPlusOne.rawValue, "family_plus_one")
-        XCTAssertEqual(FamilyPlanTier.student.rawValue,       "student")
+    }
+
+    /// Pin the post-2026-05-14 removal: the Swift enum no longer
+    /// surfaces .student. A future row with plan_tier='student' must
+    /// FAIL to decode rather than silently round-trip - that's how the
+    /// app surfaces orphan rows for cleanup.
+    func testStudentTierRemovedFromEnum() {
+        XCTAssertNil(FamilyPlanTier(rawValue: "student"),
+                     "Student tier was removed 2026-05-14 - decoding 'student' must return nil so any orphan rows surface as decode failures.")
+        XCTAssertFalse(FamilyPlanTier.allCases.contains(where: { $0.rawValue == "student" }))
     }
 }
 
@@ -662,25 +670,29 @@ final class MatchFormatDurationTests: XCTestCase {
                       "Expected en-dash separator in range, got '\(s)'")
     }
 
-    /// The implied end (start + duration) must stay inside the poster's
-    /// window for any start the picker is allowed to surface. The picker
-    /// constrains its upper bound to `windowEnd - duration` for this exact
-    /// reason; this test pins that math.
-    func testImpliedEndStaysInsideWindow() {
+    /// Tara 2026-05-14: the OLD "implied end must stay inside the
+    /// window" rule was dropped. Accepter can now pick any time in
+    /// [windowStart, windowEnd] - the implied match end may spill past
+    /// the window and that's OK ("they figure it out later"). This
+    /// test pins the math used by the gold "May run past their window"
+    /// warning in PickAcceptTimeSheet.
+    func testLateAcceptImpliesEndPastWindow() {
         let cal = Calendar.current
-        let windowStart = cal.date(from: DateComponents(year: 2026, month: 5, day: 1, hour: 14))!
-        let windowEnd   = cal.date(from: DateComponents(year: 2026, month: 5, day: 1, hour: 16))!
-        // Fast4 (45m) inside a 2-hour window:
+        let windowStart = cal.date(from: DateComponents(year: 2026, month: 5, day: 1, hour: 10))!
+        let windowEnd   = cal.date(from: DateComponents(year: 2026, month: 5, day: 1, hour: 16))!  // 10-4
+        // Accept at 3:50pm with Fast4 (45m): match runs to 4:35pm,
+        // which IS past the window. UI should still allow this and
+        // show the gold "May run past" advisory.
+        let chosenStart = cal.date(from: DateComponents(year: 2026, month: 5, day: 1, hour: 15, minute: 50))!
         let duration = MatchFormat.fast4.estimatedDuration!
-        let latestStart = windowEnd.addingTimeInterval(-duration)
-        let impliedEnd = latestStart.addingTimeInterval(duration)
-        XCTAssertEqual(impliedEnd, windowEnd,
-                       "Picking the very latest allowed start should imply an end exactly at the poster's window end.")
-        // Best of 3 (90m) inside the same 2-hour window: latest start is
-        // windowStart + 30m. Anything later would push end past windowEnd.
+        let impliedEnd = chosenStart.addingTimeInterval(duration)
+        XCTAssertGreaterThan(impliedEnd, windowEnd,
+                             "3:50pm + 45m should imply 4:35pm, which is past 4pm. The picker must accept this; SQL accept_open_challenge no longer rejects it.")
+        XCTAssertGreaterThanOrEqual(chosenStart, windowStart)
+        XCTAssertLessThanOrEqual(chosenStart, windowEnd)
+        // Best of 3 (90m) at the same chosen start: 5:20pm. Also past.
         let bo3 = MatchFormat.bestOf3.estimatedDuration!
-        XCTAssertEqual(windowEnd.addingTimeInterval(-bo3),
-                       windowStart.addingTimeInterval(30 * 60))
+        XCTAssertGreaterThan(chosenStart.addingTimeInterval(bo3), windowEnd)
     }
 }
 
@@ -1455,5 +1467,144 @@ final class InactiveWeeksTests: XCTestCase {
         // crash and don't surface a phantom pill.
         let p = makeProfile(lastMatch: nil, createdAt: nil)
         XCTAssertNil(p.inactiveWeeks)
+    }
+}
+
+// MARK: - Yellow-ball age-group bucket (Tara 2026-05-14)
+//
+// Pins the Swift side of the yellow-ball age split. Mirrors the SQL
+// `yellow_age_group(date)` function. If the bucket boundaries diverge
+// between client and server, ranks computed at write-time (server) will
+// disagree with the ladder a player sees (client). These tests pin the
+// client side; tests/sql/yellow_age_group_buckets.sql pins the server.
+
+final class YellowAgeGroupTests: XCTestCase {
+
+    /// Build a yellow-ball profile fixture with the DOB plumbed through.
+    /// Tier is the only field that matters beyond DOB - everything else
+    /// is filler for the model's required fields.
+    private func makeYellowProfile(dobString: String?, tier: Int = 5) -> Profile {
+        Profile(
+            id: UUID(),
+            display_name: "T",
+            sport: "tennis",
+            rating: 500,
+            tier: tier,
+            bio: nil, avatar_url: nil, utr: nil, age_range: nil,
+            city: nil, created_at: nil, updated_at: nil,
+            parent_name: nil,
+            outside_tennis: nil, favorite_player: nil, other_sports: nil,
+            gender: "Boys", no_show_count: 0,
+            date_of_birth: dobString, age_group: nil, username: nil,
+            ntrp: nil, ntrp_source: nil, ball_type: nil,
+            is_managing_parent: false,
+            rating_deviation: nil, rating_volatility: nil,
+            last_ranked_match_at: nil
+        )
+    }
+
+    /// Build a DOB string for a target current age.
+    private func dobString(forAge years: Int) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let dob = cal.date(byAdding: .year, value: -years, to: Date())!
+        let f = DateFormatter()
+        f.calendar = cal
+        f.locale   = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: dob)
+    }
+
+    func testUnder12BucketsTo12U() {
+        for age in [5, 8, 11] {
+            let p = makeYellowProfile(dobString: dobString(forAge: age))
+            XCTAssertEqual(p.yellowAgeGroup, "12U", "age \(age) should bucket to 12U")
+        }
+    }
+
+    func testTwelveAndThirteenBucketsTo14U() {
+        for age in [12, 13] {
+            let p = makeYellowProfile(dobString: dobString(forAge: age))
+            XCTAssertEqual(p.yellowAgeGroup, "14U", "age \(age) should bucket to 14U")
+        }
+    }
+
+    func testFourteenAndFifteenBucketsTo16U() {
+        for age in [14, 15] {
+            let p = makeYellowProfile(dobString: dobString(forAge: age))
+            XCTAssertEqual(p.yellowAgeGroup, "16U", "age \(age) should bucket to 16U")
+        }
+    }
+
+    func testSixteenAndSeventeenBucketsTo18U() {
+        for age in [16, 17] {
+            let p = makeYellowProfile(dobString: dobString(forAge: age))
+            XCTAssertEqual(p.yellowAgeGroup, "18U", "age \(age) should bucket to 18U")
+        }
+    }
+
+    func testEighteenPlusReturnsNil() {
+        for age in [18, 25, 40] {
+            let p = makeYellowProfile(dobString: dobString(forAge: age))
+            XCTAssertNil(p.yellowAgeGroup,
+                         "age \(age) is adult - no junior bucket. If this fails, an adult tier-5 row would land on a junior ladder.")
+        }
+    }
+
+    func testNonYellowTierReturnsNil() {
+        // A T3 (green) player with a kid DOB still gets nil - age-group
+        // is a yellow-only concept.
+        let p = makeYellowProfile(dobString: dobString(forAge: 10), tier: 3)
+        XCTAssertNil(p.yellowAgeGroup,
+                     "Only T5/T6 carry an age-group bucket. T3 players don't.")
+    }
+
+    func testMissingDOBReturnsNil() {
+        let p = makeYellowProfile(dobString: nil)
+        XCTAssertNil(p.yellowAgeGroup)
+    }
+
+    func testEmptyDOBReturnsNil() {
+        let p = makeYellowProfile(dobString: "")
+        XCTAssertNil(p.yellowAgeGroup)
+    }
+
+    func testBadDOBStringReturnsNil() {
+        // Junk string shouldn't crash - should just return nil.
+        let p = makeYellowProfile(dobString: "not-a-date")
+        XCTAssertNil(p.yellowAgeGroup)
+    }
+
+    // MARK: sharesYellowAgeBucket
+
+    func testSharesYellowAgeBucketSameGroup() {
+        let a = makeYellowProfile(dobString: dobString(forAge: 12)) // 14U
+        let b = makeYellowProfile(dobString: dobString(forAge: 13)) // 14U
+        XCTAssertTrue(a.sharesYellowAgeBucket(b))
+    }
+
+    func testSharesYellowAgeBucketDifferentGroup() {
+        let a = makeYellowProfile(dobString: dobString(forAge: 12)) // 14U
+        let b = makeYellowProfile(dobString: dobString(forAge: 15)) // 16U
+        XCTAssertFalse(a.sharesYellowAgeBucket(b),
+                       "14U and 16U are different ladders - cross-age challenges allowed only via friend gate.")
+    }
+
+    func testSharesYellowAgeBucketTrueForNonYellow() {
+        // T3 green players share regardless of DOB - age-group isn't part
+        // of their bucket.
+        let a = makeYellowProfile(dobString: dobString(forAge: 8), tier: 3)
+        let b = makeYellowProfile(dobString: dobString(forAge: 16), tier: 3)
+        XCTAssertTrue(a.sharesYellowAgeBucket(b))
+    }
+
+    /// NULL-safe: two yellow players both missing DOB bucket together
+    /// (matches the SQL's `IS NOT DISTINCT FROM` semantic so they sort
+    /// onto an "Unknown" sub-ladder rather than being mutually invisible).
+    func testSharesYellowAgeBucketBothMissingDOB() {
+        let a = makeYellowProfile(dobString: nil)
+        let b = makeYellowProfile(dobString: nil)
+        XCTAssertTrue(a.sharesYellowAgeBucket(b))
     }
 }

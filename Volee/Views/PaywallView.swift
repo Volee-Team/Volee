@@ -140,7 +140,6 @@ struct PaywallView: View {
     private var planLabel: String {
         switch planTier {
         case .individual:    return "Individual"
-        case .student:       return "Student"
         case .family:        return "Family"
         case .familyPlusOne: return "Family +1 Kid"
         }
@@ -149,7 +148,6 @@ struct PaywallView: View {
     private var memberSummary: String {
         switch planTier {
         case .individual:    return "Just you · 1 account"
-        case .student:       return "Just you · 1 account · .edu verification required"
         case .family:        return "Up to 4 accounts · 1–2 parents, up to 2 kids"
         case .familyPlusOne: return "Up to 5 accounts · 1–2 parents, up to 3 kids"
         }

@@ -90,6 +90,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 
 * 6 tiers (T1–T6), each spanning 100 rating points backend-side. The 100–700 number is never shown.
 * **Each tier's ladder is completely separate.** T5 and T6 are independent ladders - ranked 1 through N players each. Never mix them.
+* **Yellow ball (T5 + T6) is further split by USTA age group** (Tara 2026-05-14): each `(city, gender, tier, age_group)` is its own ladder. Buckets: `12U / 14U / 16U / 18U`. **Age group is DERIVED FROM `date_of_birth` on every read** via `public.yellow_age_group(date)` (SQL) and `Profile.yellowAgeGroup` (Swift) - the stored `profiles.age_group` column is deprecated. Cross-age challenges remain allowed when both players are friends (existing junior friends-gate); wins land in each player's own age-group ladder. Bucket rule is current-age (not USTA-EOY): age <12→12U, 12-13→14U, 14-15→16U, 16-17→18U, ≥18→adult (no bucket). Boundaries pinned by `tests/sql/yellow_age_group_buckets.sql` + `VoleeTests.YellowAgeGroupTests`.
 * **Boys and girls ladders are completely separate.** There can be a #1 boy and a #1 girl. No combined gender ladder exists.
 * Position labels within a tier: **Low / Mid / High** (not beginner/intermediate/advanced).
 * **Orange Ball players (T1/T2):** Do not show Low/Mid/High picker - place them based on years of experience and playing background during onboarding.

@@ -690,7 +690,13 @@ struct PlayerProfileView: View {
             return gender.isEmpty ? "NTRP \(ntrp)" : "NTRP \(ntrp) · \(gender)"
         }
         let isYellow = (profile.tier ?? 0) >= 5
-        let bucket: String? = isYellow ? profile.age_group : profile.tier.map { "T\($0)" }
+        // Yellow-ball ladders are split by USTA age group derived from
+        // DOB (Tara 2026-05-14). The stored `profile.age_group` column
+        // is deprecated; `yellowAgeGroup` computes the current bucket
+        // from `date_of_birth`. Non-yellow tiers fall back to "T<n>".
+        let bucket: String? = isYellow
+            ? (profile.yellowAgeGroup ?? "Age?")
+            : profile.tier.map { "T\($0)" }
         let gender = profile.displayLadderGender ?? ""
         let ladderTag: String = {
             switch (bucket, gender.isEmpty) {

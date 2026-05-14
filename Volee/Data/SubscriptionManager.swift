@@ -22,12 +22,12 @@
 //      the mock.
 //
 //  Pre-launch checklist:
-//    1. Configure 4 IAP products in App Store Connect at the IDs in
+//    1. Configure 3 IAP products in App Store Connect at the IDs in
 //       `FamilyPlanTier.storeKitProductID`:
 //         - com.volee.individual    ($5.99 / month)
-//         - com.volee.student       ($3.99 / month, .edu required)
 //         - com.volee.family        ($10.99 / month)
 //         - com.volee.family.plus1  (legacy - same $10.99, hidden in UI)
+//       (Student tier was dropped 2026-05-14 per Tara.)
 //    2. Add a 7-day free trial introductory offer on each product.
 //    3. Add `Volee/Volee.storekit` to the Xcode project for sandbox
 //       testing without hitting Apple. The file already exists in the

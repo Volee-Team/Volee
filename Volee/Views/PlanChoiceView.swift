@@ -14,7 +14,7 @@ import SwiftUI
 
 struct PlanChoiceView: View {
     /// Called with the chosen tier. ContentView routes accordingly:
-    ///   - .individual / .student → existing OnboardingView
+    ///   - .individual → existing OnboardingView
     ///   - .family / .familyPlusOne → FamilySignupView
     var onChoose: (FamilyPlanTier) -> Void
 
@@ -63,15 +63,6 @@ struct PlanChoiceView: View {
                             blurb: "Just you, full access",
                             details: ["Switch to Family later from Settings"],
                             tint: Theme.gold
-                        )
-
-                        planCard(
-                            tier: .student,
-                            title: "Student",
-                            badge: "Save 50%",
-                            blurb: "For high school + college students, verify with your .edu email",
-                            details: ["We'll email a one-time verification link", "Full individual access"],
-                            tint: Theme.teal
                         )
                     }
                     .padding(.horizontal, 18)

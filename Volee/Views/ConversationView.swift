@@ -141,70 +141,46 @@ struct ConversationView: View {
     // MARK: - Input bar (only when canMessage == true)
 
     private var inputBar: some View {
-        // FIX: use explicit `height` not `minHeight` on the outer
-        // frame. safeAreaInset reserves whatever height the content
-        // claims as its natural size - TextField inside HStack was
-        // reporting ~0pt as its ideal height, and minHeight wasn't
-        // bumping that up because SwiftUI's layout chose the smaller
-        // proposal. Explicit `.frame(height: 70)` forces the bar to
-        // 70pt regardless of inner content height. TextField is then
-        // wrapped in a ZStack with a fixed-height Capsule so the
-        // capsule renders at 44pt even if the TextField itself
-        // collapses internally.
-        // Restructure: ZStack with Color.yellow as the base anchor
-        // (Color is infinitely flexible - it fills the frame), then
-        // HStack content overlaid. `.frame(height: 80)` is on the
-        // OUTERMOST modifier so safeAreaInset definitely sees 80pt.
-        // Previous approach put padding before frame, which seemed
-        // to confuse safeAreaInset's natural-size computation.
-        ZStack {
-            // Theme.bgGradient matches the page background so the
-            // input bar reads as part of the chat surface, not a
-            // separate strip.
-            Theme.bgGradient
+        // Tara 2026-05-14: previous shape was a ZStack with
+        // .frame(maxWidth: .infinity, maxHeight: .infinity) - which
+        // told safeAreaInset to reserve every available point at the
+        // bottom of the screen for the bar. The bar visually rendered
+        // small but consumed the whole inset, pushing the messages
+        // scroll up and hiding the most recent message behind the
+        // (now huge) reserved zone.
+        //
+        // Standard chat-bar pattern: a plain HStack with an explicit
+        // fixed height. safeAreaInset reserves only that height. The
+        // scroll above it gets the rest of the screen. Keyboard-aware
+        // for free through SwiftUI's safeAreaInset semantics.
+        HStack(spacing: 10) {
+            TextField("Message", text: $newMessage)
+                .font(.system(size: 16))
+                .focused($inputFocused)
+                .submitLabel(.send)
+                .onSubmit { Task { await sendMessage() } }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Theme.card)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
 
-            HStack(spacing: 10) {
-                // Tester report 2026-05-13: "Pretty cool app - here's an
-                // issue, I can't see the text in writing n". The
-                // previous shape - TextField sitting on top of a
-                // Capsule in a ZStack, with an explicit
-                // foregroundStyle(Theme.text) - intermittently rendered
-                // the input glyphs invisible on iOS 26 (foreground
-                // override not picked up against the layered
-                // background). Reworked to apply the background +
-                // capsule clip directly to the TextField (matching the
-                // working EditProfileView pattern) and let the
-                // foreground inherit the system color so it's always
-                // legible in both light and dark mode.
-                TextField("Message...", text: $newMessage)
-                    .font(.system(size: 16))
-                    .focused($inputFocused)
-                    .submitLabel(.send)
-                    .onSubmit { Task { await sendMessage() } }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    .frame(height: 44)
-                    .background(Theme.card)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
-
-                Button {
-                    Task { await sendMessage() }
-                } label: {
-                    Image(systemName: isSending ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
-                        .font(.system(size: 32))
-                        .foregroundStyle(
-                            newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? Theme.sub.opacity(0.3)
-                                : Theme.purple
-                        )
-                }
-                .frame(width: 44, height: 44)
-                .disabled(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+            Button {
+                Task { await sendMessage() }
+            } label: {
+                Image(systemName: isSending ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(
+                        newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? Theme.sub.opacity(0.3)
+                            : Theme.purple
+                    )
             }
-            .padding(.horizontal, 14)
+            .disabled(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Theme.bgGradient)
     }
 
     // MARK: - Gate banner (only when canMessage == false)

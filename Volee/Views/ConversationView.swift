@@ -45,103 +45,87 @@ struct ConversationView: View {
     private let profileRepo = ProfileRepository()
 
     var body: some View {
-        // NUCLEAR APPROACH - combine every layout-forcing tool at
-        // once. GeometryReader gives explicit available size.
-        // ZStack stacks the messages behind, and the input bar is
-        // positioned with `.position(x:y:)` which uses ABSOLUTE
-        // coordinates (bypasses SwiftUI's layout system entirely).
-        // The bar cannot fail to render at the specified location
-        // unless SwiftUI itself is broken.
-        GeometryReader { geo in
-            ZStack(alignment: .topLeading) {
-                // Background fills everything
-                Theme.bgGradient
-                    .frame(width: geo.size.width, height: geo.size.height)
+        // SwiftUI-native layout: header + scroll, with the input bar
+        // attached as a .safeAreaInset(edge: .bottom). The inset
+        // automatically:
+        //   * Lifts above the keyboard when it appears (no more
+        //     hardcoded .position offsets).
+        //   * Stacks above MainView's custom tab-bar inset (the input
+        //     sits between messages and the tab bar, fully visible).
+        //
+        // 2026-05-13 (Tara): the previous "NUCLEAR APPROACH" used a
+        // GeometryReader + ZStack + absolute `.position` to anchor the
+        // input bar 95pt above the bottom, with `.ignoresSafeArea(
+        // .keyboard, edges: .bottom)`. That combo left the input bar
+        // covered by both the keyboard AND the custom tab bar - the
+        // keyboard pushed nothing because of ignoresSafeArea, and the
+        // 95pt offset wasn't enough to clear the tab bar zone on every
+        // device. Rewriting on safeAreaInset gives keyboard + tab-bar
+        // awareness for free.
+        VStack(spacing: 0) {
+            VoleeHeader(
+                title: partnerName,
+                leading: { VoleeBackButton { dismiss() } },
+                trailing: {
+                    NavigationLink(destination: PlayerProfileView(playerId: partnerId, auth: auth)) {
+                        AvatarView(url: partnerAvatarUrl, size: 32, name: partnerName)
+                            .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                    }
+                    .buttonStyle(.haptic)
+                }
+            )
 
-                // Main column: header + scroll
-                VStack(spacing: 0) {
-                    VoleeHeader(
-                        title: partnerName,
-                        leading: { VoleeBackButton { dismiss() } },
-                        trailing: {
-                            NavigationLink(destination: PlayerProfileView(playerId: partnerId, auth: auth)) {
-                                AvatarView(url: partnerAvatarUrl, size: 32, name: partnerName)
-                                    .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
-                            }
-                            .buttonStyle(.haptic)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(messages) { message in
+                            MessageBubble(
+                                message: message,
+                                isFromMe: message.from_user == myUserId
+                            )
+                            .id(message.id)
                         }
-                    )
-
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(spacing: 8) {
-                                ForEach(messages) { message in
-                                    MessageBubble(
-                                        message: message,
-                                        isFromMe: message.from_user == myUserId
-                                    )
-                                    .id(message.id)
-                                }
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.top, 8)
-                            .padding(.bottom, 120)  // keep messages off the input bar
-                        }
-                        .onChange(of: messages.count) { _, _ in
-                            if let last = messages.last {
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    proxy.scrollTo(last.id, anchor: .bottom)
-                                }
-                            }
-                        }
-                        .onAppear {
-                            if let last = messages.last {
-                                proxy.scrollTo(last.id, anchor: .bottom)
-                            }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+                    .padding(.bottom, 16)
+                }
+                .onChange(of: messages.count) { _, _ in
+                    if let last = messages.last {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(last.id, anchor: .bottom)
                         }
                     }
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
-
-                // INPUT BAR - absolute positioning. Width = parent
-                // width. Height = 80. Positioned 50pt above the
-                // bottom of the available area (clears the home
-                // indicator and gives breathing room).
-                Group {
-                    if canMessage == true {
-                        inputBar
-                    } else if canMessage == false {
-                        gateBanner
-                    } else {
-                        HStack(spacing: 8) {
-                            ProgressView().scaleEffect(0.7)
-                            Text("Checking if you can message…")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.sub)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(Theme.bgGradient)
+                .onAppear {
+                    if let last = messages.last {
+                        proxy.scrollTo(last.id, anchor: .bottom)
                     }
                 }
-                .frame(width: geo.size.width, height: 80)
-                // Position so the input bar's BOTTOM clears the
-                // floating VoleeTabBar overlay. The custom tab bar
-                // adds ~90pt to the bottom safe area via MainView's
-                // safeAreaInset. .toolbar(.hidden, for: .tabBar)
-                // doesn't affect that custom inset - it only hides
-                // the system tab bar. We compensate by lifting the
-                // input bar above the tab bar zone.
-                //   - geo.size.height = visible chat area bottom
-                //   - subtract bar height (40pt half) + tab bar zone
-                //     (~95pt) = clear of the tab bar
-                .position(
-                    x: geo.size.width / 2,
-                    y: geo.size.height - 95 - 40
-                )
             }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)  // prevent keyboard pushing things off
+        // Input bar attached as a bottom safeAreaInset. Auto-lifts
+        // above the keyboard (no .ignoresSafeArea hack), auto-stacks
+        // above MainView's tab-bar inset.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Group {
+                if canMessage == true {
+                    inputBar
+                } else if canMessage == false {
+                    gateBanner
+                } else {
+                    HStack(spacing: 8) {
+                        ProgressView().scaleEffect(0.7)
+                        Text("Checking if you can message…")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(Theme.bgGradient)
+                }
+            }
+        }
         .background(Theme.bgGradient.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
@@ -180,21 +164,29 @@ struct ConversationView: View {
             Theme.bgGradient
 
             HStack(spacing: 10) {
-                ZStack {
-                    Capsule()
-                        .fill(Theme.card)
-                        .overlay(
-                            Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1)
-                        )
-                    TextField("Message...", text: $newMessage)
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.text)
-                        .focused($inputFocused)
-                        .submitLabel(.send)
-                        .onSubmit { Task { await sendMessage() } }
-                        .padding(.horizontal, 16)
-                }
-                .frame(height: 44)
+                // Tester report 2026-05-13: "Pretty cool app - here's an
+                // issue, I can't see the text in writing n". The
+                // previous shape - TextField sitting on top of a
+                // Capsule in a ZStack, with an explicit
+                // foregroundStyle(Theme.text) - intermittently rendered
+                // the input glyphs invisible on iOS 26 (foreground
+                // override not picked up against the layered
+                // background). Reworked to apply the background +
+                // capsule clip directly to the TextField (matching the
+                // working EditProfileView pattern) and let the
+                // foreground inherit the system color so it's always
+                // legible in both light and dark mode.
+                TextField("Message...", text: $newMessage)
+                    .font(.system(size: 16))
+                    .focused($inputFocused)
+                    .submitLabel(.send)
+                    .onSubmit { Task { await sendMessage() } }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .frame(height: 44)
+                    .background(Theme.card)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
 
                 Button {
                     Task { await sendMessage() }

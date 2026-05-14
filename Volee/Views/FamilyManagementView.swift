@@ -159,18 +159,39 @@ struct FamilyManagementView: View {
     @ViewBuilder
     private func memberRow(_ slot: FamilyMemberSlot) -> some View {
         let isMe = slot.profile.id == auth.userId
+        // Tara 2026-05-14: tapping a kid row in Manage Family should
+        // open the picker so you can switch into that profile. Was
+        // previously a static row with no tap target. Tapping your
+        // OWN row is a no-op (you're already that profile).
         HStack(spacing: 12) {
-            AvatarView(url: slot.profile.avatar_url, size: 36, name: slot.profile.display_name)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(slot.profile.display_name + (isMe ? " · You" : ""))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Text(slot.member.role.capitalized)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
+            Button {
+                guard !isMe else { return }
+                showFamilyPicker = true
+            } label: {
+                HStack(spacing: 12) {
+                    AvatarView(url: slot.profile.avatar_url, size: 36, name: slot.profile.display_name)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(slot.profile.display_name + (isMe ? " · You" : ""))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text(slot.member.role.capitalized)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    Spacer()
+                    if !isMe {
+                        Image(systemName: "arrow.right.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.purple.opacity(0.7))
+                    }
+                }
+                .contentShape(Rectangle())
             }
-            Spacer()
+            .buttonStyle(.haptic)
+            .disabled(isMe)
+
             // Owner can remove kids only - not themselves, not other parents.
+            // Outside the outer button so its tap target is independent.
             if !isMe, slot.member.role == "kid", let me = members.first(where: { $0.profile.id == auth.userId }), me.member.role == "owner" {
                 Button {
                     pendingRemoval = slot

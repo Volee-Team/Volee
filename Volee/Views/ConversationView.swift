@@ -99,9 +99,18 @@ struct ConversationView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
+            // 2026-05-14 (Tara, 4th DM report): switched from
+            // `.frame(height: 64)` to `.frame(minHeight: 64)`. The
+            // hardcoded 64pt was cropping the gateBanner - which
+            // has a "Add as Friend" button + 2 lines of copy + 14pt
+            // card padding, totaling ~180pt - INTO INVISIBILITY when
+            // canMessage was false (the most common test case for new
+            // accounts with no friendships). Now the inset reserves
+            // AT LEAST 64pt for the inputBar but grows to fit the
+            // taller gateBanner. Result: footer always renders fully.
             footer
                 .frame(maxWidth: .infinity)
-                .frame(height: 64)
+                .frame(minHeight: 64)
                 .background(Theme.bgGradient)
                 .overlay(
                     Rectangle()

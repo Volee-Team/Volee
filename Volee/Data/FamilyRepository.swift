@@ -35,23 +35,29 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     /// Human-readable price string for the paywall.
     /// Monthly billing.
     ///
-    /// Schedule (Tara 2026-05-13 simplification):
-    ///   - Individual: $5.99 / mo   (1 person)
-    ///   - Family:     $10.99 / mo  FLAT, up to 4 playing members in
-    ///                 any mix of parents and kids. Managing parents
-    ///                 are free seats and don't count toward the 4.
-    ///   - Family +1:  same $10.99 / mo, kept as a separate plan_tier
-    ///                 only because the DB column may still have rows
-    ///                 with that value. Hidden from the picker.
+    /// Schedule (Tara 2026-05-14 final):
+    ///   - Individual: $6.99 / mo   (1 person)
+    ///   - Family:     scales with playing member count, $10.99-$18.99
+    ///                 (see familyPrice(memberCount:) below).
+    ///   - Family +1:  same scale as Family. Hidden from the picker.
     ///
     /// IMPORTANT: the IAP products in App Store Connect still need to
     /// be reconfigured as monthly subscriptions at these prices. Code
     /// side is correct; ASC + the .storekit file are a separate task.
     var displayPrice: String {
         switch self {
-        case .individual:    return "$5.99 / mo"
+        case .individual:    return "$6.99 / mo"
         case .family:        return Self.familyPrice(memberCount: 0)
         case .familyPlusOne: return Self.familyPrice(memberCount: 0)
+        }
+    }
+
+    /// Range label for PlanChoice etc. ("$10.99-18.99 / mo") so the
+    /// user sees the full price band, not just the starting price.
+    var displayPriceRange: String {
+        switch self {
+        case .individual:    return "$6.99 / mo"
+        case .family, .familyPlusOne: return "$10.99-18.99 / mo"
         }
     }
 

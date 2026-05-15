@@ -154,20 +154,71 @@ struct FamilySignupView: View {
         // Pricing scales with playing-member count: 2 = $10.99,
         // 3 = $14.99, 4 = $18.99 (Tara 2026-05-13/14). Updates live as
         // the user taps the +/- stepper or flips the managing-parent
-        // toggle. Was hardcoded to memberCount=0 -> always $10.99
-        // after the partner's stepper restructure; bug fix 2026-05-14.
+        // toggle.
+        //
+        // Header copy restructured 2026-05-14 (Tara) to spell out the
+        // pricing tiers + show example compositions so the user
+        // understands "any mix" before paying.
         let livePrice = (planTier == .family || planTier == .familyPlusOne)
             ? FamilyPlanTier.familyPrice(memberCount: playingMemberCount)
             : planTier.displayPrice
 
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 10) {
             Text("Set up your family")
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Theme.text)
-            Text("\(livePrice) · Up to 4 players on one subscription, in any mix of parents and kids. Parents can make manager accounts for their kids at no extra cost.")
+
+            Text("\(livePrice) selected based on the family below")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+
+            Text("Up to 4 players in one subscription, in any mix of parents and kids. Parents can make manager accounts at no extra cost.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("PRICING PLANS")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                pricingRow("2 players", price: "$10.99 / mo", emphasize: playingMemberCount == 2)
+                pricingRow("3 players", price: "$14.99 / mo", emphasize: playingMemberCount == 3)
+                pricingRow("4 players", price: "$18.99 / mo", emphasize: playingMemberCount == 4)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("EXAMPLES OF THE 4-PLAYER FAMILY PLAN")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.0)
+                Text("• 1 playing parent, 3 kids")
+                Text("• 2 playing parents, 2 kids")
+                Text("• 1 managing parent, 4 kids")
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.sub.opacity(0.9))
+            .padding(.top, 2)
+        }
+    }
+
+    /// Single row in the PRICING PLANS table inside the header card.
+    /// `emphasize` highlights the currently-applicable tier.
+    @ViewBuilder
+    private func pricingRow(_ label: String, price: String, emphasize: Bool) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 13, weight: emphasize ? .semibold : .regular))
+                .foregroundStyle(emphasize ? Theme.purple : Theme.text)
+            Spacer()
+            Text(price)
+                .font(.system(size: 13, weight: emphasize ? .semibold : .regular))
+                .foregroundStyle(emphasize ? Theme.purple : Theme.text)
         }
     }
 

@@ -118,7 +118,10 @@ struct PlanChoiceView: View {
                             .clipShape(Capsule())
                     }
                     Spacer()
-                    Text(tier.displayPrice)
+                    // Use the range label so the Family card shows
+                    // "$10.99-18.99 / mo" rather than just the starting
+                    // price (Tara 2026-05-14).
+                    Text(tier.displayPriceRange)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(isSelected ? .white : Theme.text)
                 }

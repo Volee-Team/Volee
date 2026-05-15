@@ -778,7 +778,11 @@ private struct KidSetupCarousel: View {
 
     @State private var firstName: String = ""
     @State private var lastName: String  = ""
+    @State private var dob: Date         = Calendar.current.date(byAdding: .year, value: -10, to: Date()) ?? Date()
+    @State private var dobTouched: Bool  = false
     @State private var gender: String?   = nil   // "Boys" / "Girls"
+    @State private var ballType: String? = nil   // "Orange" / "Green" / "Yellow"
+    @State private var selectedTier: Int? = nil  // T1-T6 mirroring ballType
     @State private var saving: Bool      = false
     /// Last addKid error, surfaced inline above the save button so the
     /// user can see why "Save & Continue" failed instead of staring at
@@ -788,12 +792,30 @@ private struct KidSetupCarousel: View {
     private let familyRepo = FamilyRepository()
     private let profileRepo = ProfileRepository()
 
+    /// Every kid is fully placed in the carousel (Tara 2026-05-14):
+    /// "set up every part of each kids account so its all done by the
+    /// end". DOB + gender + tier all required - no first-tile-tap
+    /// onboarding fires later because every kid has full info.
     private var canSave: Bool {
         !saving
         && !firstName.trimmingCharacters(in: .whitespaces).isEmpty
         && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
+        && dobTouched
         && gender != nil
+        && selectedTier != nil
     }
+
+    /// All 6 tiers - kid is placed in the matching ball bucket via the
+    /// edge function. T1/T2 → Orange (rating 150), T3/T4 → Green (350),
+    /// T5/T6 → Yellow (550). First ranked match refines within bucket.
+    private static let kidTierOptions: [(tier: Int, label: String, blurb: String, ballType: String)] = [
+        (1, "Orange Recreational",  "Beginner playing for fun",        "Orange"),
+        (2, "Orange Competitive",   "Beginner tournament players",     "Orange"),
+        (3, "Green Recreational",   "Intermediate playing for fun",    "Green"),
+        (4, "Green Competitive",    "Intermediate tournament players", "Green"),
+        (5, "Yellow Recreational",  "Advanced playing for fun",        "Yellow"),
+        (6, "Yellow Competitive",   "Advanced tournament players",     "Yellow"),
+    ]
 
     var body: some View {
         ZStack {
@@ -802,17 +824,10 @@ private struct KidSetupCarousel: View {
                 VStack(alignment: .leading, spacing: 22) {
                     headerCard
                     nameSection
+                    dobSection
                     genderSection
+                    tierSection
 
-                    // DOB + ball type intentionally NOT collected here
-                    // (Tara 2026-05-14). Both are captured during the
-                    // kid's OWN onboarding the first time the parent taps
-                    // their tile in the family picker. Reason: when ball
-                    // was picked here, addKid seeded `tier` server-side
-                    // (Orange→T1, etc) which then made `needsKidOnboarding`
-                    // return false for THAT kid on tile-tap - skipping
-                    // their placement flow asymmetrically. Strip both
-                    // fields so every kid hits the same per-kid onboarding.
                     Text("You can edit any of this later from Settings → Family Plan")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.85))
@@ -900,9 +915,37 @@ private struct KidSetupCarousel: View {
         }
     }
 
-    // dobSection / dobLabel removed 2026-05-14 - DOB is captured during
-    // each kid's own onboarding on first picker tap. See the comment in
-    // body's VStack for the rationale.
+    /// DOB picker - name-aware label so the parent knows whose DOB
+    /// they're entering ("When was Alex born?" not "When were you born?").
+    private var dobSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(dobLabel)
+            DatePicker(
+                "Date of birth",
+                selection: Binding(
+                    get: { dob },
+                    set: { dob = $0; dobTouched = true }
+                ),
+                in: (Calendar.current.date(byAdding: .year, value: -100, to: Date()) ?? Date())...Date(),
+                displayedComponents: .date
+            )
+            .datePickerStyle(.compact)
+            .labelsHidden()
+            .tint(Theme.purple)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+        }
+    }
+
+    private var dobLabel: String {
+        if currentTrimmedFirstName.isEmpty {
+            return "WHEN WAS THIS KID BORN?"
+        }
+        return "WHEN WAS \(currentTrimmedFirstName.uppercased()) BORN?"
+    }
 
     private var genderSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -912,6 +955,71 @@ private struct KidSetupCarousel: View {
                 genderChip("Girls", isSelected: gender == "Girls") { gender = "Girls" }
             }
         }
+    }
+
+    /// 6-tier picker. Each row maps to the matching ball_type for the
+    /// edge function so the kid lands on the right tier server-side.
+    /// Tara 2026-05-14: full setup in carousel so every kid is done by
+    /// the end of family signup (no first-tile-tap onboarding fires).
+    private var tierSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("TIER")
+            VStack(spacing: 6) {
+                ForEach(Self.kidTierOptions, id: \.tier) { opt in
+                    tierRow(opt)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tierRow(_ opt: (tier: Int, label: String, blurb: String, ballType: String)) -> some View {
+        let isSelected = (selectedTier == opt.tier)
+        Button {
+            if isSelected {
+                selectedTier = nil
+                ballType = nil
+            } else {
+                selectedTier = opt.tier
+                ballType = opt.ballType
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Text("T\(opt.tier)")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .foregroundStyle(isSelected ? .white : Theme.purple)
+                    .background(isSelected ? Theme.purple : Theme.purple.opacity(0.12))
+                    .clipShape(Capsule())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(opt.label)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(opt.blurb)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub)
+                }
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.purple)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isSelected ? Theme.purple.opacity(0.08) : Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10).stroke(
+                    isSelected ? Theme.purple.opacity(0.5) : Theme.gold.opacity(0.25),
+                    lineWidth: 1
+                )
+            )
+        }
+        .buttonStyle(.haptic)
     }
 
     @ViewBuilder
@@ -990,22 +1098,22 @@ private struct KidSetupCarousel: View {
                 .joined(separator: " ")
             let suggestedUsername = FamilyAutoUsername.suggest(forName: currentTrimmedFirstName)
 
-            // DOB + ball type are intentionally nil here (Tara 2026-05-14).
-            // Both get captured during the kid's own onboarding on first
-            // tile tap. Sending nil leaves `date_of_birth` and `ball_type`
-            // unset server-side, which keeps `tier` null - so the
+            // Pass ALL the collected info to the edge function. Every
+            // kid is fully placed in the carousel (Tara 2026-05-14):
+            // DOB, gender, and ball/tier all required for save. Because
+            // every kid is uniformly placed here, the
             // `needsKidOnboarding` gate (genderMissing || bracketMissing)
-            // fires for EVERY kid, not just whichever ones didn't get a
-            // ball pick during signup.
+            // returns false for ALL kids - first-tile-tap onboarding
+            // doesn't fire for any of them. No asymmetry.
             _ = try await familyRepo.addKid(
                 familyId: family.id,
                 username: suggestedUsername,
                 displayName: displayName,
-                dateOfBirth: nil,
+                dateOfBirth: dob,
                 city: inheritedCity,
                 gender: gender,
                 parentName: parentName,
-                ballType: nil
+                ballType: ballType
             )
             // Wipe local form state so when ContentView re-renders us
             // for the NEXT kid the fields start blank instead of
@@ -1013,7 +1121,11 @@ private struct KidSetupCarousel: View {
             // view identity since only kidIndex changes).
             firstName = ""
             lastName = ""
+            dob = Calendar.current.date(byAdding: .year, value: -10, to: Date()) ?? Date()
+            dobTouched = false
             gender = nil
+            ballType = nil
+            selectedTier = nil
             onKidSaved()
         } catch {
             localError = error.localizedDescription

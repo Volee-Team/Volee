@@ -339,7 +339,7 @@ final class FamilyPlanTierTests: XCTestCase {
         // displayPrice is the "starting at" label - the live scaled
         // label comes from FamilyPlanTier.familyPrice(memberCount:).
         // Tara 2026-05-14: student tier dropped entirely.
-        XCTAssertEqual(FamilyPlanTier.individual.displayPrice,    "$5.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.individual.displayPrice,    "$6.99 / mo")
         XCTAssertEqual(FamilyPlanTier.family.displayPrice,        "$10.99 / mo")
         XCTAssertEqual(FamilyPlanTier.familyPlusOne.displayPrice, "$10.99 / mo")
     }

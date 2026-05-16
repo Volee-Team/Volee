@@ -530,7 +530,14 @@ struct ContentView: View {
             // the createFamily call against a sleep; the first to win
             // throws on the slow side and the catch block surfaces a
             // visible error in `finalizingFamilySpinner`.
-            try await withTimeout(seconds: 20) {
+            // Tara 2026-05-15: bumped 20 -> 60 seconds. The previous
+            // 20s budget fired on a real-world cell connection during
+            // her launch testing ("when I went to create profile it
+            // said timed out idk why"). createFamily does 1-2 round
+            // trips + RLS evaluation; 60s gives plenty of slack on
+            // slow networks without being so long that a genuinely
+            // hung call blocks the user indefinitely.
+            try await withTimeout(seconds: 60) {
                 _ = try await familyRepo.createFamily(
                     ownerId: uid,
                     name: nil,
@@ -572,7 +579,7 @@ struct ContentView: View {
 
     private struct FinalizeTimeoutError: LocalizedError {
         var errorDescription: String? {
-            "Family setup timed out after 20 seconds. Check your internet connection."
+            "Family setup timed out after 60 seconds. Check your internet connection."
         }
     }
 
@@ -781,61 +788,66 @@ private struct KidSetupCarousel: View {
     var onKidSaved: () -> Void
     var onError: (String) -> Void
 
+    /// Two-stage flow per kid: collect the name, then run OnboardingView.
+    enum Stage { case name, onboarding }
+
+    @State private var stage: Stage     = .name
     @State private var firstName: String = ""
     @State private var lastName: String  = ""
-    @State private var dob: Date         = Calendar.current.date(byAdding: .year, value: -10, to: Date()) ?? Date()
-    @State private var dobTouched: Bool  = false
-    @State private var gender: String?   = nil   // "Boys" / "Girls"
-    @State private var ballType: String? = nil   // "Orange" / "Green" / "Yellow"
-    @State private var selectedTier: Int? = nil  // T1-T6 mirroring ballType
     @State private var saving: Bool      = false
-    /// Last addKid error, surfaced inline above the save button so the
-    /// user can see why "Save & Continue" failed instead of staring at
-    /// a button that looks like it did nothing.
+    /// Last addKid error, surfaced inline above the Continue button.
     @State private var localError: String?
 
     private let familyRepo = FamilyRepository()
     private let profileRepo = ProfileRepository()
 
-    /// Every kid is fully placed in the carousel (Tara 2026-05-14):
-    /// "set up every part of each kids account so its all done by the
-    /// end". DOB + gender + tier all required - no first-tile-tap
-    /// onboarding fires later because every kid has full info.
-    private var canSave: Bool {
-        !saving
-        && !firstName.trimmingCharacters(in: .whitespaces).isEmpty
-        && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
-        && dobTouched
-        && gender != nil
-        && selectedTier != nil
+    /// Tier (1-6) -> ball_type token the create_family_kid edge function
+    /// expects. T1/T2 → Orange (rating 150), T3/T4 → Green (350),
+    /// T5/T6 → Yellow (550). Anything outside the 1-6 range falls back
+    /// to nil (server leaves tier null - kid would need first-tile-tap
+    /// onboarding to complete).
+    private func ballType(forTier tier: Int?) -> String? {
+        guard let t = tier else { return nil }
+        switch t {
+        case 1, 2: return "Orange"
+        case 3, 4: return "Green"
+        case 5, 6: return "Yellow"
+        default:   return nil
+        }
     }
 
-    /// All 6 tiers - kid is placed in the matching ball bucket via the
-    /// edge function. T1/T2 → Orange (rating 150), T3/T4 → Green (350),
-    /// T5/T6 → Yellow (550). First ranked match refines within bucket.
-    private static let kidTierOptions: [(tier: Int, label: String, blurb: String, ballType: String)] = [
-        (1, "Orange Recreational",  "Beginner playing for fun",        "Orange"),
-        (2, "Orange Competitive",   "Beginner tournament players",     "Orange"),
-        (3, "Green Recreational",   "Intermediate playing for fun",    "Green"),
-        (4, "Green Competitive",    "Intermediate tournament players", "Green"),
-        (5, "Yellow Recreational",  "Advanced playing for fun",        "Yellow"),
-        (6, "Yellow Competitive",   "Advanced tournament players",     "Yellow"),
-    ]
-
+    /// Two-stage flow per kid:
+    ///   1. Name (single screen) → tap Continue
+    ///   2. Run the FULL OnboardingView with subjectName = first name,
+    ///      so every kid goes through the SAME questions a self-signup
+    ///      goes through (DOB → ball → intent → years → tournament →
+    ///      gender → tier result). On onComplete, addKid + advance.
+    ///
+    /// Tara 2026-05-15: "i DONT want that new screen getting their ball
+    /// type and other stuff, I want the NORMAL onboarding screen for
+    /// anyone, the exact same thing, just ask their age first." The
+    /// only thing this carousel collects up-front is the kid's name —
+    /// everything else flows through OnboardingView so the parent sees
+    /// the exact same screens they answered for themselves.
     var body: some View {
+        switch stage {
+        case .name:        nameStage
+        case .onboarding:  onboardingStage
+        }
+    }
+
+    private var nameStage: some View {
         ZStack {
             Theme.bgGradient.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     headerCard
                     nameSection
-                    dobSection
-                    genderSection
-                    tierSection
 
-                    Text("You can edit any of this later from Settings → Family Plan")
-                        .font(.system(size: 11))
+                    Text("Next we'll walk through the same questions you answered for yourself — but for \(currentTrimmedFirstName.isEmpty ? "this kid" : currentTrimmedFirstName).")
+                        .font(.system(size: 12))
                         .foregroundStyle(Theme.sub.opacity(0.85))
+                        .padding(.top, 4)
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 16)
@@ -843,12 +855,6 @@ private struct KidSetupCarousel: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        // Sticky save bar - sits above the keyboard via safeAreaInset
-        // so the user can always tap it regardless of which field has
-        // focus. Tara 2026-05-14: "the 'save & continue' button lights
-        // up but does nothing when I press it so i cant move on" - the
-        // button was being covered by the keyboard when name fields
-        // were focused.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 if let localError {
@@ -860,23 +866,37 @@ private struct KidSetupCarousel: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Button {
-                    Task { await saveKid() }
+                    stage = .onboarding
                 } label: {
-                    HStack(spacing: 8) {
-                        if saving { ProgressView().tint(.white).scaleEffect(0.9) }
-                        Text(saving ? "Saving…" : continueButtonTitle)
-                            .font(.system(size: 15, weight: .semibold))
-                    }
+                    Text("Continue")
+                        .font(.system(size: 15, weight: .semibold))
                 }
                 .buttonStyle(.voleePrimary)
-                .disabled(!canSave)
-                .opacity(canSave ? 1 : 0.5)
+                .disabled(!canContinueToOnboarding)
+                .opacity(canContinueToOnboarding ? 1 : 0.5)
                 .padding(.horizontal, 18)
                 .padding(.bottom, 8)
             }
             .padding(.top, 10)
             .background(.ultraThinMaterial)
         }
+    }
+
+    private var onboardingStage: some View {
+        OnboardingView(auth: auth, subjectName: currentTrimmedFirstName) {
+            tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
+            // Kid finished onboarding - save them via addKid with the
+            // captured placement, then ContentView advances kidIndex
+            // and SwiftUI re-creates KidSetupCarousel for the next kid
+            // (forced via .id(kidsCompleted) at the call site).
+            Task { await saveKid(tier: tier, vRating: vRating, gender: gender, dob: dob, ageGroup: ageGroup) }
+        }
+    }
+
+    private var canContinueToOnboarding: Bool {
+        !firstName.trimmingCharacters(in: .whitespaces).isEmpty
+        && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
+        && !saving
     }
 
     private var continueButtonTitle: String {
@@ -920,144 +940,11 @@ private struct KidSetupCarousel: View {
         }
     }
 
-    /// DOB picker - name-aware label so the parent knows whose DOB
-    /// they're entering ("When was Alex born?" not "When were you born?").
-    private var dobSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(dobLabel)
-            DatePicker(
-                "Date of birth",
-                selection: Binding(
-                    get: { dob },
-                    set: { dob = $0; dobTouched = true }
-                ),
-                in: (Calendar.current.date(byAdding: .year, value: -100, to: Date()) ?? Date())...Date(),
-                displayedComponents: .date
-            )
-            .datePickerStyle(.compact)
-            .labelsHidden()
-            .tint(Theme.purple)
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
-        }
-    }
-
-    private var dobLabel: String {
-        if currentTrimmedFirstName.isEmpty {
-            return "WHEN WAS THIS KID BORN?"
-        }
-        return "WHEN WAS \(currentTrimmedFirstName.uppercased()) BORN?"
-    }
-
-    private var genderSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("LADDER")
-            HStack(spacing: 8) {
-                genderChip("Boys", isSelected: gender == "Boys") { gender = "Boys" }
-                genderChip("Girls", isSelected: gender == "Girls") { gender = "Girls" }
-            }
-        }
-    }
-
-    /// 6-tier picker. Each row maps to the matching ball_type for the
-    /// edge function so the kid lands on the right tier server-side.
-    /// Tara 2026-05-14: full setup in carousel so every kid is done by
-    /// the end of family signup (no first-tile-tap onboarding fires).
-    private var tierSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("TIER")
-            VStack(spacing: 6) {
-                ForEach(Self.kidTierOptions, id: \.tier) { opt in
-                    tierRow(opt)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func tierRow(_ opt: (tier: Int, label: String, blurb: String, ballType: String)) -> some View {
-        let isSelected = (selectedTier == opt.tier)
-        Button {
-            if isSelected {
-                selectedTier = nil
-                ballType = nil
-            } else {
-                selectedTier = opt.tier
-                ballType = opt.ballType
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Text("T\(opt.tier)")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .foregroundStyle(isSelected ? .white : Theme.purple)
-                    .background(isSelected ? Theme.purple : Theme.purple.opacity(0.12))
-                    .clipShape(Capsule())
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(opt.label)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                    Text(opt.blurb)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub)
-                }
-                Spacer()
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.purple)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isSelected ? Theme.purple.opacity(0.08) : Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10).stroke(
-                    isSelected ? Theme.purple.opacity(0.5) : Theme.gold.opacity(0.25),
-                    lineWidth: 1
-                )
-            )
-        }
-        .buttonStyle(.haptic)
-    }
-
-    @ViewBuilder
-    private func genderChip(_ label: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 14, weight: .semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .foregroundStyle(isSelected ? .white : Theme.text)
-                .background(isSelected ? Theme.purple : Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12).stroke(
-                        isSelected ? Theme.purple : Theme.gold.opacity(0.35),
-                        lineWidth: 1
-                    )
-                )
-        }
-        .buttonStyle(.haptic)
-    }
-
-    // ballSection / ballChip / kidTierOptions / tierRow removed 2026-05-14.
-    // Tier + ball + DOB are all collected during each kid's OWN onboarding
-    // on first tile tap so the `needsKidOnboarding` gate fires
-    // symmetrically for every kid. Previously, picking a ball / tier here
-    // seeded `tier` server-side via the create_family_kid edge function,
-    // which then made `needsKidOnboarding` return false for THAT kid -
-    // skipping their placement asymmetrically. Alex's 6-tier picker
-    // (87c1057 "Tara polish bundle") was a refinement of the same flawed
-    // approach so it's dropped here on top of his rebase. If we want a
-    // tier picker reinstated later it belongs in the kid's own
-    // onboarding flow (OnboardingView), not the family-signup carousel.
+    // dobSection, genderSection, tierSection all dropped 2026-05-15.
+    // Replaced by OnboardingView (stage = .onboarding). The full
+    // multi-step onboarding flow now runs for each kid - same screens
+    // a self-signup sees, with subjectName = first name so DOB prompt
+    // reads "When was Alex born?" instead of "When were you born?".
 
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
@@ -1072,24 +959,27 @@ private struct KidSetupCarousel: View {
 
     // MARK: - Save
 
+    /// Save the kid after they finish OnboardingView. Receives the
+    /// onComplete tuple the parent just walked through: tier (1-6),
+    /// vRating, gender, dob, ageGroup. We map tier -> ballType for the
+    /// edge function so the kid's placement is fully seeded server-side.
+    /// On success, fire onKidSaved so ContentView advances kidsCompleted.
     @MainActor
-    private func saveKid() async {
-        guard canSave else { return }
+    private func saveKid(tier: Int?, vRating: Int, gender: String, dob: Date, ageGroup: String?) async {
         saving = true
         localError = nil
         defer { saving = false }
         do {
-            // Locate the family the caller (parent) just created. The
-            // parent is currently signed in so myFamily returns their
-            // newly-created family_groups row.
             guard let uid = auth.userId else {
                 localError = "No active session"
                 onError("No active session")
+                stage = .name
                 return
             }
             guard let family = try await familyRepo.myFamily(userId: uid) else {
                 localError = "Family not found - try signing in again"
                 onError("Family not found - try signing in again")
+                stage = .name
                 return
             }
 
@@ -1103,13 +993,6 @@ private struct KidSetupCarousel: View {
                 .joined(separator: " ")
             let suggestedUsername = FamilyAutoUsername.suggest(forName: currentTrimmedFirstName)
 
-            // Pass ALL the collected info to the edge function. Every
-            // kid is fully placed in the carousel (Tara 2026-05-14):
-            // DOB, gender, and ball/tier all required for save. Because
-            // every kid is uniformly placed here, the
-            // `needsKidOnboarding` gate (genderMissing || bracketMissing)
-            // returns false for ALL kids - first-tile-tap onboarding
-            // doesn't fire for any of them. No asymmetry.
             _ = try await familyRepo.addKid(
                 familyId: family.id,
                 username: suggestedUsername,
@@ -1118,23 +1001,20 @@ private struct KidSetupCarousel: View {
                 city: inheritedCity,
                 gender: gender,
                 parentName: parentName,
-                ballType: ballType
+                ballType: ballType(forTier: tier)
             )
-            // Wipe local form state so when ContentView re-renders us
-            // for the NEXT kid the fields start blank instead of
-            // showing the previous kid's data (SwiftUI keeps the same
-            // view identity since only kidIndex changes).
+            // Wipe local form state. ContentView increments kidsCompleted
+            // and `.id(kidsCompleted)` at the call site forces SwiftUI to
+            // recreate this view with fresh @State for the next kid -
+            // but we reset anyway as a belt + suspenders.
             firstName = ""
             lastName = ""
-            dob = Calendar.current.date(byAdding: .year, value: -10, to: Date()) ?? Date()
-            dobTouched = false
-            gender = nil
-            ballType = nil
-            selectedTier = nil
+            stage = .name
             onKidSaved()
         } catch {
             localError = error.localizedDescription
             onError(error.localizedDescription)
+            stage = .name  // bounce back so the user can see the error
             #if DEBUG
             print("KidSetupCarousel.saveKid error:", error)
             #endif

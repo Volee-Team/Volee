@@ -48,7 +48,7 @@ struct PlanChoiceView: View {
                             tier: .family,
                             title: "Family",
                             badge: "Most popular",
-                            blurb: "Up to 4 players on one subscription, in any mix of parents and kids",
+                            blurb: "Up to 5 players on one subscription",
                             details: [
                                 "Parents can make manager accounts for their kids at no extra cost",
                                 "One parent pays, kids never do"

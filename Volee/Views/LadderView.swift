@@ -93,6 +93,12 @@ struct LadderView: View {
     @State private var browseCity: String? = nil
     @State private var browseTier: Int? = nil   // nil = all tiers when browsing (juniors)
     @State private var browseNTRP: Double? = nil  // nil = my own bucket (adults). Non-nil when browsing other adult NTRP buckets.
+    /// Yellow-ball age-group override. nil = my own age group (default
+    /// for yellow players) OR not applicable (T1-T4, adults). Set when
+    /// a yellow player picks a different bucket (e.g., a 14U player
+    /// browsing the 16U ladder). The split is MANDATORY for yellow -
+    /// the picker chip has no "All ages" option per Tara's spec.
+    @State private var browseYellowAgeGroup: String? = nil
     /// Age bracket override. nil = my own bracket (default). true = browsing 18+
     /// (adult NTRP ladders). false = browsing under-18 (junior tiered ladders).
     /// Set from the Browse sheet so users can see ladders on the other side
@@ -287,6 +293,17 @@ struct LadderView: View {
             if let bt = browseTier ?? myT {
                 cityFiltered = cityFiltered.filter { $0.tier == bt }
             }
+            // Yellow-ball (T5/T6) age-group split. MANDATORY for yellow:
+            // each (12U/14U/16U/18U) is its own ladder. Defaults to the
+            // viewer's own age group; the age-picker chip below lets
+            // them switch to browse another bucket.
+            let activeTier = browseTier ?? myT
+            if activeTier == 5 || activeTier == 6 {
+                let target = browseYellowAgeGroup ?? myProfile?.yellowAgeGroup
+                if let target {
+                    cityFiltered = cityFiltered.filter { $0.yellowAgeGroup == target }
+                }
+            }
         }
         if filterByAgeGroup, let myAge = myProfile?.age_range, !myAge.isEmpty {
             cityFiltered = cityFiltered.filter { $0.age_range == myAge }
@@ -326,6 +343,15 @@ struct LadderView: View {
             let myT = (myProfile?.isAdult == false) ? myProfile?.tier : nil
             if let bt = browseTier ?? myT {
                 cityAll = cityAll.filter { $0.tier == bt }
+            }
+            // Mirror the yellow-ball age-group split from `ladderPlayers`
+            // so myRankInCity stays consistent with the rendered list.
+            let activeTier = browseTier ?? myT
+            if activeTier == 5 || activeTier == 6 {
+                let target = browseYellowAgeGroup ?? myProfile?.yellowAgeGroup
+                if let target {
+                    cityAll = cityAll.filter { $0.yellowAgeGroup == target }
+                }
             }
         }
         // Gender filter - must match the ladder view's gender filter
@@ -474,11 +500,13 @@ struct LadderView: View {
                 myTier: myProfile?.tier,
                 myNTRP: myProfile?.ntrp,
                 myIsAdult: myProfile?.isAdult ?? false,
+                myYellowAgeGroup: myProfile?.yellowAgeGroup,
                 browseCity: $browseCity,
                 browseTier: $browseTier,
                 browseNTRP: $browseNTRP,
                 browseAdult: $browseAdult,
-                genderFilter: $genderFilter
+                genderFilter: $genderFilter,
+                browseYellowAgeGroup: $browseYellowAgeGroup
             )
         }
         .sheet(isPresented: $showTierInfoSheet) {
@@ -507,6 +535,13 @@ struct LadderView: View {
                 let myT = (me?.isAdult == false) ? me?.tier : nil
                 if let bt = browseTier ?? myT {
                     cityPlayers = cityPlayers.filter { $0.tier == bt }
+                }
+                let activeTier = browseTier ?? myT
+                if activeTier == 5 || activeTier == 6 {
+                    let target = browseYellowAgeGroup ?? me?.yellowAgeGroup
+                    if let target {
+                        cityPlayers = cityPlayers.filter { $0.yellowAgeGroup == target }
+                    }
                 }
             }
             return cityPlayers.count
@@ -606,14 +641,28 @@ struct LadderView: View {
                 } else {
                     // Tier is required when viewing under-18 - no "All
                     // Tiers" path. Defensive fallback to T1.
+                    //
+                    // Yellow tiers (T5 / T6) are sub-bucketed by age
+                    // group. Folded into the same chip ("T5 · 16U") so
+                    // the info card doesn't grow a second pill -
+                    // readable at small widths. Change still happens
+                    // via the Browse sheet's nested tier picker.
                     let myT = (me?.isAdult == false) ? me?.tier : nil
                     let bt = browseTier ?? myT ?? 1
                     let btColor = TierMeta.color(for: bt)
+                    let activeAge = browseYellowAgeGroup ?? me?.yellowAgeGroup
+                    let isYellow = (bt == 5 || bt == 6)
+                    let chipText: String = isYellow
+                        ? "T\(bt) · \(activeAge ?? "Age?")"
+                        : "T\(bt)"
+                    let isBrowsingOtherAge = isYellow
+                        && browseYellowAgeGroup != nil
+                        && browseYellowAgeGroup != me?.yellowAgeGroup
                     Button { showTierInfoSheet = true } label: {
                         LadderInfoChip(
                             icon: TierMeta.icon(for: bt),
-                            text: "T\(bt)",
-                            color: btColor
+                            text: chipText,
+                            color: isBrowsingOtherAge ? Theme.gold : btColor
                         )
                     }
                     .buttonStyle(.haptic)
@@ -672,34 +721,25 @@ struct LadderView: View {
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if ladderPlayers.isEmpty {
-            emptyState(icon: "person.3", message: "No players in \(activeCity) yet\nBe the first!")
         } else {
+            // Standardized cross-ladder notice. Tara 2026-05-13: "if you
+            // change from mens to womens, or you city, it should say
+            // 'challenges on another ladder wont affect your standing' -
+            // this message should go for 18U and 18+, any time ur not
+            // on your exact ladder, just have that standardized message".
+            // One message text covers all three browsing dimensions
+            // (city, gender, bracket) - no bracket-specific wording,
+            // no special casing for "city + gender". And the banner
+            // renders BEFORE the populated/empty branch so it shows
+            // even when the cross-ladder has zero players.
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-
-                    // Unranked notice when browsing another city, another
-                    // gender ladder, or another age bracket.
                     if isBrowsingOtherCity || isBrowsingOtherGender || isBrowsingOtherBracket {
-                        let message: String = {
-                            if isBrowsingOtherBracket {
-                                let bracketLabel = activeAdult ? "18+" : "under-18"
-                                return "Viewing the \(bracketLabel) ladder. Cross-bracket matches aren't allowed."
-                            }
-                            let ladderLabel = (genderFilter?.lowercased() == "girls") ? "girls" : "boys"
-                            if isBrowsingOtherCity && isBrowsingOtherGender {
-                                return "Challenges on the \(ladderLabel) ladder won't affect your ranking."
-                            } else if isBrowsingOtherCity {
-                                return "Challenges here won't affect your home city ranking."
-                            } else {
-                                return "Challenges on the \(ladderLabel) ladder won't affect your ranking."
-                            }
-                        }()
                         HStack(spacing: 8) {
                             Image(systemName: "info.circle.fill")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.gold)
-                            Text(message)
+                            Text("Challenges on another ladder won't affect standing")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.text.opacity(0.80))
                         }
@@ -712,10 +752,15 @@ struct LadderView: View {
                         .padding(.top, 8)
                     }
 
-                    // Player list
-                    rankListNew(ladderPlayers)
-                        .padding(.horizontal, 18)
-                        .padding(.top, (isBrowsingOtherCity || isBrowsingOtherGender || isBrowsingOtherBracket) ? 0 : 8)
+                    if ladderPlayers.isEmpty {
+                        emptyState(icon: "person.3", message: "No players in \(activeCity) yet\nBe the first!")
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
+                    } else {
+                        rankListNew(ladderPlayers)
+                            .padding(.horizontal, 18)
+                            .padding(.top, (isBrowsingOtherCity || isBrowsingOtherGender || isBrowsingOtherBracket) ? 0 : 8)
+                    }
 
                     Spacer(minLength: 100)
                 }
@@ -1208,6 +1253,12 @@ private struct LadderRow: View {
                             .background(Theme.purple)
                             .clipShape(Capsule())
                     }
+                    // Inactive pill - renders only when the player has
+                    // been idle for >= 4 weeks (matches the server-side
+                    // activity-decay grace window). Lets viewers spot
+                    // ghost accounts at the top of the ladder without
+                    // wasting a challenge on them.
+                    InactivePill(weeks: player.inactiveWeeks)
                 }
                 if let utr = player.utr {
                     UTRPill(utr: utr)
@@ -1316,12 +1367,20 @@ private struct CityBrowserSheet: View {
     /// The user's actual bracket (passed in instead of derived from myNTRP
     /// so it works even when the user has no NTRP set yet).
     let myIsAdult: Bool
+    /// The user's own yellow-ball age group, derived from DOB. nil for
+    /// non-yellow profiles. Used as the default when they drill into
+    /// T5 / T6 in the tier picker.
+    let myYellowAgeGroup: String?
     @Binding var browseCity: String?
     @Binding var browseTier: Int?
     @Binding var browseNTRP: Double?
     /// nil = use my own bracket. true = browse 18+. false = browse under 18.
     @Binding var browseAdult: Bool?
     @Binding var genderFilter: String?
+    /// Yellow-ball age-group override. nil = use my own (for yellow
+    /// players) or N/A (for non-yellow tiers). Set when the user picks
+    /// a different bucket inside T5 / T6's drill-down.
+    @Binding var browseYellowAgeGroup: String?
     @Environment(\.dismiss) private var dismiss
 
     // Staged selections - only committed to the bound filters on Confirm.
@@ -1329,6 +1388,9 @@ private struct CityBrowserSheet: View {
     @State private var stagedTier: Int?
     @State private var stagedNTRP: Double?
     @State private var stagedGender: String?
+    /// Staged yellow-ball age group. Cleared when stagedTier moves out
+    /// of T5 / T6 so a stale value doesn't leak across tier switches.
+    @State private var stagedYellowAgeGroup: String?
     /// Staged bracket. Always non-nil (defaults to my own). When applied, we
     /// translate "same as my bracket" back to nil so the parent's
     /// browseAdult stays clean.
@@ -1341,6 +1403,12 @@ private struct CityBrowserSheet: View {
     @State private var showTierPicker = false
     @State private var showNTRPPicker = false
     @State private var showGenderPicker = false
+    /// Sub-picker for the yellow-ball age group. Opened when the user
+    /// taps the T5 or T6 row inside the tier picker. `pendingYellowTier`
+    /// remembers which one so we can write back stagedTier on age
+    /// selection.
+    @State private var showAgePicker = false
+    @State private var pendingYellowTier: Int?
 
     private let allTiers = Array(1...6)
     /// 12 USTA NTRP buckets, ascending. Used for the adult bucket picker.
@@ -1360,6 +1428,12 @@ private struct CityBrowserSheet: View {
             // Tier is required when browsing under-18 (no "All Tiers"
             // option). Fallback to T1 only as a paranoid default.
             let t = stagedTier ?? 1
+            // Yellow tiers carry an age-group sub-bucket. Suffix it in
+            // when set so the user can tell at a glance "I'm browsing
+            // T5 · 14U" rather than just "T5".
+            if (t == 5 || t == 6), let age = stagedYellowAgeGroup {
+                return "T\(t) · \(age) · \(TierMeta.name(for: t))"
+            }
             return "T\(t) · \(TierMeta.name(for: t))"
         }
     }
@@ -1435,8 +1509,21 @@ private struct CityBrowserSheet: View {
                     browseAdult = nil
                     if stagedAdult {
                         browseNTRP = stagedNTRP
+                        // Clear any stale yellow age-group when switching
+                        // back to the adult NTRP bracket. Defensive -
+                        // bracket switching is disabled today but kept
+                        // in case Tara reopens it.
+                        browseYellowAgeGroup = nil
                     } else {
                         browseTier = stagedTier
+                        // Yellow tiers commit their age sub-bucket;
+                        // non-yellow tiers clear it so a stale 14U
+                        // doesn't leak when the user goes T5 -> T3.
+                        if stagedTier == 5 || stagedTier == 6 {
+                            browseYellowAgeGroup = stagedYellowAgeGroup
+                        } else {
+                            browseYellowAgeGroup = nil
+                        }
                     }
                     genderFilter = stagedGender
                     dismiss()
@@ -1462,6 +1549,13 @@ private struct CityBrowserSheet: View {
                 // viewing under-18 for the first time). Picker no longer
                 // offers an "All Tiers" option, so stagedTier must be real.
                 if !stagedAdult && stagedTier == nil { stagedTier = 1 }
+                // Seed yellow age group: override > viewer's own. Only
+                // meaningful when stagedTier is 5 or 6.
+                if stagedTier == 5 || stagedTier == 6 {
+                    stagedYellowAgeGroup = browseYellowAgeGroup ?? myYellowAgeGroup
+                } else {
+                    stagedYellowAgeGroup = nil
+                }
                 didInit = true
             }
             .sheet(isPresented: $showCityPicker) {
@@ -1479,19 +1573,79 @@ private struct CityBrowserSheet: View {
                 // so mixing them in one view isn't meaningful. Caller code
                 // guarantees stagedTier is always set when this picker
                 // opens (see onAppear and switchBracket).
+                //
+                // T5 and T6 are special: yellow ball is sub-bucketed by
+                // age group (12U / 14U / 16U / 18U) per Tara 2026-05-14.
+                // Those rows render with a disclosure chevron and drill
+                // into a sub-picker on tap instead of committing a tier.
                 PickerSheet(title: "Tier", selected: stagedTier) {
                     ForEach(allTiers, id: \.self) { tier in
+                        let isYellow = (tier == 5 || tier == 6)
                         PickerOptionRow(
                             label: "T\(tier) · \(TierMeta.name(for: tier))" + (tier == myTier ? "  (Yours)" : ""),
                             color: TierMeta.color(for: tier),
-                            isSelected: stagedTier == tier
+                            isSelected: stagedTier == tier,
+                            showsDisclosure: isYellow
                         ) {
-                            stagedTier = tier
-                            showTierPicker = false
+                            if isYellow {
+                                // Drill into the age-group sub-picker
+                                // without committing stagedTier yet -
+                                // we only commit once an age is chosen
+                                // so a back-tap from the sub-picker
+                                // doesn't leak a half-applied state.
+                                pendingYellowTier = tier
+                                showTierPicker = false
+                                DispatchQueue.main.async {
+                                    showAgePicker = true
+                                }
+                            } else {
+                                stagedTier = tier
+                                stagedYellowAgeGroup = nil
+                                showTierPicker = false
+                            }
                         }
                     }
                 }
                 .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+            }
+            // Yellow-ball age-group sub-picker. Reached by tapping T5 or
+            // T6 in the tier picker. Picking an age commits both the
+            // tier (from `pendingYellowTier`) and the age group, then
+            // closes the sub-picker. No "All ages" option - the split
+            // is mandatory per spec.
+            //
+            // Title kept short ("Age Group") to avoid colliding with
+            // the VoleeBackButton in the header. The tier context is
+            // surfaced in the body via the colored dot on each row +
+            // a small subtitle.
+            .sheet(isPresented: $showAgePicker) {
+                let yellowTier = pendingYellowTier ?? stagedTier ?? 5
+                PickerSheet(
+                    title: "Age Group",
+                    selected: stagedYellowAgeGroup
+                ) {
+                    // Inline subtitle so the user knows which yellow
+                    // tier they're sub-bucketing inside.
+                    Text("T\(yellowTier) · \(TierMeta.name(for: yellowTier))")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(TierMeta.color(for: yellowTier))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                        .padding(.bottom, 4)
+                    ForEach(YellowAgeGroup.allCases) { g in
+                        PickerOptionRow(
+                            label: "\(g.rawValue) · \(g.description)" + (myYellowAgeGroup == g.rawValue ? "  (Yours)" : ""),
+                            color: TierMeta.color(for: yellowTier),
+                            isSelected: stagedYellowAgeGroup == g.rawValue
+                        ) {
+                            stagedTier = yellowTier
+                            stagedYellowAgeGroup = g.rawValue
+                            showAgePicker = false
+                        }
+                    }
+                }
+                .presentationDetents([.height(420)])
                 .presentationDragIndicator(.visible)
             }
             // Adult NTRP picker - 7 buckets, 2.0 → 5.0+. Junior ladders are
@@ -1819,6 +1973,10 @@ private struct PickerOptionRow: View {
     let label: String
     let color: Color
     let isSelected: Bool
+    /// When true, the row shows a trailing chevron and SUPPRESSES the
+    /// selected-checkmark. Used for "this row opens a sub-picker"
+    /// rows (e.g., T5 / T6 in the tier picker drilling into age groups).
+    var showsDisclosure: Bool = false
     let action: () -> Void
 
     var body: some View {
@@ -1831,7 +1989,11 @@ private struct PickerOptionRow: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.text)
                 Spacer()
-                if isSelected {
+                if showsDisclosure {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                } else if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(color)
@@ -1841,12 +2003,12 @@ private struct PickerOptionRow: View {
             .padding(.vertical, 12)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isSelected ? color.opacity(0.10) : Theme.card)
+                    .fill(isSelected && !showsDisclosure ? color.opacity(0.10) : Theme.card)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(isSelected ? color.opacity(0.5) : Theme.gold.opacity(0.5),
-                            lineWidth: isSelected ? 1.25 : 1)
+                    .stroke((isSelected && !showsDisclosure) ? color.opacity(0.5) : Theme.gold.opacity(0.5),
+                            lineWidth: (isSelected && !showsDisclosure) ? 1.25 : 1)
             )
         }
         .buttonStyle(.haptic)

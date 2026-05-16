@@ -31,6 +31,11 @@ struct ProfileSetupView: View {
     /// means "no upstream value, leave the fields blank or fall back to
     /// the existing-profile fetch in prefillFromExistingProfile()."
     var prefilledDisplayName: String? = nil
+    /// Optional small chip rendered at the very top (e.g. "PARENT 1 OF 1"
+    /// or "KID 1 OF 2") so a parent setting up multiple family members
+    /// knows whose profile they're filling out. Tara 2026-05-16: "set up
+    /// thir profile (with parent 1 at the top)".
+    var memberLabel: String? = nil
     var onSaved: () -> Void
 
     private var isAdult: Bool { ntrpSource != nil }
@@ -73,6 +78,20 @@ struct ProfileSetupView: View {
     var body: some View {
         VStack(spacing: 0) {
             VoleeHeader(title: "Set up Profile")
+            // memberLabel chip pinned just below the header so it reads
+            // as "we're setting up THIS person's profile". Stays out of
+            // the way when not set (default self-signup path).
+            if let memberLabel, !memberLabel.isEmpty {
+                Text(memberLabel)
+                    .font(.system(size: 11, weight: .heavy))
+                    .tracking(1.2)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Theme.purple)
+                    .clipShape(Capsule())
+                    .padding(.top, 10)
+            }
             ScrollView {
                 VStack(spacing: 28) {
 
@@ -430,7 +449,23 @@ struct ProfileSetupView: View {
             error = nil
             onSaved()
         } catch {
-            self.error = error.localizedDescription
+            // FK violation against auth.users means the session is
+            // pointing at a user_id that no longer exists server-side
+            // (typical cause: account was deleted in a previous session
+            // but the iOS app still has the access token cached, OR
+            // the session predates a wipe). Surface a clear "session
+            // expired" instead of the raw Postgres error. Tara 2026-05-15:
+            // "when i put in the name and DOB to make a profile it
+            // says ... violates foreign key constraint profiles_id_fkey".
+            let msg = error.localizedDescription
+            if msg.contains("profiles_id_fkey") || msg.contains("violates foreign key") {
+                self.error = "Your session expired. Sign out and sign back in to continue."
+                #if DEBUG
+                print("ProfileSetupView FK error - session points at a deleted auth.users row. uid=\(uid)")
+                #endif
+            } else {
+                self.error = msg
+            }
         }
     }
 }

@@ -172,30 +172,18 @@ struct FamilyPickerView: View {
     }
 
     /// Slots the current user is allowed to see in the picker.
-    ///   - **Owner / parent**: themselves + every kid (no other parent -
-    ///     parent ↔ parent switching needs the other parent's password
-    ///     which we deliberately don't store).
-    ///   - **Kid**: themselves + the family OWNER. Tapping the owner tile
-    ///     signs the kid out and routes to AuthView so the parent can
-    ///     re-enter their password. Added 2026-05-04 because kids were
-    ///     getting stranded on their account with no path back to a
-    ///     parent-only action (e.g., adding a kid → 403).
+    ///
+    /// 2026-05-13 (Tara): "let anyone see anyone in the family, no more
+    /// blocking the kids from switching to the other kids profiles".
+    /// Now every family member sees every other family member - the
+    /// family_switch edge function uses magic-link OTPs that work
+    /// passwordlessly for any account, so the old "we don't store the
+    /// other parent's password" restriction no longer applies.
+    ///
+    /// Order is owner → parents → kids → self (preserves the picker's
+    /// existing sort from FamilyRepository.members).
     private var visibleSlots: [FamilyMemberSlot] {
-        guard let myMember = members.first(where: { $0.profile.id == auth.userId }) else {
-            return members
-        }
-        switch myMember.member.role {
-        case "kid":
-            return members.filter {
-                $0.profile.id == auth.userId || $0.member.role == "owner"
-            }
-        case "owner", "parent":
-            return members.filter {
-                $0.profile.id == auth.userId || $0.member.role == "kid"
-            }
-        default:
-            return members
-        }
+        members
     }
 
     /// True when the currently signed-in user is a kid in this family.

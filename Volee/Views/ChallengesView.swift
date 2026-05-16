@@ -1197,6 +1197,21 @@ struct ChallengesView: View {
                 }
             }
 
+            // Reconcile sender-side match reminders against current
+            // challenge state. Reads stored reminder prefs (per challenge
+            // id) and cancels / reschedules local notifications as
+            // needed: declined / cancelled / completed → cancel;
+            // counter-accept that shifts scheduled_for → reschedule.
+            // See Services/ReminderSync.swift + CLAUDE.md → Reminders.
+            ReminderSync.syncWithCurrentChallenges(challenges) { c in
+                // Opponent is whoever isn't me. For direct challenges
+                // that's always the other endpoint; for open challenges
+                // (to_user == nil) we look at from_user since I might
+                // be the poster or the accepter.
+                let otherId = (c.from_user == uid) ? (c.to_user ?? c.from_user) : c.from_user
+                return profiles[otherId] ?? "your opponent"
+            }
+
             // Skill-window + bracket filter. posterProfiles is keyed by
             // user id with full Profile rows so we get both rating and
             // isAdult from the same map.

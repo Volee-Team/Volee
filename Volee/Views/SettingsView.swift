@@ -47,6 +47,16 @@ struct SettingsView: View {
     // (Tara 2026-05-11) - Home is the profile, and edits live here.
     @State private var showEditProfile = false
 
+    // Delete-account flow. Required by Apple App Store Review Guideline
+    // 5.1.1(v). The destructive button lives at the bottom of the
+    // Session section under Sign Out. Two-step confirm (confirmation
+    // alert, then a second "are you really sure" alert) so a stray tap
+    // can't wipe the account.
+    @State private var showDeleteAccountConfirm = false
+    @State private var showDeleteAccountFinalConfirm = false
+    @State private var deletingAccount = false
+    @State private var deleteError: String?
+
     private let feedbackRepo = FeedbackRepository()
     private let profileRepo = ProfileRepository()
 
@@ -646,12 +656,88 @@ struct SettingsView: View {
             }
             .buttonStyle(.voleePrimary(.destructive))
             .accessibilityIdentifier("settings_signOut")
+
+            Divider().opacity(0.4).padding(.vertical, 2)
+
+            // Delete account - secondary destructive action. Per Apple
+            // Review Guideline 5.1.1(v), apps that let users create
+            // accounts MUST let them delete those accounts. The button
+            // is small + grey so it doesn't tempt accidental taps; the
+            // two-step alert confirms intent before firing the edge
+            // function.
+            Button {
+                deleteError = nil
+                showDeleteAccountConfirm = true
+            } label: {
+                HStack(spacing: 6) {
+                    if deletingAccount {
+                        ProgressView().scaleEffect(0.8).tint(Theme.terracotta)
+                    } else {
+                        Image(systemName: "trash")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    Text(deletingAccount ? "Deleting…" : "Delete Account")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(Theme.terracotta)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Theme.terracotta.opacity(0.08))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.terracotta.opacity(0.35), lineWidth: 1))
+            }
+            .buttonStyle(.haptic)
+            .disabled(deletingAccount)
+            .accessibilityIdentifier("settings_deleteAccount")
+
+            if let deleteError {
+                Text(deleteError)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+            }
         }
         .padding(12)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
             .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        // First-step confirm. Generic warning + cancel default.
+        .alert("Delete your account?", isPresented: $showDeleteAccountConfirm) {
+            Button("Cancel", role: .cancel) { }
+            Button("Continue", role: .destructive) {
+                showDeleteAccountFinalConfirm = true
+            }
+        } message: {
+            Text("This permanently removes your profile, matches, family, and any kid accounts you created. This can't be undone")
+        }
+        // Second-step "really really" confirm.
+        .alert("Are you sure?", isPresented: $showDeleteAccountFinalConfirm) {
+            Button("Cancel", role: .cancel) { }
+            Button("Delete Forever", role: .destructive) {
+                Task { await performAccountDeletion() }
+            }
+        } message: {
+            Text("Tap Delete Forever to permanently wipe your account and sign out")
+        }
+    }
+
+    /// Calls the `delete_account` edge function then lets ContentView's
+    /// auth observer route back to AuthView. Errors surface inline below
+    /// the button.
+    @MainActor
+    private func performAccountDeletion() async {
+        deletingAccount = true
+        defer { deletingAccount = false }
+        do {
+            try await auth.deleteAccount()
+        } catch {
+            deleteError = error.localizedDescription
+            #if DEBUG
+            print("deleteAccount error:", error)
+            #endif
+        }
     }
 
     // MARK: - Helpers

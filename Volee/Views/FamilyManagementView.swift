@@ -25,7 +25,12 @@ struct FamilyManagementView: View {
     @State private var showFamilyPicker = false
 
     // Add-kid sheet state
-    @State private var showAddKidSheet = false
+    // Post-signup "Add Kid" affordance removed 2026-05-16 (Tara): kids
+    // can only be added during signup, since signup is where the
+    // family-size pricing tier is locked in. AddKidSheet struct is kept
+    // below as dead code so v1.1 can re-introduce it (along with a
+    // mid-subscription billing path that re-prices the family).
+    // @State private var showAddKidSheet = false
     @State private var pendingRemoval: FamilyMemberSlot?
 
     private let repo = FamilyRepository()
@@ -43,13 +48,14 @@ struct FamilyManagementView: View {
                         } else if let f = family {
                             statusCard(f)
                             membersCard
-                            // Owner sees the Add Kid affordance. Kid sees
-                            // a "Switch to parent" CTA that opens the
-                            // family picker - the kid can't add other
-                            // kids (server-gated to family owner).
-                            if isCurrentUserOwner {
-                                addMemberCard
-                            } else {
+                            // Non-owner kids still see the "Switch to
+                            // parent" CTA. Owners no longer see an Add
+                            // Kid button - kids are locked at signup
+                            // (Tara 2026-05-16: "take away the whole
+                            // add kid feature for now, it should ONLY
+                            // be at sign up since that when you're doing
+                            // the payment").
+                            if !isCurrentUserOwner {
                                 switchToParentCard
                             }
                         } else {
@@ -71,13 +77,11 @@ struct FamilyManagementView: View {
             .background(Theme.bgGradient.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
-            .sheet(isPresented: $showAddKidSheet) {
-                if let f = family, let ownerId = auth.userId {
-                    AddKidSheet(familyId: f.id, ownerId: ownerId) {
-                        Task { await load() }   // refresh roster after add
-                    }
-                }
-            }
+            // .sheet(isPresented: $showAddKidSheet) removed 2026-05-16
+            // along with the addMemberCard entry point. See the comment
+            // on showAddKidSheet at the top of the file for the v1.1
+            // reintroduction path.
+            //
             // Family picker - surfaced from switchToParentCard when a kid
             // wants to bounce back to the parent account. Picker handles
             // the actual sign-out + AuthView routing internally. Wrapped
@@ -159,18 +163,39 @@ struct FamilyManagementView: View {
     @ViewBuilder
     private func memberRow(_ slot: FamilyMemberSlot) -> some View {
         let isMe = slot.profile.id == auth.userId
+        // Tara 2026-05-14: tapping a kid row in Manage Family should
+        // open the picker so you can switch into that profile. Was
+        // previously a static row with no tap target. Tapping your
+        // OWN row is a no-op (you're already that profile).
         HStack(spacing: 12) {
-            AvatarView(url: slot.profile.avatar_url, size: 36, name: slot.profile.display_name)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(slot.profile.display_name + (isMe ? " · You" : ""))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Text(slot.member.role.capitalized)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
+            Button {
+                guard !isMe else { return }
+                showFamilyPicker = true
+            } label: {
+                HStack(spacing: 12) {
+                    AvatarView(url: slot.profile.avatar_url, size: 36, name: slot.profile.display_name)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(slot.profile.display_name + (isMe ? " · You" : ""))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text(slot.member.role.capitalized)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    Spacer()
+                    if !isMe {
+                        Image(systemName: "arrow.right.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.purple.opacity(0.7))
+                    }
+                }
+                .contentShape(Rectangle())
             }
-            Spacer()
+            .buttonStyle(.haptic)
+            .disabled(isMe)
+
             // Owner can remove kids only - not themselves, not other parents.
+            // Outside the outer button so its tap target is independent.
             if !isMe, slot.member.role == "kid", let me = members.first(where: { $0.profile.id == auth.userId }), me.member.role == "owner" {
                 Button {
                     pendingRemoval = slot
@@ -224,69 +249,17 @@ struct FamilyManagementView: View {
         .buttonStyle(.haptic)
     }
 
-    @ViewBuilder
-    private var addMemberCard: some View {
-        let canAdd = canAddKid
-        Button {
-            if canAdd { showAddKidSheet = true }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(canAdd ? Theme.purple : Theme.sub)
-                Text("Add a kid")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(canAdd ? Theme.text : Theme.sub)
-                Spacer()
-                Text(canAdd ? "" : capReachedMessage)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.sub)
-                    .multilineTextAlignment(.trailing)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
-        }
-        .buttonStyle(.haptic)
-        .disabled(!canAdd)
-        .opacity(canAdd ? 1.0 : 0.6)
-    }
+    // addMemberCard, canAddKid, capReachedMessage all dropped
+    // 2026-05-16 along with the Add Kid sheet. Kids are locked at
+    // signup. Owner-only remove-kid affordance lives inside memberRow.
 
-    private var canAddKid: Bool {
-        guard let f = family else { return false }
-        // 2026-05-12 cap rules (any-combo): up to 4 playing members + up
-        // to 2 parents (playing or managing). A new kid is always
-        // playing, so we check whether adding one more would push the
-        // playing count past 4. The DB trigger is the source of truth
-        // (tests/sql/family_members_cap.sql); this is just the UX gate.
-        let playingCount = members.filter { $0.member.isPlaying }.count
-        switch f.plan_tier {
-        case "family", "family_plus_one":
-            return playingCount < 4
-        default:
-            return false
-        }
-    }
-
-    /// True when the currently signed-in user owns this family. Drives the
-    /// Add Kid + remove-kid affordances - both are server-side gated to
-    /// the owner, so showing them to a kid would just produce a 403 alert
-    /// later. We replace the Add Kid card with a "switch to parent" CTA.
+    /// True when the currently signed-in user owns this family. Drives
+    /// the remove-kid affordance inside memberRow (server-side gated
+    /// to the owner, so showing it to a kid would just 403 later) and
+    /// the switchToParentCard branch in the body.
     private var isCurrentUserOwner: Bool {
         guard let f = family, let uid = auth.userId else { return false }
         return f.owner_id == uid
-    }
-
-    private var capReachedMessage: String {
-        guard let f = family else { return "" }
-        switch f.plan_tier {
-        case "family", "family_plus_one":
-            return "Cap is 4 playing members"
-        default:
-            return "Solo plan"
-        }
     }
 
     private var emptyState: some View {
@@ -393,6 +366,7 @@ private struct AddKidSheet: View {
 
     @State private var name = ""
     @State private var username = ""
+    @State private var ballType: String? = nil
     @State private var saving = false
     @State private var error: String?
 
@@ -446,10 +420,35 @@ private struct AddKidSheet: View {
                             }
                         }
 
-                        // DOB + tier (ball type) both deferred to the
-                        // kid's first tile-tap onboarding. Ball picker
-                        // removed 2026-05-13.
-                        Text("They'll set their date of birth and pick their level the first time you tap their tile")
+                        // Optional ball-type picker. If set, the edge
+                        // function places the kid on a tier immediately
+                        // (Orange→T1, Green→T3, Yellow→T5). If nil, the
+                        // kid picks during their first onboarding on
+                        // tile-tap (legacy behaviour).
+                        labeled("BALL (OPTIONAL)") {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    ballChip("Orange", selected: ballType == "Orange") {
+                                        ballType = (ballType == "Orange") ? nil : "Orange"
+                                    }
+                                    ballChip("Green", selected: ballType == "Green") {
+                                        ballType = (ballType == "Green") ? nil : "Green"
+                                    }
+                                    ballChip("Yellow", selected: ballType == "Yellow") {
+                                        ballType = (ballType == "Yellow") ? nil : "Yellow"
+                                    }
+                                }
+                                Text(ballType == nil
+                                     ? "Skip and they'll pick during their first onboarding"
+                                     : "Places them on a starting tier immediately")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.sub.opacity(0.85))
+                            }
+                        }
+
+                        // DOB removed 2026-05-04 - captured during the
+                        // kid's own onboarding on first tile-tap.
+                        Text("They'll set their date of birth the first time you tap their tile")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.sub.opacity(0.85))
                             .fixedSize(horizontal: false, vertical: true)
@@ -492,6 +491,28 @@ private struct AddKidSheet: View {
         }
     }
 
+    /// Tap-to-toggle ball-type chip. Same UX as FamilySignupView so the
+    /// two screens feel like the same family flow.
+    @ViewBuilder
+    private func ballChip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .foregroundStyle(selected ? .white : Theme.text)
+                .background(selected ? Theme.purple : Theme.bg)
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule().stroke(
+                        selected ? Theme.purple : Theme.gold.opacity(0.4),
+                        lineWidth: 1
+                    )
+                )
+        }
+        .buttonStyle(.haptic)
+    }
+
     @MainActor
     private func save() async {
         saving = true
@@ -509,12 +530,14 @@ private struct AddKidSheet: View {
                 familyId: familyId,
                 username: username.trimmingCharacters(in: .whitespaces),
                 displayName: name.trimmingCharacters(in: .whitespaces),
-                // Kid sets DOB + tier (ball) during their own onboarding
-                // on first tile-tap.
+                // Kid sets DOB during their own onboarding on first tap.
                 dateOfBirth: nil,
                 city: owner?.city,
                 gender: nil,
-                parentName: owner?.display_name
+                parentName: owner?.display_name,
+                // Optional. If parent picked a ball, edge function lands
+                // the kid on a tier directly; nil → deferred placement.
+                ballType: ballType
             )
             onAdded()
             dismiss()

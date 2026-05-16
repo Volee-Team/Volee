@@ -1354,6 +1354,11 @@ struct MatchReminderSheet: View {
 
     private func scheduleReminders() {
         isScheduling = true
+        // Persist before scheduling so ReminderSync's sweep can later
+        // reschedule on counter-accept or cancel on decline. Same store
+        // the SendChallengeView uses - the source of the reminder
+        // doesn't matter to the sweep.
+        ReminderStore.save(prefs, challengeId: challengeId)
         prefs.schedule(challengeId: challengeId, opponentName: opponentName, matchDate: matchDate) {
             isScheduling = false
             withAnimation { done = true }

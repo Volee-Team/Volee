@@ -194,6 +194,22 @@ func skillLevelLabel(for rating: Int) -> String {
 
 struct OnboardingView: View {
     @ObservedObject var auth: AuthViewModel
+
+    /// Optional first name of the SUBJECT (the person whose profile is
+    /// being set up). When nil → DOB prompt says "When were you born?"
+    /// (default self-signup). When set → prompts swap to "When was
+    /// [name] born?" so a parent setting up a kid's account knows whose
+    /// data they're entering. Tara 2026-05-15: "it should be very clear
+    /// which person you are entering the DOB for not just 'your'".
+    var subjectName: String? = nil
+
+    /// Optional small chip rendered above each step's content (e.g.
+    /// "PARENT 1 OF 1" or "KID 1 OF 2") so the parent setting up
+    /// multiple family members always knows where they are in the
+    /// sequence. Tara 2026-05-16: "set up thir profile (with parent 1
+    /// at the top)".
+    var memberLabel: String? = nil
+
     /// Called when onboarding is complete with the answers we need to seed
     /// the profile.
     ///
@@ -209,6 +225,16 @@ struct OnboardingView: View {
                      _ ntrp: Double?, _ ntrpSource: String?) -> Void
 
     @State private var step = 0
+
+    /// When subjectName is set (kid-setup-by-parent path), skip the
+    /// "Welcome to Volee" splash since the parent has already seen it
+    /// for their own onboarding. Tara 2026-05-15: kids run the same
+    /// onboarding screens but the welcome would be redundant.
+    private func skipWelcomeIfKidSetup() {
+        if subjectName?.trimmingCharacters(in: .whitespaces).isEmpty == false, step == 0 {
+            step = 1
+        }
+    }
 
     // Junior answers
     @State private var ballType: BallType              = .orange
@@ -258,7 +284,7 @@ struct OnboardingView: View {
             case 0: WelcomeStep { step = 1 }
             // DOB moved to step 1 (was step 2) - we need the age in hand
             // BEFORE asking ball type so adults can skip the junior funnel.
-            case 1: DOBStep(total: juniorTotal, dob: $dateOfBirth, confirmed: $dobConfirmed,
+            case 1: DOBStep(total: juniorTotal, subjectName: subjectName, dob: $dateOfBirth, confirmed: $dobConfirmed,
                             onNext: {
                                 dobConfirmed = true
                                 // Adults take the NTRP branch; juniors fall
@@ -343,6 +369,24 @@ struct OnboardingView: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: step)
+        .onAppear { skipWelcomeIfKidSetup() }
+        // memberLabel chip - always pinned to the top-leading corner
+        // when set so the parent setting up a family always knows
+        // which member's screens they're on. Step 0 (Welcome) skips
+        // for kid setup so the chip naturally never overlays it.
+        .overlay(alignment: .top) {
+            if let memberLabel, !memberLabel.isEmpty, step > 0 {
+                Text(memberLabel)
+                    .font(.system(size: 11, weight: .heavy))
+                    .tracking(1.2)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Theme.purple)
+                    .clipShape(Capsule())
+                    .padding(.top, 8)
+            }
+        }
     }
 
     private var parsedUTR: Double? {
@@ -845,6 +889,10 @@ private struct MatchExperienceCard: View {
 
 private struct DOBStep: View {
     let total: Int
+    /// Optional name of the subject - swaps the title from "When were
+    /// you born?" to "When was [Alex] born?" so a parent setting up a
+    /// kid sees whose DOB they're entering.
+    let subjectName: String?
     @Binding var dob: Date
     @Binding var confirmed: Bool
     var onNext: () -> Void
@@ -853,9 +901,16 @@ private struct DOBStep: View {
     private let earliest: Date = Calendar.current.date(byAdding: .year, value: -100, to: Date()) ?? Date()
     private let latest: Date   = Date()
 
+    private var title: String {
+        if let name = subjectName, !name.trimmingCharacters(in: .whitespaces).isEmpty {
+            return "When was \(name) born?"
+        }
+        return "When were you born?"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 1, total: total, title: "When were you born?", onBack: onBack)
+            OnboardingHeader(step: 1, total: total, title: title, onBack: onBack)
 
             Spacer()
 

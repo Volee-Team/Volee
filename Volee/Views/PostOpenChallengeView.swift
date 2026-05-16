@@ -54,6 +54,21 @@ struct PostOpenChallengeView: View {
     @State private var sendError: String?
     @State private var formatInfoTarget: MatchFormat? = nil
 
+    /// Poster-side match reminders. Stored to `ReminderStore` on post but
+    /// NOT scheduled - the actual match time is unknown until someone
+    /// accepts and picks a slot inside the window. `ReminderSync` on the
+    /// poster's next refresh (after status flips to 'accepted' and
+    /// scheduled_for is locked to the chosen time) schedules the
+    /// notifications relative to that exact time. See CLAUDE.md →
+    /// Reminders / option b.
+    ///
+    /// Picker UI anchors on the open challenge's window start so the
+    /// fire-date preview ("1 day before: Fri 10am") is sensible while
+    /// composing - actual fire times shift to the accepter's chosen
+    /// time at sweep time.
+    @State private var reminderPrefs: ReminderPrefs =
+        ReminderPrefs.default(for: Date().addingTimeInterval(86400))
+
     /// When true, the post is only visible to players whose V-rating is
     /// within `Self.skillRangeWindow` points of the poster's. Off by default
     /// so newcomers can find a match without rating gating.
@@ -145,6 +160,13 @@ struct PostOpenChallengeView: View {
                         // advertise a window of availability, not a single
                         // moment, so opponents can suggest a time that fits.
                         scheduleSection
+
+                        // Reminders. Saved on post but NOT scheduled yet -
+                        // we don't know the actual match time until someone
+                        // accepts and picks a slot inside the window. The
+                        // poster's next refresh after acceptance schedules
+                        // the notifications relative to the chosen time.
+                        reminderSection
 
                         // Location
                         locationSection
@@ -380,6 +402,47 @@ struct PostOpenChallengeView: View {
         let start = combineDateTime(date: scheduledDate, time: startTime)
         let end   = combineDateTime(date: scheduledDate, time: endTime)
         return end > start
+    }
+
+    // MARK: - Reminder Section
+    //
+    // Mirrors the SendChallengeView picker. For an OPEN challenge the
+    // actual match time is unknown until someone accepts and picks a
+    // slot inside the window, so we save the prefs locally on post but
+    // don't ring the notifications yet. ReminderSync picks them up on
+    // the poster's next refresh after acceptance and schedules at the
+    // accepter's chosen time.
+
+    /// Anchor for the picker UI's fire-date preview. Uses the start of
+    /// the poster's window since that's the earliest the match could
+    /// happen; actual fire times re-anchor to the accepter's chosen
+    /// time at sweep time.
+    private var pickerAnchorMatchDate: Date {
+        combineDateTime(date: scheduledDate, time: startTime)
+    }
+
+    private var reminderSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text("Match Reminders")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.sub)
+                Text("Optional")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub.opacity(0.7))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Theme.bg)
+                    .clipShape(Capsule())
+            }
+
+            MatchReminderPicker(matchDate: pickerAnchorMatchDate, prefs: $reminderPrefs)
+
+            Text("Your reminders shift to whatever time the accepter picks inside your window. If no one accepts, nothing fires.")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.sub.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var scheduleSection: some View {
@@ -718,7 +781,7 @@ struct PostOpenChallengeView: View {
             let rangeStart = combineDateTime(date: scheduledDate, time: startTime)
             let rangeEnd   = combineDateTime(date: scheduledDate, time: endTime)
 
-            try await repo.sendOpenChallenge(
+            let newChallengeId = try await repo.sendOpenChallenge(
                 fromUser: myUserId,
                 sport: "tennis",
                 message: message.isEmpty ? nil : message,
@@ -738,6 +801,18 @@ struct PostOpenChallengeView: View {
                 ratingWindow: limitToSkillRange ? Self.skillRangeWindow : nil
             )
             sendError = nil
+
+            // Save reminder prefs - we don't call schedule() here because
+            // the open challenge isn't tied to a single moment yet (the
+            // window is rangeStart..rangeEnd; the actual match time is
+            // whatever the accepter picks inside that range). ReminderSync
+            // schedules the notifications the next time the poster's
+            // challenges list refreshes AFTER status flips to 'accepted'
+            // and scheduled_for is locked to the chosen time.
+            if reminderPrefs.anySelected {
+                ReminderStore.save(reminderPrefs, challengeId: newChallengeId)
+            }
+
             onPosted()
             dismiss()
         } catch {

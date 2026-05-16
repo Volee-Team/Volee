@@ -27,6 +27,16 @@ struct SendChallengeView: View {
     @State private var isSending = false
     @State private var sendError: String?
 
+    /// Sender-side match reminders. Scheduled on send + persisted via
+    /// `ReminderStore` so `ReminderSync` can auto-cancel on decline /
+    /// auto-reschedule on counter-accept (see CLAUDE.md → Reminders /
+    /// option b). Default initial value is anchored to "tomorrow" - the
+    /// initial scheduledDate - and the picker re-clamps customDate to
+    /// ≤ scheduledDate any time it's open, so shifting scheduledDate
+    /// doesn't strand a stale customDate.
+    @State private var reminderPrefs: ReminderPrefs =
+        ReminderPrefs.default(for: Date().addingTimeInterval(86400))
+
     // Match format
     @State private var matchFormat: MatchFormat = .bestOf3
     @State private var formatInfoTarget: MatchFormat? = nil
@@ -123,6 +133,12 @@ struct SendChallengeView: View {
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
+                        // Match reminders (sender side). Auto-cancels if
+                        // the recipient declines and auto-shifts if a
+                        // counter offer changes the time - see
+                        // ReminderSync in Services/.
+                        reminderSection
+
                         // Location
                         locationSection
 
@@ -161,6 +177,38 @@ struct SendChallengeView: View {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             }
             .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    // MARK: - Reminder Section
+    //
+    // Sender-side reminders, mirrors the post-accept picker. Reuses the
+    // shared `MatchReminderPicker` so the UI feels identical wherever
+    // the user encounters it. Persisted via ReminderStore so the sweep
+    // in ReminderSync can later cancel/shift them based on what the
+    // receiver does.
+
+    private var reminderSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text("Match Reminders")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.sub)
+                Text("Optional")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub.opacity(0.7))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Theme.bg)
+                    .clipShape(Capsule())
+            }
+
+            MatchReminderPicker(matchDate: scheduledDate, prefs: $reminderPrefs)
+
+            Text("We'll cancel these automatically if they decline. If they suggest a different time and you accept it, your reminders shift with it.")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.sub.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -432,7 +480,7 @@ struct SendChallengeView: View {
         defer { isSending = false }
 
         do {
-            try await repo.sendChallenge(
+            let newChallengeId = try await repo.sendChallenge(
                 fromUser: myUserId,
                 toUser: player.id,
                 sport: sport,
@@ -448,6 +496,19 @@ struct SendChallengeView: View {
                 advice: advice.isEmpty ? nil : advice
             )
             sendError = nil
+
+            // Sender-side reminders. Only schedule + persist if the user
+            // actually picked any presets - an empty pref blob in the
+            // store would just be noise for the sweep to walk.
+            if reminderPrefs.anySelected, scheduledDate > Date() {
+                ReminderStore.save(reminderPrefs, challengeId: newChallengeId)
+                reminderPrefs.schedule(
+                    challengeId: newChallengeId,
+                    opponentName: player.display_name,
+                    matchDate: scheduledDate
+                )
+            }
+
             notificationManager.show(icon: "bolt.fill",
                                      title: "Challenge Sent!",
                                      message: "\(player.display_name) will be notified.",

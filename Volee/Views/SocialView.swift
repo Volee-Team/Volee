@@ -649,8 +649,14 @@ struct SocialView: View {
                     return a.distance_miles < b.distance_miles
                 }
 
+            // Tara 2026-05-14: "Again shouldn't have 50+ even if my
+            // settings are 50+." Previously fallbackPlayers had no
+            // upper bound, so the Players tab was surfacing people
+            // hundreds of miles away. Cap at 50 mi to match the
+            // distance-filter ceiling documented in CLAUDE.md
+            // (Distance filter options: 5, 15, 50 miles).
             nearbyPlayers   = filtered.filter { $0.distance_miles <= 25 }
-            fallbackPlayers = filtered.filter { $0.distance_miles >  25 }.prefix(30).map { $0 }
+            fallbackPlayers = filtered.filter { $0.distance_miles >  25 && $0.distance_miles <= 50 }.prefix(30).map { $0 }
         } catch {
             #if DEBUG
             print("Nearby load error: \(error)")

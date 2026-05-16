@@ -64,6 +64,11 @@ final class AuthViewModel: ObservableObject {
 
         if let uid = userId {
             InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
+            // Kick a server-side subscription status fetch so the gate
+            // (Subscription.isActive) has a fresh value when the user
+            // lands on MainView. The local StoreKit entitlements
+            // listener is already running from SubscriptionManager.init.
+            Task { await SubscriptionManager.shared.refreshServerFamilyStatus(for: uid) }
         }
         bootstrapped = true
     }
@@ -191,6 +196,53 @@ final class AuthViewModel: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Permanently delete the signed-in user's account. Calls the
+    /// `delete_account` Supabase edge function (service-role + JWT-gated)
+    /// which cascades through profiles, family_members, family_groups,
+    /// challenges, matches, friendships, blocks, etc. Required by Apple
+    /// App Store Review Guideline 5.1.1(v).
+    ///
+    /// On success, signs out locally so the app returns to AuthView.
+    /// On failure, sets `errorMessage` and leaves the session intact so
+    /// the caller can surface the error and let the user retry.
+    func deleteAccount() async throws {
+        struct EmptyBody: Encodable, Sendable {}
+        struct DeleteResponse: Decodable, Sendable {
+            let deleted: UUID?
+            let purged_dependents: [UUID]?
+            let error: String?
+        }
+
+        let response: DeleteResponse = try await supabase.functions
+            .invoke(
+                "delete_account",
+                options: FunctionInvokeOptions(body: EmptyBody())
+            )
+
+        if let err = response.error {
+            // Edge function returned an error JSON body.
+            errorMessage = err
+            throw AuthError(message: err)
+        }
+
+        // Edge function deleted auth.users; locally tear down the
+        // session + AppStorage state so the app routes back to AuthView.
+        UserDefaults.standard.removeObject(forKey: "hasAgreedToTerms")
+        UserDefaults.standard.removeObject(forKey: "myAvatarUrl")
+        if let uid = userId {
+            UserDefaults.standard.removeObject(forKey: "hasAgreedToTerms_\(uid.uuidString)")
+            UserDefaults.standard.removeObject(forKey: "hasSeenTutorial_\(uid.uuidString)")
+        }
+        session = nil
+    }
+
+    /// Lightweight error wrapper so callers can `try` against
+    /// `deleteAccount()` without dragging in Supabase's error types.
+    struct AuthError: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
     }
 
     var userId: UUID? { session?.user.id }

@@ -77,10 +77,27 @@ struct ContentView: View {
     // before the user has paid (after pay we persist via family_groups).
 
     @State private var chosenPlan: FamilyPlanTier? = nil
-    @State private var familySignupDrafts: (parentName: String, kids: [KidDraft], parentIsPlaying: Bool)? = nil
+    /// Family signup outcome. `kidCount` says how many kids the carousel
+    /// will collect AFTER the parent finishes their own profile - no
+    /// names are captured up front (Tara 2026-05-13: "no more going back
+    /// to set up ur kids"). Stays non-nil until all kids are saved so
+    /// the carousel can resume if the user backgrounds the app.
+    @State private var familySignupDrafts: (parentName: String, kidCount: Int, parentIsPlaying: Bool)? = nil
+    /// How many kids have been fully set up + persisted so far. Drives
+    /// the KidSetupCarousel position. When this hits drafts.kidCount we
+    /// clear drafts and route to MainView.
+    @State private var kidsCompleted: Int = 0
     @State private var hasPurchased: Bool = false
     @State private var finalizingFamily: Bool = false
     @State private var finalizeError: String? = nil
+    /// True once the family-plan parent has completed their OWN
+    /// OnboardingView + ProfileSetupView (tier/NTRP/display_name/etc).
+    /// Gates the KidSetupCarousel branch so the parent always goes
+    /// through their tennis-identity setup BEFORE kid setup - without
+    /// this gate the kid carousel matched first and the parent landed
+    /// on MainView with no tier/ntrp set ("Could not load profile" on
+    /// home). Tara 2026-05-14 bug fix.
+    @State private var parentProfileComplete: Bool = false
 
     private let repo = ProfileRepository()
     private let familyRepo = FamilyRepository()
@@ -123,18 +140,39 @@ struct ContentView: View {
                         // themselves. nil for individual signups (and for
                         // kids - their pre-fill comes from the existing
                         // profile row instead).
-                        prefilledDisplayName: familySignupDrafts?.parentName
+                        prefilledDisplayName: familySignupDrafts?.parentName,
+                        // "PARENT 1 OF 1" chip on family-plan submitter
+                        // signups so the user knows whose profile they're
+                        // filling out. Nil for solo Individual signups -
+                        // there's no role label to add.
+                        memberLabel: familySignupDrafts != nil ? "PARENT 1 OF 1" : nil
                     ) {
                         needsProfileSetup = false
-                        hasProfile = true
-                        // Optimistic clear - refreshHasProfile will re-confirm
-                        // by reading tier/ntrp on the just-updated row. Without
-                        // this the kid-onboarding branch loops back on itself.
                         needsKidOnboarding = false
-                        // Family plan? Spin up the family + kid accounts now.
+                        // Mark the parent's own tennis-identity setup as
+                        // complete. This unlocks the KidSetupCarousel
+                        // branch in newUserFlow so the parent doesn't
+                        // skip their own onboarding (Tara 2026-05-14).
+                        parentProfileComplete = true
+                        // If this is the family-plan parent and there are
+                        // kids to set up, FORCE hasProfile=false so
+                        // ContentView routes through the KidSetupCarousel.
+                        // Previously this branch relied on hasProfile
+                        // "staying" false, but a background refreshHasProfile
+                        // could have flipped it to true between sign-up and
+                        // here - causing the carousel to be skipped and the
+                        // user to land on MainView with no kids set up.
                         if let plan = chosenPlan, plan.allowsKids,
                            let drafts = familySignupDrafts {
                             Task { await finalizeFamily(plan: plan, drafts: drafts) }
+                            if drafts.kidCount == 0 {
+                                hasProfile = true
+                            } else {
+                                hasProfile = false   // explicit: route through newUserFlow → carousel
+                            }
+                        } else {
+                            // Non-family flow (individual / student): we're done.
+                            hasProfile = true
                         }
                     }
                 } else if hasProfile == false {
@@ -144,16 +182,11 @@ struct ContentView: View {
                     // their tile. Run the placement onboarding now.
                     kidOnboardingFlow
                 } else if finalizingFamily {
-                    VStack(spacing: 14) {
-                        ProgressView()
-                            .scaleEffect(1.2)
-                            .tint(Theme.purple)
-                        Text("Setting up your family…")
-                            .font(.system(size: 14))
-                            .foregroundStyle(Theme.sub)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.bgGradient.ignoresSafeArea())
+                    // Spinner WITH an escape hatch. If finalizeFamily errors
+                    // (RLS denial, network glitch, dup row), finalizeError
+                    // is set and we surface a Retry + Continue button so the
+                    // user is never stuck staring at a spinner forever.
+                    finalizingFamilySpinner
                 } else {
                     MainView(auth: auth)
                         .id(auth.userId)
@@ -255,29 +288,61 @@ struct ContentView: View {
                 chosenPlan = plan
             }
         } else if let plan = chosenPlan, plan.allowsKids, familySignupDrafts == nil {
-            FamilySignupView(planTier: plan) { name, kids, parentIsPlaying in
-                familySignupDrafts = (name, kids, parentIsPlaying)
-            }
+            FamilySignupView(
+                planTier: plan,
+                // Back from FamilySignupView -> PlanChoice. Clearing
+                // chosenPlan re-routes us to the first branch above.
+                onBack: { chosenPlan = nil },
+                onSubmit: { name, kidCount, parentIsPlaying in
+                    familySignupDrafts = (name, kidCount, parentIsPlaying)
+                    kidsCompleted = 0
+                }
+            )
         } else if !hasPurchased {
             PaywallView(
                 planTier: chosenPlan ?? .individual,
-                // Member count includes the parent only if they're
-                // playing - managing parents are free seats and shouldn't
-                // bump the price tier (Tara confirmed 2026-05-12).
-                memberCount: (familySignupDrafts?.kids.count ?? 0)
-                    + ((familySignupDrafts?.parentIsPlaying ?? true) ? 1 : 0)
-            ) {
-                hasPurchased = true
-            }
-        } else if let drafts = familySignupDrafts, !drafts.parentIsPlaying {
-            // Managing-parent path: skip Onboarding + ProfileSetup
-            // entirely. Spin up the profile (display_name + managing
-            // flag) and the family group inline, then route the user
-            // into MainView where HomeView's managing-parent branch
-            // takes over.
+                // Member count = playing parent (if any) + kid count.
+                // Drives the scaled family pricing both in the headerCard
+                // on FamilySignupView AND on the paywall itself. Managing
+                // parents (parentIsPlaying=false) are free seats, excluded.
+                memberCount: (familySignupDrafts?.kidCount ?? 0)
+                    + ((familySignupDrafts?.parentIsPlaying ?? true) ? 1 : 0),
+                userId: auth.userId,
+                onPurchased: {
+                    hasPurchased = true
+                },
+                // Back semantics depend on which flow we came from:
+                //   - Family path: we have drafts -> clear them so the
+                //     form re-renders (FamilySignupView matches first).
+                //   - Individual path: drafts are nil already; we need
+                //     to clear chosenPlan so PlanChoice matches first.
+                onBack: {
+                    if familySignupDrafts != nil {
+                        familySignupDrafts = nil
+                    } else {
+                        chosenPlan = nil
+                    }
+                }
+            )
+        } else if let drafts = familySignupDrafts,
+                  !drafts.parentIsPlaying,
+                  !parentProfileComplete {
+            // Managing-parent path: skip parent Onboarding + ProfileSetup
+            // (they have no tennis identity), spin up the profile + family
+            // inline. Kid setup is the same carousel the playing-parent
+            // path uses - see below.
+            //
+            // Gate on !parentProfileComplete so this branch ONLY matches
+            // while finalize is running / errored. Once
+            // finalizeManagingFamily flips parentProfileComplete=true,
+            // the routing falls through to the carousel branch below
+            // (which requires parentProfileComplete=true). Without that
+            // gate, this branch matched forever and trapped managing
+            // parents on the landing view - kids never got set up.
+            // Tara 2026-05-14 bug fix.
             ManagingParentLandingView(
                 parentName: drafts.parentName,
-                kidsCount: drafts.kids.count,
+                kidsCount: drafts.kidCount,
                 finalizingFamily: finalizingFamily,
                 error: finalizeError
             )
@@ -288,8 +353,55 @@ struct ContentView: View {
                     drafts: drafts
                 )
             }
+        } else if let _ = familySignupDrafts,
+                  (finalizingFamily || finalizeError != nil) {
+            // Either finalizeFamily is mid-flight, OR it errored. In
+            // either case show the full spinner-with-retry view rather
+            // than the bare ProgressView. Without the `finalizeError`
+            // branch, an error case would flip finalizingFamily=false
+            // (per the defer in finalizeFamily) and drop the user into
+            // KidSetupCarousel - which then hits "Family not found"
+            // because the family_groups row was never created.
+            // Tara 2026-05-14 bug fix.
+            finalizingFamilySpinner
+        } else if let drafts = familySignupDrafts,
+                  kidsCompleted < drafts.kidCount,
+                  !finalizingFamily,
+                  finalizeError == nil,
+                  parentProfileComplete {
+            // Parent has finished their OWN tennis-identity setup
+            // (Onboarding -> ProfileSetup) AND the family_groups row
+            // was created successfully. NOW walk through each kid
+            // sequentially - name + DOB + gender + ball type per kid.
+            // Without the `parentProfileComplete` gate, the carousel
+            // matches IMMEDIATELY after Paywall and the parent never
+            // gets to set their own tier/NTRP - landing on MainView
+            // with a broken profile ("Could not load profile" on home).
+            // Tara 2026-05-14 bug fix.
+            KidSetupCarousel(
+                kidIndex: kidsCompleted,
+                kidCount: drafts.kidCount,
+                parentName: drafts.parentName,
+                auth: auth,
+                onKidSaved: { handleKidSaved() },
+                onError: { msg in finalizeError = msg }
+            )
+            // Force a fresh view identity per kid so SwiftUI does not
+            // accidentally carry the previous kid's form @State across
+            // renders. Belt-and-suspenders with the manual reset
+            // inside KidSetupCarousel.saveKid.
+            .id(kidsCompleted)
         } else {
-            OnboardingView(auth: auth) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
+            // Submitter parent's own OnboardingView. When this is the
+            // family flow, pass subjectName="Parent 1" + memberLabel so
+            // the DOB step reads "When was Parent 1 born?" (not "When
+            // were you born?") and a chip pins to the top. Solo
+            // Individual signups skip both - regular self-onboarding.
+            OnboardingView(
+                auth: auth,
+                subjectName: familySignupDrafts != nil ? "Parent 1" : nil,
+                memberLabel: familySignupDrafts != nil ? "PARENT 1 OF 1" : nil
+            ) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
                 pendingTier = tier
                 pendingVRating = vRating
                 pendingGender = gender
@@ -301,6 +413,85 @@ struct ContentView: View {
                 needsProfileSetup = true
             }
         }
+    }
+
+    /// Top-level "Setting up your family…" spinner shown between
+    /// ProfileSetupView completing and finalizeFamily resolving.
+    /// Replaces the old plain ProgressView so failures and hangs have
+    /// an escape hatch.
+    @ViewBuilder
+    private var finalizingFamilySpinner: some View {
+        ZStack {
+            Theme.bgGradient.ignoresSafeArea()
+            VStack(spacing: 18) {
+                if finalizeError == nil {
+                    ProgressView()
+                        .scaleEffect(1.2)
+                        .tint(Theme.purple)
+                    Text("Setting up your family…")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.sub)
+                } else {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 32))
+                        .foregroundStyle(Theme.terracotta)
+                    Text("Couldn't finish family setup")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    if let err = finalizeError {
+                        Text(err)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 28)
+                    }
+                    Button("Retry") {
+                        guard let plan = chosenPlan,
+                              let drafts = familySignupDrafts else { return }
+                        Task { await finalizeFamily(plan: plan, drafts: drafts) }
+                    }
+                    .buttonStyle(.voleePrimary)
+                    .padding(.horizontal, 40)
+                    .padding(.top, 4)
+
+                    Button("Continue anyway") {
+                        // User has waited too long; let them into the app.
+                        // They can re-add kids later from Settings → Family.
+                        familySignupDrafts = nil
+                        kidsCompleted = 0
+                        hasProfile = true
+                        finalizeError = nil
+                        parentProfileComplete = false
+                    }
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.sub)
+                    .padding(.top, 2)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Increment kidsCompleted after a kid is saved. When the last kid
+    /// commits, clear the drafts + flip the routing state so the user
+    /// lands on MainView.
+    @MainActor
+    private func handleKidSaved() {
+        kidsCompleted += 1
+        guard let drafts = familySignupDrafts, kidsCompleted >= drafts.kidCount else {
+            return
+        }
+        // All kids saved.
+        familySignupDrafts = nil
+        kidsCompleted = 0
+        hasProfile = true
+        needsProfileSetup = false
+        needsKidOnboarding = false
+        // Reset the parent-setup gate so a future sign-up on this same
+        // SwiftUI scene (e.g., sign out + sign back in as a new family
+        // owner) starts from a clean slate. Without this, the next
+        // family parent would skip OnboardingView again.
+        parentProfileComplete = false
     }
 
     /// Sub-router for a family-created kid who hasn't placed yet. Skips
@@ -323,79 +514,109 @@ struct ContentView: View {
         }
     }
 
-    /// Family signup completion (playing-parent path): after the parent's
-    /// profile is saved we create the family_groups row + add each kid via
-    /// the create_family_kid edge function. Failures surface to the user
-    /// but the partial state (parent profile + maybe some kids) remains -
-    /// they can retry from Settings → Family Plan.
-    private func finalizeFamily(plan: FamilyPlanTier, drafts: (parentName: String, kids: [KidDraft], parentIsPlaying: Bool)) async {
-        guard let uid = auth.userId else { return }
+    /// Family signup completion (playing-parent path): the parent has just
+    /// finished their own ProfileSetupView. We create the family_groups
+    /// row here, then the KidSetupCarousel takes over from newUserFlow
+    /// to collect each kid's info one by one. addKid is called per-kid
+    /// from inside the carousel - NOT batched here anymore (Tara 2026-05-13:
+    /// "set up the profile sequentially for the parent(s), then the
+    /// kid(s) - so everything is set up by the time youre done").
+    private func finalizeFamily(plan: FamilyPlanTier, drafts: (parentName: String, kidCount: Int, parentIsPlaying: Bool)) async {
+        // BUG fix (Tara 2026-05-14): the original silent `else { return }`
+        // dropped the user into KidSetupCarousel with NO family row
+        // created. The carousel then hit `myFamily()` -> nil -> showed the
+        // misleading "Family not found - try signing in again" without any
+        // recovery path. Now we set `finalizeError` so the spinner UI
+        // surfaces the real problem + offers Retry / Continue anyway.
+        guard let uid = auth.userId else {
+            finalizeError = "Lost your session - sign in again, then try Retry."
+            #if DEBUG
+            print("finalizeFamily error: auth.userId is nil")
+            #endif
+            return
+        }
         finalizingFamily = true
         finalizeError = nil
         defer { finalizingFamily = false }
         do {
-            // Fetch the parent profile once so we can copy city +
-            // display_name onto each kid's profile. This means the kid's
-            // ProfileSetupView opens with City and "Parent / Guardian"
-            // already populated instead of asking them to type their
-            // parent's info.
-            let parentProfile = try? await repo.fetchMyProfile(userId: uid)
-            let inheritedCity = parentProfile?.city
-            let inheritedParentName = parentProfile?.display_name
-
-            let group = try await familyRepo.createFamily(
-                ownerId: uid,
-                name: nil,
-                planTier: plan,
-                ownerIsPlaying: true
-            )
-            for draft in drafts.kids {
-                // Username is auto-suggested from the kid's first name -
-                // last name on its own would create longer / less natural
-                // suggestions ("smith4821" vs "lucy4821").
-                let suggestedUsername = autoUsername(from: draft.firstName)
-                _ = try await familyRepo.addKid(
-                    familyId: group.id,
-                    username: suggestedUsername,
-                    displayName: draft.displayName,
-                    // DOB + tier (ball) both collected during the kid's
-                    // own onboarding on first tile-tap (see CLAUDE.md
-                    // → Family Plan).
-                    dateOfBirth: nil,
-                    city: inheritedCity,
-                    gender: nil,
-                    parentName: inheritedParentName
+            // 20s overall timeout so a stalled network / Supabase call
+            // can't leave the user staring at a spinner forever. Race
+            // the createFamily call against a sleep; the first to win
+            // throws on the slow side and the catch block surfaces a
+            // visible error in `finalizingFamilySpinner`.
+            // Tara 2026-05-15: bumped 20 -> 60 seconds. The previous
+            // 20s budget fired on a real-world cell connection during
+            // her launch testing ("when I went to create profile it
+            // said timed out idk why"). createFamily does 1-2 round
+            // trips + RLS evaluation; 60s gives plenty of slack on
+            // slow networks without being so long that a genuinely
+            // hung call blocks the user indefinitely.
+            try await withTimeout(seconds: 60) {
+                _ = try await familyRepo.createFamily(
+                    ownerId: uid,
+                    name: nil,
+                    planTier: plan,
+                    ownerIsPlaying: true
                 )
             }
-            // Clear drafts so a re-entrant trip doesn't double-add.
-            familySignupDrafts = nil
+            // Leave drafts in place so newUserFlow's KidSetupCarousel
+            // can pick it up if kidCount > 0. The carousel clears
+            // familySignupDrafts when the last kid commits.
+            if drafts.kidCount == 0 {
+                familySignupDrafts = nil
+            }
         } catch {
-            finalizeError = error.localizedDescription
+            finalizeError = "\(error.localizedDescription) - tap Retry, or Continue anyway to add kids from Settings later."
             #if DEBUG
             print("finalizeFamily error:", error)
             #endif
         }
     }
 
-    /// Managing-parent signup completion. Skips OnboardingView and
-    /// ProfileSetupView entirely (managing parents have no tennis
-    /// identity) and writes the minimum needed for the family to
-    /// function: a profile row with display_name + is_managing_parent,
-    /// the family_groups row with the owner row flagged is_playing=false,
-    /// and each kid via the standard edge function. On success flips
-    /// hasProfile=true so ContentView routes into MainView, where
-    /// HomeView's is_managing_parent branch presents a minimal
-    /// "Manage your family" surface (no ladder/discovery sections).
-    private func finalizeManagingFamily(plan: FamilyPlanTier, drafts: (parentName: String, kids: [KidDraft], parentIsPlaying: Bool)) async {
-        guard let uid = auth.userId else { return }
+    /// Race an async operation against a deadline. Throws
+    /// `FinalizeTimeoutError` when the deadline wins.
+    private func withTimeout<T: Sendable>(
+        seconds: Double,
+        operation: @Sendable @escaping () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Task.sleep(for: .seconds(seconds))
+                throw FinalizeTimeoutError()
+            }
+            let result = try await group.next()!
+            group.cancelAll()
+            return result
+        }
+    }
+
+    private struct FinalizeTimeoutError: LocalizedError {
+        var errorDescription: String? {
+            "Family setup timed out after 60 seconds. Check your internet connection."
+        }
+    }
+
+    /// Managing-parent signup completion. Writes the parent profile (no
+    /// tennis identity) + family_groups + owner row flagged
+    /// is_playing=false, then defers kid creation to the KidSetupCarousel
+    /// just like the playing-parent path.
+    private func finalizeManagingFamily(plan: FamilyPlanTier, drafts: (parentName: String, kidCount: Int, parentIsPlaying: Bool)) async {
+        // Same silent-failure fix as `finalizeFamily`: surface the missing
+        // session as a visible error instead of leaving the user stranded
+        // on KidSetupCarousel with no family row.
+        guard let uid = auth.userId else {
+            finalizeError = "Lost your session - sign in again, then try Retry."
+            #if DEBUG
+            print("finalizeManagingFamily error: auth.userId is nil")
+            #endif
+            return
+        }
         finalizingFamily = true
         finalizeError = nil
         defer { finalizingFamily = false }
         do {
             // 1. Seed the profile row with the parent's display name.
-            //    upsertMyProfile is the same helper ProfileSetupView uses;
-            //    we pass a placeholder vRating=100 that step 2 immediately
-            //    clears back to NULL.
             try await repo.upsertMyProfile(
                 userId: uid,
                 displayName: drafts.parentName,
@@ -407,34 +628,29 @@ struct ContentView: View {
             try await repo.setManagingParent(userId: uid, value: true)
 
             // 3. Create the family with the owner row flagged is_playing=false.
-            let group = try await familyRepo.createFamily(
+            _ = try await familyRepo.createFamily(
                 ownerId: uid,
                 name: nil,
                 planTier: plan,
                 ownerIsPlaying: false
             )
 
-            // 4. Add each kid via the edge function. Managing parents
-            //    inherit no city/gender to the kid - kids pick during
-            //    their own onboarding on first tile-tap.
-            for draft in drafts.kids {
-                let suggestedUsername = autoUsername(from: draft.firstName)
-                _ = try await familyRepo.addKid(
-                    familyId: group.id,
-                    username: suggestedUsername,
-                    displayName: draft.displayName,
-                    dateOfBirth: nil,
-                    city: nil,
-                    gender: nil,
-                    parentName: drafts.parentName
-                )
-            }
+            // Managing parents skip OnboardingView/ProfileSetupView
+            // entirely (no tennis identity), so the playing-parent's
+            // `parentProfileComplete` flag would never get set. Set it
+            // here so the KidSetupCarousel branch can match for them.
+            parentProfileComplete = true
 
-            familySignupDrafts = nil
-            // Skip the rest of newUserFlow - managing parent is set up.
-            hasProfile = true
-            needsProfileSetup = false
-            needsKidOnboarding = false
+            // 4. If kidCount > 0, the carousel takes over from here.
+            //    Otherwise we're done: clear drafts and route into MainView.
+            if drafts.kidCount == 0 {
+                familySignupDrafts = nil
+                hasProfile = true
+                needsProfileSetup = false
+                needsKidOnboarding = false
+            }
+            // Note: when kidCount > 0, hasProfile/needsProfileSetup flip
+            // happens at the END of the carousel after the last kid is saved.
         } catch {
             finalizeError = error.localizedDescription
             #if DEBUG
@@ -560,6 +776,297 @@ private struct ManagingParentLandingView: View {
                 }
                 Spacer()
             }
+        }
+    }
+}
+
+// MARK: - KidSetupCarousel
+//
+// One screen per kid. Collects first name, last name, DOB, gender,
+// optional ball type, then calls FamilyRepository.addKid via the
+// create_family_kid edge function. On success calls `onKidSaved()`
+// and the parent (ContentView) advances to the next kid - or, if
+// this was the last one, routes to MainView.
+//
+// Header reads "Kid 1 of 3" so the parent always knows where they
+// are. DOB prompt swaps "you" for the kid's first name once entered,
+// matching Tara's spec: "when saying 'when were you born' it should
+// say 'when was Alex born' or wtv, not 'you'".
+
+private struct KidSetupCarousel: View {
+    /// 0-indexed position. ContentView passes `kidsCompleted` here.
+    let kidIndex: Int
+    let kidCount: Int
+    let parentName: String
+    let auth: AuthViewModel
+    var onKidSaved: () -> Void
+    var onError: (String) -> Void
+
+    /// Two-stage flow per kid. Tara 2026-05-16 reordering: DOB +
+    /// onboarding FIRST (same screens self-signup uses), THEN the name
+    /// collection screen. Order mirrors how the submitter parent
+    /// experiences signup: OnboardingView -> profile screen.
+    enum Stage { case onboarding, name }
+
+    @State private var stage: Stage     = .onboarding
+
+    /// Cached OnboardingView results so we can pass them to addKid
+    /// after the user enters the kid's name. Filled when OnboardingView
+    /// calls onComplete; consumed when the name screen's Save fires.
+    @State private var pendingTier: Int? = nil
+    @State private var pendingVRating: Int = 100
+    @State private var pendingGender: String = "Boys"
+    @State private var pendingDOB: Date = Date()
+    @State private var pendingAgeGroup: String? = nil
+
+    @State private var firstName: String = ""
+    @State private var lastName: String  = ""
+    @State private var saving: Bool      = false
+    /// Last addKid error, surfaced inline above the Save button.
+    @State private var localError: String?
+
+    private let familyRepo = FamilyRepository()
+    private let profileRepo = ProfileRepository()
+
+    /// Tier (1-6) -> ball_type token the create_family_kid edge function
+    /// expects. T1/T2 → Orange (rating 150), T3/T4 → Green (350),
+    /// T5/T6 → Yellow (550). Anything outside the 1-6 range falls back
+    /// to nil (server leaves tier null - kid would need first-tile-tap
+    /// onboarding to complete).
+    private func ballType(forTier tier: Int?) -> String? {
+        guard let t = tier else { return nil }
+        switch t {
+        case 1, 2: return "Orange"
+        case 3, 4: return "Green"
+        case 5, 6: return "Yellow"
+        default:   return nil
+        }
+    }
+
+    /// Two-stage flow per kid:
+    ///   1. Name (single screen) → tap Continue
+    ///   2. Run the FULL OnboardingView with subjectName = first name,
+    ///      so every kid goes through the SAME questions a self-signup
+    ///      goes through (DOB → ball → intent → years → tournament →
+    ///      gender → tier result). On onComplete, addKid + advance.
+    ///
+    /// Tara 2026-05-15: "i DONT want that new screen getting their ball
+    /// type and other stuff, I want the NORMAL onboarding screen for
+    /// anyone, the exact same thing, just ask their age first." The
+    /// only thing this carousel collects up-front is the kid's name —
+    /// everything else flows through OnboardingView so the parent sees
+    /// the exact same screens they answered for themselves.
+    var body: some View {
+        switch stage {
+        case .onboarding:  onboardingStage
+        case .name:        nameStage
+        }
+    }
+
+    /// Stage 1: full OnboardingView with subjectName="Kid N OF M".
+    /// DOB prompt reads "When was Kid 1 born?" — matches the parent's
+    /// own onboarding shape exactly. On onComplete we cache the results
+    /// and advance to the name screen.
+    private var onboardingStage: some View {
+        OnboardingView(
+            auth: auth,
+            subjectName: kidLabel,
+            memberLabel: "KID \(kidIndex + 1) OF \(kidCount)"
+        ) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
+            pendingTier = tier
+            pendingVRating = vRating
+            pendingGender = gender
+            pendingDOB = dob
+            pendingAgeGroup = ageGroup
+            stage = .name
+        }
+    }
+
+    /// Stage 2: collect first + last name. We have all placement data
+    /// from OnboardingView already; this just fills in the kid's
+    /// display name before we call addKid.
+    private var nameStage: some View {
+        ZStack {
+            Theme.bgGradient.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack {
+                        Text("KID \(kidIndex + 1) OF \(kidCount)")
+                            .font(.system(size: 11, weight: .heavy))
+                            .tracking(1.2)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Theme.purple)
+                            .clipShape(Capsule())
+                        Spacer()
+                    }
+
+                    Text("What's their name?")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Theme.text)
+
+                    nameSection
+
+                    Text("Used on their profile and the family picker tile.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub.opacity(0.85))
+                        .padding(.top, 4)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 16)
+                .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 8) {
+                if let localError {
+                    Text(localError)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 18)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button {
+                    Task { await saveKid() }
+                } label: {
+                    HStack(spacing: 8) {
+                        if saving { ProgressView().tint(.white).scaleEffect(0.9) }
+                        Text(saving ? "Saving…" : continueButtonTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                }
+                .buttonStyle(.voleePrimary)
+                .disabled(!canSave)
+                .opacity(canSave ? 1 : 0.5)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 8)
+            }
+            .padding(.top, 10)
+            .background(.ultraThinMaterial)
+        }
+    }
+
+    private var continueButtonTitle: String {
+        kidIndex + 1 == kidCount ? "Save & Finish" : "Save & Continue"
+    }
+
+    private var canSave: Bool {
+        !firstName.trimmingCharacters(in: .whitespaces).isEmpty
+        && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
+        && !saving
+    }
+
+    /// Subject label for OnboardingView's DOB prompt etc. Uses
+    /// "Kid 1" / "Kid 2" pattern so the parent always knows whose
+    /// answers they're entering, even before a name has been typed.
+    private var kidLabel: String { "Kid \(kidIndex + 1)" }
+
+    // MARK: - Sections
+    //
+    // The old headerCard ("Set up this kid's profile") was removed
+    // 2026-05-16. The KID N OF M chip + "What's their name?" headline
+    // live inline in nameStage now (Tara reorder: DOB+onboarding ->
+    // then name screen).
+
+    private var nameSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("NAME")
+            HStack(spacing: 10) {
+                TextField("First", text: $firstName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .padding(12)
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+
+                TextField("Last", text: $lastName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .padding(12)
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            }
+        }
+    }
+
+    // dobSection, genderSection, tierSection all dropped 2026-05-15.
+    // Replaced by OnboardingView (stage = .onboarding). The full
+    // multi-step onboarding flow now runs for each kid - same screens
+    // a self-signup sees, with subjectName = first name so DOB prompt
+    // reads "When was Alex born?" instead of "When were you born?".
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Theme.sub)
+            .tracking(1.2)
+    }
+
+    private var currentTrimmedFirstName: String {
+        firstName.trimmingCharacters(in: .whitespaces)
+    }
+
+    // MARK: - Save
+
+    /// Save the kid after the name screen submits. Reads the cached
+    /// pending* state set by the OnboardingView stage. We map tier ->
+    /// ballType for the edge function so the kid's placement is fully
+    /// seeded server-side. On success, fire onKidSaved so ContentView
+    /// advances kidsCompleted.
+    @MainActor
+    private func saveKid() async {
+        guard canSave else { return }
+        saving = true
+        localError = nil
+        defer { saving = false }
+        do {
+            guard let uid = auth.userId else {
+                localError = "No active session"
+                onError("No active session")
+                return
+            }
+            guard let family = try await familyRepo.myFamily(userId: uid) else {
+                localError = "Family not found - try signing in again"
+                onError("Family not found - try signing in again")
+                return
+            }
+
+            // Inherit city from the parent so the kid lands on the
+            // right local ladder. parent_name is also inherited.
+            let parentProfile = try? await profileRepo.fetchMyProfile(userId: uid)
+            let inheritedCity = parentProfile?.city
+            let displayName = [currentTrimmedFirstName,
+                               lastName.trimmingCharacters(in: .whitespaces)]
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            let suggestedUsername = FamilyAutoUsername.suggest(forName: currentTrimmedFirstName)
+
+            _ = try await familyRepo.addKid(
+                familyId: family.id,
+                username: suggestedUsername,
+                displayName: displayName,
+                dateOfBirth: pendingDOB,
+                city: inheritedCity,
+                gender: pendingGender,
+                parentName: parentName,
+                ballType: ballType(forTier: pendingTier)
+            )
+            // ContentView increments kidsCompleted and the `.id(kidsCompleted)`
+            // modifier at the call site forces SwiftUI to recreate this view
+            // with fresh @State for the next kid. We don't need to reset
+            // local state here.
+            onKidSaved()
+        } catch {
+            localError = error.localizedDescription
+            onError(error.localizedDescription)
+            #if DEBUG
+            print("KidSetupCarousel.saveKid error:", error)
+            #endif
         }
     }
 }

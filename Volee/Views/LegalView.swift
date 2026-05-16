@@ -2,11 +2,19 @@
 //  LegalView.swift
 //  Volee
 //
-//  In-app Terms of Service and Privacy Policy. Tara asked 2026-05-03 for
-//  somewhere users could view T&C. Phase 1: placeholder text covering the
-//  core points (data collection, kid accounts, subscription billing). When
-//  legal counsel finalizes the wording we replace the body strings or
-//  switch to a Link(destination:) pointing at the hosted versions.
+//  In-app Terms of Service and Privacy Policy. The body strings here are
+//  the current MVP wording; the canonical hosted versions go behind
+//  `LegalDocument.canonicalURL` once we have public Notion / GitHub
+//  Pages / docs.volee.app pages live.
+//
+//  App Store Connect REQUIRES a Privacy Policy URL. To submit:
+//    1. Host `docs/legal/privacy-policy.md` and `docs/legal/terms-of-service.md`
+//       somewhere publicly readable.
+//    2. Plug the privacy URL into ASC → App Information → Privacy Policy URL.
+//    3. Update LegalDocument.canonicalURL below so the in-app "View
+//       latest on web" link points to the same page (so users always
+//       get the freshest version regardless of which app build they're
+//       on).
 //
 
 import SwiftUI
@@ -18,6 +26,21 @@ enum LegalDocument: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     var lastUpdated: String { "May 3, 2026" }
+
+    /// Canonical hosted URL for this document. Nil means "in-app text
+    /// is the only source." When set, LegalDocumentView shows a "View
+    /// latest on web" link below the title. ASC's Privacy Policy URL
+    /// MUST match `LegalDocument.privacy.canonicalURL`.
+    ///
+    /// TODO before App Store submit:
+    ///   - Replace nil with the hosted URLs.
+    ///   - Update LAUNCH.md to reflect the live URLs.
+    var canonicalURL: URL? {
+        switch self {
+        case .terms:   return nil
+        case .privacy: return nil
+        }
+    }
 
     var body: String {
         switch self {
@@ -143,11 +166,28 @@ struct LegalDocumentView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Updated \(document.lastUpdated)")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
-                        .tracking(0.8)
-                        .textCase(.uppercase)
+                    HStack {
+                        Text("Updated \(document.lastUpdated)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(0.8)
+                            .textCase(.uppercase)
+                        Spacer()
+                        // "View latest on web" link - only renders when
+                        // the hosted canonical URL is configured. Falls
+                        // back silently to in-app only when nil.
+                        if let url = document.canonicalURL {
+                            Link(destination: url) {
+                                HStack(spacing: 4) {
+                                    Text("View latest on web")
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Image(systemName: "arrow.up.right.square")
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                                .foregroundStyle(Theme.purple)
+                            }
+                        }
+                    }
 
                     // Singles-only notice - only on the Terms doc.
                     // Surfaced here so anyone reading the rules sees

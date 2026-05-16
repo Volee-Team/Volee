@@ -3,13 +3,24 @@
 //  Volee
 //
 //  Shared 5-preset match reminder picker. Used by:
-//   • MatchReminderSheet         (post-accept "Set Match Reminder" button)
+//   • SendChallengeView          (set-on-send, sender-side reminders)
 //   • RespondToChallengeSheet    (at-accept reminder section)
+//   • MatchReminderSheet         (post-accept "Set Match Reminder" button)
 //
 //  The picker itself is presentation-only; ReminderPrefs holds the toggles,
 //  computes fire dates given a matchDate, and schedules notifications via
 //  UNUserNotificationCenter. Stable per-preset notification IDs mean
 //  re-scheduling overwrites cleanly instead of stacking duplicates.
+//
+//  Sender-side flow (option b auto-cancel/reschedule):
+//    • SendChallengeView calls schedule() AND ReminderStore.save() on send.
+//    • On every refresh of the user's challenges list, ReminderSync sweeps
+//      stored prefs and reconciles them with current DB state:
+//        - declined / cancelled / no_show / completed → cancel()
+//        - accepted with shifted scheduled_for (counter-accept) → reschedule()
+//        - everything else: no-op
+//    • Sender's explicit cancel-own-challenge also calls cancel() directly
+//      so the user doesn't have to wait for a refresh.
 //
 
 import SwiftUI
@@ -19,7 +30,10 @@ import UserNotifications
 
 /// State + behavior for the match-reminder picker. Pass a `Binding<ReminderPrefs>`
 /// to `MatchReminderPicker` and the same value to `schedule(...)` when ready.
-struct ReminderPrefs {
+///
+/// Codable so we can persist to UserDefaults via `ReminderStore` and sweep
+/// against current challenge state in `ReminderSync.syncWithCurrentChallenges`.
+struct ReminderPrefs: Codable, Equatable {
     var twoDays: Bool = false
     var oneDay:  Bool = false
 
@@ -145,6 +159,106 @@ struct ReminderPrefs {
             }
             group.notify(queue: .main) { completion?() }
         }
+    }
+
+    // MARK: - Cancel / reschedule helpers
+    //
+    // Used by the sender-side auto-cancel flow (option b). schedule() uses
+    // stable IDs per preset, so reschedule() = "call schedule() again with
+    // the new date" - the stable IDs overwrite cleanly. cancel() removes
+    // all 5 preset IDs unconditionally so a partial selection still gets
+    // fully cleaned.
+
+    /// Notification identifiers used for a given challenge. All 5 are
+    /// always returned even if the prefs only have 2 enabled - cancel
+    /// removes by ID so an unscheduled one is a no-op.
+    static func notificationIds(for challengeId: UUID) -> [String] {
+        let base = "match_reminder_\(challengeId.uuidString)"
+        return ["\(base)_2d", "\(base)_1d", "\(base)_night",
+                "\(base)_morning", "\(base)_custom"]
+    }
+
+    /// Cancel ALL reminders for a challenge + drop the stored prefs. Safe
+    /// to call when no reminders exist (UNUserNotificationCenter no-ops
+    /// on unknown IDs).
+    static func cancel(challengeId: UUID) {
+        let ids = notificationIds(for: challengeId)
+        UNUserNotificationCenter.current()
+            .removePendingNotificationRequests(withIdentifiers: ids)
+        ReminderStore.clear(challengeId: challengeId)
+    }
+
+    /// Reschedule reminders for a challenge whose matchDate just shifted
+    /// (e.g., a counter offer was accepted). Loads the saved prefs from
+    /// ReminderStore - if nothing's saved, this is a no-op. Calls
+    /// schedule() with the new matchDate; stable IDs overwrite.
+    static func reschedule(challengeId: UUID,
+                           opponentName: String,
+                           newMatchDate: Date,
+                           completion: (() -> Void)? = nil) {
+        guard let prefs = ReminderStore.load(challengeId: challengeId) else {
+            completion?()
+            return
+        }
+        prefs.schedule(challengeId: challengeId,
+                       opponentName: opponentName,
+                       matchDate: newMatchDate,
+                       completion: completion)
+    }
+}
+
+// MARK: - Reminder Store (UserDefaults persistence)
+//
+// Keyed by `match_reminder_prefs_<challengeUUID>`. JSON-encoded
+// ReminderPrefs so we can sweep stored entries against current
+// challenge state on every refresh and reconcile (see ReminderSync).
+//
+// We also keep a separate "index" key holding the set of challenge IDs
+// we've ever saved prefs for, so the sweep doesn't have to scan all of
+// UserDefaults.
+
+enum ReminderStore {
+    private static let prefsKeyPrefix = "match_reminder_prefs_"
+    private static let indexKey       = "match_reminder_prefs_index"
+
+    static func save(_ prefs: ReminderPrefs, challengeId: UUID) {
+        let defaults = UserDefaults.standard
+        if let data = try? JSONEncoder().encode(prefs) {
+            defaults.set(data, forKey: prefsKey(challengeId))
+            var index = loadIndex()
+            index.insert(challengeId.uuidString)
+            defaults.set(Array(index), forKey: indexKey)
+        }
+    }
+
+    static func load(challengeId: UUID) -> ReminderPrefs? {
+        guard let data = UserDefaults.standard.data(forKey: prefsKey(challengeId)) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(ReminderPrefs.self, from: data)
+    }
+
+    /// All challenge IDs with stored prefs. Used by `ReminderSync` to
+    /// iterate without scanning the entire UserDefaults table.
+    static func allStoredChallengeIds() -> [UUID] {
+        loadIndex().compactMap { UUID(uuidString: $0) }
+    }
+
+    static func clear(challengeId: UUID) {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: prefsKey(challengeId))
+        var index = loadIndex()
+        index.remove(challengeId.uuidString)
+        defaults.set(Array(index), forKey: indexKey)
+    }
+
+    private static func prefsKey(_ id: UUID) -> String {
+        prefsKeyPrefix + id.uuidString
+    }
+
+    private static func loadIndex() -> Set<String> {
+        let arr = (UserDefaults.standard.array(forKey: indexKey) as? [String]) ?? []
+        return Set(arr)
     }
 }
 

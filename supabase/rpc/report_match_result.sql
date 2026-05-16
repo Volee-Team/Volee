@@ -1,23 +1,64 @@
--- report_match_result(p_challenge_id, p_winner_id, p_score)
--- Same +1 / +3 rating math as before, but now branches on whether each
--- player is on the junior tier ladder (tier non-null, ntrp null) or the
--- adult NTRP ladder (tier null, ntrp non-null):
---   * "Your ladder" position uses ntrp for adults, tier for juniors.
---     Adult and junior rows never share a ladder.
---   * After the rating bump, the winner's tier OR ntrp is recomputed -
---     never both. Adult ntrp buckets are 50 rating points wide
---     (NTRP*100 = rating), clamped to [1.5, 7.0].
--- Loser unchanged. Cap 700.
+-- Yellow-ball ladders split by USTA age group (Tara 2026-05-14).
 --
--- 2026-05-12: re-added the `is_ranked` guard. Unstructured / Fast4-Casual
--- matches (challenges.is_ranked = false) record a row in `matches` but do
--- NOT bump the winner's rating/tier/ntrp. Regression probe lives at
--- tests/sql/report_match_unranked_no_rating_change.sql.
+-- Before: T5 + T6 players were on a single per-city/gender ladder. A
+-- 10-year-old T5 played the same ladder as a 17-year-old T5.
 --
--- The tier/ntrp recomputation CASE here MUST mirror NTRP.bucket(forRating:)
--- in Profile+Adult.swift and ProfileRepository.tierFromRating - if you
--- change the bucket boundaries on one side, change the other and run
--- tests/sql/report_match_result_buckets.sql to confirm.
+-- After: T5 + T6 ladders are bucketed by age group too. Each
+-- (city, gender, tier, age_group) is its own ladder.
+--
+-- Age group is DERIVED FROM date_of_birth on every read - not stored.
+-- The pre-existing `profiles.age_group` column is now deprecated /
+-- denormalized; no migration of its values is needed. All bucket
+-- comparisons go through `yellow_age_group(date_of_birth)`.
+--
+-- Bucket rule (current-age, NOT USTA-EOY convention):
+--   age <  12 -> '12U'
+--   age 12-13 -> '14U'
+--   age 14-15 -> '16U'
+--   age 16-17 -> '18U'
+--   age >= 18 -> NULL  (adults are bucketed by NTRP, not age)
+--   DOB NULL  -> NULL  (will bucket with adults; surfaced as "Unknown")
+--
+-- Cross-age challenges still allowed for FRIENDS (the existing junior
+-- friends-gate rule, see CLAUDE.md → Safety Rules → Challenge
+-- eligibility). The split only affects ladder POSITION + discovery
+-- visibility - a 14U friend can still challenge a 16U friend.
+
+-- -----------------------------------------------------------------------
+-- Helper: derive the yellow age group from a date of birth.
+-- STABLE (not IMMUTABLE) because the result depends on CURRENT_DATE.
+-- -----------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.yellow_age_group(p_dob date)
+RETURNS text
+LANGUAGE sql STABLE
+SET search_path TO 'public'
+AS $function$
+  SELECT CASE
+    WHEN p_dob IS NULL                                            THEN NULL
+    WHEN AGE(CURRENT_DATE, p_dob) < INTERVAL '12 years'           THEN '12U'
+    WHEN AGE(CURRENT_DATE, p_dob) < INTERVAL '14 years'           THEN '14U'
+    WHEN AGE(CURRENT_DATE, p_dob) < INTERVAL '16 years'           THEN '16U'
+    WHEN AGE(CURRENT_DATE, p_dob) < INTERVAL '18 years'           THEN '18U'
+    ELSE NULL  -- 18+ adult, no yellow age group
+  END;
+$function$;
+
+COMMENT ON FUNCTION public.yellow_age_group(date) IS
+  'Maps DOB to USTA-style age group for yellow-ball (T5/T6) ladder bucketing. Returns 12U/14U/16U/18U for juniors, NULL for adults or unknown DOB. Tara 2026-05-14.';
+
+-- -----------------------------------------------------------------------
+-- report_match_result rewrite: same Glicko-2 math, same is_ranked guard,
+-- same matches-row insert, BUT the ladder-bucket queries (pos_before
+-- and pos_after) now include a yellow_age_group dimension for T5/T6.
+--
+-- The bucket clause for non-yellow tiers is unchanged: city + gender +
+-- (ntrp OR tier). For yellow tiers it also adds:
+--   yellow_age_group(date_of_birth)
+--     IS NOT DISTINCT FROM
+--   yellow_age_group(v_p1.date_of_birth)
+-- NULL-safe equality so two players with unknown DOB bucket together
+-- under "Unknown" rather than excluding each other.
+-- -----------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.report_match_result(
     p_challenge_id uuid,
@@ -36,9 +77,14 @@ DECLARE
     v_winner         profiles%ROWTYPE;
     v_loser          profiles%ROWTYPE;
     v_is_ranked      BOOLEAN;
-    v_new_rating     INT;
-    v_new_tier       INT;
-    v_new_ntrp       NUMERIC(2,1);
+    v_winner_glicko  RECORD;
+    v_loser_glicko   RECORD;
+    v_winner_rating_new INT;
+    v_loser_rating_new  INT;
+    v_winner_tier_new   INT;
+    v_winner_ntrp_new   NUMERIC(2,1);
+    v_loser_tier_new    INT;
+    v_loser_ntrp_new    NUMERIC(2,1);
     v_p1_pos_before  INT;
     v_p2_pos_before  INT;
     v_p1_pos_after   INT;
@@ -47,8 +93,6 @@ BEGIN
     SELECT * INTO v_challenge FROM challenges WHERE id = p_challenge_id;
     IF NOT FOUND THEN RAISE EXCEPTION 'Challenge not found: %', p_challenge_id; END IF;
 
-    -- Default to ranked when the column is null (legacy rows pre-dating
-    -- the is_ranked column should bump, matching old behaviour).
     v_is_ranked := COALESCE(v_challenge.is_ranked, true);
 
     SELECT * INTO v_p1 FROM profiles WHERE id = v_challenge.from_user;
@@ -63,6 +107,15 @@ BEGIN
                 (v_p1.ntrp IS NOT NULL AND ntrp = v_p1.ntrp)
              OR (v_p1.ntrp IS NULL AND ntrp IS NULL AND COALESCE(tier,1) = COALESCE(v_p1.tier,1))
            )
+           -- Yellow-ball age-group bucket. Non-yellow tiers don't bucket
+           -- by age; yellow tiers MUST match the player's derived age
+           -- group on both sides of the comparison.
+           AND (
+                COALESCE(v_p1.tier, 1) NOT IN (5, 6)
+             OR public.yellow_age_group(date_of_birth)
+                  IS NOT DISTINCT FROM
+                public.yellow_age_group(v_p1.date_of_birth)
+           )
     ) t WHERE id = v_p1.id;
 
     SELECT pos INTO v_p2_pos_before FROM (
@@ -74,6 +127,12 @@ BEGIN
                 (v_p2.ntrp IS NOT NULL AND ntrp = v_p2.ntrp)
              OR (v_p2.ntrp IS NULL AND ntrp IS NULL AND COALESCE(tier,1) = COALESCE(v_p2.tier,1))
            )
+           AND (
+                COALESCE(v_p2.tier, 1) NOT IN (5, 6)
+             OR public.yellow_age_group(date_of_birth)
+                  IS NOT DISTINCT FROM
+                public.yellow_age_group(v_p2.date_of_birth)
+           )
     ) t WHERE id = v_p2.id;
 
     IF p_winner_id = v_p1.id THEN
@@ -82,55 +141,115 @@ BEGIN
         v_winner := v_p2; v_loser := v_p1;
     END IF;
 
-    -- Only apply the rating/tier/ntrp bump on RANKED matches. Unranked
-    -- matches (Fast4 Casual, Unstructured) still record into `matches`
-    -- but leave the ladder untouched.
     IF v_is_ranked THEN
-        IF COALESCE(v_winner.rating, 100) <= COALESCE(v_loser.rating, 100) THEN
-            v_new_rating := LEAST(700, COALESCE(v_loser.rating, 100) + 1);
-        ELSE
-            v_new_rating := LEAST(700, COALESCE(v_winner.rating, 100) + 3);
-        END IF;
+        SELECT * INTO v_winner_glicko
+          FROM public.glicko2_update_after_period(
+            COALESCE(v_winner.rating, 100)::numeric,
+            v_winner.rating_deviation,
+            v_winner.rating_volatility,
+            jsonb_build_array(jsonb_build_object(
+                'rating', COALESCE(v_loser.rating, 100),
+                'rd',     v_loser.rating_deviation,
+                'score',  1
+            ))
+          );
 
-        -- Junior path: recompute tier from rating (100-pt buckets).
+        SELECT * INTO v_loser_glicko
+          FROM public.glicko2_update_after_period(
+            COALESCE(v_loser.rating, 100)::numeric,
+            v_loser.rating_deviation,
+            v_loser.rating_volatility,
+            jsonb_build_array(jsonb_build_object(
+                'rating', COALESCE(v_winner.rating, 100),
+                'rd',     v_winner.rating_deviation,
+                'score',  0
+            ))
+          );
+
+        v_winner_rating_new := GREATEST(100, LEAST(700, ROUND(v_winner_glicko.new_rating)::int));
+        v_loser_rating_new  := GREATEST(100, LEAST(700, ROUND(v_loser_glicko.new_rating)::int));
+
         IF v_winner.ntrp IS NULL THEN
-            v_new_tier := CASE
-                WHEN v_new_rating < 200 THEN 1
-                WHEN v_new_rating < 300 THEN 2
-                WHEN v_new_rating < 400 THEN 3
-                WHEN v_new_rating < 500 THEN 4
-                WHEN v_new_rating < 600 THEN 5
+            v_winner_tier_new := CASE
+                WHEN v_winner_rating_new < 200 THEN 1
+                WHEN v_winner_rating_new < 300 THEN 2
+                WHEN v_winner_rating_new < 400 THEN 3
+                WHEN v_winner_rating_new < 500 THEN 4
+                WHEN v_winner_rating_new < 600 THEN 5
                 ELSE 6 END;
-            v_new_ntrp := NULL;
+            v_winner_ntrp_new := NULL;
         ELSE
-            -- Adult path: recompute ntrp bucket from rating (50-pt buckets).
-            -- Mirrors NTRP.bucket(forRating:) on the iOS side.
-            v_new_tier := NULL;
-            v_new_ntrp := CASE
-                WHEN v_new_rating < 200 THEN 1.5
-                WHEN v_new_rating < 250 THEN 2.0
-                WHEN v_new_rating < 300 THEN 2.5
-                WHEN v_new_rating < 350 THEN 3.0
-                WHEN v_new_rating < 400 THEN 3.5
-                WHEN v_new_rating < 450 THEN 4.0
-                WHEN v_new_rating < 500 THEN 4.5
-                WHEN v_new_rating < 550 THEN 5.0
-                WHEN v_new_rating < 600 THEN 5.5
-                WHEN v_new_rating < 650 THEN 6.0
-                WHEN v_new_rating < 700 THEN 6.5
+            v_winner_tier_new := NULL;
+            v_winner_ntrp_new := CASE
+                WHEN v_winner_rating_new < 200 THEN 1.5
+                WHEN v_winner_rating_new < 250 THEN 2.0
+                WHEN v_winner_rating_new < 300 THEN 2.5
+                WHEN v_winner_rating_new < 350 THEN 3.0
+                WHEN v_winner_rating_new < 400 THEN 3.5
+                WHEN v_winner_rating_new < 450 THEN 4.0
+                WHEN v_winner_rating_new < 500 THEN 4.5
+                WHEN v_winner_rating_new < 550 THEN 5.0
+                WHEN v_winner_rating_new < 600 THEN 5.5
+                WHEN v_winner_rating_new < 650 THEN 6.0
+                WHEN v_winner_rating_new < 700 THEN 6.5
                 ELSE 7.0 END;
         END IF;
 
-        UPDATE profiles
-           SET rating = v_new_rating,
-               tier   = v_new_tier,
-               ntrp   = v_new_ntrp
+        IF v_loser.ntrp IS NULL THEN
+            v_loser_tier_new := CASE
+                WHEN v_loser_rating_new < 200 THEN 1
+                WHEN v_loser_rating_new < 300 THEN 2
+                WHEN v_loser_rating_new < 400 THEN 3
+                WHEN v_loser_rating_new < 500 THEN 4
+                WHEN v_loser_rating_new < 600 THEN 5
+                ELSE 6 END;
+            v_loser_ntrp_new := NULL;
+        ELSE
+            v_loser_tier_new := NULL;
+            v_loser_ntrp_new := CASE
+                WHEN v_loser_rating_new < 200 THEN 1.5
+                WHEN v_loser_rating_new < 250 THEN 2.0
+                WHEN v_loser_rating_new < 300 THEN 2.5
+                WHEN v_loser_rating_new < 350 THEN 3.0
+                WHEN v_loser_rating_new < 400 THEN 3.5
+                WHEN v_loser_rating_new < 450 THEN 4.0
+                WHEN v_loser_rating_new < 500 THEN 4.5
+                WHEN v_loser_rating_new < 550 THEN 5.0
+                WHEN v_loser_rating_new < 600 THEN 5.5
+                WHEN v_loser_rating_new < 650 THEN 6.0
+                WHEN v_loser_rating_new < 700 THEN 6.5
+                ELSE 7.0 END;
+        END IF;
+
+        UPDATE profiles SET
+            rating               = v_winner_rating_new,
+            rating_deviation     = v_winner_glicko.new_rd,
+            rating_volatility    = v_winner_glicko.new_vol,
+            tier                 = v_winner_tier_new,
+            ntrp                 = v_winner_ntrp_new,
+            last_ranked_match_at = NOW()
          WHERE id = v_winner.id;
 
-        v_winner.rating := v_new_rating;
-        v_winner.tier   := v_new_tier;
-        v_winner.ntrp   := v_new_ntrp;
-        IF p_winner_id = v_p1.id THEN v_p1 := v_winner; ELSE v_p2 := v_winner; END IF;
+        UPDATE profiles SET
+            rating               = v_loser_rating_new,
+            rating_deviation     = v_loser_glicko.new_rd,
+            rating_volatility    = v_loser_glicko.new_vol,
+            tier                 = v_loser_tier_new,
+            ntrp                 = v_loser_ntrp_new,
+            last_ranked_match_at = NOW()
+         WHERE id = v_loser.id;
+
+        v_winner.rating := v_winner_rating_new;
+        v_winner.tier   := v_winner_tier_new;
+        v_winner.ntrp   := v_winner_ntrp_new;
+        v_loser.rating  := v_loser_rating_new;
+        v_loser.tier    := v_loser_tier_new;
+        v_loser.ntrp    := v_loser_ntrp_new;
+        IF p_winner_id = v_p1.id THEN
+            v_p1 := v_winner; v_p2 := v_loser;
+        ELSE
+            v_p1 := v_loser;  v_p2 := v_winner;
+        END IF;
     END IF;
 
     SELECT pos INTO v_p1_pos_after FROM (
@@ -141,6 +260,12 @@ BEGIN
            AND (
                 (v_p1.ntrp IS NOT NULL AND ntrp = v_p1.ntrp)
              OR (v_p1.ntrp IS NULL AND ntrp IS NULL AND COALESCE(tier,1) = COALESCE(v_p1.tier,1))
+           )
+           AND (
+                COALESCE(v_p1.tier, 1) NOT IN (5, 6)
+             OR public.yellow_age_group(date_of_birth)
+                  IS NOT DISTINCT FROM
+                public.yellow_age_group(v_p1.date_of_birth)
            )
     ) t WHERE id = v_p1.id;
 
@@ -153,10 +278,18 @@ BEGIN
                 (v_p2.ntrp IS NOT NULL AND ntrp = v_p2.ntrp)
              OR (v_p2.ntrp IS NULL AND ntrp IS NULL AND COALESCE(tier,1) = COALESCE(v_p2.tier,1))
            )
+           AND (
+                COALESCE(v_p2.tier, 1) NOT IN (5, 6)
+             OR public.yellow_age_group(date_of_birth)
+                  IS NOT DISTINCT FROM
+                public.yellow_age_group(v_p2.date_of_birth)
+           )
     ) t WHERE id = v_p2.id;
 
     UPDATE challenges
-       SET status = 'completed', proposed_score = p_score, proposed_winner = p_winner_id
+       SET status          = 'completed',
+           proposed_score  = p_score,
+           proposed_winner = p_winner_id
      WHERE id = p_challenge_id;
 
     INSERT INTO matches (

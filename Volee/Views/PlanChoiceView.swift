@@ -48,7 +48,7 @@ struct PlanChoiceView: View {
                             tier: .family,
                             title: "Family",
                             badge: "Most popular",
-                            blurb: "Up to 4 players on one subscription, in any mix of parents and kids",
+                            blurb: "Up to 5 players on one subscription",
                             details: [
                                 "Parents can make manager accounts for their kids at no extra cost",
                                 "One parent pays, kids never do"
@@ -118,10 +118,10 @@ struct PlanChoiceView: View {
                             .clipShape(Capsule())
                     }
                     Spacer()
-                    // Family scales with playing-member count; the
-                    // PlanChoiceView is pre-signup so we show "starting at"
-                    // until they pick kids in FamilySignupView.
-                    Text(priceLabel(for: tier))
+                    // Use the range label so the Family card shows
+                    // "$10.99-18.99 / mo" rather than just the starting
+                    // price (Tara 2026-05-14).
+                    Text(tier.displayPriceRange)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(isSelected ? .white : Theme.text)
                 }

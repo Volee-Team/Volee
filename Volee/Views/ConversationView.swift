@@ -45,103 +45,111 @@ struct ConversationView: View {
     private let profileRepo = ProfileRepository()
 
     var body: some View {
-        // NUCLEAR APPROACH - combine every layout-forcing tool at
-        // once. GeometryReader gives explicit available size.
-        // ZStack stacks the messages behind, and the input bar is
-        // positioned with `.position(x:y:)` which uses ABSOLUTE
-        // coordinates (bypasses SwiftUI's layout system entirely).
-        // The bar cannot fail to render at the specified location
-        // unless SwiftUI itself is broken.
-        GeometryReader { geo in
-            ZStack(alignment: .topLeading) {
-                // Background fills everything
-                Theme.bgGradient
-                    .frame(width: geo.size.width, height: geo.size.height)
+        // 2026-05-15 (6th DM-blank-screen report) layout architecture.
+        //
+        // Footer goes in `.overlay(alignment: .bottom)`, NOT inside
+        // the VStack and NOT in `.safeAreaInset(.bottom)`. Every other
+        // approach failed in the field:
+        //
+        //   * Inline at bottom of VStack: ScrollView's "I want infinity"
+        //     greedy layout request compressed the footer to ~10pt or
+        //     less under iOS 26's distribution rules. Adding
+        //     .layoutPriority(1) and .fixedSize did not fix it.
+        //   * `.safeAreaInset(.bottom)` with .frame(height: 64): under
+        //     iOS 26's nested-safeAreaInset (MainView wraps the TabView
+        //     in its own .safeAreaInset for VoleeTabBar), the inner
+        //     inset's content failed to render at all.
+        //   * Same with .frame(minHeight: 64): same failure.
+        //
+        // What WORKS (verified with a 200pt diagnostic rectangle):
+        // `.overlay(alignment: .bottom)` paints the footer ON TOP of
+        // the body content at the bottom edge, no fight with the VStack
+        // layout pass. Messages get bottom padding equal to the footer's
+        // height so they don't end up underneath the input bar.
+        VStack(spacing: 0) {
+            VoleeHeader(
+                title: partnerName,
+                leading: { VoleeBackButton { dismiss() } },
+                trailing: {
+                    NavigationLink(destination: PlayerProfileView(playerId: partnerId, auth: auth)) {
+                        AvatarView(url: partnerAvatarUrl, size: 32, name: partnerName)
+                            .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
+                    }
+                    .buttonStyle(.haptic)
+                }
+            )
 
-                // Main column: header + scroll
-                VStack(spacing: 0) {
-                    VoleeHeader(
-                        title: partnerName,
-                        leading: { VoleeBackButton { dismiss() } },
-                        trailing: {
-                            NavigationLink(destination: PlayerProfileView(playerId: partnerId, auth: auth)) {
-                                AvatarView(url: partnerAvatarUrl, size: 32, name: partnerName)
-                                    .overlay(Circle().stroke(Theme.purple.opacity(0.4), lineWidth: 1.5))
-                            }
-                            .buttonStyle(.haptic)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(messages) { message in
+                            MessageBubble(
+                                message: message,
+                                isFromMe: message.from_user == myUserId
+                            )
+                            .id(message.id)
                         }
-                    )
-
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(spacing: 8) {
-                                ForEach(messages) { message in
-                                    MessageBubble(
-                                        message: message,
-                                        isFromMe: message.from_user == myUserId
-                                    )
-                                    .id(message.id)
-                                }
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.top, 8)
-                            .padding(.bottom, 120)  // keep messages off the input bar
-                        }
-                        .onChange(of: messages.count) { _, _ in
-                            if let last = messages.last {
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    proxy.scrollTo(last.id, anchor: .bottom)
-                                }
-                            }
-                        }
-                        .onAppear {
-                            if let last = messages.last {
-                                proxy.scrollTo(last.id, anchor: .bottom)
-                            }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+                    // Bottom padding leaves room for the overlay footer
+                    // so the last message isn't covered. 80pt = 64pt
+                    // input bar + 16pt breathing room. The gate banner
+                    // is taller (~180pt) and CAN cover the last
+                    // message - acceptable since the gate state is
+                    // "you can't message yet" and there are no messages
+                    // to scroll past anyway.
+                    .padding(.bottom, 80)
+                }
+                .onChange(of: messages.count) { _, _ in
+                    if let last = messages.last {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(last.id, anchor: .bottom)
                         }
                     }
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
-
-                // INPUT BAR - absolute positioning. Width = parent
-                // width. Height = 80. Positioned 50pt above the
-                // bottom of the available area (clears the home
-                // indicator and gives breathing room).
-                Group {
-                    if canMessage == true {
-                        inputBar
-                    } else if canMessage == false {
-                        gateBanner
-                    } else {
-                        HStack(spacing: 8) {
-                            ProgressView().scaleEffect(0.7)
-                            Text("Checking if you can message…")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.sub)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 50)
-                        .background(Theme.bgGradient)
+                .onAppear {
+                    if let last = messages.last {
+                        proxy.scrollTo(last.id, anchor: .bottom)
                     }
                 }
-                .frame(width: geo.size.width, height: 80)
-                // Position so the input bar's BOTTOM clears the
-                // floating VoleeTabBar overlay. The custom tab bar
-                // adds ~90pt to the bottom safe area via MainView's
-                // safeAreaInset. .toolbar(.hidden, for: .tabBar)
-                // doesn't affect that custom inset - it only hides
-                // the system tab bar. We compensate by lifting the
-                // input bar above the tab bar zone.
-                //   - geo.size.height = visible chat area bottom
-                //   - subtract bar height (40pt half) + tab bar zone
-                //     (~95pt) = clear of the tab bar
-                .position(
-                    x: geo.size.width / 2,
-                    y: geo.size.height - 95 - 40
-                )
             }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)  // prevent keyboard pushing things off
+        // Footer (input bar / gate banner) layout - found 2026-05-15
+        // after 9 rounds of "DM page is blank" reports.
+        //
+        // Why .overlay(.bottom) instead of safeAreaInset or inline VStack:
+        //   - safeAreaInset(.bottom): under iOS 26, when ConversationView
+        //     is inside MainView's TabView (which has its OWN custom
+        //     VoleeTabBar safeAreaInset), the inner inset's content
+        //     never rendered.
+        //   - Inline at bottom of VStack: ScrollView's "I want infinity"
+        //     greedy layout request compressed the footer to ~10pt.
+        //     `.layoutPriority(1)` and `.fixedSize` did not fix it.
+        //
+        // Why .padding(.bottom, 80):
+        //   - The overlay's .bottom anchor sits at SCREEN bottom (the
+        //     padding doesn't propagate from MainView's safeAreaInset
+        //     to here), so a 64pt footer rendered at .bottom is ENTIRELY
+        //     covered by the ~80pt VoleeTabBar. Pushing the overlay up
+        //     by 80pt clears the tab bar.
+        //   - Verified with a 3-rect 64+64+64 diagnostic stack: the
+        //     bottom rect was hidden behind the tab bar; top two were
+        //     visible above it.
+        //   - Constant DM_TAB_BAR_OFFSET = 80. If VoleeTabBar's height
+        //     ever changes, update this value to match.
+        .overlay(alignment: .bottom) {
+            footer
+                .frame(maxWidth: .infinity)
+                .background(Theme.bgGradient)
+                .overlay(
+                    Rectangle()
+                        .fill(Theme.gold.opacity(0.25))
+                        .frame(height: 0.5),
+                    alignment: .top
+                )
+                .padding(.bottom, 80)  // DM_TAB_BAR_OFFSET
+        }
         .background(Theme.bgGradient.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
@@ -154,65 +162,60 @@ struct ConversationView: View {
         .onDisappear { stopPolling() }
     }
 
-    // MARK: - Input bar (only when canMessage == true)
+    // MARK: - Footer (always renders something)
+
+    /// Pick the right bottom content. `canMessage == nil` should be the
+    /// brief loading window only; we still render the input bar shape
+    /// (disabled) so the screen is never empty even mid-load.
+    ///
+    /// Each branch sets its own height so the parent `.overlay(.bottom)`
+    /// gets the right footprint:
+    ///   inputBar  → 64pt fixed (compact composer bar)
+    ///   gateBanner → natural ~180pt so the "Add as Friend" CTA + 2-line
+    ///               explainer renders fully without being cropped.
+    @ViewBuilder
+    private var footer: some View {
+        if canMessage == false {
+            gateBanner
+        } else {
+            inputBar
+                .frame(height: 64)
+        }
+    }
+
+    // MARK: - Input bar (renders whenever canMessage != false)
 
     private var inputBar: some View {
-        // FIX: use explicit `height` not `minHeight` on the outer
-        // frame. safeAreaInset reserves whatever height the content
-        // claims as its natural size - TextField inside HStack was
-        // reporting ~0pt as its ideal height, and minHeight wasn't
-        // bumping that up because SwiftUI's layout chose the smaller
-        // proposal. Explicit `.frame(height: 70)` forces the bar to
-        // 70pt regardless of inner content height. TextField is then
-        // wrapped in a ZStack with a fixed-height Capsule so the
-        // capsule renders at 44pt even if the TextField itself
-        // collapses internally.
-        // Restructure: ZStack with Color.yellow as the base anchor
-        // (Color is infinitely flexible - it fills the frame), then
-        // HStack content overlaid. `.frame(height: 80)` is on the
-        // OUTERMOST modifier so safeAreaInset definitely sees 80pt.
-        // Previous approach put padding before frame, which seemed
-        // to confuse safeAreaInset's natural-size computation.
-        ZStack {
-            // Theme.bgGradient matches the page background so the
-            // input bar reads as part of the chat surface, not a
-            // separate strip.
-            Theme.bgGradient
+        // Lives inside a .frame(height: 64) container provided by the
+        // safeAreaInset, so this HStack just centers in that space.
+        // No internal background / border - the wrapper handles those.
+        HStack(spacing: 10) {
+            TextField("Message", text: $newMessage)
+                .font(.system(size: 16))
+                .focused($inputFocused)
+                .submitLabel(.send)
+                .onSubmit { Task { await sendMessage() } }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                .background(Theme.card)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                .disabled(canMessage != true)
 
-            HStack(spacing: 10) {
-                ZStack {
-                    Capsule()
-                        .fill(Theme.card)
-                        .overlay(
-                            Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1)
-                        )
-                    TextField("Message...", text: $newMessage)
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.text)
-                        .focused($inputFocused)
-                        .submitLabel(.send)
-                        .onSubmit { Task { await sendMessage() } }
-                        .padding(.horizontal, 16)
-                }
-                .frame(height: 44)
-
-                Button {
-                    Task { await sendMessage() }
-                } label: {
-                    Image(systemName: isSending ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
-                        .font(.system(size: 32))
-                        .foregroundStyle(
-                            newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? Theme.sub.opacity(0.3)
-                                : Theme.purple
-                        )
-                }
-                .frame(width: 44, height: 44)
-                .disabled(newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
+            Button {
+                Task { await sendMessage() }
+            } label: {
+                Image(systemName: isSending ? "ellipsis.circle.fill" : "arrow.up.circle.fill")
+                    .font(.system(size: 30))
+                    .foregroundStyle(
+                        newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? Theme.sub.opacity(0.3)
+                            : Theme.purple
+                    )
             }
-            .padding(.horizontal, 14)
+            .disabled(canMessage != true || newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 14)
     }
 
     // MARK: - Gate banner (only when canMessage == false)

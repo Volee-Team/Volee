@@ -188,6 +188,14 @@ struct PlayerProfileView: View {
                                 .font(.system(size: 26, weight: .semibold, design: .serif))
                                 .foregroundStyle(Theme.text)
 
+                            // Inactive pill - >=4 weeks since last
+                            // ranked match means the server-side decay
+                            // cron is already drifting their rating
+                            // down. Surfacing it here lets viewers know
+                            // this player is a "ghost" before they
+                            // bother challenging them.
+                            InactivePill(weeks: profile.inactiveWeeks)
+
                             // Placement pill - NTRP for adults, Volee tier
                             // for juniors. Adults never carry a tier so the
                             // adult branch wins whenever ntrp is set.
@@ -682,7 +690,13 @@ struct PlayerProfileView: View {
             return gender.isEmpty ? "NTRP \(ntrp)" : "NTRP \(ntrp) · \(gender)"
         }
         let isYellow = (profile.tier ?? 0) >= 5
-        let bucket: String? = isYellow ? profile.age_group : profile.tier.map { "T\($0)" }
+        // Yellow-ball ladders are split by USTA age group derived from
+        // DOB (Tara 2026-05-14). The stored `profile.age_group` column
+        // is deprecated; `yellowAgeGroup` computes the current bucket
+        // from `date_of_birth`. Non-yellow tiers fall back to "T<n>".
+        let bucket: String? = isYellow
+            ? (profile.yellowAgeGroup ?? "Age?")
+            : profile.tier.map { "T\($0)" }
         let gender = profile.displayLadderGender ?? ""
         let ladderTag: String = {
             switch (bucket, gender.isEmpty) {

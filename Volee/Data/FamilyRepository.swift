@@ -14,12 +14,14 @@ import Foundation
 import Supabase
 
 /// Plan tiers the parent picks at signup. Mirrors the CHECK on
-/// `family_groups.plan_tier`.
+/// `family_groups.plan_tier` MINUS the legacy `student` value.
 ///
-/// `.student` was removed 2026-05-13 (Tara): no student discount. The
-/// legacy case is intentionally absent here - if the DB has any rows
-/// with plan_tier='student' they'll fail to decode and surface, which
-/// is the desired behavior for a deprecated tier.
+/// Tara 2026-05-14: dropped the student discount entirely. The DB CHECK
+/// on `family_groups.plan_tier` still ACCEPTS 'student' for back-compat
+/// (zero rows actually use it - verified via SQL before the swap), but
+/// the Swift enum no longer offers the case. Any future row with
+/// plan_tier='student' would fail to decode, surfacing the orphan
+/// rather than silently allowing the deprecated tier.
 enum FamilyPlanTier: String, CaseIterable, Codable {
     case individual
     case family
@@ -33,14 +35,11 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     /// Human-readable price string for the paywall.
     /// Monthly billing.
     ///
-    /// Schedule (Tara 2026-05-13 v2):
+    /// Schedule (Tara 2026-05-15 final):
     ///   - Individual: $6.99 / mo   (1 person)
-    ///   - Family:     starts at $10.99 / mo, scales by playing member.
-    ///                 2 playing seats = $10.99, 3 = $14.99, 4 = $18.99.
-    ///                 Managing parents are free seats and don't count.
-    ///   - Family +1:  same scaling, kept as a separate plan_tier only
-    ///                 because the DB column may still have rows with
-    ///                 that value. Hidden from the picker.
+    ///   - Family:     scales with playing member count, $10.99-$22.99
+    ///                 (see familyPrice(memberCount:) below).
+    ///   - Family +1:  same scale as Family. Hidden from the picker.
     ///
     /// IMPORTANT: the IAP products in App Store Connect still need to
     /// be reconfigured as monthly subscriptions at these prices. Code
@@ -53,21 +52,29 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
         }
     }
 
-    /// Family plan pricing scales by # of PLAYING members (managing
-    /// parents are free seats and don't count toward `n`). Callers pass
-    /// the live count - FamilySignupView re-calls this on every kid-row
-    /// or managing-toggle change so the headerCard updates in real time.
-    ///
-    /// Floor: 2 playing seats. A family group of 1 playing parent + 0
-    /// kids isn't a real family setup (signup requires at least 1 kid),
-    /// so we clamp to $10.99 at the bottom. PlanChoiceView shows
-    /// "Starting at $10.99 / mo" before any kids have been added.
+    /// Range label for PlanChoice etc. ("$10.99-22.99 / mo") so the
+    /// user sees the full price band, not just the starting price.
+    var displayPriceRange: String {
+        switch self {
+        case .individual:    return "$6.99 / mo"
+        case .family, .familyPlusOne: return "$10.99-22.99 / mo"
+        }
+    }
+
+    /// Family plan pricing scales with playing-member count (Tara
+    /// 2026-05-15 — extended to 5 playing). Anything below 2 clamps to
+    /// the $10.99 base so a 0-passed `displayPrice` callsite still
+    /// shows the "starting at" price correctly.
+    ///   2 players → $10.99 / mo
+    ///   3 players → $14.99 / mo
+    ///   4 players → $18.99 / mo
+    ///   5 players → $22.99 / mo (cap)
     static func familyPrice(memberCount n: Int) -> String {
-        let count = max(n, 2)
-        switch count {
+        switch max(2, n) {
         case 2:  return "$10.99 / mo"
         case 3:  return "$14.99 / mo"
-        default: return "$18.99 / mo" // 4+
+        case 4:  return "$18.99 / mo"
+        default: return "$22.99 / mo"
         }
     }
 
@@ -95,15 +102,43 @@ struct FamilyRepository {
     // MARK: - Reads
 
     /// The family this user belongs to (as owner OR member). Nil if the
-    /// user isn't on a family plan. RLS guarantees this returns at most
-    /// one row.
+    /// user isn't on a family plan.
+    ///
+    /// **Owner-first lookup (Tara 2026-05-14):** if the user is the
+    /// OWNER of a family, return that. Falls back to family_members
+    /// only if they're not an owner. Eliminates the bug where a user
+    /// who owned a family BUT also (somehow) had a stray member row
+    /// pointing at a different family got the wrong one back.
+    ///
+    /// Pre-2026-05-14 a separate bug let a user own multiple families
+    /// (no UNIQUE constraint on owner_id) and `myFamily` returned an
+    /// arbitrary one. The matching migration adds the UNIQUE constraint,
+    /// so this method now reliably returns the one family per user.
+    /// The `.order("joined_at", descending: true)` on the fallback
+    /// path is belt-and-suspenders for any future schema relaxation.
     func myFamily(userId: UUID) async throws -> FamilyGroup? {
-        // Pull the family_member row first - if there isn't one, no family.
+        // 1. Owner path - cheapest + most authoritative. UNIQUE
+        //    constraint on family_groups.owner_id means at most one.
+        let ownedGroups: [FamilyGroup] = try await supabase
+            .from("family_groups")
+            .select()
+            .eq("owner_id", value: userId.uuidString)
+            .limit(1)
+            .execute()
+            .value
+        if let owned = ownedGroups.first {
+            return owned
+        }
+
+        // 2. Member fallback - they're a kid or co-parent. Order by
+        //    most recent join so a deterministic family wins even if
+        //    multiple member rows exist for the same user.
         struct MemberRow: Decodable, Sendable { let family_id: UUID }
         let memberRows: [MemberRow] = try await supabase
             .from("family_members")
             .select("family_id")
             .eq("user_id", value: userId.uuidString)
+            .order("joined_at", ascending: false)
             .limit(1)
             .execute()
             .value
@@ -133,7 +168,41 @@ struct FamilyRepository {
         guard !members.isEmpty else { return [] }
 
         let profileRepo = ProfileRepository()
-        let profilesByUserId = try await profileRepo.fetchProfiles(ids: members.map { $0.user_id })
+        var profilesByUserId = try await profileRepo.fetchProfiles(ids: members.map { $0.user_id })
+
+        // 2026-05-13 (Tara screenshot: "Only showing two of the three
+        // profiles I created. Hard to get to the screen that shows all
+        // three at the same time, it happens sometime and other times
+        // it doesn't").
+        //
+        // The batch IN() query above intermittently returns fewer rows
+        // than requested - likely a decode failure on a single row
+        // taking out the whole batch's response, OR a brief Supabase
+        // RLS evaluation timing window. Fallback: any user_id missing
+        // from the batch result gets a follow-up single-row fetch.
+        // Each per-id fetch is independent so one decode failure can't
+        // poison the others.
+        let missingIds = members
+            .map { $0.user_id }
+            .filter { profilesByUserId[$0] == nil }
+        if !missingIds.isEmpty {
+            #if DEBUG
+            print("[FamilyRepository.members] batch fetch dropped \(missingIds.count) of \(members.count) profile(s); recovering one-by-one")
+            #endif
+            await withTaskGroup(of: (UUID, Profile?).self) { group in
+                for id in missingIds {
+                    group.addTask {
+                        let p = try? await profileRepo.fetchMyProfile(userId: id)
+                        return (id, p)
+                    }
+                }
+                for await (id, profile) in group {
+                    if let profile {
+                        profilesByUserId[id] = profile
+                    }
+                }
+            }
+        }
 
         // Stable role priority: owner → parent → kid.
         let roleRank: (String) -> Int = { role in
@@ -141,7 +210,12 @@ struct FamilyRepository {
         }
         return members
             .compactMap { m -> FamilyMemberSlot? in
-                guard let p = profilesByUserId[m.user_id] else { return nil }
+                guard let p = profilesByUserId[m.user_id] else {
+                    #if DEBUG
+                    print("[FamilyRepository.members] still missing profile for user \(m.user_id.uuidString.prefix(8)) after recovery; dropping slot")
+                    #endif
+                    return nil
+                }
                 return FamilyMemberSlot(member: m, profile: p)
             }
             .sorted { lhs, rhs in
@@ -170,6 +244,34 @@ struct FamilyRepository {
         planTier: FamilyPlanTier,
         ownerIsPlaying: Bool = true
     ) async throws -> FamilyGroup {
+        // Idempotent: if the user already owns a family, return that
+        // instead of inserting a duplicate. Necessary because the DB
+        // now has a UNIQUE constraint on family_groups.owner_id (added
+        // 2026-05-14) - a second INSERT would throw 23505. Beyond
+        // avoiding the throw, this also recovers from the pre-fix
+        // state where a user partially completed signup, exited, and
+        // came back: their existing family is silently reused instead
+        // of leaving them with a phantom orphan row.
+        let existing: [FamilyGroup] = try await supabase
+            .from("family_groups")
+            .select()
+            .eq("owner_id", value: ownerId.uuidString)
+            .limit(1)
+            .execute()
+            .value
+        if let existing = existing.first {
+            // Defensive: make sure the owner is in family_members too.
+            // If somehow the family was created but the owner-member
+            // row was lost, re-insert it here. The unique (family_id,
+            // user_id) constraint makes this a safe no-op on success.
+            try? await ensureOwnerMember(
+                familyId: existing.id,
+                ownerId: ownerId,
+                ownerIsPlaying: ownerIsPlaying
+            )
+            return existing
+        }
+
         struct GroupInsert: Encodable, Sendable {
             let owner_id: String
             let name: String?
@@ -206,6 +308,45 @@ struct FamilyRepository {
         return group
     }
 
+    /// Defensive helper for the createFamily idempotent path. If a
+    /// pre-existing family is returned but its owner-member row got
+    /// lost somewhere (e.g., a partial-insert race), re-insert it so
+    /// downstream `myFamily(userId)` lookups via the member path keep
+    /// working. The unique (family_id, user_id) constraint makes a
+    /// duplicate INSERT throw 23505 - which we catch and ignore.
+    private func ensureOwnerMember(
+        familyId: UUID,
+        ownerId: UUID,
+        ownerIsPlaying: Bool
+    ) async throws {
+        struct MemberInsert: Encodable, Sendable {
+            let family_id: String
+            let user_id: String
+            let role: String
+            let is_playing: Bool
+        }
+        do {
+            try await supabase
+                .from("family_members")
+                .insert(MemberInsert(
+                    family_id: familyId.uuidString,
+                    user_id: ownerId.uuidString,
+                    role: "owner",
+                    is_playing: ownerIsPlaying
+                ))
+                .execute()
+        } catch {
+            // Most likely 23505 (unique violation) which means the row
+            // already exists - exactly the state we want. Any other
+            // error gets re-thrown so the caller sees it.
+            let msg = (error as NSError).localizedDescription.lowercased()
+            if msg.contains("duplicate") || msg.contains("23505") || msg.contains("unique") {
+                return
+            }
+            throw error
+        }
+    }
+
     /// Provision a kid account from the family owner's session. Calls the
     /// `create_family_kid` Supabase edge function which (server-side, as
     /// service role) creates the auth.users row + profile + family_members
@@ -220,15 +361,16 @@ struct FamilyRepository {
         dateOfBirth: Date?,
         city: String?,
         gender: String?,
-        parentName: String?
+        parentName: String?,
+        ballType: String? = nil
     ) async throws -> CreateKidResponse {
         // Match the edge function's schema: date_of_birth is optional,
         // parent_name + city are inherited from the parent profile so the
-        // kid's onboarding finds them pre-populated. The kid's tier is
-        // ALWAYS deferred to their first tile-tap onboarding now (the
-        // ball-type picker at signup was removed 2026-05-13). The edge
-        // function still accepts ball_type for backwards compat with
-        // older clients - we just stop sending it.
+        // kid's onboarding finds them pre-populated, and ball_type - if
+        // set - picks the starting tier (Orange→T1, Green→T3, Yellow→T5).
+        // When ball_type is nil the edge function leaves tier null and
+        // placement is deferred to first tile-tap. Encoding nil → omits
+        // the key.
         struct Body: Encodable, Sendable {
             let family_id: String
             let username: String
@@ -237,6 +379,7 @@ struct FamilyRepository {
             let city: String?
             let gender: String?
             let parent_name: String?
+            let ball_type: String?
         }
         let dobString: String? = dateOfBirth.map { date in
             let f = DateFormatter()
@@ -253,7 +396,8 @@ struct FamilyRepository {
             date_of_birth: dobString,
             city: city,
             gender: gender,
-            parent_name: parentName
+            parent_name: parentName,
+            ball_type: ballType
         )
 
         let response: CreateKidResponse = try await supabase.functions

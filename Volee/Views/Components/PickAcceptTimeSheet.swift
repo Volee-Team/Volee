@@ -55,37 +55,34 @@ struct PickAcceptTimeSheet: View {
         // @State still holds the out-of-range value, and tapping Accept
         // sends the bad value (the original Tara bug).
         //
-        // Rule: prefer "now" if it falls inside the *startable* portion
-        // of the window (i.e. window where start+duration still fits),
-        // else clamp to the start of that portion.
+        // Tara 2026-05-14: accepter can pick ANY time inside the
+        // poster's window, even when the implied end spills past it
+        // (e.g., 3:50pm in a 10-4 window with a 90-min Best-of-3). The
+        // two players figure out the actual finish in person. So
+        // `latestStart` is just `windowEnd` now - not `windowEnd -
+        // duration`. SQL `accept_open_challenge` was relaxed to match.
         let windowStart = challenge.scheduled_for ?? Date()
         let windowEnd   = challenge.scheduled_for_end ?? windowStart.addingTimeInterval(3600)
-        let duration    = challenge.matchFormatEnum?.estimatedDuration ?? 0
-        // Latest viable start = windowEnd - duration (so end stays inside window).
-        let latestStart = max(windowStart, windowEnd.addingTimeInterval(-duration))
         let now = Date()
         let initial: Date
-        if now >= windowStart && now <= latestStart {
+        if now >= windowStart && now <= windowEnd {
             initial = now
         } else if now < windowStart {
             initial = windowStart
         } else {
-            initial = latestStart
+            initial = windowEnd
         }
         _chosenStart = State(initialValue: initial)
     }
 
-    /// Window the user is allowed to pick a start in. Upper bound is
-    /// `posterEnd - duration` so the implied end never spills past the
-    /// poster's availability. Falls back to the full window for Casual
-    /// (no fixed duration).
+    /// Window the user is allowed to pick a start in. The upper bound
+    /// is the poster's full window end - the implied match end can
+    /// spill past it; the two players figure it out IRL (Tara
+    /// 2026-05-14). For Casual (no fixed duration) the upper bound was
+    /// already the full window.
     private var startLowerBound: Date { challenge.scheduled_for ?? Date() }
     private var startUpperBound: Date {
-        let windowEnd = challenge.scheduled_for_end ?? startLowerBound.addingTimeInterval(3600)
-        guard let duration = challenge.matchFormatEnum?.estimatedDuration else {
-            return windowEnd
-        }
-        return max(startLowerBound, windowEnd.addingTimeInterval(-duration))
+        challenge.scheduled_for_end ?? startLowerBound.addingTimeInterval(3600)
     }
 
     /// Computed match end based on the picked start + format duration.
@@ -151,11 +148,17 @@ struct PickAcceptTimeSheet: View {
 
                         // Implied match window - derived from format duration.
                         // Hidden for Casual since there's no fixed duration.
+                        // When the implied end extends past the poster's
+                        // window we tint the card gold and surface a
+                        // note - the accept still goes through; the two
+                        // players just sort out the real finish in person.
                         if let end = computedEnd, let format = challenge.matchFormatEnum {
+                            let posterEnd = challenge.scheduled_for_end ?? startUpperBound
+                            let spillsPastWindow = end > posterEnd
                             HStack(spacing: 8) {
-                                Image(systemName: "calendar.badge.clock")
+                                Image(systemName: spillsPastWindow ? "exclamationmark.triangle.fill" : "calendar.badge.clock")
                                     .font(.system(size: 14))
-                                    .foregroundStyle(Theme.purple)
+                                    .foregroundStyle(spillsPastWindow ? Theme.gold : Theme.purple)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("You'll play")
                                         .font(.system(size: 11, weight: .semibold))
@@ -173,14 +176,20 @@ struct PickAcceptTimeSheet: View {
                                     Text("\(format.shortName) · \(format.estimatedTime)")
                                         .font(.system(size: 12))
                                         .foregroundStyle(Theme.sub)
+                                    if spillsPastWindow {
+                                        Text("May run past their window - confirm in chat")
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(Theme.gold)
+                                            .padding(.top, 2)
+                                    }
                                 }
                                 Spacer()
                             }
                             .padding(14)
                             .frame(maxWidth: .infinity)
-                            .background(Theme.purple.opacity(0.08))
+                            .background((spillsPastWindow ? Theme.gold : Theme.purple).opacity(0.08))
                             .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.purple.opacity(0.25), lineWidth: 1))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke((spillsPastWindow ? Theme.gold : Theme.purple).opacity(0.35), lineWidth: 1))
                         }
 
                         if let err = error {

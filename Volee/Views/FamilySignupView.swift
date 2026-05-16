@@ -2,45 +2,37 @@
 //  FamilySignupView.swift
 //  Volee
 //
-//  Step that runs AFTER plan choice when the user picked Family or
-//  Family +1. Collects:
-//    • Parent's first + last name (DOB is collected later in the parent's
-//      regular onboarding).
-//    • A list of 1–3 kid first + last names. DOB is NOT collected here -
-//      each kid runs their own onboarding (which captures DOB + tier
-//      placement) the first time the parent taps their tile in the family
-//      picker. Per CLAUDE.md → Family Plan: "Each kid runs their OWN
-//      onboarding the first time someone taps their tile (deferred
-//      placement - keeps signup short)."
-//    • The plan tier dictates the cap: 'family' = up to 2 kids,
-//      'family_plus_one' = up to 3.
+//  Step that runs AFTER plan choice when the user picked Family. Collects:
+//    • Parent's first + last name
+//    • Whether the parent will play tennis or just manage the family
+//    • How many kids the family will have (stepper)
 //
-//  On submit, the form holds the data in memory and routes the user
-//  to the paywall. After payment lands, ContentView creates the
-//  family_groups row, then loops through the kids list calling
-//  FamilyRepository.addKid for each. addKid passes nil for DOB.
+//  No kid names / DOBs / placement here - the sequential KidSetupCarousel
+//  collects all of that per kid AFTER the paywall + parent onboarding,
+//  so by the time the user lands on MainView every kid is fully set up
+//  (no more "open the picker, tap a tile, run onboarding for that kid").
+//
+//  Tara 2026-05-13:
+//    "The parent just puts in their name and whether theyre playing or
+//     not, then they choose 2-4 kids (depending on how many parents
+//     there are and if theyre playing) ---> then after that youll set
+//     up the profile sequentially for the parent(s), then the kid(s) -
+//     so everything is set up by the time youre done with all that and
+//     enter the app, no more going back to set up ur kids."
 //
 
 import SwiftUI
 
-/// In-memory model for a kid being added at signup. Matches the columns
-/// the create_family_kid edge function needs (minus the family_id, which
-/// we don't have yet at form-time).
-///
-/// 2026-05-04 changes:
-///   - Dropped `dateOfBirth` - captured during the kid's own onboarding.
-///   - Dropped the broken `Equatable` conformance that only compared IDs.
-///     SwiftUI's @State change detection uses Array equality, which
-///     delegates to element equality. With `==` returning true whenever
-///     IDs match (regardless of name changes), SwiftUI thought the
-///     array was unchanged after every keystroke and was skipping
-///     view re-renders - which manifested as TextField content getting
-///     wiped when the user switched focus between fields. Identifiable
-///     alone is enough for ForEach; we don't need == on KidDraft.
+/// Lightweight model preserved for back-compat with FamilyManagementView
+/// and AddKidSheet (which still use it for the single-kid add path).
+/// FamilySignupView itself no longer produces KidDrafts - the carousel
+/// collects each kid's info one screen at a time and calls addKid
+/// directly per kid.
 struct KidDraft: Identifiable {
     let id = UUID()
     var firstName: String = ""
     var lastName: String  = ""
+    var ballType: String? = nil
 
     var displayName: String {
         let f = firstName.trimmingCharacters(in: .whitespaces)
@@ -56,30 +48,45 @@ struct KidDraft: Identifiable {
 
 struct FamilySignupView: View {
     let planTier: FamilyPlanTier
-    /// Fired when the form is fully filled and the user taps Continue.
-    /// Caller routes to the paywall and persists the drafts so they can
-    /// be flushed to the DB after payment confirms. `parentDisplayName`
-    /// is "First Last" assembled from the two fields below.
-    /// `parentIsPlaying` is the managing-parent toggle: true = parent
-    /// will play tennis and run the normal onboarding; false = parent is
-    /// just managing the family (no tennis identity, invisible to ladder
-    /// + discovery + social).
-    var onSubmit: (_ parentDisplayName: String, _ kids: [KidDraft], _ parentIsPlaying: Bool) -> Void
+
+    /// Optional back-to-PlanChoice handler. When supplied, renders a
+    /// chevron + "Back" pill at the top-left so the user can return
+    /// to the plan picker without force-quitting. Tara 2026-05-15:
+    /// previously no back affordance existed - users were stuck on
+    /// this screen once they picked Family.
+    var onBack: (() -> Void)? = nil
+
+    /// Fired when the form is filled and the user taps Continue. Caller
+    /// routes to the paywall, then to the parent onboarding flow, then
+    /// to the KidSetupCarousel for `kidCount` kids in sequence.
+    var onSubmit: (_ parentDisplayName: String, _ kidCount: Int, _ parentIsPlaying: Bool) -> Void
 
     @State private var parentFirstName: String = ""
     @State private var parentLastName: String  = ""
     @State private var parentIsPlaying: Bool   = true
-    @State private var kids: [KidDraft] = [KidDraft()]
-    @State private var showAddKidLimit: Bool = false
+    @State private var kidCount: Int           = 1
 
-    /// Family caps: 4 PLAYING members total + up to 2 parents (any combo
-    /// of playing/managing). With one parent the kid cap is therefore
-    /// "4 minus the parent's playing seat" - i.e. 3 kids if the parent
-    /// plays, 4 kids if the parent is managing-only. The DB trigger is
-    /// the source of truth (tests/sql/family_members_cap.sql); this
-    /// number is just a hint for the "Family is full" alert.
+    /// Family caps (Tara 2026-05-15): 5 PLAYING members total + up to 2
+    /// parents (any combo of playing/managing). With one parent the kid
+    /// cap is therefore "5 minus the parent's playing seat" - 4 kids if
+    /// the parent plays, 5 kids if the parent is managing-only. The DB
+    /// trigger is the source of truth (tests/sql/family_members_cap.sql).
     private var maxKids: Int {
-        parentIsPlaying ? 3 : 4
+        parentIsPlaying ? 4 : 5
+    }
+
+    /// Minimum kids. A managing-parent family needs at least one playing
+    /// member (the family plan is meaningless otherwise); a playing-parent
+    /// family is fine with 0 kids (just upgrading from Individual).
+    private var minKids: Int {
+        // Family plan minimum = 2 PLAYING members total. So:
+        //   * Playing parent + kids: parent counts as 1 → need ≥ 1 kid.
+        //   * Managing parent (free seat, doesn't count): need ≥ 2 kids
+        //     to hit the 2-playing-member floor (Tara 2026-05-14).
+        // Without this floor, a managing parent could create a family
+        // with 1 kid - which is functionally an individual plan paid at
+        // family pricing. Not a real family.
+        parentIsPlaying ? 1 : 2
     }
 
     private var parentDisplayName: String {
@@ -91,8 +98,8 @@ struct FamilySignupView: View {
     private var canContinue: Bool {
         !parentFirstName.trimmingCharacters(in: .whitespaces).isEmpty
         && !parentLastName.trimmingCharacters(in: .whitespaces).isEmpty
-        && !kids.isEmpty
-        && kids.allSatisfy { $0.isValid }
+        && kidCount >= minKids
+        && kidCount <= maxKids
     }
 
     var body: some View {
@@ -101,13 +108,33 @@ struct FamilySignupView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
+                    // Back to PlanChoice. Same chevron pill PaywallView
+                    // uses (Tara 2026-05-15: "the same back button should
+                    // be on both plans").
+                    if let onBack {
+                        HStack {
+                            Button {
+                                onBack()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "chevron.left")
+                                        .font(.system(size: 16, weight: .semibold))
+                                    Text("Back")
+                                        .font(.system(size: 15, weight: .medium))
+                                }
+                                .foregroundStyle(Theme.purple)
+                            }
+                            .buttonStyle(.haptic)
+                            Spacer()
+                        }
+                        .padding(.bottom, -8)
+                    }
+
                     headerCard
-
                     parentSection
+                    kidsCountSection
 
-                    kidsSection
-
-                    Button { onSubmit(parentDisplayName, kids, parentIsPlaying) } label: {
+                    Button { onSubmit(parentDisplayName, clampedKidCount, parentIsPlaying) } label: {
                         Text("Continue to Payment")
                     }
                     .buttonStyle(.voleePrimary)
@@ -115,7 +142,7 @@ struct FamilySignupView: View {
                     .opacity(canContinue ? 1 : 0.5)
                     .padding(.top, 6)
 
-                    Text("You'll review and confirm payment on the next screen. Cancel anytime in iOS Settings → Apple ID → Subscriptions.")
+                    Text("You'll review and confirm payment on the next screen. After your trial, you can cancel anytime in iOS Settings → Apple ID → Subscriptions")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.85))
                         .multilineTextAlignment(.leading)
@@ -127,46 +154,85 @@ struct FamilySignupView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .alert("Family is full", isPresented: $showAddKidLimit) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            // Family plans cap at 4 PLAYING members in any mix of
-            // parents and kids. Managing parents are free seats and
-            // don't count.
-            if parentIsPlaying {
-                Text("Up to 3 kids when you're playing too. Switch to \"Just managing\" to free up the 4th slot")
-            } else {
-                Text("Family plans cover up to 4 playing kids")
-            }
+        // Re-clamp when the parent toggles managing - going from "playing"
+        // (max 3 kids) to "managing" (max 4 kids) is fine. Going the
+        // other way could leave kidCount above the new max.
+        .onChange(of: parentIsPlaying) { _, _ in
+            kidCount = clampedKidCount
         }
+    }
+
+    private var clampedKidCount: Int {
+        max(minKids, min(kidCount, maxKids))
     }
 
     // MARK: - Sections
 
     /// Live count of playing members: parent (if playing) + each kid.
     /// Managing parents are FREE seats - they don't count toward the
-    /// playing-member pricing tier. Kids are always playing at signup;
-    /// there's no per-kid managing toggle.
+    /// pricing tier. Kids in this signup flow are always playing
+    /// (no per-kid managing toggle).
     private var playingMemberCount: Int {
-        (parentIsPlaying ? 1 : 0) + kids.count
+        (parentIsPlaying ? 1 : 0) + clampedKidCount
     }
 
     private var headerCard: some View {
-        // Family price scales with playing-member count: 2 = $10.99,
-        // 3 = $14.99, 4 = $18.99. Updates live as the user toggles
-        // "I'll play tennis" vs "Just managing" or adds/removes kids.
+        // Pricing scales with playing-member count: 2 = $10.99,
+        // 3 = $14.99, 4 = $18.99 (Tara 2026-05-13/14). Updates live as
+        // the user taps the +/- stepper or flips the managing-parent
+        // toggle.
+        //
+        // Header copy restructured 2026-05-14 (Tara) to spell out the
+        // pricing tiers + show example compositions so the user
+        // understands "any mix" before paying.
         let livePrice = (planTier == .family || planTier == .familyPlusOne)
             ? FamilyPlanTier.familyPrice(memberCount: playingMemberCount)
             : planTier.displayPrice
 
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 10) {
             Text("Set up your family")
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Theme.text)
-            Text("\(livePrice) · Up to 4 players on one subscription, in any mix of parents and kids. Parents can make manager accounts for their kids at no extra cost")
+
+            Text("\(livePrice) selected based on the family below")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+
+            Text("Up to 5 players in one subscription. Parents can make manager accounts at no extra cost.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("PRICING PLANS")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                pricingRow("2 players", price: "$10.99 / mo", emphasize: playingMemberCount == 2)
+                pricingRow("3 players", price: "$14.99 / mo", emphasize: playingMemberCount == 3)
+                pricingRow("4 players", price: "$18.99 / mo", emphasize: playingMemberCount == 4)
+                pricingRow("5 players", price: "$22.99 / mo", emphasize: playingMemberCount == 5)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+        }
+    }
+
+    /// Single row in the PRICING PLANS table inside the header card.
+    /// `emphasize` highlights the currently-applicable tier.
+    @ViewBuilder
+    private func pricingRow(_ label: String, price: String, emphasize: Bool) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 13, weight: emphasize ? .semibold : .regular))
+                .foregroundStyle(emphasize ? Theme.purple : Theme.text)
+            Spacer()
+            Text(price)
+                .font(.system(size: 13, weight: emphasize ? .semibold : .regular))
+                .foregroundStyle(emphasize ? Theme.purple : Theme.text)
         }
     }
 
@@ -204,15 +270,9 @@ struct FamilySignupView: View {
                 }
             }
 
-            // Managing-parent toggle. Default is "I'll play" so the
-            // existing onboarding flow runs as before. Flipping to "Just
-            // managing" sets profile.is_managing_parent + skips the
-            // tennis-specific onboarding entirely - kids become the only
-            // playing members of the family.
+            // Managing-parent toggle.
             VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    parentIsPlaying = true
-                } label: {
+                Button { parentIsPlaying = true } label: {
                     roleRow(
                         title: "I'll play tennis",
                         subtitle: "You'll count towards the 4 people in the plan",
@@ -221,9 +281,7 @@ struct FamilySignupView: View {
                 }
                 .buttonStyle(.haptic)
 
-                Button {
-                    parentIsPlaying = false
-                } label: {
+                Button { parentIsPlaying = false } label: {
                     roleRow(
                         title: "I'm just managing the family",
                         subtitle: "You won't count towards the 4 people, just manage kids accounts and billing",
@@ -235,8 +293,6 @@ struct FamilySignupView: View {
         }
     }
 
-    /// Selectable card row used by the managing-parent picker. Filled
-    /// purple when selected, neutral when not.
     @ViewBuilder
     private func roleRow(title: String, subtitle: String, selected: Bool) -> some View {
         HStack(alignment: .top, spacing: 10) {
@@ -267,94 +323,70 @@ struct FamilySignupView: View {
         )
     }
 
-    private var kidsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    /// "How many kids?" stepper. Replaces the per-kid name-entry list -
+    /// kid info is collected sequentially after payment in the
+    /// KidSetupCarousel.
+    private var kidsCountSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
             sectionHeader("KIDS")
 
-            ForEach($kids) { $kid in
-                kidCard(kid: $kid)
-            }
-
-            HStack(spacing: 8) {
+            HStack(spacing: 14) {
                 Button {
-                    if kids.count < maxKids {
-                        kids.append(KidDraft())
-                    } else {
-                        showAddKidLimit = true
-                    }
+                    if kidCount > minKids { kidCount -= 1 }
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "plus.circle.fill")
-                        Text("Add another kid")
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 12)
-                    .foregroundStyle(Theme.purple)
-                    .background(Theme.purple.opacity(0.10))
-                    .clipShape(Capsule())
+                    Image(systemName: "minus.circle.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(kidCount > minKids ? Theme.purple : Theme.sub.opacity(0.3))
                 }
                 .buttonStyle(.haptic)
+                .disabled(kidCount <= minKids)
 
-                Spacer()
-                Text("\(kids.count) / \(maxKids)")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func kidCard(kid: Binding<KidDraft>) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Kid #\((kids.firstIndex(where: { $0.id == kid.wrappedValue.id }) ?? 0) + 1)")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.sub)
-                    .tracking(1.0)
-                Spacer()
-                if kids.count > 1 {
-                    Button {
-                        kids.removeAll { $0.id == kid.wrappedValue.id }
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.terracotta)
-                    }
-                    .buttonStyle(.haptic)
+                VStack(spacing: 0) {
+                    Text("\(kidCount)")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                        .frame(minWidth: 36)
+                    Text(kidCount == 1 ? "kid" : "kids")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub)
                 }
+
+                Button {
+                    if kidCount < maxKids { kidCount += 1 }
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(kidCount < maxKids ? Theme.purple : Theme.sub.opacity(0.3))
+                }
+                .buttonStyle(.haptic)
+                .disabled(kidCount >= maxKids)
+
+                Spacer()
             }
+            .padding(14)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
 
-            HStack(spacing: 8) {
-                TextField("First", text: kid.firstName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .padding(10)
-                    .background(Theme.bg)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+            Text(rangeHint)
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.sub.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
 
-                TextField("Last", text: kid.lastName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .padding(10)
-                    .background(Theme.bg)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
-            }
-
-            // DOB + tier (ball type) both removed from signup - captured
-            // during the kid's own onboarding on first tile-tap. Keeps
-            // signup short.
-            Text("They'll set their date of birth and pick their level the first time you tap their tile in the picker")
+            Text("You'll pick each kid's name and ladder (Boys / Girls) on the next screens. The first time you tap their tile in the family picker, they'll do their own placement - date of birth, ball, and starting tier.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.sub.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(12)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+    }
+
+    /// Live hint explaining the active cap. Updates as parentIsPlaying flips.
+    private var rangeHint: String {
+        if parentIsPlaying {
+            return "Up to 3 kids when you're playing. Switch to \"Just managing\" to add a 4th"
+        } else {
+            return "Up to 4 playing kids when you're managing"
+        }
     }
 
     private func sectionHeader(_ title: String) -> some View {

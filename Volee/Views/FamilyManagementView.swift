@@ -25,7 +25,12 @@ struct FamilyManagementView: View {
     @State private var showFamilyPicker = false
 
     // Add-kid sheet state
-    @State private var showAddKidSheet = false
+    // Post-signup "Add Kid" affordance removed 2026-05-16 (Tara): kids
+    // can only be added during signup, since signup is where the
+    // family-size pricing tier is locked in. AddKidSheet struct is kept
+    // below as dead code so v1.1 can re-introduce it (along with a
+    // mid-subscription billing path that re-prices the family).
+    // @State private var showAddKidSheet = false
     @State private var pendingRemoval: FamilyMemberSlot?
 
     private let repo = FamilyRepository()
@@ -43,13 +48,14 @@ struct FamilyManagementView: View {
                         } else if let f = family {
                             statusCard(f)
                             membersCard
-                            // Owner sees the Add Kid affordance. Kid sees
-                            // a "Switch to parent" CTA that opens the
-                            // family picker - the kid can't add other
-                            // kids (server-gated to family owner).
-                            if isCurrentUserOwner {
-                                addMemberCard
-                            } else {
+                            // Non-owner kids still see the "Switch to
+                            // parent" CTA. Owners no longer see an Add
+                            // Kid button - kids are locked at signup
+                            // (Tara 2026-05-16: "take away the whole
+                            // add kid feature for now, it should ONLY
+                            // be at sign up since that when you're doing
+                            // the payment").
+                            if !isCurrentUserOwner {
                                 switchToParentCard
                             }
                         } else {
@@ -71,13 +77,11 @@ struct FamilyManagementView: View {
             .background(Theme.bgGradient.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
-            .sheet(isPresented: $showAddKidSheet) {
-                if let f = family, let ownerId = auth.userId {
-                    AddKidSheet(familyId: f.id, ownerId: ownerId) {
-                        Task { await load() }   // refresh roster after add
-                    }
-                }
-            }
+            // .sheet(isPresented: $showAddKidSheet) removed 2026-05-16
+            // along with the addMemberCard entry point. See the comment
+            // on showAddKidSheet at the top of the file for the v1.1
+            // reintroduction path.
+            //
             // Family picker - surfaced from switchToParentCard when a kid
             // wants to bounce back to the parent account. Picker handles
             // the actual sign-out + AuthView routing internally. Wrapped
@@ -245,69 +249,17 @@ struct FamilyManagementView: View {
         .buttonStyle(.haptic)
     }
 
-    @ViewBuilder
-    private var addMemberCard: some View {
-        let canAdd = canAddKid
-        Button {
-            if canAdd { showAddKidSheet = true }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(canAdd ? Theme.purple : Theme.sub)
-                Text("Add a kid")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(canAdd ? Theme.text : Theme.sub)
-                Spacer()
-                Text(canAdd ? "" : capReachedMessage)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.sub)
-                    .multilineTextAlignment(.trailing)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
-        }
-        .buttonStyle(.haptic)
-        .disabled(!canAdd)
-        .opacity(canAdd ? 1.0 : 0.6)
-    }
+    // addMemberCard, canAddKid, capReachedMessage all dropped
+    // 2026-05-16 along with the Add Kid sheet. Kids are locked at
+    // signup. Owner-only remove-kid affordance lives inside memberRow.
 
-    private var canAddKid: Bool {
-        guard let f = family else { return false }
-        // 2026-05-12 cap rules (any-combo): up to 4 playing members + up
-        // to 2 parents (playing or managing). A new kid is always
-        // playing, so we check whether adding one more would push the
-        // playing count past 4. The DB trigger is the source of truth
-        // (tests/sql/family_members_cap.sql); this is just the UX gate.
-        let playingCount = members.filter { $0.member.isPlaying }.count
-        switch f.plan_tier {
-        case "family", "family_plus_one":
-            return playingCount < 4
-        default:
-            return false
-        }
-    }
-
-    /// True when the currently signed-in user owns this family. Drives the
-    /// Add Kid + remove-kid affordances - both are server-side gated to
-    /// the owner, so showing them to a kid would just produce a 403 alert
-    /// later. We replace the Add Kid card with a "switch to parent" CTA.
+    /// True when the currently signed-in user owns this family. Drives
+    /// the remove-kid affordance inside memberRow (server-side gated
+    /// to the owner, so showing it to a kid would just 403 later) and
+    /// the switchToParentCard branch in the body.
     private var isCurrentUserOwner: Bool {
         guard let f = family, let uid = auth.userId else { return false }
         return f.owner_id == uid
-    }
-
-    private var capReachedMessage: String {
-        guard let f = family else { return "" }
-        switch f.plan_tier {
-        case "family", "family_plus_one":
-            return "Cap is 4 playing members"
-        default:
-            return "Solo plan"
-        }
     }
 
     private var emptyState: some View {

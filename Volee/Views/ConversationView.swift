@@ -45,17 +45,27 @@ struct ConversationView: View {
     private let profileRepo = ProfileRepository()
 
     var body: some View {
-        // The footer (input bar / gate banner) goes in safeAreaInset so
-        // it stacks ABOVE MainView's custom tab-bar inset. Previous
-        // inline-VStack version put the footer at the bottom of the
-        // VStack but MainView's safeAreaInset reserved the bottom
-        // 90pt for the tab bar - which sat OVER the inline footer.
-        // User saw the footer-zone as empty (covered by tab bar).
+        // 2026-05-15 (6th DM-blank-screen report) layout architecture.
         //
-        // safeAreaInset stacks: ConversationView inset above MainView
-        // inset. Forcing an explicit `.frame(height: 64)` on the inset
-        // content guarantees SwiftUI reserves a known amount of space -
-        // no more "inset collapsed to 0pt" failure mode.
+        // Footer goes in `.overlay(alignment: .bottom)`, NOT inside
+        // the VStack and NOT in `.safeAreaInset(.bottom)`. Every other
+        // approach failed in the field:
+        //
+        //   * Inline at bottom of VStack: ScrollView's "I want infinity"
+        //     greedy layout request compressed the footer to ~10pt or
+        //     less under iOS 26's distribution rules. Adding
+        //     .layoutPriority(1) and .fixedSize did not fix it.
+        //   * `.safeAreaInset(.bottom)` with .frame(height: 64): under
+        //     iOS 26's nested-safeAreaInset (MainView wraps the TabView
+        //     in its own .safeAreaInset for VoleeTabBar), the inner
+        //     inset's content failed to render at all.
+        //   * Same with .frame(minHeight: 64): same failure.
+        //
+        // What WORKS (verified with a 200pt diagnostic rectangle):
+        // `.overlay(alignment: .bottom)` paints the footer ON TOP of
+        // the body content at the bottom edge, no fight with the VStack
+        // layout pass. Messages get bottom padding equal to the footer's
+        // height so they don't end up underneath the input bar.
         VStack(spacing: 0) {
             VoleeHeader(
                 title: partnerName,
@@ -82,7 +92,14 @@ struct ConversationView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.top, 8)
-                    .padding(.bottom, 16)
+                    // Bottom padding leaves room for the overlay footer
+                    // so the last message isn't covered. 80pt = 64pt
+                    // input bar + 16pt breathing room. The gate banner
+                    // is taller (~180pt) and CAN cover the last
+                    // message - acceptable since the gate state is
+                    // "you can't message yet" and there are no messages
+                    // to scroll past anyway.
+                    .padding(.bottom, 80)
                 }
                 .onChange(of: messages.count) { _, _ in
                     if let last = messages.last {
@@ -98,19 +115,32 @@ struct ConversationView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            // 2026-05-14 (Tara, 4th DM report): switched from
-            // `.frame(height: 64)` to `.frame(minHeight: 64)`. The
-            // hardcoded 64pt was cropping the gateBanner - which
-            // has a "Add as Friend" button + 2 lines of copy + 14pt
-            // card padding, totaling ~180pt - INTO INVISIBILITY when
-            // canMessage was false (the most common test case for new
-            // accounts with no friendships). Now the inset reserves
-            // AT LEAST 64pt for the inputBar but grows to fit the
-            // taller gateBanner. Result: footer always renders fully.
+        // Footer (input bar / gate banner) layout - found 2026-05-15
+        // after 9 rounds of "DM page is blank" reports.
+        //
+        // Why .overlay(.bottom) instead of safeAreaInset or inline VStack:
+        //   - safeAreaInset(.bottom): under iOS 26, when ConversationView
+        //     is inside MainView's TabView (which has its OWN custom
+        //     VoleeTabBar safeAreaInset), the inner inset's content
+        //     never rendered.
+        //   - Inline at bottom of VStack: ScrollView's "I want infinity"
+        //     greedy layout request compressed the footer to ~10pt.
+        //     `.layoutPriority(1)` and `.fixedSize` did not fix it.
+        //
+        // Why .padding(.bottom, 80):
+        //   - The overlay's .bottom anchor sits at SCREEN bottom (the
+        //     padding doesn't propagate from MainView's safeAreaInset
+        //     to here), so a 64pt footer rendered at .bottom is ENTIRELY
+        //     covered by the ~80pt VoleeTabBar. Pushing the overlay up
+        //     by 80pt clears the tab bar.
+        //   - Verified with a 3-rect 64+64+64 diagnostic stack: the
+        //     bottom rect was hidden behind the tab bar; top two were
+        //     visible above it.
+        //   - Constant DM_TAB_BAR_OFFSET = 80. If VoleeTabBar's height
+        //     ever changes, update this value to match.
+        .overlay(alignment: .bottom) {
             footer
                 .frame(maxWidth: .infinity)
-                .frame(minHeight: 64)
                 .background(Theme.bgGradient)
                 .overlay(
                     Rectangle()
@@ -118,6 +148,7 @@ struct ConversationView: View {
                         .frame(height: 0.5),
                     alignment: .top
                 )
+                .padding(.bottom, 80)  // DM_TAB_BAR_OFFSET
         }
         .background(Theme.bgGradient.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -136,12 +167,19 @@ struct ConversationView: View {
     /// Pick the right bottom content. `canMessage == nil` should be the
     /// brief loading window only; we still render the input bar shape
     /// (disabled) so the screen is never empty even mid-load.
+    ///
+    /// Each branch sets its own height so the parent `.overlay(.bottom)`
+    /// gets the right footprint:
+    ///   inputBar  → 64pt fixed (compact composer bar)
+    ///   gateBanner → natural ~180pt so the "Add as Friend" CTA + 2-line
+    ///               explainer renders fully without being cropped.
     @ViewBuilder
     private var footer: some View {
         if canMessage == false {
             gateBanner
         } else {
             inputBar
+                .frame(height: 64)
         }
     }
 
@@ -163,13 +201,6 @@ struct ConversationView: View {
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                 .disabled(canMessage != true)
-                // Belt-and-suspenders tap-to-focus (Tara 2026-05-14):
-                // explicit hit shape + tap so the TextField captures
-                // hits reliably even when iOS 26's gesture system
-                // fights the safeAreaInset layout. Matches the comment-
-                // block promise at the top of this struct.
-                .contentShape(Capsule())
-                .onTapGesture { inputFocused = true }
 
             Button {
                 Task { await sendMessage() }
@@ -185,12 +216,6 @@ struct ConversationView: View {
             .disabled(canMessage != true || newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSending)
         }
         .padding(.horizontal, 14)
-        // Outer fallback: if the inner TextField hit-test fails for
-        // any reason (e.g. Theme.bgGradient absorbing the tap before
-        // SwiftUI's gesture system reaches the field), tapping anywhere
-        // on the input bar still focuses the field.
-        .contentShape(Rectangle())
-        .onTapGesture { inputFocused = true }
     }
 
     // MARK: - Gate banner (only when canMessage == false)

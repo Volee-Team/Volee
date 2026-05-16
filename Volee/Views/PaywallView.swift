@@ -17,6 +17,9 @@
 //       flipped server-side.
 //    3. Test in sandbox with a real device + sandbox Apple ID.
 //
+//  No free trial. Tara 2026-05-13: stripped the 7-day trial copy and
+//  intro offer. Subscription starts on purchase.
+//
 //  See CLAUDE.md → Family Plan & Subscriptions → "Payment".
 //
 

@@ -4,8 +4,8 @@
 //
 //  Step that runs right after the auth account is created and BEFORE
 //  the regular onboarding flow. The user picks a plan tier and either
-//  continues into solo onboarding (individual / student) or branches
-//  into the family signup flow.
+//  continues into solo onboarding (individual) or branches into the
+//  family signup flow.
 //
 //  See CLAUDE.md → Family Plan & Subscriptions for the pricing table.
 //
@@ -152,5 +152,17 @@ struct PlanChoiceView: View {
             )
         }
         .buttonStyle(.haptic)
+    }
+
+    /// Family plan price scales by # of playing members; on this view the
+    /// user hasn't picked kids yet so we render the floor as "Starting at
+    /// $10.99 / mo". Individual stays flat.
+    private func priceLabel(for tier: FamilyPlanTier) -> String {
+        switch tier {
+        case .family, .familyPlusOne:
+            return "Starting at \(tier.displayPrice)"
+        case .individual:
+            return tier.displayPrice
+        }
     }
 }

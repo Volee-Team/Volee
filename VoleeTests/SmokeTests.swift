@@ -1625,3 +1625,57 @@ final class YellowAgeGroupTests: XCTestCase {
         XCTAssertTrue(a.sharesYellowAgeBucket(b))
     }
 }
+
+// MARK: - Plan pricing (Tara 2026-05-13 v2)
+//
+// Pins:
+//   - Individual = $6.99 / mo (was $5.99 before, was per-year before that)
+//   - Family floor (≤2 playing) = $10.99 / mo
+//   - Family @ 3 playing = $14.99 / mo
+//   - Family @ 4+ playing = $18.99 / mo
+//   - .student case is GONE from the enum (no student discount anymore)
+//
+// If a future refactor accidentally flattens or rescales pricing, these
+// tests should slam the brakes before the change ships.
+
+final class PlanPricingTests: XCTestCase {
+
+    func testIndividualIsSixNinetyNine() {
+        XCTAssertEqual(FamilyPlanTier.individual.displayPrice, "$6.99 / mo")
+    }
+
+    func testFamilyFloorAtTwoPlayingMembers() {
+        // 0, 1, and 2 all clamp to $10.99 - signup minimum is 2 (parent
+        // + 1 kid OR managing parent + 1 kid OR 1 parent + 1 kid).
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 0), "$10.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 1), "$10.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 2), "$10.99 / mo")
+    }
+
+    func testFamilyAtThreePlayingMembers() {
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 3), "$14.99 / mo")
+    }
+
+    func testFamilyAtFourPlayingMembers() {
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 4), "$18.99 / mo")
+    }
+
+    /// Anything beyond the spec'd max collapses to the top tier rather
+    /// than blowing up. Cap is enforced server-side; this is belt-and-
+    /// suspenders for the price label.
+    func testFamilyAboveFourPlayingMembersClampsToTopTier() {
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 5), "$18.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 99), "$18.99 / mo")
+    }
+
+    /// .student was removed from the enum. CaseIterable shouldn't list
+    /// it anywhere. Compile-time check via the case list, runtime check
+    /// via the raw value.
+    func testStudentTierIsGone() {
+        let cases = FamilyPlanTier.allCases
+        XCTAssertFalse(cases.contains(where: { $0.rawValue == "student" }),
+                       "Student tier should be removed from FamilyPlanTier.")
+        XCTAssertNil(FamilyPlanTier(rawValue: "student"),
+                     "Decoding plan_tier='student' from the DB should now fail rather than silently land on a phantom case.")
+    }
+}

@@ -198,7 +198,7 @@ struct FamilySignupView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.purple)
 
-            Text("Up to 5 players in one subscription. Parents can make manager accounts at no extra cost.")
+            Text("Up to 5 members in one subscription. Mix any combination - players and managed accounts at no extra cost.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
@@ -238,7 +238,12 @@ struct FamilySignupView: View {
 
     private var parentSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("PARENT")
+            // "PARENT" → "MEMBER 1 (YOU)" 2026-05-16 (Tara): drop the
+            // parent/kid framing so a family can be any mix - two
+            // adults, two kids, three adults + one kid, etc. The
+            // submitter is always Member 1 (real auth + payment);
+            // everyone else is a managed sub-account.
+            sectionHeader("MEMBER 1 (YOU)")
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -270,12 +275,14 @@ struct FamilySignupView: View {
                 }
             }
 
-            // Managing-parent toggle.
+            // Owner role toggle. "Managing only" = pay + administer
+            // without playing yourself (doesn't count toward the
+            // playing-member pricing tier).
             VStack(alignment: .leading, spacing: 8) {
                 Button { parentIsPlaying = true } label: {
                     roleRow(
                         title: "I'll play tennis",
-                        subtitle: "You'll count towards the 4 people in the plan",
+                        subtitle: "You count as a playing member of the family",
                         selected: parentIsPlaying
                     )
                 }
@@ -283,8 +290,8 @@ struct FamilySignupView: View {
 
                 Button { parentIsPlaying = false } label: {
                     roleRow(
-                        title: "I'm just managing the family",
-                        subtitle: "You won't count towards the 4 people, just manage kids accounts and billing",
+                        title: "I'm just managing",
+                        subtitle: "You won't count as a player - just manage accounts and billing for the family",
                         selected: !parentIsPlaying
                     )
                 }
@@ -328,7 +335,11 @@ struct FamilySignupView: View {
     /// KidSetupCarousel.
     private var kidsCountSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader("KIDS")
+            // "KIDS" → "OTHER MEMBERS" 2026-05-16 (Tara): the family
+            // can be any mix - parents + parents, parents + kids, all
+            // adults, etc. The stepper just collects "how many more
+            // members beyond yourself" - no parent/kid distinction.
+            sectionHeader("OTHER MEMBERS")
 
             HStack(spacing: 14) {
                 Button {
@@ -346,7 +357,7 @@ struct FamilySignupView: View {
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Theme.text)
                         .frame(minWidth: 36)
-                    Text(kidCount == 1 ? "kid" : "kids")
+                    Text(kidCount == 1 ? "other" : "others")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub)
                 }
@@ -368,24 +379,11 @@ struct FamilySignupView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
 
-            Text(rangeHint)
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.sub.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
-
-            Text("You'll pick each kid's name and ladder (Boys / Girls) on the next screens. The first time you tap their tile in the family picker, they'll do their own placement - date of birth, ball, and starting tier.")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.sub.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// Live hint explaining the active cap. Updates as parentIsPlaying flips.
-    private var rangeHint: String {
-        if parentIsPlaying {
-            return "Up to 3 kids when you're playing. Switch to \"Just managing\" to add a 4th"
-        } else {
-            return "Up to 4 playing kids when you're managing"
+            // Helper text removed 2026-05-16 (Tara): the "Up to 3 kids…"
+            // range hint and the "You'll pick each kid's name and
+            // ladder…starting tier" explainer were redundant with the
+            // stepper caps + the carousel itself doing the talking on the
+            // next screen.
         }
     }
 

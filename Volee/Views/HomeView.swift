@@ -1663,24 +1663,35 @@ struct ScoreConfirmationSheet: View {
                     ] as [String: String]))
             }
 
-            // After RPC completes, check if our rating/tier changed and notify
+            // After RPC completes, check if our rating/tier changed and
+            // notify. Gated on `tier != nil` so this ONLY runs for
+            // juniors - adults use NTRP (tier is nil) and would
+            // otherwise hit `?? 1` and silently get a fake "promoted
+            // to Green Recreational" notification. Tara 2026-05-16.
             if let uid = myUserId,
-               let updatedProfile = try? await profileRepo.fetchMyProfile(userId: uid) {
-                // Update tier based on new rating
+               let updatedProfile = try? await profileRepo.fetchMyProfile(userId: uid),
+               let currentTier = updatedProfile.tier {
                 let computedTier = ProfileRepository.tierFromRating(updatedProfile.rating)
-                if computedTier != (updatedProfile.tier ?? 1) {
+                if computedTier != currentTier {
                     try? await profileRepo.updateTier(userId: uid, tier: computedTier)
-                    let tierName = ProfileRepository.tierName(for: computedTier)
-                    if computedTier > (updatedProfile.tier ?? 1) {
+                    if computedTier > currentTier {
+                        let tierName = ProfileRepository.tierName(for: computedTier)
                         notificationManager.notifyTierPromotion(newTierName: tierName)
                     }
                 }
             }
 
-            // Refresh home in the background, then swap to the success panel
-            // so the user can tap "Add to UTR" before dismissing themselves.
-            onDone()
+            // Swap to the success panel FIRST so the user sees the
+            // "Match Confirmed → Add to UTR" view immediately. Then
+            // refresh the parent's home list in the background.
+            //
+            // Previous order (onDone before didConfirm) was racing the
+            // panel animation - parent re-render landed mid-animation
+            // and the panel appeared to "flash" without staying. Tara
+            // 2026-05-16: "the screen to report to UTR flashed but
+            // didn't stay so I couldn't report on UTR".
             withAnimation(.easeOut(duration: 0.25)) { didConfirm = true }
+            onDone()
         } catch {
             self.error = error.localizedDescription
         }

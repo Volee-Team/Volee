@@ -98,9 +98,59 @@ struct ContentView: View {
     /// on MainView with no tier/ntrp set ("Could not load profile" on
     /// home). Tara 2026-05-14 bug fix.
     @State private var parentProfileComplete: Bool = false
+    /// True once the user has dismissed the "Now set up your kids"
+    /// intermission screen between parent and kid setup (Tara 2026-05-16:
+    /// "make it have a transition screen between setting up parent
+    /// account and kid account"). Flag is per-family-signup so going
+    /// through signup again (different session) re-shows it.
+    @State private var kidSetupIntroShown: Bool = false
 
     private let repo = ProfileRepository()
     private let familyRepo = FamilyRepository()
+
+    // MARK: - Family member display helpers
+    //
+    // The "parent/kid" framing was dropped 2026-05-16 (Tara): the
+    // family is now a numbered set of members. The submitter is
+    // always Member 1, additional people are Member 2, 3, etc. -
+    // no parent vs kid distinction in the UI (the underlying auth
+    // model still differs: M1 has real auth + payment, M2+ are
+    // managed sub-accounts, but the user never has to think about
+    // that). Both helpers return nil for solo Individual signups
+    // so non-family paths stay unaffected.
+
+    /// First-name slice of the owner's typed name. Kept around for
+    /// the KidSetupIntroView personalized headline ("You're all set,
+    /// Noel!"). NOT used as the OnboardingView chip anymore - the
+    /// chip uses the positional "MEMBER 1 OF N" form now.
+    private var familyParentFirstName: String? {
+        guard let full = familySignupDrafts?.parentName else { return nil }
+        let trimmed = full.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        return trimmed.split(separator: " ", maxSplits: 1).first.map(String.init) ?? trimmed
+    }
+
+    /// Total number of members in the family being signed up. Owner
+    /// counts as 1, plus the `kidCount` additional members the user
+    /// chose with the stepper. Drives the "MEMBER N OF M" chip labels.
+    private var familyTotalMembers: Int {
+        guard let drafts = familySignupDrafts else { return 0 }
+        return drafts.kidCount + 1
+    }
+
+    /// Top-of-screen chip label for the OWNER's OnboardingView.
+    /// Reads "FAMILY MANAGER" rather than the positional "MEMBER 1 OF
+    /// N" form (Tara 2026-05-16): the owner is the one who pays and
+    /// administers the plan, so the label should call that role out
+    /// instead of being a generic number. Also shorter - the longer
+    /// "MEMBER 1 OF N" chip was crowding the step-indicator dots in
+    /// OnboardingHeader. Other members' chips stay positional
+    /// ("MEMBER 2 OF N", "MEMBER 3 OF N") since they have no role
+    /// distinction.
+    private var familyParentChipLabel: String? {
+        guard familySignupDrafts != nil else { return nil }
+        return "FAMILY MANAGER"
+    }
 
     var body: some View {
         Group {
@@ -141,11 +191,12 @@ struct ContentView: View {
                         // kids - their pre-fill comes from the existing
                         // profile row instead).
                         prefilledDisplayName: familySignupDrafts?.parentName,
-                        // "PARENT 1 OF 1" chip on family-plan submitter
-                        // signups so the user knows whose profile they're
-                        // filling out. Nil for solo Individual signups -
-                        // there's no role label to add.
-                        memberLabel: familySignupDrafts != nil ? "PARENT 1 OF 1" : nil
+                        // Top chip shows the parent's own first name
+                        // (e.g. "JOHN") on family-plan submitter signups
+                        // so the user knows whose profile they're filling
+                        // out. Nil for solo Individual signups - there's
+                        // no role label to add.
+                        memberLabel: familyParentChipLabel
                     ) {
                         needsProfileSetup = false
                         needsKidOnboarding = false
@@ -365,6 +416,26 @@ struct ContentView: View {
             // Tara 2026-05-14 bug fix.
             finalizingFamilySpinner
         } else if let drafts = familySignupDrafts,
+                  kidsCompleted == 0,
+                  !kidSetupIntroShown,
+                  !finalizingFamily,
+                  finalizeError == nil,
+                  parentProfileComplete,
+                  drafts.kidCount > 0 {
+            // One-shot intermission between parent setup and the kid
+            // carousel - so the parent gets a friendly "your account is
+            // done, now do the kids" beat instead of being jolted
+            // straight into another wizard. Only renders BEFORE the
+            // first kid (kidsCompleted == 0) and only when there are
+            // kids to set up. The intro screen flips
+            // `kidSetupIntroShown = true` which lets the next branch
+            // (KidSetupCarousel) match. Tara 2026-05-16.
+            KidSetupIntroView(
+                parentName: drafts.parentName,
+                kidCount: drafts.kidCount,
+                onContinue: { kidSetupIntroShown = true }
+            )
+        } else if let drafts = familySignupDrafts,
                   kidsCompleted < drafts.kidCount,
                   !finalizingFamily,
                   finalizeError == nil,
@@ -392,15 +463,27 @@ struct ContentView: View {
             // inside KidSetupCarousel.saveKid.
             .id(kidsCompleted)
         } else {
-            // Submitter parent's own OnboardingView. When this is the
-            // family flow, pass subjectName="Parent 1" + memberLabel so
-            // the DOB step reads "When was Parent 1 born?" (not "When
-            // were you born?") and a chip pins to the top. Solo
-            // Individual signups skip both - regular self-onboarding.
+            // Submitter parent's own OnboardingView. This is the parent
+            // filling out THEIR OWN profile (not a kid's), so the DOB
+            // step uses first-person "When were you born?" (subjectName
+            // intentionally nil). The chip at the top still shows their
+            // name as a context marker - mirrors the "JOHN" / "NOEL"
+            // style label so they know whose account they're on without
+            // making the question read like they're filling out someone
+            // else's profile (Tara 2026-05-16).
+            // Solo Individual signups get no chip - there's no role
+            // ambiguity to clarify.
             OnboardingView(
                 auth: auth,
-                subjectName: familySignupDrafts != nil ? "Parent 1" : nil,
-                memberLabel: familySignupDrafts != nil ? "PARENT 1 OF 1" : nil
+                subjectName: nil,
+                memberLabel: familyParentChipLabel,
+                // Family-plan owner has to be an adult (Tara 2026-05-16).
+                // Gates the DOB step's Continue button + surfaces a
+                // "must be 18+" callout when a junior DOB is picked.
+                // Only true when we're in the family-signup flow -
+                // solo Individual signups + kid onboarding keep this
+                // false so juniors can still sign up.
+                requireAdult: familySignupDrafts != nil
             ) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
                 pendingTier = tier
                 pendingVRating = vRating
@@ -462,6 +545,7 @@ struct ContentView: View {
                         hasProfile = true
                         finalizeError = nil
                         parentProfileComplete = false
+                        kidSetupIntroShown = false
                     }
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.sub)
@@ -492,6 +576,9 @@ struct ContentView: View {
         // owner) starts from a clean slate. Without this, the next
         // family parent would skip OnboardingView again.
         parentProfileComplete = false
+        // Reset the intro flag too so a fresh signup re-shows the
+        // "now set up your kids" intermission.
+        kidSetupIntroShown = false
     }
 
     /// Sub-router for a family-created kid who hasn't placed yet. Skips
@@ -780,6 +867,84 @@ private struct ManagingParentLandingView: View {
     }
 }
 
+/// One-shot intermission shown AFTER the parent finishes their own
+/// OnboardingView + ProfileSetupView and BEFORE the first kid in
+/// KidSetupCarousel renders. Gives a friendly "your account is set,
+/// now let's do the kids" beat instead of jolting the parent straight
+/// from one wizard into another.
+///
+/// Routed via the `kidSetupIntroShown` flag in ContentView - the
+/// Continue button flips it to true, which lets the next routing
+/// branch (KidSetupCarousel) match.
+private struct KidSetupIntroView: View {
+    let parentName: String
+    let kidCount: Int
+    var onContinue: () -> Void
+
+    /// First-name slice of the parent's typed name (parents enter
+    /// "First Last" in FamilySignupView). Used in the headline so the
+    /// screen feels personal, not generic.
+    private var parentFirstName: String {
+        let trimmed = parentName.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return "" }
+        return trimmed.split(separator: " ", maxSplits: 1).first.map(String.init) ?? trimmed
+    }
+
+    private var headline: String {
+        parentFirstName.isEmpty
+            ? "You're all set!"
+            : "You're all set, \(parentFirstName)!"
+    }
+
+    private var body1: String {
+        let plural = kidCount == 1 ? "1 other member" : "\(kidCount) other members"
+        return "Now let's set up your \(plural). You'll enter their name and run through the same quick onboarding for each one."
+    }
+
+    private var buttonLabel: String {
+        kidCount == 1 ? "Set Up Member 2" : "Set Up Other Members"
+    }
+
+    var body: some View {
+        ZStack {
+            Theme.bgGradient.ignoresSafeArea()
+            VStack(spacing: 24) {
+                Spacer()
+
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 64))
+                    .foregroundStyle(Theme.purple)
+
+                VStack(spacing: 10) {
+                    Text(headline)
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                        .multilineTextAlignment(.center)
+
+                    Text(body1)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.sub)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 28)
+
+                Spacer()
+
+                Button {
+                    onContinue()
+                } label: {
+                    Text(buttonLabel)
+                        .font(.system(size: 16, weight: .semibold))
+                }
+                .buttonStyle(.voleePrimary)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 40)
+            }
+        }
+    }
+}
+
 // MARK: - KidSetupCarousel
 //
 // One screen per kid. Collects first name, last name, DOB, gender,
@@ -802,13 +967,14 @@ private struct KidSetupCarousel: View {
     var onKidSaved: () -> Void
     var onError: (String) -> Void
 
-    /// Two-stage flow per kid. Tara 2026-05-16 reordering: DOB +
-    /// onboarding FIRST (same screens self-signup uses), THEN the name
-    /// collection screen. Order mirrors how the submitter parent
-    /// experiences signup: OnboardingView -> profile screen.
-    enum Stage { case onboarding, name }
+    /// Two-stage flow per kid. Tara 2026-05-16 (v2) reordering: NAME
+    /// FIRST, then DOB + onboarding. Lets the OnboardingView prompt
+    /// the parent with the kid's actual first name ("When was Alex
+    /// born?") instead of the placeholder "Kid 1" - the name has
+    /// already been entered by the time the wheel appears.
+    enum Stage { case name, onboarding }
 
-    @State private var stage: Stage     = .onboarding
+    @State private var stage: Stage     = .name
 
     /// Cached OnboardingView results so we can pass them to addKid
     /// after the user enters the kid's name. Filled when OnboardingView
@@ -843,42 +1009,67 @@ private struct KidSetupCarousel: View {
         }
     }
 
-    /// Two-stage flow per kid:
-    ///   1. Name (single screen) → tap Continue
-    ///   2. Run the FULL OnboardingView with subjectName = first name,
-    ///      so every kid goes through the SAME questions a self-signup
-    ///      goes through (DOB → ball → intent → years → tournament →
-    ///      gender → tier result). On onComplete, addKid + advance.
+    /// Two-stage flow per kid (Tara 2026-05-16 v2):
+    ///   1. Name (first + last) → tap Continue
+    ///   2. Full OnboardingView with subjectName = the entered first
+    ///      name, so the DOB prompt reads "When was Alex born?" using
+    ///      the actual name. On onComplete, fire saveKid() and the
+    ///      parent advances to the next kid.
     ///
-    /// Tara 2026-05-15: "i DONT want that new screen getting their ball
-    /// type and other stuff, I want the NORMAL onboarding screen for
-    /// anyone, the exact same thing, just ask their age first." The
-    /// only thing this carousel collects up-front is the kid's name —
-    /// everything else flows through OnboardingView so the parent sees
-    /// the exact same screens they answered for themselves.
+    /// Order swapped from (onboarding → name) to (name → onboarding)
+    /// per Tara: "change family thing to asking name BEFORE date of
+    /// birth NOT at the end for the kids".
     var body: some View {
         switch stage {
-        case .onboarding:  onboardingStage
         case .name:        nameStage
+        case .onboarding:  onboardingStage
         }
     }
 
-    /// Stage 1: full OnboardingView with subjectName="Kid N OF M".
-    /// DOB prompt reads "When was Kid 1 born?" — matches the parent's
-    /// own onboarding shape exactly. On onComplete we cache the results
-    /// and advance to the name screen.
+    /// Stage 2: full OnboardingView with subjectName = entered first
+    /// name (e.g. "When was Alex born?"). On onComplete we save the
+    /// kid immediately - all data is in hand (name from .name stage,
+    /// placement from this stage's OnboardingView). On save failure
+    /// we bounce back to .name with the error visible so the user
+    /// can retry without losing input.
+    ///
+    /// While the save RPC is in flight a "Saving…" overlay covers the
+    /// OnboardingView so the user sees clear feedback - critical
+    /// because OnboardingView's last step doesn't dismiss itself when
+    /// onComplete fires, and without an overlay a frustrated user can
+    /// re-tap Continue and trigger duplicate addKid calls (3 taps =
+    /// 3 phantom kids in the DB - Tara 2026-05-16 bug). The
+    /// `guard !saving` inside saveKid() is the second line of defense.
     private var onboardingStage: some View {
-        OnboardingView(
-            auth: auth,
-            subjectName: kidLabel,
-            memberLabel: "KID \(kidIndex + 1) OF \(kidCount)"
-        ) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
-            pendingTier = tier
-            pendingVRating = vRating
-            pendingGender = gender
-            pendingDOB = dob
-            pendingAgeGroup = ageGroup
-            stage = .name
+        ZStack {
+            OnboardingView(
+                auth: auth,
+                subjectName: kidLabel,
+                memberLabel: "MEMBER \(kidIndex + 2) OF \(kidCount + 1)"
+            ) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
+                pendingTier = tier
+                pendingVRating = vRating
+                pendingGender = gender
+                pendingDOB = dob
+                pendingAgeGroup = ageGroup
+                Task { await saveKid() }
+            }
+            .disabled(saving)  // intercept touches while save is in flight
+
+            if saving {
+                Color.black.opacity(0.35).ignoresSafeArea()
+                VStack(spacing: 14) {
+                    ProgressView()
+                        .scaleEffect(1.3)
+                        .tint(.white)
+                    Text("Saving \(kidLabel)'s profile…")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .padding(28)
+                .background(Color.black.opacity(0.55))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+            }
         }
     }
 
@@ -891,7 +1082,7 @@ private struct KidSetupCarousel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack {
-                        Text("KID \(kidIndex + 1) OF \(kidCount)")
+                        Text("MEMBER \(kidIndex + 2) OF \(kidCount + 1)")
                             .font(.system(size: 11, weight: .heavy))
                             .tracking(1.2)
                             .foregroundStyle(.white)
@@ -930,17 +1121,19 @@ private struct KidSetupCarousel: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Button {
-                    Task { await saveKid() }
+                    // Name stage no longer triggers the save - it
+                    // just advances to the onboarding stage. Save
+                    // happens at the end of OnboardingView's onComplete
+                    // (Tara 2026-05-16 reorder: name first, then DOB +
+                    // onboarding).
+                    stage = .onboarding
                 } label: {
-                    HStack(spacing: 8) {
-                        if saving { ProgressView().tint(.white).scaleEffect(0.9) }
-                        Text(saving ? "Saving…" : continueButtonTitle)
-                            .font(.system(size: 15, weight: .semibold))
-                    }
+                    Text("Continue")
+                        .font(.system(size: 15, weight: .semibold))
                 }
                 .buttonStyle(.voleePrimary)
-                .disabled(!canSave)
-                .opacity(canSave ? 1 : 0.5)
+                .disabled(!canAdvance)
+                .opacity(canAdvance ? 1 : 0.5)
                 .padding(.horizontal, 18)
                 .padding(.bottom, 8)
             }
@@ -949,20 +1142,19 @@ private struct KidSetupCarousel: View {
         }
     }
 
-    private var continueButtonTitle: String {
-        kidIndex + 1 == kidCount ? "Save & Finish" : "Save & Continue"
-    }
-
-    private var canSave: Bool {
+    private var canAdvance: Bool {
         !firstName.trimmingCharacters(in: .whitespaces).isEmpty
         && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
-        && !saving
     }
 
-    /// Subject label for OnboardingView's DOB prompt etc. Uses
-    /// "Kid 1" / "Kid 2" pattern so the parent always knows whose
-    /// answers they're entering, even before a name has been typed.
-    private var kidLabel: String { "Kid \(kidIndex + 1)" }
+    /// Subject label for OnboardingView's DOB prompt etc. Now that
+    /// name is collected BEFORE onboarding, this is always the typed
+    /// first name (e.g. "When was Alex born?"). Defensive fallback to
+    /// "Kid N" if a build somehow ends up here with no name entered.
+    private var kidLabel: String {
+        let typed = currentTrimmedFirstName
+        return typed.isEmpty ? "Kid \(kidIndex + 1)" : typed
+    }
 
     // MARK: - Sections
     //
@@ -1013,25 +1205,43 @@ private struct KidSetupCarousel: View {
 
     // MARK: - Save
 
-    /// Save the kid after the name screen submits. Reads the cached
-    /// pending* state set by the OnboardingView stage. We map tier ->
+    /// Save the kid after the OnboardingView stage finishes. Name was
+    /// already collected in the .name stage; placement (DOB, gender,
+    /// tier) was just collected by OnboardingView. We map tier ->
     /// ballType for the edge function so the kid's placement is fully
     /// seeded server-side. On success, fire onKidSaved so ContentView
-    /// advances kidsCompleted.
+    /// advances kidsCompleted. On failure, bounce back to .name with
+    /// the error visible so the user can hit Continue again and retry.
+    ///
+    /// `guard !saving` is the first line of defense against the
+    /// "3 taps = 3 kids" race bug Tara reported 2026-05-16. The
+    /// OnboardingView's last step doesn't dismiss itself, so a user
+    /// who tapped Continue and didn't see the screen change fast
+    /// enough could re-fire onComplete repeatedly. Without this
+    /// guard, each tap kicked off another addKid RPC and the
+    /// kidsCompleted counter jumped past later kids' setup screens.
+    /// The overlay in onboardingStage is the visual half of the fix.
     @MainActor
     private func saveKid() async {
-        guard canSave else { return }
+        guard !saving else {
+            #if DEBUG
+            print("KidSetupCarousel.saveKid: ignoring re-entry, save already in flight")
+            #endif
+            return
+        }
         saving = true
         localError = nil
         defer { saving = false }
         do {
             guard let uid = auth.userId else {
                 localError = "No active session"
+                stage = .name
                 onError("No active session")
                 return
             }
             guard let family = try await familyRepo.myFamily(userId: uid) else {
                 localError = "Family not found - try signing in again"
+                stage = .name
                 onError("Family not found - try signing in again")
                 return
             }
@@ -1063,6 +1273,9 @@ private struct KidSetupCarousel: View {
             onKidSaved()
         } catch {
             localError = error.localizedDescription
+            // Bounce back to .name so the error surfaces in the safeAreaInset
+            // above the Continue button. User can hit Continue to retry.
+            stage = .name
             onError(error.localizedDescription)
             #if DEBUG
             print("KidSetupCarousel.saveKid error:", error)

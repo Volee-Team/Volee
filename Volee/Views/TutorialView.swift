@@ -27,8 +27,10 @@ struct TutorialView: View {
     var isAdult: Bool = false
     @State private var page = 0
 
-    /// 7 pages for both brackets - only the FINAL page swaps content.
-    private var pageCount: Int { 7 }
+    /// 8 pages for both brackets. Pages 0-5 are bracket-agnostic,
+    /// page 6 swaps (juniors → tier explainer, adults → NTRP buckets),
+    /// page 7 (last) is the feedback prompt added 2026-05-16.
+    private var pageCount: Int { 8 }
 
     var body: some View {
         ZStack {
@@ -52,6 +54,8 @@ struct TutorialView: View {
                 // explainer (TutorialRatingPage), adults get the USTA
                 // NTRP buckets (TutorialNTRPPage). Same page count
                 // either way so the dot indicator stays steady.
+                // Page 7 (final) is the feedback prompt - bracket-
+                // agnostic, last beat before the user lands on the app.
                 TabView(selection: $page) {
                     TutorialWelcomePage()          .tag(0)
                     TutorialChallengePage(playerName: playerName).tag(1)
@@ -64,6 +68,7 @@ struct TutorialView: View {
                     } else {
                         TutorialRatingPage()       .tag(6)
                     }
+                    TutorialFeedbackPage()         .tag(7)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .animation(.easeInOut, value: page)
@@ -707,3 +712,63 @@ private struct MockBubble: View {
 // a tier explainer (see TutorialRatingPage). Keep the file lean - if a
 // future page needs a stat column, recreate it inline rather than reviving
 // a leftover helper.
+
+// MARK: - Page 7 - Feedback CTA
+//
+// Final page of the tutorial (Tara 2026-05-16). Points the user at
+// Settings → Beta Feedback so they have a clear channel for bug reports
+// + feature requests right after they finish the tour. Bracket-agnostic
+// (juniors + adults both see it).
+
+private struct TutorialFeedbackPage: View {
+    var body: some View {
+        TutorialPageShell(
+            title: "Add your feedback in Settings",
+            subtitle: "Found a bug or have an idea? Tell us in Settings → Beta Feedback. We read everything."
+        ) {
+            // Mock of the Settings → Beta Feedback row so the user
+            // recognizes the destination when they go to leave feedback.
+            VStack(spacing: 14) {
+                Text("SETTINGS")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.2)
+                    .foregroundStyle(Theme.sub)
+
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Theme.purple)
+                            .frame(width: 36, height: 36)
+                        Image(systemName: "bubble.left.and.bubble.right.fill")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Beta Feedback")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                        Text("Send us a note - bugs, ideas, anything")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                }
+                .padding(14)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                )
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+}

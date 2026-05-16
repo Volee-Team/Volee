@@ -93,15 +93,15 @@ struct PaywallView: View {
                 }
 
                 ScrollView {
-                VStack(spacing: 22) {
-                    Spacer(minLength: 28)
+                VStack(spacing: 20) {
+                    Spacer(minLength: 12)
 
                     Image(systemName: "lock.shield.fill")
-                        .font(.system(size: 36))
+                        .font(.system(size: 44))
                         .foregroundStyle(Theme.purple)
 
                     Text("Subscribe to play")
-                        .font(.system(size: 24, weight: .bold))
+                        .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Theme.text)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
@@ -115,9 +115,9 @@ struct PaywallView: View {
                             if purchasing {
                                 ProgressView().tint(.white).scaleEffect(0.9)
                             } else {
-                                Image(systemName: "applelogo").font(.system(size: 14, weight: .semibold))
+                                Image(systemName: "applelogo").font(.system(size: 16, weight: .semibold))
                                 Text("Subscribe · Pay with Apple Pay")
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .font(.system(size: 16, weight: .semibold))
                             }
                         }
                     }
@@ -127,18 +127,17 @@ struct PaywallView: View {
 
                     if let purchaseError {
                         Text(purchaseError)
-                            .font(.system(size: 12))
+                            .font(.system(size: 13))
                             .foregroundStyle(.red)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
                     }
 
-                    Text("\(totalPriceLabel), billed monthly. Cancel anytime in iOS Settings → Apple ID → Subscriptions. If you don't subscribe, your account stays in browse-only mode.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub.opacity(0.85))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 32)
+                    // Footer "$X/mo, billed monthly..." text removed
+                    // 2026-05-16 (Tara) - same info already lives in
+                    // the pricing card (price + cancel-anytime row) so
+                    // the footer was redundant.
+                    Spacer(minLength: 16)
                 }
                 }  // ScrollView
             }  // outer VStack (back-button header + content)
@@ -146,29 +145,73 @@ struct PaywallView: View {
     }
 
     private var pricingCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(planLabel)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Theme.text)
                 Spacer()
                 Text(totalPriceLabel)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(Theme.purple)
             }
             Text(memberSummary)
-                .font(.system(size: 13))
+                .font(.system(size: 15))
                 .foregroundStyle(Theme.sub)
-            Divider().opacity(0.4).padding(.vertical, 4)
-            featureRow(text: "Monthly subscription, cancel anytime in iOS Settings")
+
+            Divider().opacity(0.4).padding(.vertical, 6)
+
+            // "What's included" header so users know the bullets below
+            // are what their subscription actually grants - separate
+            // from the price summary above (Tara 2026-05-16).
+            Text("WHAT YOU GET")
+                .font(.system(size: 13, weight: .semibold))
+                .tracking(1.2)
+                .foregroundStyle(Theme.sub)
+
+            // Wording note (Tara 2026-05-16): we can't say "challenge
+            // adults" or "challenge juniors" because PaywallView runs
+            // BEFORE OnboardingView - we don't know the user's bracket
+            // yet. The "(18+ or under 18)" parenthetical is the
+            // bracket-isolation hint without committing to either side.
+            featureRow(text: "Challenge anyone in your bracket (18+ or under 18)")
+            featureRow(text: "Find and post open matches near you")
+            featureRow(text: "Climb the ladder with every match")
+            featureRow(text: "Chat directly with opponents")
+            featureRow(text: "Reschedule on the fly")
             if planTier.allowsKids {
-                featureRow(text: "Kids never pay or sign in separately - one parent's subscription covers everyone")
+                featureRow(text: "One subscription, the whole family plays")
             }
+            // Coming-soon teaser. Bold + sparkles icon set it apart
+            // from the everyday checkmark bullets so users read it as
+            // "future upgrade" not "you have this today."
+            featureRow(
+                text: "DOUBLES LADDER COMING SUMMER 2026",
+                icon: "sparkles",
+                bold: true
+            )
+
+            // Cancel-anytime line moved OUT of the bullet list 2026-05-16
+            // (Tara): visually separated from "what you get" since it's
+            // lifecycle/billing info, not a feature. Info-icon instead
+            // of checkmark so it reads as meta-info not a benefit.
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.sub)
+                    .padding(.top, 2)
+                Text("Cancel anytime in iOS Settings → Apple ID → Subscriptions")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 8)
         }
-        .padding(16)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         .padding(.horizontal, 18)
     }
 
@@ -195,14 +238,18 @@ struct PaywallView: View {
         }
     }
 
-    private func featureRow(text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 12))
+    private func featureRow(
+        text: String,
+        icon: String = "checkmark.circle.fill",
+        bold: Bool = false
+    ) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 14))
                 .foregroundStyle(Theme.purple)
-                .padding(.top, 1)
+                .padding(.top, 2)
             Text(text)
-                .font(.system(size: 12))
+                .font(.system(size: 14, weight: bold ? .bold : .regular))
                 .foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -210,6 +210,14 @@ struct OnboardingView: View {
     /// at the top)".
     var memberLabel: String? = nil
 
+    /// When true, the DOB step blocks any date that puts the subject
+    /// under 18 - the Continue button stays disabled and an explainer
+    /// shows that an adult is required. Used for the family-plan
+    /// SUBMITTER's own onboarding: the paying parent must be an adult
+    /// (Tara 2026-05-16). Kid setups + solo Individual signups leave
+    /// this false so juniors can still go through.
+    var requireAdult: Bool = false
+
     /// Called when onboarding is complete with the answers we need to seed
     /// the profile.
     ///
@@ -243,8 +251,24 @@ struct OnboardingView: View {
     @State private var tournaments: TournamentFrequency = .never
     @State private var matchExperience: MatchExperience = .some
     @State private var genderLadder: String             = "Boys"
-    @State private var dateOfBirth: Date                = Calendar.current.date(byAdding: .year, value: -14, to: Date()) ?? Date()
-    @State private var dobConfirmed: Bool               = false
+    // Default DOB: January 1 of the current year (Tara 2026-05-16).
+    // Lands the wheel at "top of every column" - January, day 1,
+    // current year - so the user scrolls DOWN to find their actual
+    // birth date instead of starting in some arbitrary mid-position.
+    // Previously seeded to -14 years to mirror a "typical junior"
+    // tester DOB; changed because (1) the default felt random and
+    // (2) the picker now accepts the default without requiring an
+    // interaction (see dobConfirmed below).
+    @State private var dateOfBirth: Date                = {
+        let comps = DateComponents(year: Calendar.current.component(.year, from: Date()), month: 1, day: 1)
+        return Calendar.current.date(from: comps) ?? Date()
+    }()
+    // Default true (Tara 2026-05-16). Was false to force the user to
+    // touch the picker before Continue enabled, but the rule blocked
+    // anyone whose DOB happened to match the default from advancing
+    // without scrolling. Continue is enabled from the start; the
+    // user can still scroll to change the date if they want.
+    @State private var dobConfirmed: Bool               = true
     @State private var utrText: String                  = ""
 
     // Adult answers (used only when DOB indicates 18+)
@@ -280,11 +304,45 @@ struct OnboardingView: View {
         ZStack {
             Theme.bgGradient.ignoresSafeArea()
 
-            switch step {
+            // VStack so the memberLabel chip sits ABOVE the step
+            // content (instead of beside the OnboardingHeader's step
+            // indicator dots). The chip is short - ~30pt total - so
+            // pushing the rest of the page down by that much is
+            // imperceptible. Tara 2026-05-16: "make it be on top of
+            // the dots".
+            VStack(spacing: 0) {
+                if let memberLabel, !memberLabel.isEmpty, step > 0 {
+                    Text(memberLabel)
+                        .font(.system(size: 10, weight: .heavy))
+                        .tracking(1.0)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Theme.purple)
+                        .clipShape(Capsule())
+                        .padding(.top, 10)
+                        .padding(.bottom, 2)
+                }
+
+                stepContent
+            }
+        }
+        .animation(.easeInOut(duration: 0.35), value: step)
+        .onAppear { skipWelcomeIfKidSetup() }
+    }
+
+    /// Switch over the current step. Pulled out of `body` so the
+    /// memberLabel chip can live above it in the body's VStack without
+    /// the switch having to grow a chip case itself.
+    @ViewBuilder
+    private var stepContent: some View {
+        switch step {
             case 0: WelcomeStep { step = 1 }
             // DOB moved to step 1 (was step 2) - we need the age in hand
             // BEFORE asking ball type so adults can skip the junior funnel.
-            case 1: DOBStep(total: juniorTotal, subjectName: subjectName, dob: $dateOfBirth, confirmed: $dobConfirmed,
+            case 1: DOBStep(total: juniorTotal, subjectName: subjectName,
+                            requireAdult: requireAdult,
+                            dob: $dateOfBirth, confirmed: $dobConfirmed,
                             onNext: {
                                 dobConfirmed = true
                                 // Adults take the NTRP branch; juniors fall
@@ -366,26 +424,6 @@ struct OnboardingView: View {
                     Color.clear.onAppear { step = 11 }
                 }
             default: EmptyView()
-            }
-        }
-        .animation(.easeInOut(duration: 0.35), value: step)
-        .onAppear { skipWelcomeIfKidSetup() }
-        // memberLabel chip - always pinned to the top-leading corner
-        // when set so the parent setting up a family always knows
-        // which member's screens they're on. Step 0 (Welcome) skips
-        // for kid setup so the chip naturally never overlays it.
-        .overlay(alignment: .top) {
-            if let memberLabel, !memberLabel.isEmpty, step > 0 {
-                Text(memberLabel)
-                    .font(.system(size: 11, weight: .heavy))
-                    .tracking(1.2)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Theme.purple)
-                    .clipShape(Capsule())
-                    .padding(.top, 8)
-            }
         }
     }
 
@@ -893,13 +931,29 @@ private struct DOBStep: View {
     /// you born?" to "When was [Alex] born?" so a parent setting up a
     /// kid sees whose DOB they're entering.
     let subjectName: String?
+    /// True when the subject of this DOB step MUST be 18+ (e.g. the
+    /// paying parent on a family plan). When true and the picked date
+    /// puts the subject under 18, Continue stays disabled and a small
+    /// "must be 18+" callout appears under the picker.
+    let requireAdult: Bool
     @Binding var dob: Date
     @Binding var confirmed: Bool
     var onNext: () -> Void
     var onBack: () -> Void
 
-    private let earliest: Date = Calendar.current.date(byAdding: .year, value: -100, to: Date()) ?? Date()
-    private let latest: Date   = Date()
+    // Date-range bounds removed 2026-05-16 (Tara) so the wheel doesn't
+    // grey out / "white out" any rows. Picker accepts any date past or
+    // future. Downstream age-derived logic (Profile.isAdult, yellow age
+    // group, etc.) still computes correctly for any real birth date the
+    // user actually enters - the freedom here is just visual / picker
+    // ergonomics, not a green light to ship matches for unborn users.
+
+    /// True when this step requires 18+ AND the selected DOB is under
+    /// 18. Drives the Continue-disabled state + the inline error
+    /// callout (the parent of a family plan must be an adult).
+    private var subjectIsTooYoung: Bool {
+        requireAdult && ageInYears(from: dob) < 18
+    }
 
     private var title: String {
         if let name = subjectName, !name.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -921,7 +975,6 @@ private struct DOBStep: View {
                         get: { dob },
                         set: { dob = $0; confirmed = true }
                     ),
-                    in: earliest...latest,
                     displayedComponents: .date
                 )
                 .datePickerStyle(.wheel)
@@ -955,16 +1008,42 @@ private struct DOBStep: View {
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
+
+                // Family-plan parent age gate (Tara 2026-05-16). Only
+                // renders when requireAdult is true AND the picked DOB
+                // is under 18 - solo Individual signups never see this.
+                if subjectIsTooYoung {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.terracotta)
+                        Text("The family plan owner must be 18 or older. A parent or guardian should set up the account.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.terracotta.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.terracotta.opacity(0.4), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 8)
+                }
             }
             .padding(.horizontal)
 
             Spacer()
 
+            // Disable Continue when not confirmed OR when this is the
+            // family-plan parent and they entered a junior DOB.
+            let canContinue = confirmed && !subjectIsTooYoung
             NextButton(action: onNext)
                 .padding(.horizontal)
                 .padding(.bottom, 40)
-                .disabled(!confirmed)
-                .opacity(confirmed ? 1.0 : 0.5)
+                .disabled(!canContinue)
+                .opacity(canContinue ? 1.0 : 0.5)
         }
     }
 }

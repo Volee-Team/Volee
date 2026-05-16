@@ -49,6 +49,13 @@ struct KidDraft: Identifiable {
 struct FamilySignupView: View {
     let planTier: FamilyPlanTier
 
+    /// Optional back-to-PlanChoice handler. When supplied, renders a
+    /// chevron + "Back" pill at the top-left so the user can return
+    /// to the plan picker without force-quitting. Tara 2026-05-15:
+    /// previously no back affordance existed - users were stuck on
+    /// this screen once they picked Family.
+    var onBack: (() -> Void)? = nil
+
     /// Fired when the form is filled and the user taps Continue. Caller
     /// routes to the paywall, then to the parent onboarding flow, then
     /// to the KidSetupCarousel for `kidCount` kids in sequence.
@@ -59,16 +66,13 @@ struct FamilySignupView: View {
     @State private var parentIsPlaying: Bool   = true
     @State private var kidCount: Int           = 1
 
-    /// Family caps: 4 PLAYING members total + up to 2 parents (any combo
-    /// of playing/managing). With one parent the kid cap is therefore
-    /// "4 minus the parent's playing seat" - i.e. 3 kids if the parent
-    /// plays, 4 kids if the parent is managing-only. The DB trigger is
-    /// the source of truth (tests/sql/family_members_cap.sql).
+    /// Family caps (Tara 2026-05-15): 5 PLAYING members total + up to 2
+    /// parents (any combo of playing/managing). With one parent the kid
+    /// cap is therefore "5 minus the parent's playing seat" - 4 kids if
+    /// the parent plays, 5 kids if the parent is managing-only. The DB
+    /// trigger is the source of truth (tests/sql/family_members_cap.sql).
     private var maxKids: Int {
-        // Cap at 4 PLAYING total (per CLAUDE.md). Playing parent counts
-        // toward that 4 → 3 kid slots. Managing parent doesn't count →
-        // 4 kid slots.
-        parentIsPlaying ? 3 : 4
+        parentIsPlaying ? 4 : 5
     }
 
     /// Minimum kids. A managing-parent family needs at least one playing
@@ -104,6 +108,28 @@ struct FamilySignupView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
+                    // Back to PlanChoice. Same chevron pill PaywallView
+                    // uses (Tara 2026-05-15: "the same back button should
+                    // be on both plans").
+                    if let onBack {
+                        HStack {
+                            Button {
+                                onBack()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "chevron.left")
+                                        .font(.system(size: 16, weight: .semibold))
+                                    Text("Back")
+                                        .font(.system(size: 15, weight: .medium))
+                                }
+                                .foregroundStyle(Theme.purple)
+                            }
+                            .buttonStyle(.haptic)
+                            Spacer()
+                        }
+                        .padding(.bottom, -8)
+                    }
+
                     headerCard
                     parentSection
                     kidsCountSection
@@ -172,7 +198,7 @@ struct FamilySignupView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.purple)
 
-            Text("Up to 4 players in one subscription, in any mix of parents and kids. Parents can make manager accounts at no extra cost.")
+            Text("Up to 5 players in one subscription. Parents can make manager accounts at no extra cost.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
@@ -185,25 +211,13 @@ struct FamilySignupView: View {
                 pricingRow("2 players", price: "$10.99 / mo", emphasize: playingMemberCount == 2)
                 pricingRow("3 players", price: "$14.99 / mo", emphasize: playingMemberCount == 3)
                 pricingRow("4 players", price: "$18.99 / mo", emphasize: playingMemberCount == 4)
+                pricingRow("5 players", price: "$22.99 / mo", emphasize: playingMemberCount == 5)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("EXAMPLES OF THE 4-PLAYER FAMILY PLAN")
-                    .font(.system(size: 10, weight: .heavy))
-                    .foregroundStyle(Theme.sub)
-                    .tracking(1.0)
-                Text("• 1 playing parent, 3 kids")
-                Text("• 2 playing parents, 2 kids")
-                Text("• 1 managing parent, 4 kids")
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(Theme.sub.opacity(0.9))
-            .padding(.top, 2)
         }
     }
 

@@ -430,7 +430,23 @@ struct ProfileSetupView: View {
             error = nil
             onSaved()
         } catch {
-            self.error = error.localizedDescription
+            // FK violation against auth.users means the session is
+            // pointing at a user_id that no longer exists server-side
+            // (typical cause: account was deleted in a previous session
+            // but the iOS app still has the access token cached, OR
+            // the session predates a wipe). Surface a clear "session
+            // expired" instead of the raw Postgres error. Tara 2026-05-15:
+            // "when i put in the name and DOB to make a profile it
+            // says ... violates foreign key constraint profiles_id_fkey".
+            let msg = error.localizedDescription
+            if msg.contains("profiles_id_fkey") || msg.contains("violates foreign key") {
+                self.error = "Your session expired. Sign out and sign back in to continue."
+                #if DEBUG
+                print("ProfileSetupView FK error - session points at a deleted auth.users row. uid=\(uid)")
+                #endif
+            } else {
+                self.error = msg
+            }
         }
     }
 }

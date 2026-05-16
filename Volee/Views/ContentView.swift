@@ -283,35 +283,40 @@ struct ContentView: View {
                 chosenPlan = plan
             }
         } else if let plan = chosenPlan, plan.allowsKids, familySignupDrafts == nil {
-            FamilySignupView(planTier: plan) { name, kidCount, parentIsPlaying in
-                familySignupDrafts = (name, kidCount, parentIsPlaying)
-                kidsCompleted = 0
-            }
+            FamilySignupView(
+                planTier: plan,
+                // Back from FamilySignupView -> PlanChoice. Clearing
+                // chosenPlan re-routes us to the first branch above.
+                onBack: { chosenPlan = nil },
+                onSubmit: { name, kidCount, parentIsPlaying in
+                    familySignupDrafts = (name, kidCount, parentIsPlaying)
+                    kidsCompleted = 0
+                }
+            )
         } else if !hasPurchased {
             PaywallView(
                 planTier: chosenPlan ?? .individual,
                 // Member count = playing parent (if any) + kid count.
-                // Drives the scaled family pricing ($10.99/$14.99/$18.99)
-                // both in the headerCard on FamilySignupView AND on the
-                // paywall itself. Managing parents (parentIsPlaying=false)
-                // are free seats, excluded from the count.
+                // Drives the scaled family pricing both in the headerCard
+                // on FamilySignupView AND on the paywall itself. Managing
+                // parents (parentIsPlaying=false) are free seats, excluded.
                 memberCount: (familySignupDrafts?.kidCount ?? 0)
                     + ((familySignupDrafts?.parentIsPlaying ?? true) ? 1 : 0),
-                // Passed to Apple as appAccountToken so the
-                // storekit_notifications webhook can map renewals back
-                // to this user's family_groups row. Optional - the
-                // purchase still succeeds without it, but server-side
-                // renewal updates won't fire.
                 userId: auth.userId,
                 onPurchased: {
                     hasPurchased = true
                 },
-                // Back to FamilySignupView - clear drafts so the form
-                // re-renders. User retypes parent name + kid count; OK
-                // tradeoff vs the more invasive change of preserving
-                // FamilySignupView's @State across the round-trip.
+                // Back semantics depend on which flow we came from:
+                //   - Family path: we have drafts -> clear them so the
+                //     form re-renders (FamilySignupView matches first).
+                //   - Individual path: drafts are nil already; we need
+                //     to clear chosenPlan so PlanChoice matches first.
                 onBack: {
-                    familySignupDrafts = nil
+                    if familySignupDrafts != nil {
+                        familySignupDrafts = nil
+                    } else {
+                        chosenPlan = nil
+                    }
                 }
             )
         } else if let drafts = familySignupDrafts,

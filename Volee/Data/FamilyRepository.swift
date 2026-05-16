@@ -35,9 +35,9 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     /// Human-readable price string for the paywall.
     /// Monthly billing.
     ///
-    /// Schedule (Tara 2026-05-14 final):
+    /// Schedule (Tara 2026-05-15 final):
     ///   - Individual: $6.99 / mo   (1 person)
-    ///   - Family:     scales with playing member count, $10.99-$18.99
+    ///   - Family:     scales with playing member count, $10.99-$22.99
     ///                 (see familyPrice(memberCount:) below).
     ///   - Family +1:  same scale as Family. Hidden from the picker.
     ///
@@ -52,23 +52,23 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
         }
     }
 
-    /// Range label for PlanChoice etc. ("$10.99-18.99 / mo") so the
+    /// Range label for PlanChoice etc. ("$10.99-22.99 / mo") so the
     /// user sees the full price band, not just the starting price.
     var displayPriceRange: String {
         switch self {
         case .individual:    return "$6.99 / mo"
-        case .family, .familyPlusOne: return "$10.99-18.99 / mo"
+        case .family, .familyPlusOne: return "$10.99-22.99 / mo"
         }
     }
 
     /// Family plan pricing scales with playing-member count (Tara
-    /// 2026-05-14). Anything below 2 clamps to the $10.99 base so a
-    /// 0-passed `displayPrice` callsite still shows the "starting at"
-    /// price correctly.
+    /// 2026-05-15 — extended to 5 playing). Anything below 2 clamps to
+    /// the $10.99 base so a 0-passed `displayPrice` callsite still
+    /// shows the "starting at" price correctly.
     ///   2 players → $10.99 / mo
     ///   3 players → $14.99 / mo
-    ///   4 players → $18.99 / mo  (cap for .family)
-    ///   5 players → $22.99 / mo  (cap for .familyPlusOne)
+    ///   4 players → $18.99 / mo
+    ///   5 players → $22.99 / mo (cap)
     static func familyPrice(memberCount n: Int) -> String {
         switch max(2, n) {
         case 2:  return "$10.99 / mo"

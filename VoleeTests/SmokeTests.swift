@@ -1660,12 +1660,14 @@ final class PlanPricingTests: XCTestCase {
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 4), "$18.99 / mo")
     }
 
-    /// Anything beyond the spec'd max collapses to the top tier rather
-    /// than blowing up. Cap is enforced server-side; this is belt-and-
-    /// suspenders for the price label.
-    func testFamilyAboveFourPlayingMembersClampsToTopTier() {
-        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 5), "$18.99 / mo")
-        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 99), "$18.99 / mo")
+    /// memberCount 5 is the `.familyPlusOne` cap (2 parents + 3 kids
+    /// or 1 parent + 4 kids). Pricing extends one more step in the
+    /// +$4/player pattern → $22.99. Anything above 5 clamps to that
+    /// top tier - server-side max enforcement keeps it from ever
+    /// happening in practice but the label should still be sane.
+    func testFamilyAboveFourPlayingMembersExtendsToFamilyPlusOnePrice() {
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 5), "$22.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 99), "$22.99 / mo")
     }
 
     /// .student was removed from the enum. CaseIterable shouldn't list

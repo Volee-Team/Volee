@@ -361,15 +361,16 @@ struct FamilyRepository {
         dateOfBirth: Date?,
         city: String?,
         gender: String?,
-        parentName: String?
+        parentName: String?,
+        ballType: String? = nil
     ) async throws -> CreateKidResponse {
         // Match the edge function's schema: date_of_birth is optional,
         // parent_name + city are inherited from the parent profile so the
-        // kid's onboarding finds them pre-populated. The kid's tier is
-        // ALWAYS deferred to their first tile-tap onboarding now (the
-        // ball-type picker at signup was removed 2026-05-13). The edge
-        // function still accepts ball_type for backwards compat with
-        // older clients - we just stop sending it.
+        // kid's onboarding finds them pre-populated, and ball_type - if
+        // set - picks the starting tier (Orange→T1, Green→T3, Yellow→T5).
+        // When ball_type is nil the edge function leaves tier null and
+        // placement is deferred to first tile-tap. Encoding nil → omits
+        // the key.
         struct Body: Encodable, Sendable {
             let family_id: String
             let username: String
@@ -378,6 +379,7 @@ struct FamilyRepository {
             let city: String?
             let gender: String?
             let parent_name: String?
+            let ball_type: String?
         }
         let dobString: String? = dateOfBirth.map { date in
             let f = DateFormatter()
@@ -394,7 +396,8 @@ struct FamilyRepository {
             date_of_birth: dobString,
             city: city,
             gender: gender,
-            parent_name: parentName
+            parent_name: parentName,
+            ball_type: ballType
         )
 
         let response: CreateKidResponse = try await supabase.functions

@@ -1,64 +1,38 @@
-# Volee Privacy Policy
-
-**Last updated: May 13, 2026**
-
-This is the canonical hosted version. The in-app version (Settings → Legal → Privacy Policy) mirrors the same content for offline reading.
-
-## What we collect
-
-- **Email address** for sign-in and password reset.
-- **Display name, username, optional photo, optional bio** for your profile.
-- **Date of birth** used to place adults on the USTA NTRP ladder versus juniors on the Volee tier ladder.
-- **City** so other players in your area can find and challenge you.
-- **Approximate location** ONLY when you opt into nearby challenge alerts. We use this to surface open challenges in your area.
-- **Match history, ladder rank, friend list, and the messages you send through the app.**
-- **Subscription receipts** for your Apple App Store purchase, processed by Apple.
-
-## What we do with it
-
-- Show your profile to other players in your tier and city so they can challenge you.
-- Compute your ladder rank from match results.
-- Send push notifications you've opted into: challenges, score requests, friend requests.
-- Diagnose bugs you report through the in-app feedback form.
-
-## What we don't do
-
-- We don't sell your data.
-- We don't share your data with advertisers.
-- We don't email you outside of password resets and account-critical messages.
-- We don't read or scan your direct messages for advertising or any other purpose.
-
-## Junior accounts
-
-- Kids' synthetic email addresses (used internally to authenticate) are NEVER displayed in the app and are not used for any messaging.
-- Password resets for kids route to the family owner's email.
-- A parent can remove a kid account at any time from Settings → Family Plan.
-- Junior accounts are completely separated from adult accounts in the app. Adults cannot see, friend, message, or challenge junior players, and vice versa.
-
-## Account deletion
-
-You can permanently delete your account from Settings → Session → Delete Account. This wipes your profile, match history, family, and any kid accounts you created. The deletion is irreversible.
-
-## Your data, your control
-
-- Edit your profile from Settings → Edit Profile.
-- Delete your account from Settings → Session → Delete Account.
-- Email us at the address in the Support URL with any data questions.
-
-## Subscriptions
-
-- Subscriptions auto-renew through Apple. Cancel any time in iOS Settings → Apple ID → Subscriptions.
-- Billing is handled by Apple, not Volee.
-- We receive subscription status events from Apple to know whether your subscription is active.
-
-## Children's privacy
-
-Volee collects date of birth from every user. Users under 13 require a parent or guardian to create their account as part of a Family Plan. Junior accounts cannot communicate with adult accounts in any way. We do not knowingly collect any other personal information from children under 13.
-
-## Changes to this policy
-
-We may update this policy from time to time. Material changes will be surfaced in-app before they take effect.
-
-## Contact
-
-Questions about this policy? Email us through Settings → Submit Feedback or write to the support address listed in the App Store.
+Privacy Policy
+This Privacy Policy describes policies and procedures of Volee, LLC (“Volee,” “we,” “our,” or “us”) on the collection, use and disclosure of your information when you use the Volee Application (the “Services”) and tells you about your privacy rights and how the law protects you. 
+We use your personal information to provide and improve the Services. By using the Services, you agree to the collection and use of information in accordance with this Privacy Policy. Volee is committed to safeguarding the privacy of our users. We want to assure you that we do not share your personal information with third parties. This Privacy Policy outlines how we collect, use, and protect the information you provide to us.  
+INFORMATION COLLECTION  
+We collect only the information necessary to provide and improve our Services. This may include your name, email address, and phone number, along with information about your general location (but not geolocation data), match results, and player ratings.  We do not sell, rent, or share this information with any third parties.  
+HOW WE USE YOUR INFORMATION
+The information collected is used solely for providing the Services, including match scheduling, score tracking, player development, and rating progression. We do not share or sell your personal information with external parties for marketing or any other purposes. 
+We may use personal information for the following purposes: 
+• To provide and maintain our Services, including to monitor the usage of our Services. 
+• For the performance of a contract: the development, compliance and undertaking of any Services you have purchased or of any other contract with us through the Services. 
+• To contact you: To contact you by email, telephone, or other equivalent forms of electronic communication, and to facilitate communications among users of the Services.
+• To provide you with news, special offers and general information about other Services and events which we offer that are similar to those that you have already purchased or inquired about, unless you have opted not to receive such information. 
+• To manage your requests: To attend to and manage your requests to us. All messages you send through the Services are stored on our servers. 
+DISCLOSURE OF YOUR INFORMATION 
+Volee does not share any client data with third parties for marketing, promotional purposes, or any other purposes. Your personal information is kept confidential and is not disclosed to any outside organizations, except as required by law or with your explicit consent. We may disclose your personal information under the following limited circumstances: 
+• We have obtained your consent. 
+• We need to enforce our Terms of Service. 
+• We may provide such information to a company controlled by or under common control with Volee for any purpose allowed by this Policy. 
+• We respond to subpoenas, court orders, or legal processes, or to establish or exercise our legal rights, or the legal rights of others, or defend against legal claims. 
+• When we believe it is necessary to disclose personal information to investigate, prevent, or take action regarding illegal activities, suspected fraud, potential threats to anyone’s physical safety, violations of Volee’s Terms of Service, or as otherwise required by law. 
+• We transfer personal information about you if Volee or its assets are acquired by or merged with another company. 
+We may share aggregated, non-identifiable information with others without further notice to you, such as the total number of people who used the Services in a specific month, or the total number of messages sent during a particular period.
+SECURITY OF DATA
+Any personal information that we collect will be stored in secure servers hosted. We are always striving to ensure a safe and convenient experience with the Services. This goes beyond our technologies to include physical, contractual, and managerial safeguards to protect your personal information.
+THIRD PARTIES
+	The Services may contain links to websites operated and maintained by third parties, over which we have no control. Privacy policies on such linked websites may be different from our privacy policy. You access such linked websites at your own risk. You should always read the privacy policy of a linked website before disclosing any of your information on such website.
+CHILDREN’S PRIVACY
+We do not knowingly collect personal information from children under the age of 18 without first providing the parent or legal guardian with notice and obtaining prior verifiable consent.  The Services are not intended to be used by individuals under 18 absent parental supervisor.  For players under the age of 18, match scheduling should be handled by parents.  In the event of any inadvertent collection of personal information related to a minor, we will delete such personal information upon notice.
+INTERNATIONAL DATA 
+The Services are intended to be used by U.S. residents.  Personal information you provide to us will be maintained and processed on servers located in the United States.  
+DATA RETENTION 
+We retain your personal information only as long as necessary to fulfill the purposes outlined in this Policy unless a longer retention period is required or permitted by law.  Generally, this means we retain your personal information until you terminate your use of the Services by deleting your account. We will also retain and use your personal information as necessary to comply with legal obligations, resolve disputes, and enforce our agreements. 
+COOKIES AND TRACKING TECHNOLOGIES 
+The Services may use cookies and similar tracking technologies to enhance your experience. Cookies are small text files placed on your device to collect information about your activity on the Services. You can control the use of cookies through your settings, but disabling cookies may limit your ability to use certain features of the Services. 
+POLICY CHANGES
+We may update this Policy from time to time. Your continued use of our Services implies your acceptance of the updated Policy.  
+If you have any concerns or questions about your data, please contact us at:
+[INSERT CONTACT INFORMATION]

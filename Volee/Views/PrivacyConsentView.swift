@@ -11,9 +11,13 @@ struct PrivacyConsentView: View {
     @State private var agreedToTerms = false
     @State private var agreedToAge = false
     @State private var agreedToConduct = false
+    /// Singles-only acknowledgement (Tara 2026-05-16). Mirrors the
+    /// row in SignUpConsentSheet so existing users on a fresh install
+    /// see the same gate as new signups.
+    @State private var agreedToSinglesOnly = false
 
     private var canContinue: Bool {
-        agreedToTerms && agreedToAge && agreedToConduct
+        agreedToTerms && agreedToAge && agreedToConduct && agreedToSinglesOnly
     }
 
     var body: some View {
@@ -62,6 +66,13 @@ struct PrivacyConsentView: View {
                             title: "Community Standards",
                             description: "I agree to treat all players with respect. Volee has a zero-tolerance policy for harassment, hate speech, or unsportsmanlike conduct. Violations may result in account removal.",
                             isChecked: $agreedToConduct
+                        )
+
+                        ConsentCheckRow(
+                            icon: "figure.tennis",
+                            title: "Singles Only",
+                            description: "I understand Volee currently supports singles matches only. Doubles support is coming soon.",
+                            isChecked: $agreedToSinglesOnly
                         )
                     }
 

@@ -31,6 +31,11 @@ struct ProfileSetupView: View {
     /// means "no upstream value, leave the fields blank or fall back to
     /// the existing-profile fetch in prefillFromExistingProfile()."
     var prefilledDisplayName: String? = nil
+    /// Optional small chip rendered at the very top (e.g. "PARENT 1 OF 1"
+    /// or "KID 1 OF 2") so a parent setting up multiple family members
+    /// knows whose profile they're filling out. Tara 2026-05-16: "set up
+    /// thir profile (with parent 1 at the top)".
+    var memberLabel: String? = nil
     var onSaved: () -> Void
 
     private var isAdult: Bool { ntrpSource != nil }
@@ -73,6 +78,20 @@ struct ProfileSetupView: View {
     var body: some View {
         VStack(spacing: 0) {
             VoleeHeader(title: "Set up Profile")
+            // memberLabel chip pinned just below the header so it reads
+            // as "we're setting up THIS person's profile". Stays out of
+            // the way when not set (default self-signup path).
+            if let memberLabel, !memberLabel.isEmpty {
+                Text(memberLabel)
+                    .font(.system(size: 11, weight: .heavy))
+                    .tracking(1.2)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Theme.purple)
+                    .clipShape(Capsule())
+                    .padding(.top, 10)
+            }
             ScrollView {
                 VStack(spacing: 28) {
 

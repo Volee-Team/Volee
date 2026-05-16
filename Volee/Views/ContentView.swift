@@ -140,7 +140,12 @@ struct ContentView: View {
                         // themselves. nil for individual signups (and for
                         // kids - their pre-fill comes from the existing
                         // profile row instead).
-                        prefilledDisplayName: familySignupDrafts?.parentName
+                        prefilledDisplayName: familySignupDrafts?.parentName,
+                        // "PARENT 1 OF 1" chip on family-plan submitter
+                        // signups so the user knows whose profile they're
+                        // filling out. Nil for solo Individual signups -
+                        // there's no role label to add.
+                        memberLabel: familySignupDrafts != nil ? "PARENT 1 OF 1" : nil
                     ) {
                         needsProfileSetup = false
                         needsKidOnboarding = false
@@ -387,7 +392,16 @@ struct ContentView: View {
             // inside KidSetupCarousel.saveKid.
             .id(kidsCompleted)
         } else {
-            OnboardingView(auth: auth) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
+            // Submitter parent's own OnboardingView. When this is the
+            // family flow, pass subjectName="Parent 1" + memberLabel so
+            // the DOB step reads "When was Parent 1 born?" (not "When
+            // were you born?") and a chip pins to the top. Solo
+            // Individual signups skip both - regular self-onboarding.
+            OnboardingView(
+                auth: auth,
+                subjectName: familySignupDrafts != nil ? "Parent 1" : nil,
+                memberLabel: familySignupDrafts != nil ? "PARENT 1 OF 1" : nil
+            ) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
                 pendingTier = tier
                 pendingVRating = vRating
                 pendingGender = gender
@@ -788,14 +802,27 @@ private struct KidSetupCarousel: View {
     var onKidSaved: () -> Void
     var onError: (String) -> Void
 
-    /// Two-stage flow per kid: collect the name, then run OnboardingView.
-    enum Stage { case name, onboarding }
+    /// Two-stage flow per kid. Tara 2026-05-16 reordering: DOB +
+    /// onboarding FIRST (same screens self-signup uses), THEN the name
+    /// collection screen. Order mirrors how the submitter parent
+    /// experiences signup: OnboardingView -> profile screen.
+    enum Stage { case onboarding, name }
 
-    @State private var stage: Stage     = .name
+    @State private var stage: Stage     = .onboarding
+
+    /// Cached OnboardingView results so we can pass them to addKid
+    /// after the user enters the kid's name. Filled when OnboardingView
+    /// calls onComplete; consumed when the name screen's Save fires.
+    @State private var pendingTier: Int? = nil
+    @State private var pendingVRating: Int = 100
+    @State private var pendingGender: String = "Boys"
+    @State private var pendingDOB: Date = Date()
+    @State private var pendingAgeGroup: String? = nil
+
     @State private var firstName: String = ""
     @State private var lastName: String  = ""
     @State private var saving: Bool      = false
-    /// Last addKid error, surfaced inline above the Continue button.
+    /// Last addKid error, surfaced inline above the Save button.
     @State private var localError: String?
 
     private let familyRepo = FamilyRepository()
@@ -831,20 +858,57 @@ private struct KidSetupCarousel: View {
     /// the exact same screens they answered for themselves.
     var body: some View {
         switch stage {
-        case .name:        nameStage
         case .onboarding:  onboardingStage
+        case .name:        nameStage
         }
     }
 
+    /// Stage 1: full OnboardingView with subjectName="Kid N OF M".
+    /// DOB prompt reads "When was Kid 1 born?" — matches the parent's
+    /// own onboarding shape exactly. On onComplete we cache the results
+    /// and advance to the name screen.
+    private var onboardingStage: some View {
+        OnboardingView(
+            auth: auth,
+            subjectName: kidLabel,
+            memberLabel: "KID \(kidIndex + 1) OF \(kidCount)"
+        ) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
+            pendingTier = tier
+            pendingVRating = vRating
+            pendingGender = gender
+            pendingDOB = dob
+            pendingAgeGroup = ageGroup
+            stage = .name
+        }
+    }
+
+    /// Stage 2: collect first + last name. We have all placement data
+    /// from OnboardingView already; this just fills in the kid's
+    /// display name before we call addKid.
     private var nameStage: some View {
         ZStack {
             Theme.bgGradient.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    headerCard
+                    HStack {
+                        Text("KID \(kidIndex + 1) OF \(kidCount)")
+                            .font(.system(size: 11, weight: .heavy))
+                            .tracking(1.2)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Theme.purple)
+                            .clipShape(Capsule())
+                        Spacer()
+                    }
+
+                    Text("What's their name?")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Theme.text)
+
                     nameSection
 
-                    Text("Next we'll walk through the same questions you answered for yourself — but for \(currentTrimmedFirstName.isEmpty ? "this kid" : currentTrimmedFirstName).")
+                    Text("Used on their profile and the family picker tile.")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.sub.opacity(0.85))
                         .padding(.top, 4)
@@ -866,14 +930,17 @@ private struct KidSetupCarousel: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Button {
-                    stage = .onboarding
+                    Task { await saveKid() }
                 } label: {
-                    Text("Continue")
-                        .font(.system(size: 15, weight: .semibold))
+                    HStack(spacing: 8) {
+                        if saving { ProgressView().tint(.white).scaleEffect(0.9) }
+                        Text(saving ? "Saving…" : continueButtonTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                    }
                 }
                 .buttonStyle(.voleePrimary)
-                .disabled(!canContinueToOnboarding)
-                .opacity(canContinueToOnboarding ? 1 : 0.5)
+                .disabled(!canSave)
+                .opacity(canSave ? 1 : 0.5)
                 .padding(.horizontal, 18)
                 .padding(.bottom, 8)
             }
@@ -882,40 +949,27 @@ private struct KidSetupCarousel: View {
         }
     }
 
-    private var onboardingStage: some View {
-        OnboardingView(auth: auth, subjectName: currentTrimmedFirstName) {
-            tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
-            // Kid finished onboarding - save them via addKid with the
-            // captured placement, then ContentView advances kidIndex
-            // and SwiftUI re-creates KidSetupCarousel for the next kid
-            // (forced via .id(kidsCompleted) at the call site).
-            Task { await saveKid(tier: tier, vRating: vRating, gender: gender, dob: dob, ageGroup: ageGroup) }
-        }
+    private var continueButtonTitle: String {
+        kidIndex + 1 == kidCount ? "Save & Finish" : "Save & Continue"
     }
 
-    private var canContinueToOnboarding: Bool {
+    private var canSave: Bool {
         !firstName.trimmingCharacters(in: .whitespaces).isEmpty
         && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
         && !saving
     }
 
-    private var continueButtonTitle: String {
-        kidIndex + 1 == kidCount ? "Save & Finish" : "Save & Continue"
-    }
+    /// Subject label for OnboardingView's DOB prompt etc. Uses
+    /// "Kid 1" / "Kid 2" pattern so the parent always knows whose
+    /// answers they're entering, even before a name has been typed.
+    private var kidLabel: String { "Kid \(kidIndex + 1)" }
 
     // MARK: - Sections
-
-    private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("KID \(kidIndex + 1) OF \(kidCount)")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.sub)
-                .tracking(1.2)
-            Text(currentTrimmedFirstName.isEmpty ? "Set up this kid's profile" : "Set up \(currentTrimmedFirstName)'s profile")
-                .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(Theme.text)
-        }
-    }
+    //
+    // The old headerCard ("Set up this kid's profile") was removed
+    // 2026-05-16. The KID N OF M chip + "What's their name?" headline
+    // live inline in nameStage now (Tara reorder: DOB+onboarding ->
+    // then name screen).
 
     private var nameSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -959,13 +1013,14 @@ private struct KidSetupCarousel: View {
 
     // MARK: - Save
 
-    /// Save the kid after they finish OnboardingView. Receives the
-    /// onComplete tuple the parent just walked through: tier (1-6),
-    /// vRating, gender, dob, ageGroup. We map tier -> ballType for the
-    /// edge function so the kid's placement is fully seeded server-side.
-    /// On success, fire onKidSaved so ContentView advances kidsCompleted.
+    /// Save the kid after the name screen submits. Reads the cached
+    /// pending* state set by the OnboardingView stage. We map tier ->
+    /// ballType for the edge function so the kid's placement is fully
+    /// seeded server-side. On success, fire onKidSaved so ContentView
+    /// advances kidsCompleted.
     @MainActor
-    private func saveKid(tier: Int?, vRating: Int, gender: String, dob: Date, ageGroup: String?) async {
+    private func saveKid() async {
+        guard canSave else { return }
         saving = true
         localError = nil
         defer { saving = false }
@@ -973,13 +1028,11 @@ private struct KidSetupCarousel: View {
             guard let uid = auth.userId else {
                 localError = "No active session"
                 onError("No active session")
-                stage = .name
                 return
             }
             guard let family = try await familyRepo.myFamily(userId: uid) else {
                 localError = "Family not found - try signing in again"
                 onError("Family not found - try signing in again")
-                stage = .name
                 return
             }
 
@@ -997,24 +1050,20 @@ private struct KidSetupCarousel: View {
                 familyId: family.id,
                 username: suggestedUsername,
                 displayName: displayName,
-                dateOfBirth: dob,
+                dateOfBirth: pendingDOB,
                 city: inheritedCity,
-                gender: gender,
+                gender: pendingGender,
                 parentName: parentName,
-                ballType: ballType(forTier: tier)
+                ballType: ballType(forTier: pendingTier)
             )
-            // Wipe local form state. ContentView increments kidsCompleted
-            // and `.id(kidsCompleted)` at the call site forces SwiftUI to
-            // recreate this view with fresh @State for the next kid -
-            // but we reset anyway as a belt + suspenders.
-            firstName = ""
-            lastName = ""
-            stage = .name
+            // ContentView increments kidsCompleted and the `.id(kidsCompleted)`
+            // modifier at the call site forces SwiftUI to recreate this view
+            // with fresh @State for the next kid. We don't need to reset
+            // local state here.
             onKidSaved()
         } catch {
             localError = error.localizedDescription
             onError(error.localizedDescription)
-            stage = .name  // bounce back so the user can see the error
             #if DEBUG
             print("KidSetupCarousel.saveKid error:", error)
             #endif

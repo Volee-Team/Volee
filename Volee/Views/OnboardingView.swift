@@ -203,6 +203,13 @@ struct OnboardingView: View {
     /// which person you are entering the DOB for not just 'your'".
     var subjectName: String? = nil
 
+    /// Optional small chip rendered above each step's content (e.g.
+    /// "PARENT 1 OF 1" or "KID 1 OF 2") so the parent setting up
+    /// multiple family members always knows where they are in the
+    /// sequence. Tara 2026-05-16: "set up thir profile (with parent 1
+    /// at the top)".
+    var memberLabel: String? = nil
+
     /// Called when onboarding is complete with the answers we need to seed
     /// the profile.
     ///
@@ -363,6 +370,23 @@ struct OnboardingView: View {
         }
         .animation(.easeInOut(duration: 0.35), value: step)
         .onAppear { skipWelcomeIfKidSetup() }
+        // memberLabel chip - always pinned to the top-leading corner
+        // when set so the parent setting up a family always knows
+        // which member's screens they're on. Step 0 (Welcome) skips
+        // for kid setup so the chip naturally never overlays it.
+        .overlay(alignment: .top) {
+            if let memberLabel, !memberLabel.isEmpty, step > 0 {
+                Text(memberLabel)
+                    .font(.system(size: 11, weight: .heavy))
+                    .tracking(1.2)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Theme.purple)
+                    .clipShape(Capsule())
+                    .padding(.top, 8)
+            }
+        }
     }
 
     private var parsedUTR: Double? {

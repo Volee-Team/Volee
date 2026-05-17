@@ -47,6 +47,14 @@ struct FamilyManagementView: View {
                                 .padding(.top, 60)
                         } else if let f = family {
                             statusCard(f)
+                            // Surface the owner's username as the
+                            // "household login" everyone in the family
+                            // can use on their own device (Tara 2026-05-16).
+                            // Owner-only - non-owner members don't need
+                            // to see this because they already use it.
+                            if isCurrentUserOwner {
+                                householdLoginCard
+                            }
                             membersCard
                             // Non-owner kids still see the "Switch to
                             // parent" CTA. Owners no longer see an Add
@@ -143,6 +151,54 @@ struct FamilyManagementView: View {
             }
         }()
         return "\(plan) · \(count) member\(count == 1 ? "" : "s")"
+    }
+
+    /// Surface the owner's username + a short explainer so the family
+    /// knows they can all sign in on their own devices using that one
+    /// username (Tara 2026-05-16). The actual password is never
+    /// displayed - we just remind them to use the one they chose at
+    /// signup. Anyone in the household who knows username + password
+    /// can sign in and use the family picker to switch to their
+    /// member tile.
+    @ViewBuilder
+    private var householdLoginCard: some View {
+        let ownerUsername = members.first(where: { $0.member.role == "owner" })?.profile.username
+        VStack(alignment: .leading, spacing: 10) {
+            Text("HOUSEHOLD LOGIN")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .tracking(1.2)
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: "person.2.badge.key.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(Theme.purple)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Username")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                            .tracking(1.0)
+                        Text(ownerUsername.flatMap { $0.isEmpty ? nil : $0 } ?? "—")
+                            .font(.system(size: 16, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(Theme.text)
+                            .textSelection(.enabled)
+                    }
+                    Spacer()
+                }
+
+                Text("Anyone in the household can sign in on their own device using this username + the password you chose at signup. After signing in, they'll see the family picker and tap their own tile to play as themselves.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.3), lineWidth: 1))
+        }
     }
 
     private var membersCard: some View {

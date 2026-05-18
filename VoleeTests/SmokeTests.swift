@@ -316,6 +316,101 @@ final class ChallengeCardTintTests: XCTestCase {
     }
 }
 
+// MARK: - Same-ladder friend-gate bypass (Tara 2026-05-17)
+//
+// Two juniors who share (city, gender, tier, age_bucket_if_yellow) can
+// challenge each other directly. Friending is only required for juniors
+// on DIFFERENT ladders. Pin this here so a future "tighten the gate"
+// refactor can't quietly re-add the friend requirement for same-ladder
+// challenges (the original report: Tara on T1 ladder couldn't challenge
+// Ian Smith also on T1 without friending first).
+
+final class SameLadderGateTests: XCTestCase {
+
+    private func junior(
+        idHex: String,
+        tier: Int,
+        gender: String = "Boys",
+        city: String = "Atlanta",
+        dob: String? = "2014-06-01"  // age ~12 → 14U for yellow tiers
+    ) -> Profile {
+        let padded = String(repeating: "0", count: 32 - idHex.count) + idHex
+        let s = "\(padded.prefix(8))-\(padded.dropFirst(8).prefix(4))-\(padded.dropFirst(12).prefix(4))-\(padded.dropFirst(16).prefix(4))-\(padded.suffix(12))"
+        return Profile(
+            id: UUID(uuidString: s)!, display_name: "p\(idHex)", sport: "tennis",
+            rating: 200, tier: tier, bio: nil, avatar_url: nil, utr: nil,
+            age_range: nil, city: city, created_at: nil, updated_at: nil,
+            parent_name: nil, outside_tennis: nil, favorite_player: nil,
+            other_sports: nil, gender: gender, no_show_count: 0,
+            date_of_birth: dob, age_group: nil, username: nil,
+            ntrp: nil, ntrp_source: nil,
+            ball_type: nil, is_managing_parent: nil,
+            rating_deviation: nil, rating_volatility: nil,
+            last_ranked_match_at: nil
+        )
+    }
+
+    /// Tara's reported case: two T1 girls in the same city should be
+    /// challengeable directly, no friend request.
+    func testSameLadderJuniorsCanChallenge() {
+        let tara = junior(idHex: "a", tier: 1, gender: "Girls")
+        let ian  = junior(idHex: "b", tier: 1, gender: "Girls")
+        XCTAssertTrue(LadderView.sameLadder(tara, ian),
+                      "Same city+gender+tier non-yellow → same ladder, no friend gate")
+    }
+
+    func testDifferentTierJuniorsRequireFriend() {
+        let a = junior(idHex: "a", tier: 1)
+        let b = junior(idHex: "b", tier: 3)
+        XCTAssertFalse(LadderView.sameLadder(a, b),
+                       "Different tier → different ladder, friend gate must apply")
+    }
+
+    func testDifferentCityJuniorsRequireFriend() {
+        let atl = junior(idHex: "a", tier: 1, city: "Atlanta")
+        let clt = junior(idHex: "b", tier: 1, city: "Charlotte")
+        XCTAssertFalse(LadderView.sameLadder(atl, clt),
+                       "Different city → different ladder")
+    }
+
+    func testDifferentGenderJuniorsRequireFriend() {
+        let boy  = junior(idHex: "a", tier: 1, gender: "Boys")
+        let girl = junior(idHex: "b", tier: 1, gender: "Girls")
+        XCTAssertFalse(LadderView.sameLadder(boy, girl),
+                       "Different gender → different ladder")
+    }
+
+    func testYellowSameTierDifferentAgeRequireFriend() {
+        let u14 = junior(idHex: "a", tier: 5, dob: "2014-06-01") // ~12 → 14U
+        let u16 = junior(idHex: "b", tier: 5, dob: "2011-06-01") // ~15 → 16U
+        XCTAssertFalse(LadderView.sameLadder(u14, u16),
+                       "Yellow ball with different age buckets → different ladders")
+    }
+
+    func testYellowSameTierSameAgeAreSameLadder() {
+        let a = junior(idHex: "a", tier: 5, dob: "2014-06-01")
+        let b = junior(idHex: "b", tier: 5, dob: "2014-06-15")
+        XCTAssertTrue(LadderView.sameLadder(a, b),
+                      "Same yellow tier + same age bucket → same ladder")
+    }
+
+    func testCityNormalizationAllowsSameLadder() {
+        // "atlanta GA" and "Downtown ATL" both normalize to "Atlanta"
+        // via LadderView.normalizeCity, so they share a ladder.
+        let a = junior(idHex: "a", tier: 1, city: "atlanta GA")
+        let b = junior(idHex: "b", tier: 1, city: "Downtown ATL")
+        XCTAssertTrue(LadderView.sameLadder(a, b),
+                      "Differently-spelled cities that normalize to the same canonical name → same ladder")
+    }
+
+    func testEmptyCityNeverShareLadder() {
+        let a = junior(idHex: "a", tier: 1, city: "")
+        let b = junior(idHex: "b", tier: 1, city: "")
+        XCTAssertFalse(LadderView.sameLadder(a, b),
+                       "Empty city should never match - we can't claim 'same ladder' without a city")
+    }
+}
+
 // MARK: - Family Plan helpers
 //
 // Coverage for the Family Plan signup flow (Phase 1b). These pin the

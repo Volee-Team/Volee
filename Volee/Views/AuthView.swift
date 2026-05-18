@@ -164,6 +164,23 @@ struct AuthView: View {
                                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                                             .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
                                     )
+
+                                // Family-plan-friendly tip (Tara 2026-05-16).
+                                // The user hasn't picked a plan yet at this
+                                // point in the flow, but anyone on a family
+                                // plan will share this username across the
+                                // household - so flagging the choice now
+                                // saves them from having to change it later.
+                                HStack(alignment: .top, spacing: 6) {
+                                    Image(systemName: "info.circle.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(Theme.purple)
+                                        .padding(.top, 2)
+                                    Text("If you pick the family plan, anyone in your household will use this username to sign in. Choose one your whole family can remember.")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(Theme.sub)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                         }
 

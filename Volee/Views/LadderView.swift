@@ -653,7 +653,7 @@ struct LadderView: View {
                     let activeAge = browseYellowAgeGroup ?? me?.yellowAgeGroup
                     let isYellow = (bt == 5 || bt == 6)
                     let chipText: String = isYellow
-                        ? "T\(bt) · \(activeAge ?? "Age?")"
+                        ? "T\(bt) · \(displayAgeGroup(activeAge) ?? "Age?")"
                         : "T\(bt)"
                     let isBrowsingOtherAge = isYellow
                         && browseYellowAgeGroup != nil
@@ -835,24 +835,53 @@ struct LadderView: View {
     // MARK: - Challenge Eligibility
 
     /// Whether `player` is challengeable from this ladder browse.
-    /// May 2026 policy (Tara hard rule, see CLAUDE.md):
+    /// May 2026 policy (Tara, updated 2026-05-17 — see CLAUDE.md):
     ///   - **Cross-bracket (18+ ↔ U18): blocked entirely.** No friend escape.
     ///     Use the self-logged "casual match" flow if you played a parent /
     ///     older sibling / younger family member off the platform.
     ///   - Both adults (18+): allowed unconditionally.
-    ///   - Both juniors (under 18): require an accepted friendship in
-    ///     either direction.
+    ///   - Both juniors (under 18) ON THE SAME LADDER: allowed unconditionally.
+    ///     "Same ladder" = same (city, gender, tier, age_group_if_yellow).
+    ///     Friend gate only kicks in for cross-ladder junior challenges
+    ///     (different tier, different city, different age bucket, etc.).
     private func canChallenge(player: Profile) -> Bool {
         guard let me = myProfile, player.id != userId else { return false }
         if me.isAdult != player.isAdult { return false }            // hard wall
         if me.isAdult && player.isAdult { return true }
+        if Self.sameLadder(me, player) { return true }
         return friendshipsByOther[player.id]?.isAccepted == true
+    }
+
+    /// Same-ladder check for the junior friend-gate bypass (Tara 2026-05-17).
+    /// "Same ladder" mirrors the LadderView filter logic exactly: same
+    /// normalized city, same gender (canonicalized via `displayLadderGender`
+    /// so Boys/Mens cross-form is handled), same tier. For yellow tiers
+    /// (T5/T6) the age bucket must also match.
+    ///
+    /// Callers should not invoke this for adult-vs-adult pairs - they're
+    /// already open. For cross-bracket pairs the caller must already have
+    /// returned false. Returns false defensively if any required field is
+    /// missing on either side.
+    static func sameLadder(_ a: Profile, _ b: Profile) -> Bool {
+        guard a.isAdult == b.isAdult, a.isAdult == false else { return false }
+        let aCity = Self.normalizeCity(a.city ?? "").lowercased()
+        let bCity = Self.normalizeCity(b.city ?? "").lowercased()
+        guard !aCity.isEmpty, aCity == bCity else { return false }
+        guard let aG = a.displayLadderGender?.lowercased(),
+              let bG = b.displayLadderGender?.lowercased(),
+              aG == bG else { return false }
+        guard let aT = a.tier, let bT = b.tier, aT == bT else { return false }
+        // For yellow tiers the age bucket is part of the ladder identity.
+        // sharesYellowAgeBucket returns true for non-yellow pairs.
+        return a.sharesYellowAgeBucket(b)
     }
 
     /// Tap handler for an inline Challenge button. Cross-bracket gets a
     /// dedicated alert pointing at self-logged casual matches. Same-bracket
-    /// junior pair without friendship gets the actionable "Add as Friend?"
-    /// prompt, or an info alert if a request is already pending.
+    /// junior pair on the SAME ladder skips the friend gate (Tara 2026-05-17).
+    /// Cross-ladder junior pair without friendship gets the actionable
+    /// "Add as Friend?" prompt, or an info alert if a request is already
+    /// pending.
     private func handleChallengeTap(player: Profile) {
         guard let me = myProfile, player.id != userId else { return }
         // Hard wall - cross-bracket cannot challenge. Direct the user to
@@ -867,7 +896,12 @@ struct LadderView: View {
             challengeTarget = makeNearbyPlayer(player)
             return
         }
-        // Both juniors → friendship required.
+        // Both juniors on the same ladder - no friend gate either.
+        if Self.sameLadder(me, player) {
+            challengeTarget = makeNearbyPlayer(player)
+            return
+        }
+        // Both juniors but DIFFERENT ladder → friendship required.
         let f = friendshipsByOther[player.id]
         if f?.isAccepted == true {
             challengeTarget = makeNearbyPlayer(player)
@@ -1001,8 +1035,14 @@ struct LadderView: View {
             $0.isAdult == myAdult
             && Self.normalizeCity($0.city ?? "").lowercased() == normActive2
         }
+        // Search hits display_name (first + last), username, OR city.
+        // username added 2026-05-17 (Tara) - testers had picked
+        // usernames + tried searching by them; before this, only
+        // first/last + city were matched, so e.g. "tara99" returned
+        // nothing even when Tara's profile had username="tara99".
         let localResults = cityPlayers.filter {
             $0.display_name.lowercased().contains(lq) ||
+            ($0.username ?? "").lowercased().contains(lq) ||
             ($0.city ?? "").lowercased().contains(lq)
         }.sorted { $0.rating > $1.rating }
         searchResults = localResults
@@ -1432,7 +1472,7 @@ private struct CityBrowserSheet: View {
             // when set so the user can tell at a glance "I'm browsing
             // T5 · 14U" rather than just "T5".
             if (t == 5 || t == 6), let age = stagedYellowAgeGroup {
-                return "T\(t) · \(age) · \(TierMeta.name(for: t))"
+                return "T\(t) · \(displayAgeGroup(age) ?? age) · \(TierMeta.name(for: t))"
             }
             return "T\(t) · \(TierMeta.name(for: t))"
         }
@@ -1635,7 +1675,7 @@ private struct CityBrowserSheet: View {
                         .padding(.bottom, 4)
                     ForEach(YellowAgeGroup.allCases) { g in
                         PickerOptionRow(
-                            label: "\(g.rawValue) · \(g.description)" + (myYellowAgeGroup == g.rawValue ? "  (Yours)" : ""),
+                            label: "\(g.displayLabel) · \(g.description)" + (myYellowAgeGroup == g.rawValue ? "  (Yours)" : ""),
                             color: TierMeta.color(for: yellowTier),
                             isSelected: stagedYellowAgeGroup == g.rawValue
                         ) {

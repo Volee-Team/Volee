@@ -296,15 +296,36 @@ struct ContentView: View {
             // Re-resolve family membership when the active user changes
             // (e.g., picker swap) so a kid who taps the parent tile
             // doesn't carry the parent's hasFamily=true into a context
-            // that's about to flip back. Picker visibility itself is
-            // gated on `coldLaunchPickerDone` which we DON'T reset here
-            // - a swap mid-session shouldn't re-prompt the picker.
+            // that's about to flip back.
             hasFamily = nil
             checkError = nil
             if let uid = newId {
                 hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
             } else {
                 hasAgreedToTerms = false
+            }
+            // Suppress the cold-launch picker for the rest of this scene.
+            // The cold-launch picker is for users coming back to the app
+            // (true cold launch). Any auth.userId change AFTER bootstrap
+            // is by definition mid-session - either a fresh sign-in
+            // (handled by AuthView) or a family-picker swap (the picker
+            // already gave them their choice). Without this, a brand-new
+            // family signup hits the picker AGAIN the first time the
+            // parent taps a kid tile, because `coldLaunchPickerDone`
+            // stayed false through signup (hasFamily was false then) and
+            // hasFamily flipping to true mid-session re-triggers the
+            // cover. Tara 2026-05-17 bug report ("switches to the kids
+            // account then in 0.2 seconds puts me back to the family
+            // switcher screen").
+            //
+            // The gate on auth.bootstrapped is what preserves the
+            // intended cold-launch behaviour: the very first userId
+            // assignment after loadSession() happens BEFORE bootstrapped
+            // flips true (see AuthViewModel.loadSession), so this branch
+            // is skipped during the initial bootstrap and the picker can
+            // fire normally if conditions are met.
+            if auth.bootstrapped {
+                coldLaunchPickerDone = true
             }
             Task {
                 await refreshHasProfile()

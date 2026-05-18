@@ -1773,6 +1773,11 @@ private struct StatusBadge: View {
     /// until someone proposes a fresh score (which clears score_disputed_at).
     private var statusLabel: String {
         if challenge.isScoreDisputed { return "Score Disputed" }
+        // An accepted challenge whose start time + 5min has passed is
+        // waiting on the user to enter a score. Tara 2026-05-17: swap
+        // "Accepted" → "Action Needed" so the Past-tab "ENTER SCORE"
+        // section's row pills actually flag the call-to-action.
+        if isOverdueAccepted { return "Action Needed" }
         switch challenge.status {
         case "counter_offered": return "Counter"
         case "score_pending":   return "Score Pending"
@@ -1780,8 +1785,22 @@ private struct StatusBadge: View {
         }
     }
 
+    /// True when this is an accepted challenge whose scheduled time has
+    /// passed by the 5-min grace window. Mirrors the Past-tab move
+    /// threshold (`ChallengesView.pastChallenges`) and Home's
+    /// scoreEntryNeeded gate.
+    private var isOverdueAccepted: Bool {
+        guard challenge.isAccepted, let scheduled = challenge.scheduled_for else { return false }
+        return scheduled.addingTimeInterval(5 * 60) <= Date()
+    }
+
     private var pillColor: Color {
-        challenge.isScoreDisputed ? Theme.terracotta : Theme.statusColor(for: challenge.status)
+        if challenge.isScoreDisputed { return Theme.terracotta }
+        // Use the same urgent ochre tint as Home's "Enter Your Score"
+        // card so the Past-tab pill reads as a call-to-action, not a
+        // neutral status label.
+        if isOverdueAccepted { return Theme.ochre }
+        return Theme.statusColor(for: challenge.status)
     }
     private var foregroundColor: Color { pillColor }
     private var backgroundColor: Color { pillColor.opacity(0.14) }

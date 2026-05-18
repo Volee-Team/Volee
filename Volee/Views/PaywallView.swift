@@ -51,6 +51,14 @@ struct PaywallView: View {
     @State private var purchasing = false
     @State private var purchaseError: String?
 
+    /// Promo code typed by the user (Tara 2026-05-16). v1 doesn't
+    /// apply any discount - the value is recorded server-side via
+    /// PromoCodeRepository when the user taps Subscribe so the team
+    /// can see which codes are being entered. Empty input is allowed
+    /// and skipped silently.
+    @State private var promoCode: String = ""
+    private let promoRepo = PromoCodeRepository()
+
     private var totalPriceLabel: String {
         // Family plans scale by playing-member count; individual is
         // flat. Bug fix 2026-05-14: was hardcoded to displayPrice
@@ -107,6 +115,8 @@ struct PaywallView: View {
                         .padding(.horizontal, 24)
 
                     pricingCard
+
+                    promoCodeField
 
                     Button {
                         Task { await runPurchase() }
@@ -169,16 +179,16 @@ struct PaywallView: View {
                 .tracking(1.2)
                 .foregroundStyle(Theme.sub)
 
-            // Wording note (Tara 2026-05-16): we can't say "challenge
-            // adults" or "challenge juniors" because PaywallView runs
-            // BEFORE OnboardingView - we don't know the user's bracket
-            // yet. The "(18+ or under 18)" parenthetical is the
-            // bracket-isolation hint without committing to either side.
-            featureRow(text: "Challenge anyone in your bracket (18+ or under 18)")
+            // Wording note (Tara 2026-05-17): shortened to just "Challenge
+            // anyone in your bracket" - PaywallView runs BEFORE
+            // OnboardingView so we don't know the user's bracket yet,
+            // but the bracket isolation is already covered by the
+            // safety rules elsewhere; no need to spell it out here.
+            featureRow(text: "Challenge anyone in your bracket")
             featureRow(text: "Find and post open matches near you")
             featureRow(text: "Climb the ladder with every match")
             featureRow(text: "Chat directly with opponents")
-            featureRow(text: "Reschedule on the fly")
+            featureRow(text: "Reschedule matches easily")
             if planTier.allowsKids {
                 featureRow(text: "One subscription, the whole family plays")
             }
@@ -234,7 +244,7 @@ struct PaywallView: View {
             // updated, since "Up to 4 accounts" stays the same regardless
             // of the chosen kid count.
             let n = max(2, memberCount)
-            return "Family of \(n) playing · billed once"
+            return "Family of \(n) playing"
         }
     }
 
@@ -256,10 +266,53 @@ struct PaywallView: View {
     }
 
     @MainActor
+    /// Promo code input. Optional - we don't apply a discount in v1,
+    /// just capture what the user typed for the team to inspect via
+    /// SQL. Empty / whitespace input is silently ignored downstream.
+    private var promoCodeField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("PROMO CODE (OPTIONAL)")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.0)
+                .foregroundStyle(Theme.sub)
+
+            TextField("Enter code", text: $promoCode)
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.text)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .padding(14)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                )
+        }
+        .padding(.horizontal, 18)
+    }
+
     private func runPurchase() async {
         purchasing = true
         defer { purchasing = false }
         purchaseError = nil
+
+        // Record the promo code BEFORE invoking the StoreKit purchase
+        // so we capture even the "user cancelled" / "purchase errored"
+        // cases. Telemetry only - we don't block the purchase if the
+        // INSERT fails (network blip, RLS hiccup, etc.). Fires only
+        // when there's a real user id + the field isn't empty (the
+        // repo handles the empty-string skip internally).
+        if let uid = userId {
+            try? await promoRepo.submit(
+                userId: uid,
+                code: promoCode,
+                planTier: planTier.rawValue,
+                memberCount: memberCount
+            )
+        }
+
         do {
             let outcome = try await subscriptions.purchase(planTier, userId: userId)
             switch outcome {

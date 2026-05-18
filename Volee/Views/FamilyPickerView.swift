@@ -265,7 +265,7 @@ struct FamilyPickerView: View {
             Text("No family yet")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.text)
-            Text("Switch to the Family Plan from Settings → Family Plan to share Volee with up to 6 accounts.")
+            Text("Share Volee with your whole family in one subscription.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sub)
                 .multilineTextAlignment(.center)

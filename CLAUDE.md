@@ -91,6 +91,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 * 6 tiers (T1–T6), each spanning 100 rating points backend-side. The 100–700 number is never shown.
 * **Each tier's ladder is completely separate.** T5 and T6 are independent ladders - ranked 1 through N players each. Never mix them.
 * **Yellow ball (T5 + T6) is further split by USTA age group** (Tara 2026-05-14): each `(city, gender, tier, age_group)` is its own ladder. Buckets: `12U / 14U / 16U / 18U`. **Age group is DERIVED FROM `date_of_birth` on every read** via `public.yellow_age_group(date)` (SQL) and `Profile.yellowAgeGroup` (Swift) - the stored `profiles.age_group` column is deprecated. Cross-age challenges remain allowed when both players are friends (existing junior friends-gate); wins land in each player's own age-group ladder. Bucket rule is current-age (not USTA-EOY): age <12→12U, 12-13→14U, 14-15→16U, 16-17→18U, ≥18→adult (no bucket). Boundaries pinned by `tests/sql/yellow_age_group_buckets.sql` + `VoleeTests.YellowAgeGroupTests`.
+  * **Display string TODO (v1.1):** backend storage stays `12U / 14U / 16U / 18U`. UI rendering should read `U12 / U14 / U16 / U18` (Tara's preference). Not yet flipped — when you do, change only the formatter, not the DB enum.
 * **Boys and girls ladders are completely separate.** There can be a #1 boy and a #1 girl. No combined gender ladder exists.
 * Position labels within a tier: **Low / Mid / High** (not beginner/intermediate/advanced).
 * **Orange Ball players (T1/T2):** Do not show Low/Mid/High picker - place them based on years of experience and playing background during onboarding.
@@ -102,9 +103,10 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 ## Safety Rules
 
 * **🚨 Hard rule (Tara 2026-05-04): 18+ and U18 users NEVER see each other or interact.** Any UI that surfaces players to other players (ladder browse, suggested friends, search, nearby, profile previews from a username search, open challenges feed, challenge eligibility, message reachability, family-plan tile picker for unrelated families) MUST filter strictly by age bracket. There is no "junior↔adult unranked" path, no "find an opponent across brackets," no "discover friends across brackets." Even within the same family, kids and adults each see only their own bracket on the ladder/discovery surfaces. The only crossing point is the family roster (a parent managing a kid's account from the picker - that's account management, not gameplay/social).
-* **Challenge eligibility (Apr 2026 policy - supersedes the old tier-adjacency rule):**
+* **Challenge eligibility (Apr 2026 policy, refined 2026-05-17 — supersedes the old tier-adjacency rule):**
   * **Both adults (18+):** open. Any 18+ user can challenge any other 18+ user. No NTRP-adjacency check.
-  * **Both juniors (under 18):** must be accepted friends in either direction. The friend gate replaces the old T1↔T2 / T3↔T4 / T5↔T6 tier-adjacency rule for juniors. A T1 friend CAN challenge a T6 friend.
+  * **Both juniors (under 18) ON THE SAME LADDER:** open. Tara 2026-05-17: friending only matters for cross-ladder junior challenges. If two juniors share `(normalized city, gender, tier, age_group_if_yellow)` — i.e. they'd appear in each other's LadderView — they can challenge directly with no friend request. Definition lives in `LadderView.sameLadder(_:_:)` and is reused by `PlayerProfileView.handleChallengeTap` so both call sites stay in sync.
+  * **Both juniors on DIFFERENT ladders:** must be accepted friends in either direction. Example: a T1 girl in Atlanta tapping a T3 girl in Charlotte → friend gate fires. A T1 friend CAN still challenge a T6 friend across tiers.
   * **Cross-bracket (18+ ↔ U18): blocked entirely.** No challenges, no messages, no discovery. See the hard rule above.
   * When the gate fails, the UI shows an **"Add as Friend?"** alert with a **Send Request** button (`LadderView.handleChallengeTap`, `PlayerProfileView.handleChallengeTap`). Don't silently no-op.
   * When a friend request is already pending, surface an info alert ("Friend request already sent." / "They sent you a request - accept it from Friends.") instead of the actionable prompt.
@@ -244,6 +246,8 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 * On ladder view, tier shown as just "T5" - tappable to see full description.
 * "View/Edit Details" button on challenge cards: text vertically centered, visually smooth/rounded as part of the card.
 * **Paywall IS in the app** as of 2026-05-13 launch readiness. `PaywallView` and `SubscriptionManager` exist and gate subscription-required actions. See the Family Plan & Subscriptions section below for the full price table.
+* **DM input bar layout rule (`ConversationView`, 2026-05-15/16/17 — earned over 7 commits):** the input bar is rendered via `.overlay(alignment: .bottom)` on the scroll content, with `.padding(.bottom, 80)` to clear the `VoleeTabBar`. **Do NOT** put the input bar inside a nested `.safeAreaInset` on iOS 26 — a `.safeAreaInset` inside another `.safeAreaInset` silently renders nothing (the bar disappears, the page looks blank). This was the root cause of the recurring "DM page is blank" tester reports. If you ever touch the conversation layout, keep the `.overlay(.bottom)` shape.
+* **DM scroll behaviour (`ConversationView`, John 2026-05-16):** the message list ends with an invisible 144pt `Color.clear` spacer tagged `"dm_bottom_anchor"`. Auto-scroll on new messages and on appear targets that anchor (not the last message id), so the last real message lands ABOVE the overlay input bar instead of behind it. 144pt = 64pt input bar + 80pt tab-bar offset; if either constant changes, mirror the spacer. Also: `.scrollDismissesKeyboard(.interactively)` (swipe-down keyboard dismiss) + `.scrollIndicators(.visible)` (cue that there's history above) are intentional. **Do NOT add a `.toolbar(placement: .keyboard)` Done button** — on iOS 26 it renders a persistent strip below the tab bar even when the keyboard is hidden.
 
 ---
 
@@ -311,8 +315,8 @@ This is the architectural spine for everything billing-, roster-, and account-sw
 
 | Plan | Price | Caps |
 |---|---|---|
-| Individual | $5.99 / mo | 1 person |
-| Family | scales by playing-member count | up to 4 playing members + up to 2 parents (any combo) |
+| Individual | $6.99 / mo | 1 person |
+| Family | scales by playing-member count | up to 5 playing members + up to 2 parents (any combo) |
 | Family +1 | same scale as Family | hidden enum case kept for legacy DB rows; never surfaced in the picker |
 | ~~Student~~ | _removed 2026-05-14_ | _removed: no student discount_ |
 | ~~Trial~~ | _removed 2026-05-14_ | _no free trial — subscription is immediate_ |
@@ -322,7 +326,9 @@ This is the architectural spine for everything billing-, roster-, and account-sw
 * 2 playing = $10.99 / mo
 * 3 playing = $14.99 / mo
 * 4 playing = $18.99 / mo
-* 5 playing = $22.99 / mo (only reachable for legacy `family_plus_one` rows)
+* 5 playing = $22.99 / mo
+
+**v1 ships with exactly one parent.** The multi-parent stepper (1–4 adults) is deferred to v1.1. `FamilySignupView` collects one parent's name + a "playing vs managing" toggle + kid stepper. Don't surface a parent stepper in v1 without explicit Tara sign-off.
 
 Managing parents (`family_members.is_playing = false`) are **free seats** and do NOT count toward the playing-member tier. The price label in `FamilySignupView.headerCard` and the `PaywallView` updates live as the user taps the kid stepper or flips the managing-parent toggle.
 
@@ -334,6 +340,7 @@ Managing parents (`family_members.is_playing = false`) are **free seats** and do
 * This was the source of confusion in early discussions: "Apple Family-Shareable IAP" requires every member to have their own Apple ID + iCloud Family Sharing setup. We deliberately rejected that model. The picker is on **the owner's device**; account switching uses our auth, not Apple's.
 * StoreKit product IDs (configure in App Store Connect): `com.volee.individual`, `com.volee.family`, `com.volee.family.plus1`. Mirror them in the local `.storekit` configuration file checked in for simulator testing. **`com.volee.student` is gone — do not reintroduce.**
 * During beta, `family_groups.subscription_status` defaults to `'active'` - the gate logic exists but nothing flips it to `'expired'` until Phase 3 wires App Store Server Notifications V2.
+* **Promo code field (John 2026-05-16):** PaywallView has an optional "PROMO CODE (OPTIONAL)" text field. **v1 applies NO discount.** It's pure telemetry — `PromoCodeRepository.submit()` inserts the typed value into `public.promo_code_submissions` BEFORE the StoreKit purchase fires (so we capture even cancelled / errored purchases). Empty input is silently skipped. The team reads the table via service role / SQL editor; no in-app surface. Table has RLS allowing only own-row INSERT — no SELECT/UPDATE/DELETE from client. If you ever wire up actual discount logic, do it in `runPurchase()` AFTER the existing telemetry insert, never replace it.
 
 ### Auth model - the password situation
 
@@ -359,7 +366,7 @@ The big question we untangled (Tara: *"u have like 4 passwords idk"*): **only pa
 
 * `family_groups` - one row per family. `owner_id` (uuid, the paying user, **UNIQUE** as of `2026_05_14_family_groups_owner_unique.sql` — fixes the "kid added to wrong family" bug where a user could end up owning two family_groups), `subscription_status`, optional `apple_family_id` (kept for future receipt cross-ref but unused in v1).
 * `family_members` - joins `family_groups` ↔ `auth.users`. Columns: `family_id`, `user_id`, `role` ('owner' | 'parent' | 'kid'), `is_playing` (BOOLEAN NOT NULL DEFAULT true — managing parents = false, free seats), `pin_hash`, `session_secret` (kid auth password - RLS-locked to family owner only), `joined_at`.
-* Cap trigger `family_members_enforce_caps` (rewritten 2026-05-12): family plans allow up to 4 PLAYING members + up to 2 parents (any combo of playing/managing). Solo plans: 1 member only. Probe lives at `tests/sql/family_members_cap.sql`.
+* Cap trigger `family_members_enforce_caps` (raised to 5 playing in `2026_05_15_family_members_cap_5_playing.sql`): family plans allow up to 5 PLAYING members + up to 2 parents (any combo of playing/managing). Solo plans: 1 member only. Probe lives at `tests/sql/family_members_cap.sql`.
 * `is_family_member(uuid)` is a SECURITY DEFINER helper that breaks RLS recursion. Used by the SELECT policies on both family tables. **Do not write a recursive `EXISTS` against family_members inside its own RLS policy** - recursion will explode. Always go through `is_family_member()`.
 * `FamilyRepository.createFamily` is **idempotent** (2026-05-14) — checks for an existing family_groups owned by the caller and returns it; only inserts when absent. Pairs with `ensureOwnerMember()` recovery helper so an orphaned family without its owner row gets self-healed.
 * `FamilyRepository.myFamily(userId:)` does owner-first lookup, then falls back `ORDER BY joined_at DESC` — fixes the "kid added to wrong family" bug where the caller was returning an arbitrary row when an owner had two family_groups.
@@ -381,27 +388,38 @@ Source: `supabase/functions/create_family_kid/index.ts`.
 
 **Individual:** Welcome → Plan choice → Paywall (no trial, immediate subscription) → OnboardingView (DOB → junior or adult branch) → ProfileSetupView → MainView.
 
-**Family (Tara 2026-05-13/14 sequential flow):**
-1. Welcome → Plan choice → **FamilySignupView** (parent first+last name, "I'll play tennis" vs "I'm just managing the family" toggle, kid-count stepper). Managing parents require ≥2 kids; playing parents require ≥1.
+**Family (Tara 2026-05-13/14/15 sequential flow — current as of 2026-05-16):**
+1. Welcome → Plan choice → **FamilySignupView** (one parent's first+last name, "I'll play tennis" vs "I'm just managing the family" toggle, kid-count stepper). Managing parents require ≥2 kids; playing parents require ≥1. **v1 ships with one parent only — no parent stepper.** Back chevron returns to PlanChoice.
 2. **PaywallView** — back arrow returns to FamilySignupView so the user can adjust kid count without re-purchasing. Live scaled price per `playingMemberCount`.
-3. **OnboardingView + ProfileSetupView** for the PARENT (if `parentIsPlaying`). Managing parents skip both and route through `ManagingParentLandingView` instead.
+3. **OnboardingView + ProfileSetupView** for the PARENT (if `parentIsPlaying`), passed `subjectName: "Parent 1"` and `memberLabel: "PARENT 1 OF 1"` so the DOB title reads "When was Parent 1 born?" and a purple chip pins at the top of each step. `requireAdult: true` gates the DOB picker from going under 18. Managing parents skip both and route through `ManagingParentLandingView`.
 4. `parentProfileComplete` flips true — gates the next branch so the kid carousel can't fire before the parent finishes.
-5. **KidSetupCarousel** runs once per kid in sequence. **Each kid screen collects only Name + Boys/Girls.** No tier picker, no ball-type picker, no DOB. DOB + bracket + tier are captured later by `kidOnboardingFlow` on the kid's FIRST tile-tap.
-6. After the last kid commits, the parent lands on MainView. Tapping each kid tile the first time triggers `kidOnboardingFlow` → `OnboardingView` for that specific kid.
+5. **KidSetupCarousel** runs once per kid in sequence. Each kid runs the FULL `OnboardingView` (DOB → bracket → tier/NTRP → Boys/Girls → city → motivation) with `subjectName: "Kid N"` + `memberLabel: "KID N OF M"`, then a final name-input step. The carousel uses two stages per kid: `.onboarding` first, then `.name`.
+6. After the last kid commits, the parent lands on MainView. The kid tiles are fully onboarded — no first-tile-tap onboarding fires.
 
-**Why the kid carousel is intentionally thin:**
-The kid-onboarding gate is `needsKidOnboarding = (tier == nil && ntrp == nil) || genderMissing`. If the carousel pre-seeded `ball_type` for kid A but not kid B, only kid B's first-tile-tap onboarding would fire — asymmetric. John stripped the carousel's tier/ball picker on 2026-05-14 so every kid hits the gate symmetrically. If you want a richer tier picker later, the right home is **inside OnboardingView** (the per-kid placement flow), NOT the family-signup carousel.
+**`subjectName` / `memberLabel` pattern (2026-05-15):** `OnboardingView` and `ProfileSetupView` both take optional `subjectName: String?` and `memberLabel: String?` params. When `subjectName` is set:
+* The DOB step title becomes "When was [name] born?" instead of "When were you born?".
+* `skipWelcomeIfKidSetup()` advances step 0 → 1 so the parent doesn't see the welcome page once per kid.
+* `memberLabel` renders as a purple chip pinned to the top of every step (e.g. `"PARENT 1 OF 1"`, `"KID 2 OF 3"`).
+* `requireAdult: true` clamps the DOB picker to dates that yield age ≥ 18 — used for the family submitter.
+
+Don't strip these params even if they look unused on a given callsite. The Individual flow leaves them nil; only the Family flow passes them in.
+
+**Add Kid is signup-only (2026-05-15).** `FamilyManagementView` does NOT let users add kids after signup. The reason: pricing locks at subscription time, and mid-cycle billing changes aren't wired. The `AddKidSheet` struct is kept as dead code (~80 lines) marked for v1.1. Do not re-surface the Add Kid affordance without explicit Tara sign-off + a billing-update plan.
+
+**Household login card (John 2026-05-16):** `FamilyManagementView` shows a "HOUSEHOLD LOGIN" card to the OWNER only (gated on `isCurrentUserOwner`). Displays the owner's username + a blurb explaining that anyone in the family can sign in on their own device with that username + the password chosen at signup, then use the family picker. We never display the password. Non-owner members don't see the card — they already use that username. Pairs with the AuthView signup tip: "If you pick the family plan, anyone in your household will use this username to sign in. Choose one your whole family can remember."
 
 ### Files to know
 
 * `Volee/Models/Family.swift` - FamilyGroup, FamilyMember, FamilyMemberSlot, FamilyKidEmail.
 * `Volee/Data/FamilyRepository.swift` - all reads/writes against family tables. Edge function call lives here too.
+* `Volee/Data/PromoCodeRepository.swift` - telemetry-only promo code capture (no discount logic).
 * `Volee/Views/PlanChoiceView.swift` - Individual / Family picker (post-auth, pre-onboarding). Student tier removed 2026-05-14.
 * `Volee/Views/FamilySignupView.swift` - collect parent + kids before payment.
-* `Volee/Views/FamilyManagementView.swift` - settings sheet for managing roster after the fact.
+* `Volee/Views/FamilyManagementView.swift` - settings sheet for managing roster after the fact. Owner sees household login card.
 * `Volee/Views/FamilyPickerView.swift` - Netflix-tile picker, real session switching.
-* `Volee/Views/PaywallView.swift` - StoreKit 2 product display + purchase + entitlement check.
+* `Volee/Views/PaywallView.swift` - StoreKit 2 product display + purchase + entitlement check + promo code field.
 * `supabase/functions/create_family_kid/` - edge function (Deno).
+* `supabase/migrations/2026_05_16_promo_code_submissions.sql` - promo code telemetry table + RLS.
 
 ---
 

@@ -89,29 +89,48 @@ struct ConversationView: View {
                             )
                             .id(message.id)
                         }
+
+                        // Invisible 144pt spacer at the end of the
+                        // message list (Tara 2026-05-16: "the bottom
+                        // messages are blocked by the message bar").
+                        // We scroll to THIS spacer's bottom instead of
+                        // the last message's bottom - so the spacer
+                        // ends up flush with the screen edge (where
+                        // it's covered by the overlay input bar + tab
+                        // bar zone) and the last real message lands
+                        // ~144pt above, ABOVE the input bar. 144pt =
+                        // 64pt input bar height + 80pt tab-bar offset.
+                        // If DM_TAB_BAR_OFFSET ever changes, mirror it
+                        // here.
+                        Color.clear
+                            .frame(height: 144)
+                            .id("dm_bottom_anchor")
                     }
                     .padding(.horizontal, 14)
                     .padding(.top, 8)
-                    // Bottom padding leaves room for the overlay footer
-                    // so the last message isn't covered. 80pt = 64pt
-                    // input bar + 16pt breathing room. The gate banner
-                    // is taller (~180pt) and CAN cover the last
-                    // message - acceptable since the gate state is
-                    // "you can't message yet" and there are no messages
-                    // to scroll past anyway.
-                    .padding(.bottom, 80)
                 }
+                // Drag-down on the scroll area dismisses the keyboard
+                // (Tara 2026-05-16: "the keyboard doesn't have the option
+                // to go down"). `.interactively` follows the finger so
+                // the user can preview the dismissal before committing -
+                // matches Messages.app / WhatsApp behaviour.
+                .scrollDismissesKeyboard(.interactively)
+                // Show the scroll indicator so it's obvious when there's
+                // more history above. Was hidden by default; user reported
+                // "can't scroll up at all" - probably because there was no
+                // visible cue that scrolling was even available.
+                .scrollIndicators(.visible)
                 .onChange(of: messages.count) { _, _ in
-                    if let last = messages.last {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(last.id, anchor: .bottom)
-                        }
+                    // New message arrived (count changed) - jump to the
+                    // bottom-anchor spacer, NOT to the last message,
+                    // so the message lands above the input bar instead
+                    // of behind it.
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        proxy.scrollTo("dm_bottom_anchor", anchor: .bottom)
                     }
                 }
                 .onAppear {
-                    if let last = messages.last {
-                        proxy.scrollTo(last.id, anchor: .bottom)
-                    }
+                    proxy.scrollTo("dm_bottom_anchor", anchor: .bottom)
                 }
             }
         }
@@ -153,6 +172,13 @@ struct ConversationView: View {
         .background(Theme.bgGradient.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
+        // Keyboard Done toolbar removed 2026-05-16 (Tara):
+        // `.toolbar(placement: .keyboard)` on iOS 26 renders a
+        // persistent strip BELOW the tab bar even when the keyboard
+        // isn't visible, adding ugly extra height to the page.
+        // `.scrollDismissesKeyboard(.interactively)` on the ScrollView
+        // (above) already handles swipe-down dismissal, which is the
+        // affordance the user prefers anyway.
         .task {
             await loadMessages()
             isLoading = false

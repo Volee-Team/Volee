@@ -98,6 +98,18 @@ enum YellowAgeGroup: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// UI label - "U12 / U14 / U16 / U18" (Tara 2026-05-17). Backend
+    /// storage stays on the legacy "12U" rawValue so already-written
+    /// rows keep working; ONLY UI surfaces use this property.
+    var displayLabel: String {
+        switch self {
+        case .u12: return "U12"
+        case .u14: return "U14"
+        case .u16: return "U16"
+        case .u18: return "U18"
+        }
+    }
+
     /// Plain-English description for the picker subtitle.
     var description: String {
         switch self {
@@ -107,4 +119,23 @@ enum YellowAgeGroup: String, CaseIterable, Identifiable {
         case .u18: return "Ages 16-17"
         }
     }
+}
+
+/// Format a raw backend age-group string ("12U") as the UI label
+/// ("U12"). Pass-through for unknown values so the call sites can't
+/// crash on a malformed input - they'll just render the raw string
+/// (defensive default; in practice the DB only contains the four
+/// legal buckets).
+///
+/// Tara 2026-05-17: "flip all of them to U12/U14/U16/U18" in UI; the
+/// `12U / 14U / 16U / 18U` representation is preserved server-side so
+/// `profiles.age_group`, the SQL `yellow_age_group()` function, and
+/// existing `Profile.yellowAgeGroup` callsites that compare strings
+/// (LadderView filter logic) all still work.
+func displayAgeGroup(_ raw: String?) -> String? {
+    guard let raw else { return nil }
+    if let bucket = YellowAgeGroup(rawValue: raw) {
+        return bucket.displayLabel
+    }
+    return raw
 }

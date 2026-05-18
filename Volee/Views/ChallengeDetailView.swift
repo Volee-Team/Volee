@@ -827,7 +827,14 @@ struct ChallengeDetailView: View {
                             VStack(alignment: .leading, spacing: 8) {
                                 if let score = match.score {
                                     HStack(spacing: 8) {
-                                        Image(systemName: "sportscourt")
+                                        // `tennisball.fill` per Tara - the previous
+                                        // `sportscourt` glyph reads as a soccer field.
+                                        // CLAUDE.md: "Best of 3 icon: tennis court
+                                        // (not soccer field)." Tennis ball is the most
+                                        // universally-recognized tennis glyph in SF
+                                        // Symbols. Same fix that PostOpenChallengeView
+                                        // already got - this site was missed.
+                                        Image(systemName: "tennisball.fill")
                                             .foregroundStyle(Theme.purple)
                                         Text(score)
                                             .font(.system(size: 17, weight: .semibold))

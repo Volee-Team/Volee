@@ -229,14 +229,19 @@ struct ProfileRepository {
     }
 
     func searchPlayers(query: String) async throws -> [Profile] {
-        // Strip managing parents from username/name search - they have
-        // no tennis identity and must not be searchable. Bracket
-        // (18+/U18) filtering still happens client-side in SocialView,
-        // since the search service doesn't know who's calling.
+        // Match display_name OR username (Tara 2026-05-17 bug report:
+        // usernames weren't searchable, so picking a username and then
+        // trying to find that account by username returned nothing).
+        // The two .or() calls AND together at the top level - the first
+        // is the search hits (display OR username), the second is the
+        // managing-parent strip. Bracket (18+/U18) filtering still
+        // happens client-side in SocialView since the search service
+        // doesn't know who's calling.
+        let pat = "%\(query)%"
         return try await supabase
             .from("profiles")
             .select()
-            .ilike("display_name", pattern: "%\(query)%")
+            .or("display_name.ilike.\(pat),username.ilike.\(pat)")
             .or("is_managing_parent.is.null,is_managing_parent.eq.false")
             .limit(20)
             .execute()

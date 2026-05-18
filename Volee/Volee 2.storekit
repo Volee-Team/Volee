@@ -1,0 +1,133 @@
+{
+  "identifier" : "00000000-0000-0000-0000-000000000001",
+  "nonRenewingSubscriptions" : [],
+  "products" : [],
+  "settings" : {
+    "_applicationInternalID" : "",
+    "_developerTeamID" : "",
+    "_failTransactionsEnabled" : false,
+    "_lastSynchronizedDate" : 0,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : []
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "21000000",
+      "localizations" : [
+        {
+          "description" : "Volee subscriptions",
+          "displayName" : "Volee",
+          "locale" : "en_US"
+        }
+      ],
+      "name" : "Volee",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "6.99",
+          "familyShareable" : false,
+          "groupNumber" : 5,
+          "internalID" : "21000001",
+          "localizations" : [
+            {
+              "description" : "Full Volee access for one player. Ladder, challenges, messaging, open matches.",
+              "displayName" : "Individual",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.volee.individual",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Volee Individual",
+          "subscriptionGroupID" : "21000000",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "10.99",
+          "familyShareable" : false,
+          "groupNumber" : 4,
+          "internalID" : "21000002",
+          "localizations" : [
+            {
+              "description" : "Volee for 2 playing family members. Parents can manage kid accounts at no extra cost.",
+              "displayName" : "Family — 2 players",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.volee.family.2",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Volee Family (2 players)",
+          "subscriptionGroupID" : "21000000",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "14.99",
+          "familyShareable" : false,
+          "groupNumber" : 3,
+          "internalID" : "21000003",
+          "localizations" : [
+            {
+              "description" : "Volee for 3 playing family members. Parents can manage kid accounts at no extra cost.",
+              "displayName" : "Family — 3 players",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.volee.family.3",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Volee Family (3 players)",
+          "subscriptionGroupID" : "21000000",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "18.99",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "21000004",
+          "localizations" : [
+            {
+              "description" : "Volee for 4 playing family members. Parents can manage kid accounts at no extra cost.",
+              "displayName" : "Family — 4 players",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.volee.family.4",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Volee Family (4 players)",
+          "subscriptionGroupID" : "21000000",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "22.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "21000005",
+          "localizations" : [
+            {
+              "description" : "Volee for 5 playing family members. Parents can manage kid accounts at no extra cost.",
+              "displayName" : "Family — 5 players",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.volee.family.5",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Volee Family (5 players)",
+          "subscriptionGroupID" : "21000000",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

@@ -125,11 +125,14 @@ final class SubscriptionManager: ObservableObject {
     /// it the webhook still records the event but can't update
     /// family_groups.subscription_status.
     ///
-    /// The previous DEBUG-only mock fallback was removed 2026-05-18:
-    /// once ASC products are live in Sandbox the real flow works in
-    /// TestFlight without charging anyone, so a separate mock path was
-    /// just hiding configuration errors. If a product fails to load
-    /// from Apple we now surface that as a real error in all builds.
+    /// DEBUG-only mock fallback (Tara 2026-05-18 re-added): if no
+    /// real Product is found AND we're in a sim/debug build, simulate
+    /// a successful purchase. This unblocks sim testing for any
+    /// developer who hasn't wired the local `Volee.storekit` into
+    /// their scheme's StoreKit Configuration dropdown. RELEASE builds
+    /// (TestFlight + App Store) skip the mock entirely and throw a
+    /// real error - so the live flow can't accidentally be papered
+    /// over by the fallback.
     func purchase(
         _ tier: FamilyPlanTier,
         memberCount: Int = 2,
@@ -143,7 +146,16 @@ final class SubscriptionManager: ObservableObject {
 
         let productID = tier.storeKitProductID(memberCount: memberCount)
         guard let product = products.first(where: { $0.id == productID }) else {
+            #if DEBUG
+            // Sim fallback: simulate a successful purchase so devs can
+            // exercise the post-purchase flow even if the .storekit
+            // file isn't selected in their scheme. Never fires in
+            // TestFlight or App Store builds.
+            try? await Task.sleep(for: .milliseconds(600))
+            return .success
+            #else
             throw SubscriptionError.productNotFound(productID)
+            #endif
         }
 
         // Include the Volee user_id as appAccountToken so the server

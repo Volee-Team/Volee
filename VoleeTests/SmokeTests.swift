@@ -422,21 +422,18 @@ final class SameLadderGateTests: XCTestCase {
 
 final class FamilyPlanTierTests: XCTestCase {
 
-    func testAllowsKidsOnlyOnFamilyTiers() {
+    func testAllowsKidsOnlyOnFamilyTier() {
         XCTAssertFalse(FamilyPlanTier.individual.allowsKids)
         XCTAssertTrue(FamilyPlanTier.family.allowsKids)
-        XCTAssertTrue(FamilyPlanTier.familyPlusOne.allowsKids)
     }
 
     func testDisplayPricesMatchTaraSpec() {
-        // Tara 2026-05-14: Individual $5.99/mo, Family STARTING AT
+        // Tara 2026-05-18: Individual $6.99/mo, Family STARTING AT
         // $10.99/mo (scales per playing member - see familyPrice).
         // displayPrice is the "starting at" label - the live scaled
         // label comes from FamilyPlanTier.familyPrice(memberCount:).
-        // Tara 2026-05-14: student tier dropped entirely.
-        XCTAssertEqual(FamilyPlanTier.individual.displayPrice,    "$6.99 / mo")
-        XCTAssertEqual(FamilyPlanTier.family.displayPrice,        "$10.99 / mo")
-        XCTAssertEqual(FamilyPlanTier.familyPlusOne.displayPrice, "$10.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.individual.displayPrice, "$6.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.family.displayPrice,     "$10.99 / mo")
     }
 
     /// Pin the per-member pricing scale Tara locked 2026-05-14.
@@ -452,26 +449,52 @@ final class FamilyPlanTierTests: XCTestCase {
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 2), "$10.99 / mo")
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 3), "$14.99 / mo")
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 4), "$18.99 / mo")
-        // 5 = .familyPlusOne cap (2 parents + 3 kids).
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 5), "$22.99 / mo")
     }
 
+    /// Pin the 5-SKU split (Tara 2026-05-18). One Individual product +
+    /// four Family products, one per playing-member count 2/3/4/5.
+    /// These IDs are what App Store Connect AND the local .storekit
+    /// file MUST mirror exactly; renaming any one of them is a 3-place
+    /// coordinated change (ASC + .storekit + this test).
     func testStoreKitProductIDsMatchAppStoreConnectExpectations() {
-        // These IDs are what App Store Connect expects to be configured.
-        // Don't change without coordinating with the App Store Connect
-        // configuration AND the local .storekit file.
-        XCTAssertEqual(FamilyPlanTier.individual.storeKitProductID,    "com.volee.individual")
-        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID,        "com.volee.family")
-        XCTAssertEqual(FamilyPlanTier.familyPlusOne.storeKitProductID, "com.volee.family.plus1")
+        XCTAssertEqual(FamilyPlanTier.individual.storeKitProductID(), "com.volee.individual")
+        XCTAssertEqual(FamilyPlanTier.individual.storeKitProductID(memberCount: 5),
+                       "com.volee.individual",
+                       "Individual ignores memberCount")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 2), "com.volee.family.2")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 3), "com.volee.family.3")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 4), "com.volee.family.4")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 5), "com.volee.family.5")
+    }
+
+    /// Below-2 clamps up to the .2 SKU; above-5 clamps down to .5.
+    /// Defensive against UI bugs that might pass a stale memberCount.
+    func testFamilyStoreKitProductIDClampsOutOfRangeCounts() {
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 0), "com.volee.family.2")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 1), "com.volee.family.2")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 99), "com.volee.family.5")
+    }
+
+    /// `SubscriptionManager.allProductIDs` pulls from this list. Must
+    /// stay in sync with ASC + .storekit. If you rename any product
+    /// in ASC, update this list too.
+    func testAllStoreKitProductIDsEnumeratesEveryASCEntry() {
+        XCTAssertEqual(FamilyPlanTier.allStoreKitProductIDs, [
+            "com.volee.individual",
+            "com.volee.family.2",
+            "com.volee.family.3",
+            "com.volee.family.4",
+            "com.volee.family.5",
+        ])
     }
 
     func testRawValuesMatchDBPlanTierCheck() {
         // The CHECK on family_groups.plan_tier accepts exactly these strings
         // (plus the deprecated 'student' value the DB still tolerates for
         // back-compat). If you rename one, update the migration too.
-        XCTAssertEqual(FamilyPlanTier.individual.rawValue,    "individual")
-        XCTAssertEqual(FamilyPlanTier.family.rawValue,        "family")
-        XCTAssertEqual(FamilyPlanTier.familyPlusOne.rawValue, "family_plus_one")
+        XCTAssertEqual(FamilyPlanTier.individual.rawValue, "individual")
+        XCTAssertEqual(FamilyPlanTier.family.rawValue,     "family")
     }
 
     /// Pin the post-2026-05-14 removal: the Swift enum no longer
@@ -482,6 +505,13 @@ final class FamilyPlanTierTests: XCTestCase {
         XCTAssertNil(FamilyPlanTier(rawValue: "student"),
                      "Student tier was removed 2026-05-14 - decoding 'student' must return nil so any orphan rows surface as decode failures.")
         XCTAssertFalse(FamilyPlanTier.allCases.contains(where: { $0.rawValue == "student" }))
+    }
+
+    /// Same as above for family_plus_one (dropped 2026-05-18).
+    func testFamilyPlusOneTierRemovedFromEnum() {
+        XCTAssertNil(FamilyPlanTier(rawValue: "family_plus_one"),
+                     "family_plus_one was dropped 2026-05-18 when the family plan became scale-by-count with 4 separate SKUs.")
+        XCTAssertFalse(FamilyPlanTier.allCases.contains(where: { $0.rawValue == "family_plus_one" }))
     }
 }
 
@@ -1755,12 +1785,12 @@ final class PlanPricingTests: XCTestCase {
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 4), "$18.99 / mo")
     }
 
-    /// memberCount 5 is the `.familyPlusOne` cap (2 parents + 3 kids
-    /// or 1 parent + 4 kids). Pricing extends one more step in the
-    /// +$4/player pattern → $22.99. Anything above 5 clamps to that
-    /// top tier - server-side max enforcement keeps it from ever
-    /// happening in practice but the label should still be sane.
-    func testFamilyAboveFourPlayingMembersExtendsToFamilyPlusOnePrice() {
+    /// memberCount 5 is the family cap (2 parents + 3 kids or 1 parent
+    /// + 4 kids). Pricing extends one more step in the +$4/player
+    /// pattern → $22.99. Anything above 5 clamps to that top tier -
+    /// server-side max enforcement keeps it from ever happening in
+    /// practice but the label should still be sane.
+    func testFamilyAtFivePlayingMembers() {
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 5), "$22.99 / mo")
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 99), "$22.99 / mo")
     }

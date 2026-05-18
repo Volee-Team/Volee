@@ -25,30 +25,36 @@ import Supabase
 enum FamilyPlanTier: String, CaseIterable, Codable {
     case individual
     case family
-    case familyPlusOne = "family_plus_one"
 
-    /// True for plans that allow more than one member (family + family +1).
+    // .familyPlusOne dropped 2026-05-18: the family plan is now
+    // scale-by-member-count (2/3/4/5) via separate App Store Connect
+    // products. The "Family +1" tier was redundant; existing rows are
+    // all `family` (verified zero `family_plus_one` rows in the live
+    // DB). If you somehow get a row back with plan_tier='family_plus_one'
+    // it'll fail to decode, which surfaces the orphan rather than
+    // silently working.
+
+    /// True for plans that allow more than one member (only `.family`).
     var allowsKids: Bool {
-        self == .family || self == .familyPlusOne
+        self == .family
     }
 
     /// Human-readable price string for the paywall.
     /// Monthly billing.
     ///
-    /// Schedule (Tara 2026-05-15 final):
+    /// Schedule (Tara 2026-05-18 final — 1 + 4 product split):
     ///   - Individual: $6.99 / mo   (1 person)
-    ///   - Family:     scales with playing member count, $10.99-$22.99
-    ///                 (see familyPrice(memberCount:) below).
-    ///   - Family +1:  same scale as Family. Hidden from the picker.
-    ///
-    /// IMPORTANT: the IAP products in App Store Connect still need to
-    /// be reconfigured as monthly subscriptions at these prices. Code
-    /// side is correct; ASC + the .storekit file are a separate task.
+    ///   - Family:     scales with playing member count, 2-5 playing
+    ///                 maps to 4 distinct App Store Connect products:
+    ///                 com.volee.family.2 / .3 / .4 / .5 at
+    ///                 $10.99 / $14.99 / $18.99 / $22.99.
+    ///                 See familyPrice(memberCount:) for the dollar
+    ///                 amounts and storeKitProductID(memberCount:) for
+    ///                 the SKU resolution.
     var displayPrice: String {
         switch self {
-        case .individual:    return "$6.99 / mo"
-        case .family:        return Self.familyPrice(memberCount: 0)
-        case .familyPlusOne: return Self.familyPrice(memberCount: 0)
+        case .individual: return "$6.99 / mo"
+        case .family:     return Self.familyPrice(memberCount: 0)
         }
     }
 
@@ -56,8 +62,8 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     /// user sees the full price band, not just the starting price.
     var displayPriceRange: String {
         switch self {
-        case .individual:    return "$6.99 / mo"
-        case .family, .familyPlusOne: return "$10.99-22.99 / mo"
+        case .individual: return "$6.99 / mo"
+        case .family:     return "$10.99-22.99 / mo"
         }
     }
 
@@ -78,15 +84,38 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
         }
     }
 
-    /// StoreKit 2 product ID - must match what's configured in App Store
-    /// Connect AND in the local `.storekit` configuration file.
-    var storeKitProductID: String {
+    /// Resolve the StoreKit 2 product ID for this tier at the given
+    /// member count. The family plan maps to one of FOUR distinct
+    /// ASC products by playing-member count (Tara 2026-05-18):
+    ///   2 → com.volee.family.2
+    ///   3 → com.volee.family.3
+    ///   4 → com.volee.family.4
+    ///   5 → com.volee.family.5
+    /// Individual is flat. Member count is ignored for individual.
+    /// Counts below 2 clamp to 2 (the smallest family tier).
+    ///
+    /// Must match the ASC product IDs AND `Volee/Volee.storekit`.
+    func storeKitProductID(memberCount n: Int = 2) -> String {
         switch self {
-        case .individual:    return "com.volee.individual"
-        case .family:        return "com.volee.family"
-        case .familyPlusOne: return "com.volee.family.plus1"
+        case .individual: return "com.volee.individual"
+        case .family:
+            let clamped = max(2, min(5, n))
+            return "com.volee.family.\(clamped)"
         }
     }
+
+    /// Every product ID Apple needs to know about. Used by
+    /// SubscriptionManager.allProductIDs to seed Product.products(for:).
+    /// Includes the 4 family tier SKUs even though only one is sold
+    /// per purchase, so the manager can resolve any of them when the
+    /// user adjusts the kid stepper.
+    static let allStoreKitProductIDs: [String] = [
+        "com.volee.individual",
+        "com.volee.family.2",
+        "com.volee.family.3",
+        "com.volee.family.4",
+        "com.volee.family.5",
+    ]
 }
 
 /// One-time edge function response for create_family_kid.

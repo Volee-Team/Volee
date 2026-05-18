@@ -185,7 +185,7 @@ struct FamilySignupView: View {
         // Header copy restructured 2026-05-14 (Tara) to spell out the
         // pricing tiers + show example compositions so the user
         // understands "any mix" before paying.
-        let livePrice = (planTier == .family || planTier == .familyPlusOne)
+        let livePrice = (planTier == .family)
             ? FamilyPlanTier.familyPrice(memberCount: playingMemberCount)
             : planTier.displayPrice
 

@@ -110,10 +110,18 @@ struct MainView: View {
         .notificationBannerOverlay()
         .onAppear {
             if let uid = auth.userId {
-                let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
-                hasSeenTutorial = seen
-                // Note: we do NOT pre-mark the tutorial as seen here. An
-                // earlier version did, "to prevent re-showing on crash
+                // Tutorial gating is INTENTIONALLY deferred until we've
+                // loaded the profile - otherwise a managing parent sees
+                // the tutorial cover flash for ~200ms between the
+                // synchronous UserDefaults read (returns false for a
+                // brand-new account) and the async profile fetch
+                // confirming is_managing_parent=true (Tara 2026-05-17 bug
+                // report). hasSeenTutorial defaults to `true` (line 14)
+                // so we never flash; we only flip it to false BELOW,
+                // after we know the user isn't managing.
+                //
+                // We also do NOT pre-mark the tutorial as seen here. An
+                // earlier version did "to prevent re-showing on crash
                 // during tutorial," but that race-condition'd the family
                 // signup flow: ContentView routes briefly to MainView
                 // between hasProfile=true and finalizingFamily=true, so
@@ -138,6 +146,13 @@ struct MainView: View {
                         if profile.is_managing_parent == true {
                             hasSeenTutorial = true
                             UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
+                        } else {
+                            // Non-managing user: NOW it's safe to read
+                            // the persisted flag and possibly present the
+                            // cover. Reading earlier (synchronously in
+                            // onAppear) caused the managing-parent flash.
+                            let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
+                            hasSeenTutorial = seen
                         }
                     }
                 }
@@ -151,17 +166,24 @@ struct MainView: View {
             consumePendingDeepLink()
         }
         .onChange(of: auth.userId) { _, uid in
-            // Re-check tutorial + display name on every sign-in so returning users
-            // are never shown the tutorial again. Same as .onAppear above:
-            // the immediate write is intentionally absent so a brief
-            // mount/unmount during routing transitions can't pre-set the
-            // flag before the cover presents.
+            // Mirror the .onAppear rule: defer the hasSeenTutorial flip
+            // until profile load confirms non-managing, otherwise a
+            // family-picker switch into a managing-parent tile briefly
+            // shows the tutorial cover. Default stays `true` between
+            // sign-ins so we never flash.
             guard let uid else { return }
-            let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
-            hasSeenTutorial = seen
             Task {
                 if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
                     playerDisplayName = profile.display_name
+                    myRating = profile.rating
+                    myIsAdult = profile.isAdult
+                    if profile.is_managing_parent == true {
+                        hasSeenTutorial = true
+                        UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
+                    } else {
+                        let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
+                        hasSeenTutorial = seen
+                    }
                 }
             }
             Task { await blockManager.load(userId: uid) }

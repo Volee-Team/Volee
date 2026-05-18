@@ -179,16 +179,16 @@ struct PaywallView: View {
                 .tracking(1.2)
                 .foregroundStyle(Theme.sub)
 
-            // Wording note (Tara 2026-05-16): we can't say "challenge
-            // adults" or "challenge juniors" because PaywallView runs
-            // BEFORE OnboardingView - we don't know the user's bracket
-            // yet. The "(18+ or under 18)" parenthetical is the
-            // bracket-isolation hint without committing to either side.
-            featureRow(text: "Challenge anyone in your bracket (18+ or under 18)")
+            // Wording note (Tara 2026-05-17): shortened to just "Challenge
+            // anyone in your bracket" - PaywallView runs BEFORE
+            // OnboardingView so we don't know the user's bracket yet,
+            // but the bracket isolation is already covered by the
+            // safety rules elsewhere; no need to spell it out here.
+            featureRow(text: "Challenge anyone in your bracket")
             featureRow(text: "Find and post open matches near you")
             featureRow(text: "Climb the ladder with every match")
             featureRow(text: "Chat directly with opponents")
-            featureRow(text: "Reschedule on the fly")
+            featureRow(text: "Reschedule matches easily")
             if planTier.allowsKids {
                 featureRow(text: "One subscription, the whole family plays")
             }
@@ -244,7 +244,7 @@ struct PaywallView: View {
             // updated, since "Up to 4 accounts" stays the same regardless
             // of the chosen kid count.
             let n = max(2, memberCount)
-            return "Family of \(n) playing · billed once"
+            return "Family of \(n) playing"
         }
     }
 

@@ -142,7 +142,7 @@ struct FamilySignupView: View {
                     .opacity(canContinue ? 1 : 0.5)
                     .padding(.top, 6)
 
-                    Text("You'll review and confirm payment on the next screen. After your trial, you can cancel anytime in iOS Settings → Apple ID → Subscriptions")
+                    Text("You'll review and confirm payment on the next screen. You can cancel anytime in iOS Settings → Apple ID → Subscriptions")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.85))
                         .multilineTextAlignment(.leading)
@@ -198,7 +198,7 @@ struct FamilySignupView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.purple)
 
-            Text("Up to 5 members in one subscription. Mix any combination - players and managed accounts at no extra cost.")
+            Text("Up to 5 members in one subscription. Parents can make manager accounts at no extra cost.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)

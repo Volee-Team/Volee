@@ -98,7 +98,12 @@ struct HomeView: View {
         return challenges.filter { c in
             guard c.isAccepted else { return false }
             if let scheduled = c.scheduled_for {
-                return scheduled.addingTimeInterval(10 * 60) < now
+                // 5-min grace matches the Past-tab move threshold
+                // (`ChallengesView.acceptedChallenges`). Was 10 min, which
+                // created a 5-min window where the match was in Past but
+                // NOT yet in Home → Action Required, so the user could
+                // miss the prompt. Tara 2026-05-17.
+                return scheduled.addingTimeInterval(5 * 60) < now
             }
             if let created = c.created_at {
                 return created.addingTimeInterval(24 * 3600) < now
@@ -533,7 +538,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(.haptic)
 
-                Text("Adults playing tennis sign up under their own account, the family plan covers up to 4 playing members and up to 2 parents")
+                Text("Adults playing tennis sign up under their own account. The family plan covers up to 5 playing members including up to 2 parents.")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.sub.opacity(0.85))
                     .padding(.top, 6)

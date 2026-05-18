@@ -695,7 +695,7 @@ struct PlayerProfileView: View {
         // is deprecated; `yellowAgeGroup` computes the current bucket
         // from `date_of_birth`. Non-yellow tiers fall back to "T<n>".
         let bucket: String? = isYellow
-            ? (profile.yellowAgeGroup ?? "Age?")
+            ? (displayAgeGroup(profile.yellowAgeGroup) ?? "Age?")
             : profile.tier.map { "T\($0)" }
         let gender = profile.displayLadderGender ?? ""
         let ladderTag: String = {
@@ -947,7 +947,14 @@ struct PlayerProfileView: View {
             openChallengeSheet(for: profile)
             return
         }
-        // Both juniors → friendship required.
+        // Both juniors on the SAME ladder - no friend gate (Tara 2026-05-17).
+        // Friending only matters for cross-ladder junior challenges. Helper
+        // lives on LadderView so both call sites share one definition.
+        if LadderView.sameLadder(me, profile) {
+            openChallengeSheet(for: profile)
+            return
+        }
+        // Both juniors but DIFFERENT ladder → friendship required.
         if friendship?.isAccepted == true {
             openChallengeSheet(for: profile)
             return

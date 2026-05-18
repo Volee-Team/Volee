@@ -103,9 +103,10 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 ## Safety Rules
 
 * **🚨 Hard rule (Tara 2026-05-04): 18+ and U18 users NEVER see each other or interact.** Any UI that surfaces players to other players (ladder browse, suggested friends, search, nearby, profile previews from a username search, open challenges feed, challenge eligibility, message reachability, family-plan tile picker for unrelated families) MUST filter strictly by age bracket. There is no "junior↔adult unranked" path, no "find an opponent across brackets," no "discover friends across brackets." Even within the same family, kids and adults each see only their own bracket on the ladder/discovery surfaces. The only crossing point is the family roster (a parent managing a kid's account from the picker - that's account management, not gameplay/social).
-* **Challenge eligibility (Apr 2026 policy - supersedes the old tier-adjacency rule):**
+* **Challenge eligibility (Apr 2026 policy, refined 2026-05-17 — supersedes the old tier-adjacency rule):**
   * **Both adults (18+):** open. Any 18+ user can challenge any other 18+ user. No NTRP-adjacency check.
-  * **Both juniors (under 18):** must be accepted friends in either direction. The friend gate replaces the old T1↔T2 / T3↔T4 / T5↔T6 tier-adjacency rule for juniors. A T1 friend CAN challenge a T6 friend.
+  * **Both juniors (under 18) ON THE SAME LADDER:** open. Tara 2026-05-17: friending only matters for cross-ladder junior challenges. If two juniors share `(normalized city, gender, tier, age_group_if_yellow)` — i.e. they'd appear in each other's LadderView — they can challenge directly with no friend request. Definition lives in `LadderView.sameLadder(_:_:)` and is reused by `PlayerProfileView.handleChallengeTap` so both call sites stay in sync.
+  * **Both juniors on DIFFERENT ladders:** must be accepted friends in either direction. Example: a T1 girl in Atlanta tapping a T3 girl in Charlotte → friend gate fires. A T1 friend CAN still challenge a T6 friend across tiers.
   * **Cross-bracket (18+ ↔ U18): blocked entirely.** No challenges, no messages, no discovery. See the hard rule above.
   * When the gate fails, the UI shows an **"Add as Friend?"** alert with a **Send Request** button (`LadderView.handleChallengeTap`, `PlayerProfileView.handleChallengeTap`). Don't silently no-op.
   * When a friend request is already pending, surface an info alert ("Friend request already sent." / "They sent you a request - accept it from Friends.") instead of the actionable prompt.

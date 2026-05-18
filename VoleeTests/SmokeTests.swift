@@ -214,6 +214,7 @@ final class LadderSortTests: XCTestCase {
             other_sports: nil, gender: "Boys", no_show_count: 0,
             date_of_birth: nil, age_group: nil, username: nil,
             ntrp: nil, ntrp_source: nil,
+            pending_ntrp: nil,
             ball_type: nil, is_managing_parent: nil,
             rating_deviation: nil, rating_volatility: nil,
             last_ranked_match_at: nil
@@ -344,6 +345,7 @@ final class SameLadderGateTests: XCTestCase {
             other_sports: nil, gender: gender, no_show_count: 0,
             date_of_birth: dob, age_group: nil, username: nil,
             ntrp: nil, ntrp_source: nil,
+            pending_ntrp: nil,
             ball_type: nil, is_managing_parent: nil,
             rating_deviation: nil, rating_volatility: nil,
             last_ranked_match_at: nil
@@ -1556,7 +1558,8 @@ final class InactiveWeeksTests: XCTestCase {
             outside_tennis: nil, favorite_player: nil, other_sports: nil,
             gender: nil, no_show_count: 0,
             date_of_birth: nil, age_group: nil, username: nil,
-            ntrp: nil, ntrp_source: nil, ball_type: nil,
+            ntrp: nil, ntrp_source: nil,
+            pending_ntrp: nil, ball_type: nil,
             is_managing_parent: false,
             rating_deviation: 100, rating_volatility: 0.06,
             last_ranked_match_at: lastMatch
@@ -1638,7 +1641,8 @@ final class YellowAgeGroupTests: XCTestCase {
             outside_tennis: nil, favorite_player: nil, other_sports: nil,
             gender: "Boys", no_show_count: 0,
             date_of_birth: dobString, age_group: nil, username: nil,
-            ntrp: nil, ntrp_source: nil, ball_type: nil,
+            ntrp: nil, ntrp_source: nil,
+            pending_ntrp: nil, ball_type: nil,
             is_managing_parent: false,
             rating_deviation: nil, rating_volatility: nil,
             last_ranked_match_at: nil
@@ -1804,5 +1808,61 @@ final class PlanPricingTests: XCTestCase {
                        "Student tier should be removed from FamilyPlanTier.")
         XCTAssertNil(FamilyPlanTier(rawValue: "student"),
                      "Decoding plan_tier='student' from the DB should now fail rather than silently land on a phantom case.")
+    }
+}
+
+// MARK: - Pending NTRP cancel (regression for the 2026-05-18 silent-no-op bug)
+//
+// Tester reported the "Cancel pending change" button in Settings did
+// nothing. Root cause: synthesized Encodable for an Optional<Double>
+// property OMITS the key when the value is nil, so the PATCH body sent
+// to PostgREST was `{}` and the column never cleared. The repository
+// now uses an explicit encodeNil to emit JSON null. This test mirrors
+// the encoder logic so the same shape can't silently regress.
+
+final class PendingNTRPEncodingTests: XCTestCase {
+
+    /// Same shape as the inner Update struct in
+    /// ProfileRepository.setPendingNTRP. Kept in sync by eyeball - if
+    /// you change the encoder there, mirror the change here.
+    private struct PendingNTRPUpdate: Encodable {
+        let pending_ntrp: Double?
+        enum CodingKeys: String, CodingKey { case pending_ntrp }
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            if let v = pending_ntrp { try c.encode(v, forKey: .pending_ntrp) }
+            else                    { try c.encodeNil(forKey: .pending_ntrp) }
+        }
+    }
+
+    /// A nil pending value must produce `{"pending_ntrp":null}`, NOT
+    /// `{}`. The empty-body case is what made the cancel button
+    /// silently no-op against PostgREST.
+    func testCancelEncodesAsExplicitNull() throws {
+        let data = try JSONEncoder().encode(PendingNTRPUpdate(pending_ntrp: nil))
+        let json = String(data: data, encoding: .utf8) ?? ""
+        XCTAssertEqual(json, #"{"pending_ntrp":null}"#,
+                       "Cancel must emit JSON null so PostgREST clears the column.")
+    }
+
+    /// A set value still encodes as a number, no regression on the
+    /// happy path.
+    func testSetValueEncodesAsNumber() throws {
+        let data = try JSONEncoder().encode(PendingNTRPUpdate(pending_ntrp: 4.0))
+        let json = String(data: data, encoding: .utf8) ?? ""
+        XCTAssertEqual(json, #"{"pending_ntrp":4}"#,
+                       "Set must emit the numeric value as the column update.")
+    }
+
+    /// The bug-shape: the synthesized Encodable on `let x: Double?`
+    /// silently drops the key. This test exists to pin the failure
+    /// mode itself, so future readers can SEE the problem instead of
+    /// guessing why we wrote a custom encoder.
+    func testSynthesizedEncoderDropsTheKeyAndIsTheBug() throws {
+        struct Buggy: Encodable { let pending_ntrp: Double? }
+        let data = try JSONEncoder().encode(Buggy(pending_ntrp: nil))
+        let json = String(data: data, encoding: .utf8) ?? ""
+        XCTAssertEqual(json, "{}",
+                       "If this ever produces 'pending_ntrp:null', the Swift behavior changed and we can simplify setPendingNTRP.")
     }
 }

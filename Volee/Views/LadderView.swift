@@ -11,14 +11,16 @@ import SwiftUI
 // MARK: - Tier Metadata
 
 enum TierMeta {
+    /// 2026-05-18 (Tara): collapsed from 6 labels to 3 ball-color labels.
+    /// Mirror of ProfileRepository.tierName - kept duplicated here so the
+    /// ladder cards don't have to import the repository. Schema still
+    /// uses tiers 1-6 internally; restore the 6 names by reverting this
+    /// switch (no migration needed).
     static func name(for tier: Int) -> String {
         switch tier {
-        case 6: return "Yellow Competitive"
-        case 5: return "Yellow Recreational"
-        case 4: return "Green Competitive"
-        case 3: return "Green Recreational"
-        case 2: return "Orange Competitive"
-        default: return "Orange Recreational"
+        case 5, 6: return "Yellow"
+        case 3, 4: return "Green"
+        default:   return "Orange"
         }
     }
 
@@ -652,9 +654,12 @@ struct LadderView: View {
                     let btColor = TierMeta.color(for: bt)
                     let activeAge = browseYellowAgeGroup ?? me?.yellowAgeGroup
                     let isYellow = (bt == 5 || bt == 6)
+                    // 2026-05-18: show the ball-color name, not the raw
+                    // tier integer. Internal tier still keys ladder
+                    // segmentation.
                     let chipText: String = isYellow
-                        ? "T\(bt) · \(displayAgeGroup(activeAge) ?? "Age?")"
-                        : "T\(bt)"
+                        ? "\(TierMeta.name(for: bt)) · \(displayAgeGroup(activeAge) ?? "Age?")"
+                        : TierMeta.name(for: bt)
                     let isBrowsingOtherAge = isYellow
                         && browseYellowAgeGroup != nil
                         && browseYellowAgeGroup != me?.yellowAgeGroup
@@ -1450,7 +1455,15 @@ private struct CityBrowserSheet: View {
     @State private var showAgePicker = false
     @State private var pendingYellowTier: Int?
 
-    private let allTiers = Array(1...6)
+    /// 2026-05-18 (Tara): tier picker collapsed from 6 -> 3 ball-color
+    /// options. The numbers shown here are the LOWEST internal tier for
+    /// each color (Orange=1, Green=3, Yellow=5). Picking Orange or Green
+    /// commits that exact tier; picking Yellow drills into the age-group
+    /// sub-picker first (which still writes either 5 or 6 depending on
+    /// the age bucket - keeping the internal split available for later).
+    /// Restore by changing this back to `Array(1...6)` and reverting the
+    /// PickerOptionRow label below.
+    private let allTiers: [Int] = [1, 3, 5]
     /// 12 USTA NTRP buckets, ascending. Used for the adult bucket picker.
     private let allNTRPBuckets: [Double] = NTRP.allBuckets
 
@@ -1470,11 +1483,13 @@ private struct CityBrowserSheet: View {
             let t = stagedTier ?? 1
             // Yellow tiers carry an age-group sub-bucket. Suffix it in
             // when set so the user can tell at a glance "I'm browsing
-            // T5 · 14U" rather than just "T5".
+            // Yellow · 14U" rather than just "Yellow".
+            // 2026-05-18: dropped the "T# · " prefix - we only show the
+            // ball-color name now.
             if (t == 5 || t == 6), let age = stagedYellowAgeGroup {
-                return "T\(t) · \(displayAgeGroup(age) ?? age) · \(TierMeta.name(for: t))"
+                return "\(TierMeta.name(for: t)) · \(displayAgeGroup(age) ?? age)"
             }
-            return "T\(t) · \(TierMeta.name(for: t))"
+            return TierMeta.name(for: t)
         }
     }
 
@@ -1618,11 +1633,17 @@ private struct CityBrowserSheet: View {
                 // age group (12U / 14U / 16U / 18U) per Tara 2026-05-14.
                 // Those rows render with a disclosure chevron and drill
                 // into a sub-picker on tap instead of committing a tier.
-                PickerSheet(title: "Tier", selected: stagedTier) {
+                PickerSheet(title: "Ball Color", selected: stagedTier) {
                     ForEach(allTiers, id: \.self) { tier in
                         let isYellow = (tier == 5 || tier == 6)
+                        // 2026-05-18: row label is just the ball color
+                        // (no "T# · " prefix). "Yours" suffix still
+                        // matches against either tier in the user's
+                        // color bucket so an exact-tier match isn't
+                        // needed.
+                        let isMyColor = (myTier.map { ProfileRepository.tierName(for: $0) } ?? "") == TierMeta.name(for: tier)
                         PickerOptionRow(
-                            label: "T\(tier) · \(TierMeta.name(for: tier))" + (tier == myTier ? "  (Yours)" : ""),
+                            label: TierMeta.name(for: tier) + (isMyColor ? "  (Yours)" : ""),
                             color: TierMeta.color(for: tier),
                             isSelected: stagedTier == tier,
                             showsDisclosure: isYellow
@@ -1665,9 +1686,9 @@ private struct CityBrowserSheet: View {
                     title: "Age Group",
                     selected: stagedYellowAgeGroup
                 ) {
-                    // Inline subtitle so the user knows which yellow
-                    // tier they're sub-bucketing inside.
-                    Text("T\(yellowTier) · \(TierMeta.name(for: yellowTier))")
+                    // Inline subtitle so the user knows which ball color
+                    // they're sub-bucketing inside.
+                    Text(TierMeta.name(for: yellowTier))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(TierMeta.color(for: yellowTier))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2061,20 +2082,21 @@ private struct TierInfoSheet: View {
     let currentTier: Int
     @Environment(\.dismiss) private var dismiss
 
-    private let tiers: [(tier: Int, name: String, ball: String, who: String, color: Color)] = [
-        (1, "Orange Recreational", "🟠", "Beginner, playing for fun", Color(red: 166/255, green:  80/255, blue:  45/255)),
-        (2, "Orange Competitive",  "🟠", "Beginner, tournament players", Color(red: 166/255, green:  80/255, blue:  45/255)),
-        (3, "Green Recreational",  "🟢", "Intermediate, playing for fun", Color(red: 122/255, green: 140/255, blue:  90/255)),
-        (4, "Green Competitive",   "🟢", "Intermediate, tournament players", Color(red: 122/255, green: 140/255, blue:  90/255)),
-        (5, "Yellow Recreational", "🎾", "Advanced, playing for fun", Color(red: 161/255, green: 106/255, blue:  46/255)),
-        (6, "Yellow Competitive",  "🎾", "Advanced, tournament players", Color(red: 161/255, green: 106/255, blue:  46/255)),
+    // 2026-05-18 (Tara): collapsed 6 tier pairs -> 3 ball-color rows.
+    // `lowTier` / `highTier` are kept so the active-group highlight can
+    // still light up when the viewer's tier falls inside the pair (e.g.
+    // current=2 lights Orange). Internal tiers 1-6 unchanged in DB.
+    private let groups: [(lowTier: Int, highTier: Int, name: String, ball: String, who: String, color: Color)] = [
+        (1, 2, "Orange", "🟠", "Beginner ball - usually ages 8-10",     Color(red: 166/255, green:  80/255, blue:  45/255)),
+        (3, 4, "Green",  "🟢", "Intermediate ball - usually ages 10-12", Color(red: 122/255, green: 140/255, blue:  90/255)),
+        (5, 6, "Yellow", "🎾", "Standard ball - all advanced play",     Color(red: 161/255, green: 106/255, blue:  46/255)),
     ]
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 VoleeHeader(
-                    title: "Tiers",
+                    title: "Ball Colors",
                     leading: { VoleeBackButton { dismiss() } }
                 )
                 ScrollView {
@@ -2084,24 +2106,22 @@ private struct TierInfoSheet: View {
                             .foregroundStyle(Theme.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Text("You can challenge players in your tier or the adjacent tier that shares the same ball type.")
+                    Text("You can challenge any friend in your ball-color group. Adults can challenge any other adult.")
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.sub)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                    // Allowed pairs
+                    // One row per ball color
                     VStack(spacing: 8) {
-                        ForEach([[1,2],[3,4],[5,6]], id: \.first) { pair in
-                            let active = pair.contains(currentTier)
-                            let t1 = tiers.first(where: { $0.tier == pair[0] })!
-                            let t2 = tiers.first(where: { $0.tier == pair[1] })!
+                        ForEach(groups, id: \.lowTier) { group in
+                            let active = (group.lowTier...group.highTier).contains(currentTier)
                             HStack(spacing: 10) {
-                                Text(t1.ball)
+                                Text(group.ball)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("T\(pair[0]) \(t1.name) ↔ T\(pair[1]) \(t2.name)")
+                                    Text(group.name)
                                         .font(.system(size: 13, weight: active ? .bold : .medium))
-                                        .foregroundStyle(active ? t1.color : Theme.text)
-                                    Text(t1.who)
+                                        .foregroundStyle(active ? group.color : Theme.text)
+                                    Text(group.who)
                                         .font(.system(size: 11))
                                         .foregroundStyle(Theme.sub)
                                 }
@@ -2112,15 +2132,15 @@ private struct TierInfoSheet: View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 3)
-                                        .background(t1.color)
+                                        .background(group.color)
                                         .clipShape(Capsule())
                                 }
                             }
                             .padding(12)
-                            .background(active ? t1.color.opacity(0.10) : Theme.card)
+                            .background(active ? group.color.opacity(0.10) : Theme.card)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                             .overlay(RoundedRectangle(cornerRadius: 12)
-                                .stroke(active ? t1.color.opacity(0.4) : Theme.gold.opacity(0.25), lineWidth: active ? 1.5 : 1))
+                                .stroke(active ? group.color.opacity(0.4) : Theme.gold.opacity(0.25), lineWidth: active ? 1.5 : 1))
                         }
                     }
                 }

@@ -400,29 +400,30 @@ private struct TutorialMessagingPage: View {
 // tutorial say the same thing.
 
 private struct TutorialRatingPage: View {
-    /// Mirrors OnboardingView.allTiers so the tutorial's tier copy stays
-    /// in lock-step with the source-of-truth list shown during signup.
+    /// 2026-05-18 (Tara): collapsed 6 tier rows -> 3 ball-color rows.
+    /// Mirrors OnboardingView.allTiers (also collapsed). The "tier"
+    /// integer here is the lowest internal tier for that color so the
+    /// "T#" pill still maps to a real bucket; the schema still tracks
+    /// 1-6 under the hood. Revert this whole list to bring the 6-name
+    /// display back.
     private let tiers: [(tier: Int, name: String, ball: String, blurb: String, color: Color)] = [
-        (1, "Orange Recreational",  "🟠", "Beginner - playing for fun",        Color(red: 166/255, green:  80/255, blue:  45/255)),
-        (2, "Orange Competitive",   "🟠", "Beginner - tournament players",     Color(red: 166/255, green:  80/255, blue:  45/255)),
-        (3, "Green Recreational",   "🟢", "Intermediate - playing for fun",    Color(red: 122/255, green: 140/255, blue:  90/255)),
-        (4, "Green Competitive",    "🟢", "Intermediate - tournament players", Color(red: 122/255, green: 140/255, blue:  90/255)),
-        (5, "Yellow Recreational",  "🎾", "Advanced - playing for fun",        Color(red: 161/255, green: 106/255, blue:  46/255)),
-        (6, "Yellow Competitive",   "🎾", "Advanced - tournament players",     Color(red: 161/255, green: 106/255, blue:  46/255)),
+        (1, "Orange", "🟠", "Beginner ball - usually ages 8-10",      Color(red: 166/255, green:  80/255, blue:  45/255)),
+        (3, "Green",  "🟢", "Intermediate ball - usually ages 10-12", Color(red: 122/255, green: 140/255, blue:  90/255)),
+        (5, "Yellow", "🎾", "Standard ball - all advanced play",      Color(red: 161/255, green: 106/255, blue:  46/255)),
     ]
 
     /// Tier the demo "you" sits in - drives the highlighted row.
+    /// Set to 3 (Green) so the middle row carries the "You" pill.
     private let myTier = 3
 
     var body: some View {
         TutorialPageShell(
-            title: "Tiers & Seasons",
-            subtitle: "Six tiers, grouped by ball color. You only play players in your color - beat someone above you to climb. Want to play stronger? Make a friend in another tier and challenge them. Seasons run 4 months, then the ladder soft-resets."
+            title: "Ball Colors & Seasons",
+            subtitle: "Three ball-color ladders. You only play players in your color - beat someone above you to climb. Want to play stronger? Make a friend in another color and challenge them. Seasons run 4 months, then the ladder soft-resets."
         ) {
             VStack(spacing: 6) {
                 ForEach(tiers, id: \.tier) { entry in
                     TutorialTierRow(
-                        tier: entry.tier,
                         name: entry.name,
                         ball: entry.ball,
                         blurb: entry.blurb,
@@ -440,7 +441,6 @@ private struct TutorialRatingPage: View {
 /// belongs to (`isMine == true`) gets a "You" pill + tinted border so the
 /// reader can see "where they'd land" at a glance.
 private struct TutorialTierRow: View {
-    let tier: Int
     let name: String
     let ball: String
     let blurb: String
@@ -472,13 +472,10 @@ private struct TutorialTierRow: View {
                     .foregroundStyle(Theme.sub)
             }
             Spacer()
-            Text("T\(tier)")
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .foregroundStyle(color)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(color.opacity(0.12))
-                .clipShape(Capsule())
+            // 2026-05-18: "T#" pill removed - we're now showing 3
+            // ball-color rows (T1/T3/T5 would look like non-consecutive
+            // numbers). Restore by re-adding `let tier: Int` below plus a
+            // Text("T\(tier)") here.
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)

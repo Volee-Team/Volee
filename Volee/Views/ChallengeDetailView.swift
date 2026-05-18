@@ -144,8 +144,8 @@ struct ChallengeDetailView: View {
     /// Skill label for the "Posted by" card. Adults → NTRP value
     /// (e.g., "NTRP 3.5", with the 5.0 ceiling read as "NTRP 5.0+"
     /// since that's how the rest of the app surfaces it). Juniors →
-    /// tier display name (e.g., "Yellow Recreational"). Falls back
-    /// to a sane "Player" label when both fields are nil (rare -
+    /// ball-color name (e.g., "Yellow" — 2026-05-18 collapse). Falls
+    /// back to a sane "Player" label when both fields are nil (rare -
     /// onboarding fills one or the other).
     private func posterSkillLabel(for profile: Profile) -> String {
         if profile.isAdult {

@@ -860,7 +860,7 @@ struct HomeView: View {
                 } else if tier > 0 {
                     HomeInfoChip(
                         icon: TierMeta.icon(for: tier),
-                        text: "T\(tier)",
+                        text: TierMeta.name(for: tier),   // 2026-05-18: ball-color name, not raw tier
                         color: tierColor
                     )
                         .lineLimit(1)
@@ -1672,16 +1672,24 @@ struct ScoreConfirmationSheet: View {
             // notify. Gated on `tier != nil` so this ONLY runs for
             // juniors - adults use NTRP (tier is nil) and would
             // otherwise hit `?? 1` and silently get a fake "promoted
-            // to Green Recreational" notification. Tara 2026-05-16.
+            // to Green" notification. Tara 2026-05-16.
+            //
+            // 2026-05-18: tier display collapsed from 6 names to 3 ball
+            // colors. The promotion notification now fires ONLY when the
+            // visible color bucket changes (T1->T2 is invisible to the
+            // user and shouldn't produce "you've advanced to Orange").
+            // The internal tier is still updated either way so ladder
+            // segmentation stays correct.
             if let uid = myUserId,
                let updatedProfile = try? await profileRepo.fetchMyProfile(userId: uid),
                let currentTier = updatedProfile.tier {
                 let computedTier = ProfileRepository.tierFromRating(updatedProfile.rating)
                 if computedTier != currentTier {
                     try? await profileRepo.updateTier(userId: uid, tier: computedTier)
-                    if computedTier > currentTier {
-                        let tierName = ProfileRepository.tierName(for: computedTier)
-                        notificationManager.notifyTierPromotion(newTierName: tierName)
+                    let oldColor = ProfileRepository.tierName(for: currentTier)
+                    let newColor = ProfileRepository.tierName(for: computedTier)
+                    if computedTier > currentTier && oldColor != newColor {
+                        notificationManager.notifyTierPromotion(newTierName: newColor)
                     }
                 }
             }

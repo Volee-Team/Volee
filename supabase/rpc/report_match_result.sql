@@ -169,6 +169,16 @@ BEGIN
         v_winner_rating_new := GREATEST(100, LEAST(700, ROUND(v_winner_glicko.new_rating)::int));
         v_loser_rating_new  := GREATEST(100, LEAST(700, ROUND(v_loser_glicko.new_rating)::int));
 
+        -- Bucket recomputation (Tara 2026-05-18 fix):
+        --
+        -- Juniors: tier follows internal rating (Volee tier system).
+        -- Adults: NTRP is STICKY. It reflects the user's real USTA
+        --   rating - we never derive it from match results. Previous
+        --   logic recomputed NTRP from the new Glicko-2 rating, which
+        --   caused a 3.5 player who climbed past 400 to silently flip
+        --   to 4.0 even though their USTA bucket hadn't changed.
+        --   Adults change their own NTRP via Settings (deferred to
+        --   the next season).
         IF v_winner.ntrp IS NULL THEN
             v_winner_tier_new := CASE
                 WHEN v_winner_rating_new < 200 THEN 1
@@ -180,19 +190,7 @@ BEGIN
             v_winner_ntrp_new := NULL;
         ELSE
             v_winner_tier_new := NULL;
-            v_winner_ntrp_new := CASE
-                WHEN v_winner_rating_new < 200 THEN 1.5
-                WHEN v_winner_rating_new < 250 THEN 2.0
-                WHEN v_winner_rating_new < 300 THEN 2.5
-                WHEN v_winner_rating_new < 350 THEN 3.0
-                WHEN v_winner_rating_new < 400 THEN 3.5
-                WHEN v_winner_rating_new < 450 THEN 4.0
-                WHEN v_winner_rating_new < 500 THEN 4.5
-                WHEN v_winner_rating_new < 550 THEN 5.0
-                WHEN v_winner_rating_new < 600 THEN 5.5
-                WHEN v_winner_rating_new < 650 THEN 6.0
-                WHEN v_winner_rating_new < 700 THEN 6.5
-                ELSE 7.0 END;
+            v_winner_ntrp_new := v_winner.ntrp;  -- preserve USTA bucket
         END IF;
 
         IF v_loser.ntrp IS NULL THEN
@@ -206,19 +204,7 @@ BEGIN
             v_loser_ntrp_new := NULL;
         ELSE
             v_loser_tier_new := NULL;
-            v_loser_ntrp_new := CASE
-                WHEN v_loser_rating_new < 200 THEN 1.5
-                WHEN v_loser_rating_new < 250 THEN 2.0
-                WHEN v_loser_rating_new < 300 THEN 2.5
-                WHEN v_loser_rating_new < 350 THEN 3.0
-                WHEN v_loser_rating_new < 400 THEN 3.5
-                WHEN v_loser_rating_new < 450 THEN 4.0
-                WHEN v_loser_rating_new < 500 THEN 4.5
-                WHEN v_loser_rating_new < 550 THEN 5.0
-                WHEN v_loser_rating_new < 600 THEN 5.5
-                WHEN v_loser_rating_new < 650 THEN 6.0
-                WHEN v_loser_rating_new < 700 THEN 6.5
-                ELSE 7.0 END;
+            v_loser_ntrp_new := v_loser.ntrp;  -- preserve USTA bucket
         END IF;
 
         UPDATE profiles SET

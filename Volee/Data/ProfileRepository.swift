@@ -259,6 +259,35 @@ struct ProfileRepository {
             .execute()
     }
 
+    /// Set the user's pending NTRP change (Tara 2026-05-18). NTRP is
+    /// otherwise sticky - match play never changes it. Users can opt
+    /// to update via Settings; the change is recorded here and
+    /// promoted to `ntrp` at the next season boundary (out-of-band).
+    /// Pass nil to cancel a pending change.
+    ///
+    /// Encoding note: synthesized Encodable for an Optional property
+    /// OMITS the key on nil, which PostgREST interprets as "leave the
+    /// column alone" - the cancel button silently no-ops. We have to
+    /// emit explicit JSON null via encodeNil so Postgres actually
+    /// clears the column. Same trick lives in the FullProfile encoder
+    /// above for tier / ntrp / ntrp_source.
+    func setPendingNTRP(userId: UUID, value: Double?) async throws {
+        struct Update: Encodable, Sendable {
+            let pending_ntrp: Double?
+            enum CodingKeys: String, CodingKey { case pending_ntrp }
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                if let v = pending_ntrp { try c.encode(v, forKey: .pending_ntrp) }
+                else                    { try c.encodeNil(forKey: .pending_ntrp) }
+            }
+        }
+        try await supabase
+            .from("profiles")
+            .update(Update(pending_ntrp: value))
+            .eq("id", value: userId.uuidString)
+            .execute()
+    }
+
     /// Update tier AND rating in a single call. Used when a player switches
     /// between Recreational ↔ Competitive variants - they get placed at the
     /// floor of the new tier (the "bottom of the ladder" UX).
@@ -300,14 +329,18 @@ struct ProfileRepository {
     }
 
     /// Human-readable tier name matching LadderView's TierMeta.
+    ///
+    /// 2026-05-18 (Tara): collapsed from 6 labels to 3 ball-color labels.
+    /// The schema still uses tiers 1-6 internally (Glicko-2 buckets, ladder
+    /// segmentation, age-group filters all key off the raw integer). The
+    /// "Recreational" vs "Competitive" split is hidden in the UI but kept
+    /// in the DB so we can restore the 6-name display later without a
+    /// migration.
     static func tierName(for tier: Int) -> String {
         switch tier {
-        case 6: return "Yellow Competitive"
-        case 5: return "Yellow Recreational"
-        case 4: return "Green Competitive"
-        case 3: return "Green Recreational"
-        case 2: return "Orange Competitive"
-        default: return "Orange Recreational"
+        case 5, 6: return "Yellow"
+        case 3, 4: return "Green"
+        default:   return "Orange"   // 1, 2, and anything unexpected
         }
     }
 }

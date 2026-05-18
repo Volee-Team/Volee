@@ -1207,14 +1207,27 @@ private struct TierResultStep: View {
         let color: Color
     }
 
+    // 2026-05-18 (Tara): collapsed 6 tier rows -> 3 ball-color rows.
+    // The `tier` field stores the LOWEST internal tier number that maps to
+    // this color (Orange=1, Green=3, Yellow=5). We use it for highlight
+    // matching via colorBucket(_:) below; the schema still tracks tiers
+    // 1-6 underneath so we can restore the 6-row picker by reverting this
+    // file.
     private let allTiers: [TierEntry] = [
-        TierEntry(tier: 1, name: "Orange Recreational",  ball: "🟠", description: "Beginner, playing for fun",          color: Color(red: 166/255, green:  80/255, blue:  45/255)),
-        TierEntry(tier: 2, name: "Orange Competitive",   ball: "🟠", description: "Beginner, tournament players",       color: Color(red: 166/255, green:  80/255, blue:  45/255)),
-        TierEntry(tier: 3, name: "Green Recreational",   ball: "🟢", description: "Intermediate, playing for fun",      color: Color(red: 122/255, green: 140/255, blue:  90/255)),
-        TierEntry(tier: 4, name: "Green Competitive",    ball: "🟢", description: "Intermediate, tournament players",   color: Color(red: 122/255, green: 140/255, blue:  90/255)),
-        TierEntry(tier: 5, name: "Yellow Recreational",  ball: "🎾", description: "Advanced, playing for fun",          color: Color(red: 161/255, green: 106/255, blue:  46/255)),
-        TierEntry(tier: 6, name: "Yellow Competitive",   ball: "🎾", description: "Advanced, tournament players",       color: Color(red: 161/255, green: 106/255, blue:  46/255)),
+        TierEntry(tier: 1, name: "Orange", ball: "🟠", description: "Beginner ball - up to ~age 10",     color: Color(red: 166/255, green:  80/255, blue:  45/255)),
+        TierEntry(tier: 3, name: "Green",  ball: "🟢", description: "Intermediate ball - ages 10-12",    color: Color(red: 122/255, green: 140/255, blue:  90/255)),
+        TierEntry(tier: 5, name: "Yellow", ball: "🎾", description: "Standard ball - all advanced play", color: Color(red: 161/255, green: 106/255, blue:  46/255)),
     ]
+
+    /// Map any internal tier 1-6 to the 3-row color bucket above.
+    /// 1,2 -> 1 (Orange); 3,4 -> 3 (Green); 5,6 -> 5 (Yellow).
+    private func colorBucket(_ tier: Int) -> Int {
+        switch tier {
+        case 5, 6: return 5
+        case 3, 4: return 3
+        default:   return 1
+        }
+    }
 
     private var finalRating: Int {
         let base = Double((result.tier - 1) * 100 + 100)
@@ -1253,10 +1266,10 @@ private struct TierResultStep: View {
                         .multilineTextAlignment(.center)
                 }
 
-                // Visual tier bar - all 6 tiers
+                // Visual tier bar - 3 ball-color rows
                 VStack(spacing: 0) {
                     ForEach(allTiers, id: \.tier) { entry in
-                        let isMe = entry.tier == result.tier
+                        let isMe = entry.tier == colorBucket(result.tier)
                         HStack(spacing: 12) {
                             // Color bar on left edge
                             RoundedRectangle(cornerRadius: 2)
@@ -1268,7 +1281,7 @@ private struct TierResultStep: View {
                                 .frame(width: 28)
 
                             VStack(alignment: .leading, spacing: 1) {
-                                Text("T\(entry.tier) · \(entry.name)")
+                                Text(entry.name)
                                     .font(.system(size: 14, weight: isMe ? .bold : .medium))
                                     .foregroundStyle(isMe ? entry.color : Theme.text)
                                 Text(entry.description)
@@ -1292,7 +1305,7 @@ private struct TierResultStep: View {
                         .padding(.vertical, 10)
                         .background(isMe ? entry.color.opacity(0.10) : Color.clear)
 
-                        if entry.tier < 6 {
+                        if entry.tier < 5 {   // last visible row is tier=5 (Yellow)
                             Divider().padding(.leading, 56)
                         }
                     }
@@ -1312,7 +1325,8 @@ private struct TierResultStep: View {
                         .tracking(0.8)
                         .textCase(.uppercase)
 
-                    Text(result.tierName)
+                    // Show the ball-color label, not the legacy 6-name string.
+                    Text(ProfileRepository.tierName(for: result.tier))
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(result.ball.color)
                 }
@@ -1334,7 +1348,7 @@ private struct TierResultStep: View {
                         Text("Who can you challenge?")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Theme.text)
-                        Text("You can challenge players in your tier or the adjacent tier with the same ball type (e.g. T1 ↔ T2, T3 ↔ T4, T5 ↔ T6).")
+                        Text("You can challenge any friend in your ball-color group. Adults can challenge any other adult.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1369,15 +1383,15 @@ private struct LadderOrientationStep: View {
         let isUser: Bool
     }
 
+    // 2026-05-18 (Tara): collapsed 6 ladders -> 3 ball-color ladders.
+    // `isCompetitive` is no longer surfaced - we just pick the row that
+    // matches the player's ball. Internal tier 1-6 still drives where
+    // they actually land on the ladder.
     private var allLadders: [LadderEntry] {
-        let isCompetitive = result.description == "Tournament Play"
         return [
-            LadderEntry(emoji: "🟠", name: "Orange Recreational",   who: "Beginner & intermediate, playing for fun",    color: Color(red: 166/255, green:  80/255, blue:  45/255), isUser: result.ball == .orange && !isCompetitive),
-            LadderEntry(emoji: "🟠", name: "Orange Competitive",    who: "Beginner & intermediate, tournament players", color: Color(red: 166/255, green:  80/255, blue:  45/255), isUser: result.ball == .orange && isCompetitive),
-            LadderEntry(emoji: "🟢", name: "Green Recreational",    who: "Intermediate & advanced, playing for fun",    color: Color(red: 122/255, green: 140/255, blue:  90/255), isUser: result.ball == .green && !isCompetitive),
-            LadderEntry(emoji: "🟢", name: "Green Competitive",     who: "Intermediate & advanced, tournament players", color: Color(red: 122/255, green: 140/255, blue:  90/255), isUser: result.ball == .green && isCompetitive),
-            LadderEntry(emoji: "🎾", name: "Yellow Recreational",   who: "Advanced & elite, playing for fun",           color: Color(red: 161/255, green: 106/255, blue:  46/255), isUser: result.ball == .yellow && !isCompetitive),
-            LadderEntry(emoji: "🎾", name: "Yellow Competitive",    who: "Advanced & elite, tournament players",        color: Color(red: 161/255, green: 106/255, blue:  46/255), isUser: result.ball == .yellow && isCompetitive),
+            LadderEntry(emoji: "🟠", name: "Orange",  who: "Beginner ball - usually ages 8-10",   color: Color(red: 166/255, green:  80/255, blue:  45/255), isUser: result.ball == .orange),
+            LadderEntry(emoji: "🟢", name: "Green",   who: "Intermediate ball - usually ages 10-12", color: Color(red: 122/255, green: 140/255, blue:  90/255), isUser: result.ball == .green),
+            LadderEntry(emoji: "🎾", name: "Yellow",  who: "Standard ball - all advanced play",   color: Color(red: 161/255, green: 106/255, blue:  46/255), isUser: result.ball == .yellow),
         ]
     }
 
@@ -1397,7 +1411,7 @@ private struct LadderOrientationStep: View {
                         .foregroundStyle(Theme.text)
                         .multilineTextAlignment(.center)
 
-                    Text("Volee has 6 competitive ladders. Here's where you fit in.")
+                    Text("Volee has three ball-color ladders. Here's where you fit in.")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.text.opacity(0.80))
                         .multilineTextAlignment(.center)

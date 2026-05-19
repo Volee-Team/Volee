@@ -25,17 +25,17 @@ enum BallType: String, CaseIterable {
 
     var subtitle: String {
         switch self {
-        case .orange: return "Up to age 10"
-        case .green:  return "Ages 10–12"
-        case .yellow: return "Ages 12 and up"
+        case .orange: return "Typically up to age 10"
+        case .green:  return "Typically ages 10–12"
+        case .yellow: return "Typically ages 12 and up"
         }
     }
 
     var ageRecommendation: String {
         switch self {
-        case .orange: return "Recommended up to age 10"
-        case .green:  return "Recommended ages 10–12"
-        case .yellow: return "Ages 12 and up"
+        case .orange: return "Typically up to age 10"
+        case .green:  return "Typically ages 10–12"
+        case .yellow: return "Typically ages 12 and up"
         }
     }
 
@@ -1214,8 +1214,8 @@ private struct TierResultStep: View {
     // 1-6 underneath so we can restore the 6-row picker by reverting this
     // file.
     private let allTiers: [TierEntry] = [
-        TierEntry(tier: 1, name: "Orange", ball: "🟠", description: "Beginner ball - up to ~age 10",     color: Color(red: 166/255, green:  80/255, blue:  45/255)),
-        TierEntry(tier: 3, name: "Green",  ball: "🟢", description: "Intermediate ball - ages 10-12",    color: Color(red: 122/255, green: 140/255, blue:  90/255)),
+        TierEntry(tier: 1, name: "Orange", ball: "🟠", description: "Beginner ball - recommended under age 10",     color: Color(red: 166/255, green:  80/255, blue:  45/255)),
+        TierEntry(tier: 3, name: "Green",  ball: "🟢", description: "Intermediate ball - recommended ages 10-12",    color: Color(red: 122/255, green: 140/255, blue:  90/255)),
         TierEntry(tier: 5, name: "Yellow", ball: "🎾", description: "Standard ball - all advanced play", color: Color(red: 161/255, green: 106/255, blue:  46/255)),
     ]
 
@@ -1348,7 +1348,7 @@ private struct TierResultStep: View {
                         Text("Who can you challenge?")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Theme.text)
-                        Text("You can challenge any friend in your ball-color group. Adults can challenge any other adult.")
+                        Text("Any friend in your age group/ladder. To challenge outside of that, you must send them a friend request first.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1389,8 +1389,8 @@ private struct LadderOrientationStep: View {
     // they actually land on the ladder.
     private var allLadders: [LadderEntry] {
         return [
-            LadderEntry(emoji: "🟠", name: "Orange",  who: "Beginner ball - usually ages 8-10",   color: Color(red: 166/255, green:  80/255, blue:  45/255), isUser: result.ball == .orange),
-            LadderEntry(emoji: "🟢", name: "Green",   who: "Intermediate ball - usually ages 10-12", color: Color(red: 122/255, green: 140/255, blue:  90/255), isUser: result.ball == .green),
+            LadderEntry(emoji: "🟠", name: "Orange",  who: "Beginner ball - recommended ages under 10",   color: Color(red: 166/255, green:  80/255, blue:  45/255), isUser: result.ball == .orange),
+            LadderEntry(emoji: "🟢", name: "Green",   who: "Intermediate ball - recommended ages 10-12", color: Color(red: 122/255, green: 140/255, blue:  90/255), isUser: result.ball == .green),
             LadderEntry(emoji: "🎾", name: "Yellow",  who: "Standard ball - all advanced play",   color: Color(red: 161/255, green: 106/255, blue:  46/255), isUser: result.ball == .yellow),
         ]
     }
@@ -1998,7 +1998,7 @@ private struct AdultNTRPResultStep: View {
                         Text("Who can you challenge?")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Theme.text)
-                        Text("Any 18+ player. Cross-bracket matches with juniors require a friend connection.")
+                        Text("Any 18+ player.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)

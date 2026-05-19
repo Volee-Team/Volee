@@ -524,7 +524,7 @@ private struct TutorialNTRPPage: View {
     var body: some View {
         TutorialPageShell(
             title: "USTA NTRP Ladders",
-            subtitle: "Seven NTRP buckets, 2.0 through 5.0+. You play other adults in your bracket - beat someone above you to climb. Seasons run 4 months, then the ladder soft-resets"
+            subtitle: "Seven NTRP ratings, 2.0 through 5.0+. Play other adults in your bracket - beat someone above you to climb. 4 month seasons before a soft reset of each ladder "
         ) {
             VStack(spacing: 6) {
                 ForEach(buckets, id: \.label) { entry in

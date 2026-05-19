@@ -21,14 +21,15 @@
 //      a mock so beta testers aren't blocked. RELEASE builds never use
 //      the mock.
 //
-//  Pre-launch checklist (Tara 2026-05-18 final — 1 + 4 SKU split):
+//  Pre-launch checklist (Tara 2026-05-18 final — 1 + 4 SKU split,
+//  no-dot form after the dotted IDs were locked by a prior ASC delete):
 //    1. Configure 5 IAP products in App Store Connect, all inside the
 //       single "Volee" subscription group:
 //         - com.volee.individual ($6.99 / month)
-//         - com.volee.family.2   ($10.99 / month)
-//         - com.volee.family.3   ($14.99 / month)
-//         - com.volee.family.4   ($18.99 / month)
-//         - com.volee.family.5   ($22.99 / month)
+//         - com.volee.family2    ($10.99 / month)
+//         - com.volee.family3    ($14.99 / month)
+//         - com.volee.family4    ($18.99 / month)
+//         - com.volee.family5    ($22.99 / month)
 //       Each is a 1-month auto-renewing subscription. Family Sharing
 //       toggle OFF on every product - we manage family membership in
 //       our own DB, not via iCloud Family. Student tier was dropped

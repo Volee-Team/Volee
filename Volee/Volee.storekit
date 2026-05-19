@@ -57,7 +57,7 @@
               "locale" : "en_US"
             }
           ],
-          "productID" : "com.volee.family.2",
+          "productID" : "com.volee.family2",
           "recurringSubscriptionPeriod" : "P1M",
           "referenceName" : "Volee Family (2 players)",
           "subscriptionGroupID" : "21000000",
@@ -77,7 +77,7 @@
               "locale" : "en_US"
             }
           ],
-          "productID" : "com.volee.family.3",
+          "productID" : "com.volee.family3",
           "recurringSubscriptionPeriod" : "P1M",
           "referenceName" : "Volee Family (3 players)",
           "subscriptionGroupID" : "21000000",
@@ -97,7 +97,7 @@
               "locale" : "en_US"
             }
           ],
-          "productID" : "com.volee.family.4",
+          "productID" : "com.volee.family4",
           "recurringSubscriptionPeriod" : "P1M",
           "referenceName" : "Volee Family (4 players)",
           "subscriptionGroupID" : "21000000",
@@ -117,7 +117,7 @@
               "locale" : "en_US"
             }
           ],
-          "productID" : "com.volee.family.5",
+          "productID" : "com.volee.family5",
           "recurringSubscriptionPeriod" : "P1M",
           "referenceName" : "Volee Family (5 players)",
           "subscriptionGroupID" : "21000000",

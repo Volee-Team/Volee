@@ -87,20 +87,24 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     /// Resolve the StoreKit 2 product ID for this tier at the given
     /// member count. The family plan maps to one of FOUR distinct
     /// ASC products by playing-member count (Tara 2026-05-18):
-    ///   2 → com.volee.family.2
-    ///   3 → com.volee.family.3
-    ///   4 → com.volee.family.4
-    ///   5 → com.volee.family.5
+    ///   2 → com.volee.family2
+    ///   3 → com.volee.family3
+    ///   4 → com.volee.family4
+    ///   5 → com.volee.family5
     /// Individual is flat. Member count is ignored for individual.
     /// Counts below 2 clamp to 2 (the smallest family tier).
     ///
-    /// Must match the ASC product IDs AND `Volee/Volee.storekit`.
+    /// IMPORTANT: no dot between `family` and the digit. Apple locked
+    /// the dotted form (`com.volee.family.2`) after a deleted ASC
+    /// product reserved the ID for ~6 months. The undotted form is a
+    /// fresh ID Apple lets us create. Must match the ASC product IDs
+    /// AND `Volee/Volee.storekit`.
     func storeKitProductID(memberCount n: Int = 2) -> String {
         switch self {
         case .individual: return "com.volee.individual"
         case .family:
             let clamped = max(2, min(5, n))
-            return "com.volee.family.\(clamped)"
+            return "com.volee.family\(clamped)"
         }
     }
 
@@ -111,10 +115,10 @@ enum FamilyPlanTier: String, CaseIterable, Codable {
     /// user adjusts the kid stepper.
     static let allStoreKitProductIDs: [String] = [
         "com.volee.individual",
-        "com.volee.family.2",
-        "com.volee.family.3",
-        "com.volee.family.4",
-        "com.volee.family.5",
+        "com.volee.family2",
+        "com.volee.family3",
+        "com.volee.family4",
+        "com.volee.family5",
     ]
 }
 

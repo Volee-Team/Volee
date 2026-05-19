@@ -464,30 +464,33 @@ final class FamilyPlanTierTests: XCTestCase {
         XCTAssertEqual(FamilyPlanTier.individual.storeKitProductID(memberCount: 5),
                        "com.volee.individual",
                        "Individual ignores memberCount")
-        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 2), "com.volee.family.2")
-        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 3), "com.volee.family.3")
-        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 4), "com.volee.family.4")
-        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 5), "com.volee.family.5")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 2), "com.volee.family2")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 3), "com.volee.family3")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 4), "com.volee.family4")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 5), "com.volee.family5")
     }
 
-    /// Below-2 clamps up to the .2 SKU; above-5 clamps down to .5.
+    /// Below-2 clamps up to the family2 SKU; above-5 clamps down to family5.
     /// Defensive against UI bugs that might pass a stale memberCount.
     func testFamilyStoreKitProductIDClampsOutOfRangeCounts() {
-        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 0), "com.volee.family.2")
-        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 1), "com.volee.family.2")
-        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 99), "com.volee.family.5")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 0), "com.volee.family2")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 1), "com.volee.family2")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 99), "com.volee.family5")
     }
 
     /// `SubscriptionManager.allProductIDs` pulls from this list. Must
     /// stay in sync with ASC + .storekit. If you rename any product
-    /// in ASC, update this list too.
+    /// in ASC, update this list too. No-dot form: the original
+    /// `com.volee.family.2` was locked by an earlier ASC delete (Apple
+    /// holds product IDs for ~6 months post-removal), so we ship the
+    /// `com.volee.familyN` form that Apple lets us create fresh.
     func testAllStoreKitProductIDsEnumeratesEveryASCEntry() {
         XCTAssertEqual(FamilyPlanTier.allStoreKitProductIDs, [
             "com.volee.individual",
-            "com.volee.family.2",
-            "com.volee.family.3",
-            "com.volee.family.4",
-            "com.volee.family.5",
+            "com.volee.family2",
+            "com.volee.family3",
+            "com.volee.family4",
+            "com.volee.family5",
         ])
     }
 

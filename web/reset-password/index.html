@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reset Password · Volee</title>
+  <meta name="referrer" content="no-referrer" />
+  <style>
+    :root {
+      --bg-start: #f7eee5;
+      --bg-end:   #f0e0d0;
+      --card:    #fffaf3;
+      --text:    #2b2a36;
+      --sub:     #6f6a74;
+      --purple:  #6d3d6b;
+      --gold:    #c9a86a;
+      --red:     #b8484a;
+      --green:   #5a7d4f;
+      --border:  rgba(201, 168, 106, 0.4);
+    }
+    * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background: linear-gradient(160deg, var(--bg-start) 0%, var(--bg-end) 100%);
+    }
+    .card {
+      background: var(--card);
+      border-radius: 18px;
+      padding: 28px 24px;
+      width: 100%;
+      max-width: 380px;
+      box-shadow: 0 4px 20px rgba(60, 40, 30, 0.08);
+      border: 1px solid var(--border);
+    }
+    .brand {
+      text-align: center;
+      font-weight: 800;
+      font-size: 22px;
+      letter-spacing: 0.5px;
+      color: var(--purple);
+      margin-bottom: 6px;
+    }
+    h1 {
+      font-size: 22px;
+      font-weight: 700;
+      margin: 18px 0 8px;
+      text-align: center;
+    }
+    p.subtitle {
+      font-size: 14px;
+      color: var(--sub);
+      text-align: center;
+      margin: 0 0 22px;
+      line-height: 1.4;
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 1.2px;
+      color: var(--sub);
+      margin: 14px 0 6px;
+    }
+    input[type="password"] {
+      width: 100%;
+      padding: 14px;
+      font-size: 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-start);
+      color: var(--text);
+      outline: none;
+    }
+    input[type="password"]:focus {
+      border-color: var(--purple);
+    }
+    button {
+      width: 100%;
+      padding: 14px;
+      margin-top: 18px;
+      font-size: 16px;
+      font-weight: 600;
+      border-radius: 12px;
+      border: none;
+      background: var(--purple);
+      color: #fff;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 14px;
+      font-size: 14px;
+      text-align: center;
+      min-height: 1.4em;
+    }
+    .status.error  { color: var(--red); }
+    .status.ok     { color: var(--green); }
+    .requirements {
+      margin: 10px 0 0;
+      padding: 0;
+      list-style: none;
+      font-size: 12px;
+      color: var(--sub);
+    }
+    .requirements li {
+      padding: 2px 0;
+    }
+    .requirements li.met {
+      color: var(--green);
+    }
+    .footer {
+      margin-top: 22px;
+      font-size: 12px;
+      color: var(--sub);
+      text-align: center;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="brand">VOLEE</div>
+    <h1 id="title">Set a new password</h1>
+    <p class="subtitle" id="subtitle">Pick something secure. You'll use this next time you sign in.</p>
+
+    <form id="form" autocomplete="off">
+      <label for="pw">NEW PASSWORD</label>
+      <input id="pw" type="password" autocomplete="new-password" minlength="8" required />
+
+      <ul class="requirements" id="reqs">
+        <li id="r-len">At least 8 characters</li>
+        <li id="r-letter">At least one letter</li>
+        <li id="r-number">At least one number</li>
+      </ul>
+
+      <label for="pw2">CONFIRM PASSWORD</label>
+      <input id="pw2" type="password" autocomplete="new-password" required />
+
+      <button id="submit" type="submit" disabled>Update Password</button>
+      <div class="status" id="status"></div>
+    </form>
+
+    <div class="footer">
+      After updating, open the Volee app and sign in with your new password.
+    </div>
+  </div>
+
+  <script type="module">
+    // Supabase JS via CDN. No build step - one HTML file deploys
+    // anywhere static (Netlify Drop, Vercel, Cloudflare Pages,
+    // GitHub Pages, S3, etc.).
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+    // PROJECT CONFIG - hardcoded because the publishable anon key is
+    // safe in client code; this is the same key any iOS user has.
+    const SUPABASE_URL = "https://nkkgpoohmndngvivttdc.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_UIFcRTrzrhEPpY-wflXhAg_3LAsbqej";
+
+    // detectSessionInUrl=true: auto-parse implicit (#hash) auth links.
+    // flowType=pkce: also handle ?code=... PKCE redirects (Supabase v2
+    // default since the iOS SDK uses PKCE for resetPasswordForEmail).
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { detectSessionInUrl: true, flowType: "pkce" }
+    });
+
+    const $title    = document.getElementById("title");
+    const $subtitle = document.getElementById("subtitle");
+    const $form     = document.getElementById("form");
+    const $pw       = document.getElementById("pw");
+    const $pw2      = document.getElementById("pw2");
+    const $submit   = document.getElementById("submit");
+    const $status   = document.getElementById("status");
+    const $rLen     = document.getElementById("r-len");
+    const $rLet     = document.getElementById("r-letter");
+    const $rNum     = document.getElementById("r-number");
+
+    function setStatus(text, cls) {
+      $status.textContent = text;
+      $status.className = "status " + (cls || "");
+    }
+
+    function passwordChecks(v) {
+      return {
+        length: v.length >= 8,
+        letter: /[A-Za-z]/.test(v),
+        number: /[0-9]/.test(v),
+      };
+    }
+
+    function updateRequirements() {
+      const checks = passwordChecks($pw.value);
+      $rLen.classList.toggle("met", checks.length);
+      $rLet.classList.toggle("met", checks.letter);
+      $rNum.classList.toggle("met", checks.number);
+      $submit.disabled = !(
+        checks.length && checks.letter && checks.number &&
+        $pw.value === $pw2.value &&
+        $pw2.value.length > 0
+      );
+    }
+
+    $pw.addEventListener("input", updateRequirements);
+    $pw2.addEventListener("input", updateRequirements);
+
+    // Supabase v2 password recovery can land on this page in any of
+    // THREE shapes depending on the auth flow the original
+    // resetPasswordForEmail call used:
+    //
+    //   A) PKCE redirect:    `?code=XXX`
+    //      -> call exchangeCodeForSession(window.location.href)
+    //   B) token_hash query: `?token_hash=XXX&type=recovery`
+    //      -> call verifyOtp({ token_hash, type: 'recovery' })
+    //   C) Implicit hash:    `#access_token=...&type=recovery&...`
+    //      -> client picks it up automatically when
+    //         detectSessionInUrl=true; we just listen for the
+    //         SIGNED_IN / PASSWORD_RECOVERY event.
+    //
+    // The iOS Supabase SDK defaults to PKCE, so (A) is the most
+    // common path in practice. We handle all three so any future
+    // SDK / dashboard flip doesn't break the reset flow.
+    //
+    // Defensive fallback: if NONE of the three resolve within ~3s,
+    // assume the page was opened without a valid recovery context
+    // (bookmark, expired link, manual URL) and show a graceful
+    // "open the link from your email" prompt rather than pretending
+    // the form will work.
+    let recoveryReady = false;
+
+    function markReady(source) {
+      if (recoveryReady) return;
+      recoveryReady = true;
+      console.log("[volee-reset] ready via", source);
+    }
+
+    supabase.auth.onAuthStateChange((event, session) => {
+      console.log("[volee-reset] auth event:", event, !!session);
+      if (event === "PASSWORD_RECOVERY"
+       || event === "SIGNED_IN"
+       || (event === "INITIAL_SESSION" && session)) {
+        markReady("onAuthStateChange:" + event);
+      }
+    });
+
+    (async () => {
+      const url       = new URL(window.location.href);
+      const code      = url.searchParams.get("code");
+      const tokenHash = url.searchParams.get("token_hash");
+      const type      = url.searchParams.get("type");
+
+      // Supabase 302-redirects with an error in the URL when the
+      // recovery token failed server-side (expired, already used,
+      // tampered). Show a proper "Link expired" message instead of
+      // the generic "Open the link from email" so the user knows to
+      // request a NEW reset email rather than retap the old one.
+      const errFromQuery = url.searchParams.get("error_code")
+                        || url.searchParams.get("error");
+      const errFromHash  = (() => {
+        const h = window.location.hash || "";
+        if (!h.startsWith("#")) return null;
+        const params = new URLSearchParams(h.slice(1));
+        return params.get("error_code") || params.get("error");
+      })();
+      const errCode = errFromQuery || errFromHash;
+      if (errCode) {
+        console.warn("[volee-reset] error in redirect:", errCode);
+        showExpired();
+        return;
+      }
+
+      // (A) PKCE: ?code=XXX
+      if (code) {
+        const { error } = await supabase.auth.exchangeCodeForSession(window.location.href);
+        if (error) {
+          console.warn("[volee-reset] exchangeCodeForSession error:", error);
+          showExpired();
+          return;
+        }
+        markReady("exchangeCodeForSession");
+        return;
+      }
+
+      // (B) token_hash flow: ?token_hash=XXX&type=recovery
+      if (tokenHash && type === "recovery") {
+        const { error } = await supabase.auth.verifyOtp({
+          token_hash: tokenHash, type: "recovery"
+        });
+        if (error) {
+          console.warn("[volee-reset] verifyOtp error:", error);
+          showExpired();
+          return;
+        }
+        markReady("verifyOtp(token_hash)");
+        return;
+      }
+
+      // (C) Implicit hash flow: handled by the SDK automatically.
+      // Wait a generous window for the SIGNED_IN / PASSWORD_RECOVERY
+      // event to land, then check whether we have a session already.
+      // 3s is enough for slow networks; the SDK's URL parse is local
+      // so this is overkill but cheap.
+      setTimeout(async () => {
+        if (recoveryReady) return;
+        // Last-chance check: maybe the event fired before our handler
+        // was attached. Pull the current session directly.
+        const { data } = await supabase.auth.getSession();
+        if (data && data.session) {
+          markReady("getSession-fallback");
+          return;
+        }
+        // DIAGNOSTIC: show what we actually got in the URL so we can
+        // debug which Supabase flow shipped. The dev-tools console
+        // also has the auth events. Remove once we know the flow is
+        // stable across iOS sign-up and Sandbox/Production redirects.
+        const q = url.search   || "(empty)";
+        const h = window.location.hash || "(empty)";
+        $title.textContent    = "Open the link from your email";
+        $subtitle.innerHTML = "To reset your password, tap the link in the most recent Volee password reset email."
+          + "<br><br><span style='font-family: ui-monospace, monospace; font-size: 11px; color: #888; word-break: break-all; display: block; text-align: left; background: rgba(0,0,0,0.04); padding: 8px; border-radius: 6px; margin-top: 8px;'>"
+          + "<b>debug</b><br>query: " + escapeHtml(q) + "<br>hash: " + escapeHtml(h)
+          + "</span>";
+        $form.style.display   = "none";
+      }, 3000);
+    })();
+
+    function escapeHtml(s) {
+      const div = document.createElement("div");
+      div.textContent = String(s);
+      return div.innerHTML;
+    }
+
+    function showExpired() {
+      $title.textContent    = "Link expired";
+      $subtitle.textContent = "That reset link has expired or already been used. Open the Volee app, tap Forgot password, and request a new one.";
+      $form.style.display   = "none";
+    }
+
+    $form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!recoveryReady) {
+        setStatus("Open the link from your email first.", "error");
+        return;
+      }
+      if ($pw.value !== $pw2.value) {
+        setStatus("Passwords don't match.", "error");
+        return;
+      }
+      $submit.disabled = true;
+      setStatus("Updating…", "");
+      const { error } = await supabase.auth.updateUser({ password: $pw.value });
+      if (error) {
+        setStatus(error.message || "Couldn't update password. Try again.", "error");
+        $submit.disabled = false;
+        return;
+      }
+      $title.textContent    = "Password updated";
+      $subtitle.textContent = "Open the Volee app and sign in with your new password.";
+      $form.style.display   = "none";
+      setStatus("", "");
+    });
+  </script>
+</body>
+</html>

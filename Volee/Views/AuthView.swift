@@ -10,6 +10,9 @@ import SwiftUI
 struct AuthView: View {
     @ObservedObject var auth: AuthViewModel
     @State private var isSignUp = false
+    /// Drives the forgot-password sheet (Tara 2026-05-18). Only relevant
+    /// on the Sign In tab; sign-up users haven't set a password yet.
+    @State private var showForgotPasswordSheet = false
     @State private var showConsentSheet = false
     @State private var hasAgreedToTermsLocal = false
 
@@ -262,6 +265,21 @@ struct AuthView: View {
                         .opacity(canSubmit ? 1.0 : 0.5)
                         .accessibilityIdentifier("auth_submit")
 
+                        // Forgot password link - sign-in mode only. Hidden
+                        // on sign-up because the user hasn't set a password
+                        // yet (Tara 2026-05-18).
+                        if !isSignUp {
+                            Button {
+                                showForgotPasswordSheet = true
+                            } label: {
+                                Text("Forgot password?")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(Theme.purple)
+                            }
+                            .buttonStyle(.haptic)
+                            .padding(.top, 2)
+                        }
+
                         // Toggle hint
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
@@ -318,6 +336,169 @@ struct AuthView: View {
             } onCancel: {
                 showConsentSheet = false
             }
+        }
+        // Forgot-password sheet. Calls Supabase auth.resetPasswordForEmail
+        // on submit; user gets the recovery link in their inbox.
+        .sheet(isPresented: $showForgotPasswordSheet) {
+            ForgotPasswordSheet(auth: auth) {
+                showForgotPasswordSheet = false
+            }
+        }
+    }
+}
+
+// MARK: - Forgot Password Sheet
+//
+// Accepts email OR username, resolves username server-side via the
+// same RPC sign-in uses, then triggers Supabase's password-reset
+// email. Doesn't reveal whether the account exists - the success
+// message fires regardless ("If an account exists for that
+// email/username, we sent a reset link"). Standard "don't let
+// attackers enumerate accounts" practice.
+
+private struct ForgotPasswordSheet: View {
+    @ObservedObject var auth: AuthViewModel
+    var onDone: () -> Void
+
+    @State private var input: String = ""
+    @State private var submitting = false
+    @State private var didSend = false
+    @State private var localError: String?
+
+    @Environment(\.dismiss) private var dismiss
+
+    private var canSubmit: Bool {
+        !submitting && !input.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "Reset Password",
+                    leading: { VoleeBackButton { dismiss() } }
+                )
+
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
+
+                    ScrollView {
+                        VStack(spacing: 18) {
+                            Spacer(minLength: 16)
+
+                            Image(systemName: didSend ? "envelope.badge.fill" : "key.fill")
+                                .font(.system(size: 38))
+                                .foregroundStyle(Theme.purple)
+
+                            if didSend {
+                                // Success state - tell them to check their
+                                // inbox + dismiss. Don't reveal whether the
+                                // account exists.
+                                VStack(spacing: 10) {
+                                    Text("Check your email")
+                                        .font(.system(size: 22, weight: .bold))
+                                        .foregroundStyle(Theme.text)
+                                    Text("If an account exists for that email or username, we just sent a password reset link. Tap the link in the email to set a new password.")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(Theme.sub)
+                                        .multilineTextAlignment(.center)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .padding(.horizontal, 12)
+                                }
+
+                                Button("Done") {
+                                    onDone()
+                                }
+                                .buttonStyle(.voleePrimary)
+                                .padding(.top, 6)
+
+                            } else {
+                                // Input state - ask for email or username
+                                VStack(spacing: 10) {
+                                    Text("Forgot your password?")
+                                        .font(.system(size: 22, weight: .bold))
+                                        .foregroundStyle(Theme.text)
+                                    Text("Enter the email or username on your account. We'll email you a link to set a new password.")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(Theme.sub)
+                                        .multilineTextAlignment(.center)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .padding(.horizontal, 12)
+                                }
+
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("EMAIL OR USERNAME")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(Theme.sub)
+                                        .tracking(1.2)
+
+                                    TextField("Enter email or username", text: $input)
+                                        .font(.system(size: 16))
+                                        .foregroundStyle(Theme.text)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                        .textContentType(.username)
+                                        .submitLabel(.send)
+                                        .onSubmit { Task { await send() } }
+                                        .padding(14)
+                                        .background(Theme.bg)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12)
+                                                .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                                        )
+                                }
+
+                                if let localError {
+                                    Text(localError)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(.red)
+                                        .multilineTextAlignment(.center)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .padding(.horizontal, 4)
+                                }
+
+                                Button {
+                                    Task { await send() }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        if submitting {
+                                            ProgressView().tint(.white).scaleEffect(0.85)
+                                        }
+                                        Text(submitting ? "Sending…" : "Send reset link")
+                                            .font(.system(size: 15, weight: .semibold))
+                                    }
+                                }
+                                .buttonStyle(.voleePrimary)
+                                .disabled(!canSubmit)
+                                .opacity(canSubmit ? 1.0 : 0.5)
+                            }
+
+                            Spacer(minLength: 20)
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 12)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    @MainActor
+    private func send() async {
+        guard canSubmit else { return }
+        submitting = true
+        localError = nil
+        defer { submitting = false }
+
+        let result = await auth.requestPasswordReset(emailOrUsername: input)
+        switch result {
+        case .success:
+            didSend = true
+        case .failure(let err):
+            localError = err.localizedDescription
         }
     }
 }

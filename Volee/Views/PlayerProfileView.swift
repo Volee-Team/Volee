@@ -302,7 +302,9 @@ struct PlayerProfileView: View {
                                         let ntrp = NTRP.label(for: n)
                                         return g.isEmpty ? "NTRP \(ntrp)" : "\(g) NTRP \(ntrp)"
                                     }
-                                    if let t = profile.tier { return "T\(t) \(TierMeta.name(for: t))" }
+                                    // 2026-05-18: drop the "T# " prefix - the ball-color
+                                    // name carries all the info we want to expose.
+                                    if let t = profile.tier { return TierMeta.name(for: t) }
                                     return ""
                                 }()
                                 let cityLabel = LadderView.normalizeCity(profile.city ?? "Local")
@@ -693,10 +695,11 @@ struct PlayerProfileView: View {
         // Yellow-ball ladders are split by USTA age group derived from
         // DOB (Tara 2026-05-14). The stored `profile.age_group` column
         // is deprecated; `yellowAgeGroup` computes the current bucket
-        // from `date_of_birth`. Non-yellow tiers fall back to "T<n>".
+        // from `date_of_birth`. Non-yellow tiers fall back to the ball
+        // color name (2026-05-18 - was "T<n>").
         let bucket: String? = isYellow
             ? (displayAgeGroup(profile.yellowAgeGroup) ?? "Age?")
-            : profile.tier.map { "T\($0)" }
+            : profile.tier.map { TierMeta.name(for: $0) }
         let gender = profile.displayLadderGender ?? ""
         let ladderTag: String = {
             switch (bucket, gender.isEmpty) {

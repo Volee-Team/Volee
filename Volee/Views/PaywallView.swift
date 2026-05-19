@@ -65,7 +65,7 @@ struct PaywallView: View {
         // (always $10.99 for family) which contradicted FamilySignupView's
         // headerCard that DID scale correctly.
         switch planTier {
-        case .family, .familyPlusOne:
+        case .family:
             return FamilyPlanTier.familyPrice(memberCount: memberCount)
         case .individual:
             return planTier.displayPrice
@@ -227,9 +227,8 @@ struct PaywallView: View {
 
     private var planLabel: String {
         switch planTier {
-        case .individual:    return "Individual"
-        case .family:        return "Family"
-        case .familyPlusOne: return "Family +1 Kid"
+        case .individual: return "Individual"
+        case .family:     return "Family"
         }
     }
 
@@ -237,7 +236,7 @@ struct PaywallView: View {
         switch planTier {
         case .individual:
             return "Just you · 1 account"
-        case .family, .familyPlusOne:
+        case .family:
             // Reflect what the user ACTUALLY configured in FamilySignupView,
             // not a generic "up to 4 accounts" string. Bug fix 2026-05-14
             // (Tara): the static copy made the price look like it never
@@ -314,7 +313,14 @@ struct PaywallView: View {
         }
 
         do {
-            let outcome = try await subscriptions.purchase(planTier, userId: userId)
+            // Pass memberCount so the family path resolves the right
+            // SKU (com.volee.family.{N}) for the user's configured
+            // playing-member count. Individual ignores it.
+            let outcome = try await subscriptions.purchase(
+                planTier,
+                memberCount: memberCount,
+                userId: userId
+            )
             switch outcome {
             case .success:
                 Haptics.notification(.success)

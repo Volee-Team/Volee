@@ -214,6 +214,7 @@ final class LadderSortTests: XCTestCase {
             other_sports: nil, gender: "Boys", no_show_count: 0,
             date_of_birth: nil, age_group: nil, username: nil,
             ntrp: nil, ntrp_source: nil,
+            pending_ntrp: nil,
             ball_type: nil, is_managing_parent: nil,
             rating_deviation: nil, rating_volatility: nil,
             last_ranked_match_at: nil
@@ -344,6 +345,7 @@ final class SameLadderGateTests: XCTestCase {
             other_sports: nil, gender: gender, no_show_count: 0,
             date_of_birth: dob, age_group: nil, username: nil,
             ntrp: nil, ntrp_source: nil,
+            pending_ntrp: nil,
             ball_type: nil, is_managing_parent: nil,
             rating_deviation: nil, rating_volatility: nil,
             last_ranked_match_at: nil
@@ -422,21 +424,18 @@ final class SameLadderGateTests: XCTestCase {
 
 final class FamilyPlanTierTests: XCTestCase {
 
-    func testAllowsKidsOnlyOnFamilyTiers() {
+    func testAllowsKidsOnlyOnFamilyTier() {
         XCTAssertFalse(FamilyPlanTier.individual.allowsKids)
         XCTAssertTrue(FamilyPlanTier.family.allowsKids)
-        XCTAssertTrue(FamilyPlanTier.familyPlusOne.allowsKids)
     }
 
     func testDisplayPricesMatchTaraSpec() {
-        // Tara 2026-05-14: Individual $5.99/mo, Family STARTING AT
+        // Tara 2026-05-18: Individual $6.99/mo, Family STARTING AT
         // $10.99/mo (scales per playing member - see familyPrice).
         // displayPrice is the "starting at" label - the live scaled
         // label comes from FamilyPlanTier.familyPrice(memberCount:).
-        // Tara 2026-05-14: student tier dropped entirely.
-        XCTAssertEqual(FamilyPlanTier.individual.displayPrice,    "$6.99 / mo")
-        XCTAssertEqual(FamilyPlanTier.family.displayPrice,        "$10.99 / mo")
-        XCTAssertEqual(FamilyPlanTier.familyPlusOne.displayPrice, "$10.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.individual.displayPrice, "$6.99 / mo")
+        XCTAssertEqual(FamilyPlanTier.family.displayPrice,     "$10.99 / mo")
     }
 
     /// Pin the per-member pricing scale Tara locked 2026-05-14.
@@ -452,26 +451,55 @@ final class FamilyPlanTierTests: XCTestCase {
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 2), "$10.99 / mo")
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 3), "$14.99 / mo")
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 4), "$18.99 / mo")
-        // 5 = .familyPlusOne cap (2 parents + 3 kids).
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 5), "$22.99 / mo")
     }
 
+    /// Pin the 5-SKU split (Tara 2026-05-18). One Individual product +
+    /// four Family products, one per playing-member count 2/3/4/5.
+    /// These IDs are what App Store Connect AND the local .storekit
+    /// file MUST mirror exactly; renaming any one of them is a 3-place
+    /// coordinated change (ASC + .storekit + this test).
     func testStoreKitProductIDsMatchAppStoreConnectExpectations() {
-        // These IDs are what App Store Connect expects to be configured.
-        // Don't change without coordinating with the App Store Connect
-        // configuration AND the local .storekit file.
-        XCTAssertEqual(FamilyPlanTier.individual.storeKitProductID,    "com.volee.individual")
-        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID,        "com.volee.family")
-        XCTAssertEqual(FamilyPlanTier.familyPlusOne.storeKitProductID, "com.volee.family.plus1")
+        XCTAssertEqual(FamilyPlanTier.individual.storeKitProductID(), "com.volee.individual")
+        XCTAssertEqual(FamilyPlanTier.individual.storeKitProductID(memberCount: 5),
+                       "com.volee.individual",
+                       "Individual ignores memberCount")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 2), "com.volee.family2")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 3), "com.volee.family3")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 4), "com.volee.family4")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 5), "com.volee.family5")
+    }
+
+    /// Below-2 clamps up to the family2 SKU; above-5 clamps down to family5.
+    /// Defensive against UI bugs that might pass a stale memberCount.
+    func testFamilyStoreKitProductIDClampsOutOfRangeCounts() {
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 0), "com.volee.family2")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 1), "com.volee.family2")
+        XCTAssertEqual(FamilyPlanTier.family.storeKitProductID(memberCount: 99), "com.volee.family5")
+    }
+
+    /// `SubscriptionManager.allProductIDs` pulls from this list. Must
+    /// stay in sync with ASC + .storekit. If you rename any product
+    /// in ASC, update this list too. No-dot form: the original
+    /// `com.volee.family.2` was locked by an earlier ASC delete (Apple
+    /// holds product IDs for ~6 months post-removal), so we ship the
+    /// `com.volee.familyN` form that Apple lets us create fresh.
+    func testAllStoreKitProductIDsEnumeratesEveryASCEntry() {
+        XCTAssertEqual(FamilyPlanTier.allStoreKitProductIDs, [
+            "com.volee.individual",
+            "com.volee.family2",
+            "com.volee.family3",
+            "com.volee.family4",
+            "com.volee.family5",
+        ])
     }
 
     func testRawValuesMatchDBPlanTierCheck() {
         // The CHECK on family_groups.plan_tier accepts exactly these strings
         // (plus the deprecated 'student' value the DB still tolerates for
         // back-compat). If you rename one, update the migration too.
-        XCTAssertEqual(FamilyPlanTier.individual.rawValue,    "individual")
-        XCTAssertEqual(FamilyPlanTier.family.rawValue,        "family")
-        XCTAssertEqual(FamilyPlanTier.familyPlusOne.rawValue, "family_plus_one")
+        XCTAssertEqual(FamilyPlanTier.individual.rawValue, "individual")
+        XCTAssertEqual(FamilyPlanTier.family.rawValue,     "family")
     }
 
     /// Pin the post-2026-05-14 removal: the Swift enum no longer
@@ -482,6 +510,13 @@ final class FamilyPlanTierTests: XCTestCase {
         XCTAssertNil(FamilyPlanTier(rawValue: "student"),
                      "Student tier was removed 2026-05-14 - decoding 'student' must return nil so any orphan rows surface as decode failures.")
         XCTAssertFalse(FamilyPlanTier.allCases.contains(where: { $0.rawValue == "student" }))
+    }
+
+    /// Same as above for family_plus_one (dropped 2026-05-18).
+    func testFamilyPlusOneTierRemovedFromEnum() {
+        XCTAssertNil(FamilyPlanTier(rawValue: "family_plus_one"),
+                     "family_plus_one was dropped 2026-05-18 when the family plan became scale-by-count with 4 separate SKUs.")
+        XCTAssertFalse(FamilyPlanTier.allCases.contains(where: { $0.rawValue == "family_plus_one" }))
     }
 }
 
@@ -1526,7 +1561,8 @@ final class InactiveWeeksTests: XCTestCase {
             outside_tennis: nil, favorite_player: nil, other_sports: nil,
             gender: nil, no_show_count: 0,
             date_of_birth: nil, age_group: nil, username: nil,
-            ntrp: nil, ntrp_source: nil, ball_type: nil,
+            ntrp: nil, ntrp_source: nil,
+            pending_ntrp: nil, ball_type: nil,
             is_managing_parent: false,
             rating_deviation: 100, rating_volatility: 0.06,
             last_ranked_match_at: lastMatch
@@ -1608,7 +1644,8 @@ final class YellowAgeGroupTests: XCTestCase {
             outside_tennis: nil, favorite_player: nil, other_sports: nil,
             gender: "Boys", no_show_count: 0,
             date_of_birth: dobString, age_group: nil, username: nil,
-            ntrp: nil, ntrp_source: nil, ball_type: nil,
+            ntrp: nil, ntrp_source: nil,
+            pending_ntrp: nil, ball_type: nil,
             is_managing_parent: false,
             rating_deviation: nil, rating_volatility: nil,
             last_ranked_match_at: nil
@@ -1755,12 +1792,12 @@ final class PlanPricingTests: XCTestCase {
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 4), "$18.99 / mo")
     }
 
-    /// memberCount 5 is the `.familyPlusOne` cap (2 parents + 3 kids
-    /// or 1 parent + 4 kids). Pricing extends one more step in the
-    /// +$4/player pattern → $22.99. Anything above 5 clamps to that
-    /// top tier - server-side max enforcement keeps it from ever
-    /// happening in practice but the label should still be sane.
-    func testFamilyAboveFourPlayingMembersExtendsToFamilyPlusOnePrice() {
+    /// memberCount 5 is the family cap (2 parents + 3 kids or 1 parent
+    /// + 4 kids). Pricing extends one more step in the +$4/player
+    /// pattern → $22.99. Anything above 5 clamps to that top tier -
+    /// server-side max enforcement keeps it from ever happening in
+    /// practice but the label should still be sane.
+    func testFamilyAtFivePlayingMembers() {
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 5), "$22.99 / mo")
         XCTAssertEqual(FamilyPlanTier.familyPrice(memberCount: 99), "$22.99 / mo")
     }
@@ -1774,5 +1811,61 @@ final class PlanPricingTests: XCTestCase {
                        "Student tier should be removed from FamilyPlanTier.")
         XCTAssertNil(FamilyPlanTier(rawValue: "student"),
                      "Decoding plan_tier='student' from the DB should now fail rather than silently land on a phantom case.")
+    }
+}
+
+// MARK: - Pending NTRP cancel (regression for the 2026-05-18 silent-no-op bug)
+//
+// Tester reported the "Cancel pending change" button in Settings did
+// nothing. Root cause: synthesized Encodable for an Optional<Double>
+// property OMITS the key when the value is nil, so the PATCH body sent
+// to PostgREST was `{}` and the column never cleared. The repository
+// now uses an explicit encodeNil to emit JSON null. This test mirrors
+// the encoder logic so the same shape can't silently regress.
+
+final class PendingNTRPEncodingTests: XCTestCase {
+
+    /// Same shape as the inner Update struct in
+    /// ProfileRepository.setPendingNTRP. Kept in sync by eyeball - if
+    /// you change the encoder there, mirror the change here.
+    private struct PendingNTRPUpdate: Encodable {
+        let pending_ntrp: Double?
+        enum CodingKeys: String, CodingKey { case pending_ntrp }
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            if let v = pending_ntrp { try c.encode(v, forKey: .pending_ntrp) }
+            else                    { try c.encodeNil(forKey: .pending_ntrp) }
+        }
+    }
+
+    /// A nil pending value must produce `{"pending_ntrp":null}`, NOT
+    /// `{}`. The empty-body case is what made the cancel button
+    /// silently no-op against PostgREST.
+    func testCancelEncodesAsExplicitNull() throws {
+        let data = try JSONEncoder().encode(PendingNTRPUpdate(pending_ntrp: nil))
+        let json = String(data: data, encoding: .utf8) ?? ""
+        XCTAssertEqual(json, #"{"pending_ntrp":null}"#,
+                       "Cancel must emit JSON null so PostgREST clears the column.")
+    }
+
+    /// A set value still encodes as a number, no regression on the
+    /// happy path.
+    func testSetValueEncodesAsNumber() throws {
+        let data = try JSONEncoder().encode(PendingNTRPUpdate(pending_ntrp: 4.0))
+        let json = String(data: data, encoding: .utf8) ?? ""
+        XCTAssertEqual(json, #"{"pending_ntrp":4}"#,
+                       "Set must emit the numeric value as the column update.")
+    }
+
+    /// The bug-shape: the synthesized Encodable on `let x: Double?`
+    /// silently drops the key. This test exists to pin the failure
+    /// mode itself, so future readers can SEE the problem instead of
+    /// guessing why we wrote a custom encoder.
+    func testSynthesizedEncoderDropsTheKeyAndIsTheBug() throws {
+        struct Buggy: Encodable { let pending_ntrp: Double? }
+        let data = try JSONEncoder().encode(Buggy(pending_ntrp: nil))
+        let json = String(data: data, encoding: .utf8) ?? ""
+        XCTAssertEqual(json, "{}",
+                       "If this ever produces 'pending_ntrp:null', the Swift behavior changed and we can simplify setPendingNTRP.")
     }
 }

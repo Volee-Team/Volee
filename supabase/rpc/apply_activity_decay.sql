@@ -64,8 +64,13 @@ BEGIN
             + v_p.rating_volatility * v_p.rating_volatility * v_scale * v_scale
         ));
 
-        -- Re-bucket. Mirrors the report_match_result CASE blocks - if
-        -- you change boundaries on one side, change the other.
+        -- Re-bucket (Tara 2026-05-18):
+        -- Juniors: tier follows the decayed rating.
+        -- Adults:  NTRP stays sticky - decay drifts the internal rating
+        --   but the user's USTA bucket doesn't change. Previously
+        --   recomputed NTRP from rating, which silently demoted adults
+        --   over weeks of inactivity. Adults change their own NTRP via
+        --   Settings, applied at the next season boundary.
         IF v_p.ntrp IS NULL THEN
             v_new_tier := CASE
                 WHEN v_new_rating < 200 THEN 1
@@ -77,19 +82,7 @@ BEGIN
             v_new_ntrp := NULL;
         ELSE
             v_new_tier := NULL;
-            v_new_ntrp := CASE
-                WHEN v_new_rating < 200 THEN 1.5
-                WHEN v_new_rating < 250 THEN 2.0
-                WHEN v_new_rating < 300 THEN 2.5
-                WHEN v_new_rating < 350 THEN 3.0
-                WHEN v_new_rating < 400 THEN 3.5
-                WHEN v_new_rating < 450 THEN 4.0
-                WHEN v_new_rating < 500 THEN 4.5
-                WHEN v_new_rating < 550 THEN 5.0
-                WHEN v_new_rating < 600 THEN 5.5
-                WHEN v_new_rating < 650 THEN 6.0
-                WHEN v_new_rating < 700 THEN 6.5
-                ELSE 7.0 END;
+            v_new_ntrp := v_p.ntrp;  -- preserve USTA bucket
         END IF;
 
         UPDATE profiles SET

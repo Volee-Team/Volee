@@ -21,18 +21,23 @@
 //      a mock so beta testers aren't blocked. RELEASE builds never use
 //      the mock.
 //
-//  Pre-launch checklist:
-//    1. Configure 3 IAP products in App Store Connect at the IDs in
-//       `FamilyPlanTier.storeKitProductID`:
-//         - com.volee.individual    ($5.99 / month)
-//         - com.volee.family        ($10.99 / month)
-//         - com.volee.family.plus1  (legacy - same $10.99, hidden in UI)
-//       (Student tier was dropped 2026-05-14 per Tara.)
-//    2. (No free-trial introductory offer - dropped 2026-05-14.)
-//    3. Add `Volee/Volee.storekit` to the Xcode project for sandbox
-//       testing without hitting Apple. The file already exists in the
-//       repo - drag it into the project navigator under the Volee
-//       target if it's not already a member.
+//  Pre-launch checklist (Tara 2026-05-18 final — 1 + 4 SKU split,
+//  no-dot form after the dotted IDs were locked by a prior ASC delete):
+//    1. Configure 5 IAP products in App Store Connect, all inside the
+//       single "Volee" subscription group:
+//         - com.volee.individual ($6.99 / month)
+//         - com.volee.family2    ($10.99 / month)
+//         - com.volee.family3    ($14.99 / month)
+//         - com.volee.family4    ($18.99 / month)
+//         - com.volee.family5    ($22.99 / month)
+//       Each is a 1-month auto-renewing subscription. Family Sharing
+//       toggle OFF on every product - we manage family membership in
+//       our own DB, not via iCloud Family. Student tier was dropped
+//       2026-05-14 per Tara.
+//    2. No free-trial introductory offer - dropped 2026-05-14.
+//    3. `Volee/Volee.storekit` mirrors the 5 products for sandbox
+//       testing without hitting Apple. Sim runs use this file via the
+//       scheme's "StoreKit Configuration" setting.
 //    4. Wire the storekit_notifications edge function to flip
 //       family_groups.subscription_status (server-side renewal/cancel
 //       authority - see supabase/functions/storekit_notifications).
@@ -64,10 +69,12 @@ final class SubscriptionManager: ObservableObject {
 
     private var updateListenerTask: Task<Void, Never>?
 
-    /// All the product IDs we ever ask Apple for. Kept in sync with
-    /// `FamilyPlanTier.storeKitProductID`.
+    /// All the product IDs we ever ask Apple for. Pulled from the
+    /// canonical list on FamilyPlanTier so a future SKU rename only
+    /// has to happen in one place. Includes all 4 family tier SKUs
+    /// (one per playing-member count 2/3/4/5) plus individual.
     private static var allProductIDs: [String] {
-        FamilyPlanTier.allCases.map { $0.storeKitProductID }
+        FamilyPlanTier.allStoreKitProductIDs
     }
 
     private init() {
@@ -105,8 +112,13 @@ final class SubscriptionManager: ObservableObject {
 
     // MARK: - Purchase
 
-    /// Purchase the product matching the given plan tier. Returns the
-    /// purchase outcome so the paywall can decide what to show next.
+    /// Purchase the product matching the given plan tier + member
+    /// count. Returns the purchase outcome so the paywall can decide
+    /// what to show next.
+    ///
+    /// `memberCount` selects which family tier SKU to charge (2 → .2,
+    /// 3 → .3, etc.). Ignored for Individual. Clamped to [2,5] for
+    /// family.
     ///
     /// `userId` is passed to Apple as the `appAccountToken` so the
     /// server-side storekit_notifications webhook can map every
@@ -114,26 +126,36 @@ final class SubscriptionManager: ObservableObject {
     /// it the webhook still records the event but can't update
     /// family_groups.subscription_status.
     ///
-    /// In DEBUG, if no real Product is available (ASC not yet
-    /// configured) we fall through to a mock so the team can still
-    /// test the post-purchase flow end-to-end. Release builds throw
-    /// `SubscriptionError.productNotFound` instead - never silent.
-    func purchase(_ tier: FamilyPlanTier, userId: UUID? = nil) async throws -> PurchaseOutcome {
+    /// DEBUG-only mock fallback (Tara 2026-05-18 re-added): if no
+    /// real Product is found AND we're in a sim/debug build, simulate
+    /// a successful purchase. This unblocks sim testing for any
+    /// developer who hasn't wired the local `Volee.storekit` into
+    /// their scheme's StoreKit Configuration dropdown. RELEASE builds
+    /// (TestFlight + App Store) skip the mock entirely and throw a
+    /// real error - so the live flow can't accidentally be papered
+    /// over by the fallback.
+    func purchase(
+        _ tier: FamilyPlanTier,
+        memberCount: Int = 2,
+        userId: UUID? = nil
+    ) async throws -> PurchaseOutcome {
         // Try to find the matching Product. If products haven't loaded
         // yet, take one more pass.
         if products.isEmpty {
             await loadProducts()
         }
 
-        guard let product = products.first(where: { $0.id == tier.storeKitProductID }) else {
+        let productID = tier.storeKitProductID(memberCount: memberCount)
+        guard let product = products.first(where: { $0.id == productID }) else {
             #if DEBUG
-            // Beta fallback: simulate a successful purchase so QA can
-            // continue exercising the family-creation + entitlement
-            // flow even before ASC products are wired up.
+            // Sim fallback: simulate a successful purchase so devs can
+            // exercise the post-purchase flow even if the .storekit
+            // file isn't selected in their scheme. Never fires in
+            // TestFlight or App Store builds.
             try? await Task.sleep(for: .milliseconds(600))
             return .success
             #else
-            throw SubscriptionError.productNotFound(tier.storeKitProductID)
+            throw SubscriptionError.productNotFound(productID)
             #endif
         }
 

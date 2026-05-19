@@ -65,6 +65,11 @@ struct Profile: Codable, Identifiable {
     // See Profile+Adult.swift for helpers and the conversion math.
     let ntrp: Double?
     let ntrp_source: String?    // 'usta_official' | 'self_rated' | 'pending'
+    /// User-chosen NTRP that takes effect at the next season boundary
+    /// (Tara 2026-05-18). NTRP is otherwise sticky - match results
+    /// never auto-change it. Set via Settings → USTA NTRP. Nil when
+    /// no change is pending.
+    let pending_ntrp: Double?
 
     // Ball type set during onboarding or by the family signup flow.
     // 'Orange' | 'Green' | 'Yellow' | nil. Used as a placement hint for

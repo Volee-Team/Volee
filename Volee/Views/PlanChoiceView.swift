@@ -15,7 +15,7 @@ import SwiftUI
 struct PlanChoiceView: View {
     /// Called with the chosen tier. ContentView routes accordingly:
     ///   - .individual → existing OnboardingView
-    ///   - .family / .familyPlusOne → FamilySignupView
+    ///   - .family     → FamilySignupView
     var onChoose: (FamilyPlanTier) -> Void
 
     @State private var selected: FamilyPlanTier? = nil
@@ -159,7 +159,7 @@ struct PlanChoiceView: View {
     /// $10.99 / mo". Individual stays flat.
     private func priceLabel(for tier: FamilyPlanTier) -> String {
         switch tier {
-        case .family, .familyPlusOne:
+        case .family:
             return "Starting at \(tier.displayPrice)"
         case .individual:
             return tier.displayPrice

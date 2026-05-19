@@ -47,6 +47,13 @@ struct SettingsView: View {
     // (Tara 2026-05-11) - Home is the profile, and edits live here.
     @State private var showEditProfile = false
 
+    // NTRP edit sheet (Tara 2026-05-18). NTRP is sticky from match
+    // play; users update it themselves here. Change is deferred to
+    // the next season so mid-season ladder placements don't shift.
+    @State private var showNTRPEditor = false
+    @State private var ntrpSaving = false
+    @State private var ntrpError: String?
+
     // Delete-account flow. Required by Apple App Store Review Guideline
     // 5.1.1(v). The destructive button lives at the bottom of the
     // Session section under Sign Out. Two-step confirm (confirmation
@@ -75,6 +82,7 @@ struct SettingsView: View {
                     // doesn't dominate the page.
                     feedbackSection
                     accountSection
+                    ntrpSection
                     familyPlanSection
                     notificationsSection
                     privacyAndSafetySection
@@ -282,6 +290,143 @@ struct SettingsView: View {
     // `ProfileRepository.variantPartner(of:)` /
     // `ProfileRepository.updateTierAndRating(...)` remain for now in case
     // we want to re-introduce the feature later.)
+
+    // MARK: - USTA NTRP Section
+    //
+    // Adults only - juniors don't have NTRP (their ladder placement
+    // is tier-based, derived from rating). Surfaces the current
+    // USTA bucket, any pending change, and an Edit button that
+    // opens the picker sheet. The pending change is deferred to the
+    // next season so mid-season ladder shuffling doesn't happen as
+    // a side effect of self-rating. Tara 2026-05-18.
+    @ViewBuilder
+    private var ntrpSection: some View {
+        if let p = profile, p.ntrp != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("USTA NTRP")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "trophy.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(Theme.purple)
+                            .frame(width: 22)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(currentNTRPLabel(p))
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                            Text("Set by you. Match play never changes this.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.sub)
+                        }
+                        Spacer()
+                        Button {
+                            showNTRPEditor = true
+                        } label: {
+                            Text(p.pending_ntrp == nil ? "Edit" : "Change")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.purple)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Theme.purple.opacity(0.10))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.haptic)
+                    }
+
+                    if let pending = p.pending_ntrp, let current = p.ntrp {
+                        // Pending-change callout. Clear about the
+                        // deferred-effect timing so the user doesn't
+                        // wonder why their ladder didn't move.
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.gold)
+                                .padding(.top, 1)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Pending: \(formatNTRP(current)) → \(formatNTRP(pending))")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.text)
+                                Text("Takes effect at the start of the next season. You'll keep your current bucket until then.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.sub)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Button("Cancel pending change") {
+                                    Task { await savePendingNTRP(nil) }
+                                }
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.terracotta)
+                                .padding(.top, 2)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(10)
+                        .background(Theme.gold.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    if let err = ntrpError {
+                        Text(err)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.red)
+                    }
+                }
+                .padding(12)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            }
+            .sheet(isPresented: $showNTRPEditor) {
+                NTRPEditorSheet(
+                    currentNTRP: p.ntrp ?? 3.5,
+                    pendingNTRP: p.pending_ntrp,
+                    saving: ntrpSaving,
+                    onSelect: { newValue in
+                        Task { await savePendingNTRP(newValue) }
+                    },
+                    onClose: { showNTRPEditor = false }
+                )
+            }
+        }
+    }
+
+    private func currentNTRPLabel(_ p: Profile) -> String {
+        guard let n = p.ntrp else { return "Not set" }
+        let src = p.ntrp_source ?? "self_rated"
+        let suffix: String
+        switch src {
+        case "usta_official": suffix = " · USTA verified"
+        case "self_rated":    suffix = " · Self-rated"
+        default:              suffix = ""
+        }
+        return "\(formatNTRP(n))\(suffix)"
+    }
+
+    private func formatNTRP(_ n: Double) -> String {
+        // 5.0 displays as "5.0+" (the ceiling bucket per NTRP.swift).
+        if n >= 5.0 { return "5.0+" }
+        return String(format: "%.1f", n)
+    }
+
+    @MainActor
+    private func savePendingNTRP(_ value: Double?) async {
+        guard let uid = auth.userId else { return }
+        ntrpSaving = true
+        ntrpError = nil
+        defer { ntrpSaving = false }
+        do {
+            try await profileRepo.setPendingNTRP(userId: uid, value: value)
+            // Refresh the cached profile so the row re-renders with
+            // the new pending value / cleared pending state.
+            profile = try? await profileRepo.fetchMyProfile(userId: uid)
+            showNTRPEditor = false
+        } catch {
+            ntrpError = "Couldn't save: \(error.localizedDescription)"
+        }
+    }
 
     // MARK: - Family Plan Section
 
@@ -788,6 +933,171 @@ struct SettingsView: View {
                 notificationStatus = granted ? .authorized : .denied
                 completion(granted)
             }
+        }
+    }
+}
+
+// MARK: - NTRP Editor Sheet
+//
+// Picker for the user's USTA NTRP bucket. Selection saves as a
+// PENDING change (profiles.pending_ntrp); the actual ladder value
+// doesn't update until the next season boundary. That way mid-
+// season ladder placements don't shift when a user self-rerates.
+// Tara 2026-05-18.
+
+private struct NTRPEditorSheet: View {
+    let currentNTRP: Double
+    let pendingNTRP: Double?
+    let saving: Bool
+    var onSelect: (Double) -> Void
+    var onClose: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    /// Valid NTRP buckets per the Apr 2026 spec: 2.0 to 5.0 in 0.5
+    /// steps. 5.0 is the ceiling and renders as "5.0+" in the UI.
+    private let buckets: [Double] = [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
+
+    @State private var picked: Double
+
+    init(currentNTRP: Double, pendingNTRP: Double?, saving: Bool,
+         onSelect: @escaping (Double) -> Void,
+         onClose: @escaping () -> Void) {
+        self.currentNTRP = currentNTRP
+        self.pendingNTRP = pendingNTRP
+        self.saving = saving
+        self.onSelect = onSelect
+        self.onClose = onClose
+        // Pre-select the existing pending value if there is one,
+        // otherwise the current NTRP - so the picker opens where
+        // the user already is.
+        _picked = State(initialValue: pendingNTRP ?? currentNTRP)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                VoleeHeader(
+                    title: "USTA NTRP",
+                    leading: { VoleeBackButton { onClose() } }
+                )
+
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
+
+                    ScrollView {
+                        VStack(spacing: 18) {
+                            Spacer(minLength: 8)
+
+                            // Explainer card.
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Image(systemName: "info.circle.fill")
+                                        .font(.system(size: 14))
+                                        .foregroundStyle(Theme.purple)
+                                        .padding(.top, 1)
+                                    Text("Set the USTA NTRP that matches your real-world rating. **The change takes effect at the start of the next season** — you'll keep your current bucket on the ladder until then.")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.text)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+
+                            // Bucket grid.
+                            VStack(spacing: 8) {
+                                ForEach(buckets, id: \.self) { bucket in
+                                    bucketRow(bucket)
+                                }
+                            }
+
+                            Button {
+                                onSelect(picked)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if saving { ProgressView().tint(.white).scaleEffect(0.85) }
+                                    Text(saving ? "Saving…" : (pendingNTRP == nil ? "Save change" : "Update pending change"))
+                                        .font(.system(size: 15, weight: .semibold))
+                                }
+                            }
+                            .buttonStyle(.voleePrimary)
+                            .disabled(saving || picked == (pendingNTRP ?? currentNTRP))
+                            .opacity((saving || picked == (pendingNTRP ?? currentNTRP)) ? 0.5 : 1)
+                            .padding(.top, 4)
+
+                            Spacer(minLength: 24)
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 12)
+                    }
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+
+    @ViewBuilder
+    private func bucketRow(_ bucket: Double) -> some View {
+        let isCurrent = bucket == currentNTRP
+        let isPicked = bucket == picked
+        Button {
+            picked = bucket
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: isPicked ? "largecircle.fill.circle" : "circle")
+                    .font(.system(size: 18))
+                    .foregroundStyle(isPicked ? Theme.purple : Theme.sub)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(bucket >= 5.0 ? "5.0+" : String(format: "%.1f", bucket))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text(bucketDescription(bucket))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if isCurrent {
+                    Text("CURRENT")
+                        .font(.system(size: 10, weight: .heavy))
+                        .tracking(0.8)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Theme.purple.opacity(0.75))
+                        .clipShape(Capsule())
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isPicked ? Theme.purple.opacity(0.08) : Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(isPicked ? Theme.purple.opacity(0.5) : Theme.gold.opacity(0.3),
+                            lineWidth: 1)
+            )
+        }
+        .buttonStyle(.haptic)
+    }
+
+    /// Short USTA-style descriptors. Source: USTA NTRP Description of
+    /// Levels (paraphrased). Keep tight - this is a settings sheet,
+    /// not a tutorial.
+    private func bucketDescription(_ bucket: Double) -> String {
+        switch bucket {
+        case 2.0: return "Beginner. Starting to learn the strokes and serve."
+        case 2.5: return "Sustaining short rallies. Trying directional control."
+        case 3.0: return "Fairly consistent on moderate shots. Lacking depth."
+        case 3.5: return "Improved control. Better directional intent on moderate-pace shots."
+        case 4.0: return "Dependable strokes. Hitting with depth and control on moderate shots."
+        case 4.5: return "Reliable strokes including directional control and depth on both forehand and backhand."
+        default:  return "Tournament-experienced. Strong all-court game."
         }
     }
 }

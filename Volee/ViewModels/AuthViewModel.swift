@@ -148,6 +148,65 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
+    /// Request a password-reset email from Supabase Auth.
+    ///
+    /// Accepts an email OR a username. Usernames are resolved to the
+    /// underlying email via the same `get_email_for_username` RPC sign-in
+    /// uses - so a tester who only remembers their username can still
+    /// recover. Supabase emails the user a recovery link; clicking it
+    /// brings them back to the app via the configured deep link, where
+    /// the auth client picks up the PASSWORD_RECOVERY event and the
+    /// user can set a new password.
+    ///
+    /// Doesn't reveal whether the email/username actually exists - the
+    /// success message fires regardless. Standard "don't leak account
+    /// enumeration" practice.
+    func requestPasswordReset(emailOrUsername raw: String) async -> Result<Void, Error> {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else {
+            return .failure(NSError(
+                domain: "Volee.Auth", code: 0,
+                userInfo: [NSLocalizedDescriptionKey: "Enter your email or username first."]
+            ))
+        }
+
+        // Resolve username → email if needed (mirrors signIn()).
+        let resolvedEmail: String
+        if trimmed.contains("@") {
+            resolvedEmail = trimmed
+        } else {
+            struct LookupParams: Encodable, Sendable { let p_username: String }
+            do {
+                let result: String? = try await supabase
+                    .rpc("get_email_for_username", params: LookupParams(p_username: trimmed))
+                    .execute()
+                    .value
+                guard let found = result, !found.isEmpty else {
+                    // Don't leak that the username doesn't exist - still
+                    // return success so an attacker can't enumerate.
+                    return .success(())
+                }
+                resolvedEmail = found
+            } catch {
+                // RPC missing → fall back to "tell user to use email."
+                return .failure(NSError(
+                    domain: "Volee.Auth", code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "Couldn't look up that username. Try again with the email on the account."]
+                ))
+            }
+        }
+
+        do {
+            try await supabase.auth.resetPasswordForEmail(resolvedEmail)
+            return .success(())
+        } catch {
+            #if DEBUG
+            print("requestPasswordReset error:", error)
+            #endif
+            return .failure(error)
+        }
+    }
+
     /// Returns true if `name` is not yet taken. Returns true on RPC failure
     /// so we don't block signup if the function isn't deployed yet.
     func usernameAvailable(_ name: String) async -> Bool {

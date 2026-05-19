@@ -298,11 +298,26 @@
           markReady("getSession-fallback");
           return;
         }
+        // DIAGNOSTIC: show what we actually got in the URL so we can
+        // debug which Supabase flow shipped. The dev-tools console
+        // also has the auth events. Remove once we know the flow is
+        // stable across iOS sign-up and Sandbox/Production redirects.
+        const q = url.search   || "(empty)";
+        const h = window.location.hash || "(empty)";
         $title.textContent    = "Open the link from your email";
-        $subtitle.textContent = "To reset your password, tap the link in the most recent Volee password reset email. This page only works when opened from that link.";
+        $subtitle.innerHTML = "To reset your password, tap the link in the most recent Volee password reset email."
+          + "<br><br><span style='font-family: ui-monospace, monospace; font-size: 11px; color: #888; word-break: break-all; display: block; text-align: left; background: rgba(0,0,0,0.04); padding: 8px; border-radius: 6px; margin-top: 8px;'>"
+          + "<b>debug</b><br>query: " + escapeHtml(q) + "<br>hash: " + escapeHtml(h)
+          + "</span>";
         $form.style.display   = "none";
       }, 3000);
     })();
+
+    function escapeHtml(s) {
+      const div = document.createElement("div");
+      div.textContent = String(s);
+      return div.innerHTML;
+    }
 
     function showExpired() {
       $title.textContent    = "Link expired";

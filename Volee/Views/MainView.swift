@@ -252,7 +252,8 @@ struct MainView: View {
             let target: Int? = {
                 switch type {
                 case "challenge", "challenge_accepted", "challenge_cancelled",
-                     "counter_offer", "score_pending", "score_disputed":
+                     "counter_offer", "counter_accepted", "challenge_declined",
+                     "score_pending", "score_disputed":
                     return 2  // Challenges
                 case "friend_request", "friend_accepted", "message":
                     return 3  // Friends/Social
@@ -267,6 +268,26 @@ struct MainView: View {
                 // Force the destination tab to rebuild so it lands on its
                 // root view (not whatever sub-screen was open before).
                 tabResetTokens[target, default: 0] += 1
+                // Sub-route hint for the Social tab so message notifs
+                // open ConversationListView and friend_request notifs
+                // open the Requests sub-tab - Tara 2026-05-19 bug fix
+                // where messages landed on Nearby with "nothing there".
+                if target == 3 {
+                    let socialTarget: String = {
+                        switch type {
+                        case "message": return "messages"
+                        case "friend_request", "friend_accepted": return "requests"
+                        default: return ""
+                        }
+                    }()
+                    if !socialTarget.isEmpty {
+                        NotificationCenter.default.post(
+                            name: .socialDeepLink,
+                            object: nil,
+                            userInfo: ["target": socialTarget]
+                        )
+                    }
+                }
                 Task { await refreshBadges() }
             }
         }
@@ -287,7 +308,8 @@ struct MainView: View {
         let target: Int? = {
             switch type {
             case "challenge", "challenge_accepted", "challenge_cancelled",
-                 "counter_offer", "score_pending", "score_disputed":
+                 "counter_offer", "counter_accepted", "challenge_declined",
+                 "score_pending", "score_disputed":
                 return 2
             case "friend_request", "friend_accepted", "message":
                 return 3
@@ -303,6 +325,29 @@ struct MainView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 withAnimation { selectedTab = target }
                 tabResetTokens[target, default: 0] += 1
+                // Mirror the live-tap path: post a social sub-route hint
+                // so the kid notif lands on the right surface inside
+                // SocialView instead of Nearby (the default selectedTab).
+                if target == 3 {
+                    let socialTarget: String = {
+                        switch type {
+                        case "message": return "messages"
+                        case "friend_request", "friend_accepted": return "requests"
+                        default: return ""
+                        }
+                    }()
+                    if !socialTarget.isEmpty {
+                        // Tiny extra delay so SocialView has mounted its
+                        // onReceive subscription before we fire.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                            NotificationCenter.default.post(
+                                name: .socialDeepLink,
+                                object: nil,
+                                userInfo: ["target": socialTarget]
+                            )
+                        }
+                    }
+                }
             }
         }
     }

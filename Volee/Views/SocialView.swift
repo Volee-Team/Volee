@@ -53,6 +53,12 @@ struct SocialView: View {
     @State private var hasLoadedNearby = false
     @State private var friendRequestsSent: Set<UUID> = []
     @State private var alreadyFriendIds: Set<UUID> = []
+    /// Programmatic push trigger for ConversationListView. Bound to a
+    /// .navigationDestination(isPresented:) so a deep-link can open
+    /// the messages screen without the user tapping the bubble icon.
+    /// Tara 2026-05-19: message notifs were dumping users on the
+    /// Nearby sub-tab instead of the actual conversation.
+    @State private var showConversations: Bool = false
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
 
     private let friendshipRepo = FriendshipRepository()
@@ -67,11 +73,11 @@ struct SocialView: View {
                 // Custom header - messages + profile in top right (no Liquid Glass)
                 VoleeHeader(title: "Friends", trailing: {
                     HStack(spacing: 14) {
-                        NavigationLink {
-                            if let uid = auth.userId {
-                                ConversationListView(auth: auth, myUserId: uid)
-                            }
-                        } label: {
+                        // Button + navigationDestination(isPresented:)
+                        // instead of NavigationLink so a deep-link
+                        // listener can programmatically open messages
+                        // (showConversations = true).
+                        Button { showConversations = true } label: {
                             ZStack(alignment: .topTrailing) {
                                 Image(systemName: "bubble.left.and.bubble.right.fill")
                                     .font(.system(size: 16))
@@ -159,6 +165,28 @@ struct SocialView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
+            }
+            // Programmatic push for message deep-links + the bubble
+            // button in the header. Bound to showConversations.
+            .navigationDestination(isPresented: $showConversations) {
+                if let uid = auth.userId {
+                    ConversationListView(auth: auth, myUserId: uid)
+                }
+            }
+        }
+        // Sub-route hint from MainView's deep-link handler. "messages"
+        // pushes ConversationListView. "requests" jumps to the Requests
+        // sub-tab so a friend-request notif lands somewhere meaningful
+        // instead of the default Nearby sub-tab.
+        .onReceive(NotificationCenter.default.publisher(for: .socialDeepLink)) { note in
+            guard let target = note.userInfo?["target"] as? String else { return }
+            switch target {
+            case "messages":
+                showConversations = true
+            case "requests":
+                withAnimation { selectedTab = 2 }
+            default:
+                break
             }
         }
         .task {

@@ -167,6 +167,9 @@
     const SUPABASE_URL = "https://nkkgpoohmndngvivttdc.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_UIFcRTrzrhEPpY-wflXhAg_3LAsbqej";
 
+    // detectSessionInUrl=true: auto-parse implicit (#hash) auth links.
+    // flowType=pkce: also handle ?code=... PKCE redirects (Supabase v2
+    // default since the iOS SDK uses PKCE for resetPasswordForEmail).
     const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: { detectSessionInUrl: true, flowType: "pkce" }
     });
@@ -210,55 +213,102 @@
     $pw.addEventListener("input", updateRequirements);
     $pw2.addEventListener("input", updateRequirements);
 
-    // Supabase v2 recovery flow: the email link includes a
-    // token_hash in the query string + type=recovery. The Supabase
-    // client picks it up automatically when detectSessionInUrl is
-    // on; we just need to wait for the SIGNED_IN / PASSWORD_RECOVERY
-    // event, then accept the user's new password.
+    // Supabase v2 password recovery can land on this page in any of
+    // THREE shapes depending on the auth flow the original
+    // resetPasswordForEmail call used:
     //
-    // If the user lands on this page WITHOUT a valid recovery token
-    // (e.g., they bookmarked the URL, link expired, manually opened),
-    // we show a graceful "Open the link from the most recent email"
-    // message instead of letting them think they can set a password
-    // out of band.
+    //   A) PKCE redirect:    `?code=XXX`
+    //      -> call exchangeCodeForSession(window.location.href)
+    //   B) token_hash query: `?token_hash=XXX&type=recovery`
+    //      -> call verifyOtp({ token_hash, type: 'recovery' })
+    //   C) Implicit hash:    `#access_token=...&type=recovery&...`
+    //      -> client picks it up automatically when
+    //         detectSessionInUrl=true; we just listen for the
+    //         SIGNED_IN / PASSWORD_RECOVERY event.
+    //
+    // The iOS Supabase SDK defaults to PKCE, so (A) is the most
+    // common path in practice. We handle all three so any future
+    // SDK / dashboard flip doesn't break the reset flow.
+    //
+    // Defensive fallback: if NONE of the three resolve within ~3s,
+    // assume the page was opened without a valid recovery context
+    // (bookmark, expired link, manual URL) and show a graceful
+    // "open the link from your email" prompt rather than pretending
+    // the form will work.
     let recoveryReady = false;
 
-    supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN") {
-        recoveryReady = true;
+    function markReady(source) {
+      if (recoveryReady) return;
+      recoveryReady = true;
+      console.log("[volee-reset] ready via", source);
+    }
+
+    supabase.auth.onAuthStateChange((event, session) => {
+      console.log("[volee-reset] auth event:", event, !!session);
+      if (event === "PASSWORD_RECOVERY"
+       || event === "SIGNED_IN"
+       || (event === "INITIAL_SESSION" && session)) {
+        markReady("onAuthStateChange:" + event);
       }
     });
 
-    // Fallback: some Supabase email links embed token_hash in the
-    // query string and expect a manual verifyOtp call.
     (async () => {
-      const url = new URL(window.location.href);
+      const url       = new URL(window.location.href);
+      const code      = url.searchParams.get("code");
       const tokenHash = url.searchParams.get("token_hash");
       const type      = url.searchParams.get("type");
 
+      // (A) PKCE: ?code=XXX
+      if (code) {
+        const { error } = await supabase.auth.exchangeCodeForSession(window.location.href);
+        if (error) {
+          console.warn("[volee-reset] exchangeCodeForSession error:", error);
+          showExpired();
+          return;
+        }
+        markReady("exchangeCodeForSession");
+        return;
+      }
+
+      // (B) token_hash flow: ?token_hash=XXX&type=recovery
       if (tokenHash && type === "recovery") {
         const { error } = await supabase.auth.verifyOtp({
           token_hash: tokenHash, type: "recovery"
         });
         if (error) {
-          $title.textContent    = "Link expired";
-          $subtitle.textContent = "That reset link has expired or already been used. Open the Volee app, tap Forgot password, and request a new one.";
-          $form.style.display   = "none";
+          console.warn("[volee-reset] verifyOtp error:", error);
+          showExpired();
           return;
         }
-        recoveryReady = true;
+        markReady("verifyOtp(token_hash)");
+        return;
       }
 
-      // Give the auth state change handler a beat to fire if the
-      // session was already extracted from the URL hash.
-      setTimeout(() => {
-        if (!recoveryReady) {
-          $title.textContent    = "Open the link from your email";
-          $subtitle.textContent = "To reset your password, tap the link in the most recent Volee password reset email. This page only works when opened from that link.";
-          $form.style.display   = "none";
+      // (C) Implicit hash flow: handled by the SDK automatically.
+      // Wait a generous window for the SIGNED_IN / PASSWORD_RECOVERY
+      // event to land, then check whether we have a session already.
+      // 3s is enough for slow networks; the SDK's URL parse is local
+      // so this is overkill but cheap.
+      setTimeout(async () => {
+        if (recoveryReady) return;
+        // Last-chance check: maybe the event fired before our handler
+        // was attached. Pull the current session directly.
+        const { data } = await supabase.auth.getSession();
+        if (data && data.session) {
+          markReady("getSession-fallback");
+          return;
         }
-      }, 800);
+        $title.textContent    = "Open the link from your email";
+        $subtitle.textContent = "To reset your password, tap the link in the most recent Volee password reset email. This page only works when opened from that link.";
+        $form.style.display   = "none";
+      }, 3000);
     })();
+
+    function showExpired() {
+      $title.textContent    = "Link expired";
+      $subtitle.textContent = "That reset link has expired or already been used. Open the Volee app, tap Forgot password, and request a new one.";
+      $form.style.display   = "none";
+    }
 
     $form.addEventListener("submit", async (e) => {
       e.preventDefault();

@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reset Password · Volee</title>
+  <meta name="referrer" content="no-referrer" />
+  <style>
+    :root {
+      --bg-start: #f7eee5;
+      --bg-end:   #f0e0d0;
+      --card:    #fffaf3;
+      --text:    #2b2a36;
+      --sub:     #6f6a74;
+      --purple:  #6d3d6b;
+      --gold:    #c9a86a;
+      --red:     #b8484a;
+      --green:   #5a7d4f;
+      --border:  rgba(201, 168, 106, 0.4);
+    }
+    * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background: linear-gradient(160deg, var(--bg-start) 0%, var(--bg-end) 100%);
+    }
+    .card {
+      background: var(--card);
+      border-radius: 18px;
+      padding: 28px 24px;
+      width: 100%;
+      max-width: 380px;
+      box-shadow: 0 4px 20px rgba(60, 40, 30, 0.08);
+      border: 1px solid var(--border);
+    }
+    .brand {
+      text-align: center;
+      font-weight: 800;
+      font-size: 22px;
+      letter-spacing: 0.5px;
+      color: var(--purple);
+      margin-bottom: 6px;
+    }
+    h1 {
+      font-size: 22px;
+      font-weight: 700;
+      margin: 18px 0 8px;
+      text-align: center;
+    }
+    p.subtitle {
+      font-size: 14px;
+      color: var(--sub);
+      text-align: center;
+      margin: 0 0 22px;
+      line-height: 1.4;
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 1.2px;
+      color: var(--sub);
+      margin: 14px 0 6px;
+    }
+    input[type="password"] {
+      width: 100%;
+      padding: 14px;
+      font-size: 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-start);
+      color: var(--text);
+      outline: none;
+    }
+    input[type="password"]:focus {
+      border-color: var(--purple);
+    }
+    button {
+      width: 100%;
+      padding: 14px;
+      margin-top: 18px;
+      font-size: 16px;
+      font-weight: 600;
+      border-radius: 12px;
+      border: none;
+      background: var(--purple);
+      color: #fff;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 14px;
+      font-size: 14px;
+      text-align: center;
+      min-height: 1.4em;
+    }
+    .status.error  { color: var(--red); }
+    .status.ok     { color: var(--green); }
+    .requirements {
+      margin: 10px 0 0;
+      padding: 0;
+      list-style: none;
+      font-size: 12px;
+      color: var(--sub);
+    }
+    .requirements li {
+      padding: 2px 0;
+    }
+    .requirements li.met {
+      color: var(--green);
+    }
+    .footer {
+      margin-top: 22px;
+      font-size: 12px;
+      color: var(--sub);
+      text-align: center;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="brand">VOLEE</div>
+    <h1 id="title">Set a new password</h1>
+    <p class="subtitle" id="subtitle">Pick something secure. You'll use this next time you sign in.</p>
+
+    <form id="form" autocomplete="off">
+      <label for="pw">NEW PASSWORD</label>
+      <input id="pw" type="password" autocomplete="new-password" minlength="8" required />
+
+      <ul class="requirements" id="reqs">
+        <li id="r-len">At least 8 characters</li>
+        <li id="r-letter">At least one letter</li>
+        <li id="r-number">At least one number</li>
+      </ul>
+
+      <label for="pw2">CONFIRM PASSWORD</label>
+      <input id="pw2" type="password" autocomplete="new-password" required />
+
+      <button id="submit" type="submit" disabled>Update Password</button>
+      <div class="status" id="status"></div>
+    </form>
+
+    <div class="footer">
+      After updating, open the Volee app and sign in with your new password.
+    </div>
+  </div>
+
+  <script type="module">
+    // Supabase JS via CDN. No build step - one HTML file deploys
+    // anywhere static (Netlify Drop, Vercel, Cloudflare Pages,
+    // GitHub Pages, S3, etc.).
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+    // PROJECT CONFIG - hardcoded because the publishable anon key is
+    // safe in client code; this is the same key any iOS user has.
+    const SUPABASE_URL = "https://nkkgpoohmndngvivttdc.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_UIFcRTrzrhEPpY-wflXhAg_3LAsbqej";
+
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { detectSessionInUrl: true, flowType: "pkce" }
+    });
+
+    const $title    = document.getElementById("title");
+    const $subtitle = document.getElementById("subtitle");
+    const $form     = document.getElementById("form");
+    const $pw       = document.getElementById("pw");
+    const $pw2      = document.getElementById("pw2");
+    const $submit   = document.getElementById("submit");
+    const $status   = document.getElementById("status");
+    const $rLen     = document.getElementById("r-len");
+    const $rLet     = document.getElementById("r-letter");
+    const $rNum     = document.getElementById("r-number");
+
+    function setStatus(text, cls) {
+      $status.textContent = text;
+      $status.className = "status " + (cls || "");
+    }
+
+    function passwordChecks(v) {
+      return {
+        length: v.length >= 8,
+        letter: /[A-Za-z]/.test(v),
+        number: /[0-9]/.test(v),
+      };
+    }
+
+    function updateRequirements() {
+      const checks = passwordChecks($pw.value);
+      $rLen.classList.toggle("met", checks.length);
+      $rLet.classList.toggle("met", checks.letter);
+      $rNum.classList.toggle("met", checks.number);
+      $submit.disabled = !(
+        checks.length && checks.letter && checks.number &&
+        $pw.value === $pw2.value &&
+        $pw2.value.length > 0
+      );
+    }
+
+    $pw.addEventListener("input", updateRequirements);
+    $pw2.addEventListener("input", updateRequirements);
+
+    // Supabase v2 recovery flow: the email link includes a
+    // token_hash in the query string + type=recovery. The Supabase
+    // client picks it up automatically when detectSessionInUrl is
+    // on; we just need to wait for the SIGNED_IN / PASSWORD_RECOVERY
+    // event, then accept the user's new password.
+    //
+    // If the user lands on this page WITHOUT a valid recovery token
+    // (e.g., they bookmarked the URL, link expired, manually opened),
+    // we show a graceful "Open the link from the most recent email"
+    // message instead of letting them think they can set a password
+    // out of band.
+    let recoveryReady = false;
+
+    supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN") {
+        recoveryReady = true;
+      }
+    });
+
+    // Fallback: some Supabase email links embed token_hash in the
+    // query string and expect a manual verifyOtp call.
+    (async () => {
+      const url = new URL(window.location.href);
+      const tokenHash = url.searchParams.get("token_hash");
+      const type      = url.searchParams.get("type");
+
+      if (tokenHash && type === "recovery") {
+        const { error } = await supabase.auth.verifyOtp({
+          token_hash: tokenHash, type: "recovery"
+        });
+        if (error) {
+          $title.textContent    = "Link expired";
+          $subtitle.textContent = "That reset link has expired or already been used. Open the Volee app, tap Forgot password, and request a new one.";
+          $form.style.display   = "none";
+          return;
+        }
+        recoveryReady = true;
+      }
+
+      // Give the auth state change handler a beat to fire if the
+      // session was already extracted from the URL hash.
+      setTimeout(() => {
+        if (!recoveryReady) {
+          $title.textContent    = "Open the link from your email";
+          $subtitle.textContent = "To reset your password, tap the link in the most recent Volee password reset email. This page only works when opened from that link.";
+          $form.style.display   = "none";
+        }
+      }, 800);
+    })();
+
+    $form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!recoveryReady) {
+        setStatus("Open the link from your email first.", "error");
+        return;
+      }
+      if ($pw.value !== $pw2.value) {
+        setStatus("Passwords don't match.", "error");
+        return;
+      }
+      $submit.disabled = true;
+      setStatus("Updating…", "");
+      const { error } = await supabase.auth.updateUser({ password: $pw.value });
+      if (error) {
+        setStatus(error.message || "Couldn't update password. Try again.", "error");
+        $submit.disabled = false;
+        return;
+      }
+      $title.textContent    = "Password updated";
+      $subtitle.textContent = "Open the Volee app and sign in with your new password.";
+      $form.style.display   = "none";
+      setStatus("", "");
+    });
+  </script>
+</body>
+</html>

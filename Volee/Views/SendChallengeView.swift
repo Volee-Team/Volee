@@ -133,14 +133,18 @@ struct SendChallengeView: View {
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
-                        // Match reminders (sender side). Auto-cancels if
-                        // the recipient declines and auto-shifts if a
-                        // counter offer changes the time - see
-                        // ReminderSync in Services/.
-                        reminderSection
-
                         // Location
                         locationSection
+
+                        // Match reminders (sender side). Moved BELOW the
+                        // location section (Tara 2026-05-19) so Match
+                        // Time and Location sit next to each other —
+                        // matches what users expect after seeing the
+                        // open-challenge form first. Auto-cancels if the
+                        // recipient declines and auto-shifts if a counter
+                        // offer changes the time - see ReminderSync in
+                        // Services/.
+                        reminderSection
 
                         // Extras (guest fee, balls, court info, advice)
                         extrasSection

@@ -190,6 +190,14 @@ struct CityPickerSheet: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         List(completer.results, id: \.self) { result in
+                            // .buttonStyle(.borderless) is the fix for
+                            // the "click city twice" bug Tara hit
+                            // 2026-05-19: SwiftUI's default Button-in-List
+                            // behavior intercepts the first tap as a row
+                            // selection, then activates the Button on the
+                            // SECOND tap. .borderless disables that
+                            // intermediate selection step, so the row
+                            // resolves + dismisses on the FIRST tap.
                             Button {
                                 Task { await resolveCompletion(result) }
                             } label: {
@@ -204,7 +212,10 @@ struct CityPickerSheet: View {
                                     }
                                 }
                                 .padding(.vertical, 4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
+                            .buttonStyle(.borderless)
                             .listRowBackground(Theme.card)
                             .disabled(isResolving)
                         }

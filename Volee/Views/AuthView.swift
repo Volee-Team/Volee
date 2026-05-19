@@ -436,7 +436,12 @@ private struct ForgotPasswordSheet: View {
         let result = await auth.requestPasswordReset(emailOrUsername: input)
         switch result {
         case .success:
-            phase = .codeAndPassword
+            // Tara 2026-05-19: the {{ .TokenHash }} template + Netlify
+            // page now handle password reset entirely via the link in
+            // the email - no in-app code entry needed. Skip the
+            // .codeAndPassword phase and go straight to the
+            // "check your email" success screen.
+            phase = .done
         case .failure(let err):
             localError = err.localizedDescription
         }
@@ -462,7 +467,9 @@ private struct ForgotPasswordSheet: View {
         switch phase {
         case .input:            return "key.fill"
         case .codeAndPassword:  return "envelope.badge.fill"
-        case .done:             return "checkmark.seal.fill"
+        // Done is now "check your email" not "password updated"
+        // (the actual update happens on the Netlify page now).
+        case .done:             return "envelope.badge.fill"
         }
     }
 
@@ -651,14 +658,15 @@ private struct ForgotPasswordSheet: View {
 
     private var donePhase: some View {
         VStack(spacing: 14) {
-            Text("Password updated")
+            Text("Check your email")
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Theme.text)
-            Text("Sign in with your new password.")
+            Text("If an account exists for that email or username, we just sent a password reset link. Tap the link in the email to set a new password, then come back here and sign in.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.sub)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
 
             Button("Done") { onDone() }
                 .buttonStyle(.voleePrimary)

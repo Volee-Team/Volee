@@ -481,7 +481,7 @@ private struct ForgotPasswordSheet: View {
                 Text("Forgot your password?")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Theme.text)
-                Text("Enter the email or username on your account. We'll email you a 6-digit code to reset your password.")
+                Text("Enter the email or username on your account. We'll email you a link to set a new password.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.sub)
                     .multilineTextAlignment(.center)
@@ -528,7 +528,7 @@ private struct ForgotPasswordSheet: View {
                     if submitting {
                         ProgressView().tint(.white).scaleEffect(0.85)
                     }
-                    Text(submitting ? "Sending…" : "Send code")
+                    Text(submitting ? "Sending…" : "Send reset link")
                         .font(.system(size: 15, weight: .semibold))
                 }
             }

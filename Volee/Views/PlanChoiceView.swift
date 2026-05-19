@@ -58,7 +58,7 @@ struct PlanChoiceView: View {
                             title: "Individual",
                             badge: nil,
                             blurb: "Just you, full access",
-                            details: ["Switch to Family later from Settings"],
+                            details: [],
                             tint: Theme.gold
                         )
                     }
@@ -74,7 +74,7 @@ struct PlanChoiceView: View {
                     .disabled(selected == nil)
                     .opacity(selected == nil ? 0.5 : 1)
 
-                    Text("You can switch plans later - but if you go from Family back to Single, the extra accounts lose access at the end of the billing period.")
+                    Text("Your plan is locked at signup. Cancel anytime in iOS Settings → Apple ID → Subscriptions.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub.opacity(0.85))
                         .multilineTextAlignment(.center)

@@ -1035,9 +1035,18 @@ struct ChallengesView: View {
 
                     Spacer()
 
+                    // Stay on one line even when the city button on the
+                    // left grows (e.g., browsing "Charlotte, NC" instead
+                    // of just the home-city pill). Smaller font + single
+                    // line + minimumScaleFactor lets it shrink slightly
+                    // before truncating - prevents the 3-line wrap Tara
+                    // hit 2026-05-19.
                     Text("\(othersOpen.count) available")
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                         .foregroundStyle(Theme.sub)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if openChallenges.filter({ $0.from_user != userId }).isEmpty {

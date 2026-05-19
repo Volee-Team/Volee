@@ -17,7 +17,6 @@ struct FamilyManagementView: View {
     @State private var members: [FamilyMemberSlot] = []
     @State private var loading = true
     @State private var loadError: String?
-    @State private var creating = false
     /// Presents the family picker so a kid can switch back to the parent
     /// account (which then re-authenticates with their password). The
     /// picker also lets a parent switch into a kid; both directions go
@@ -319,6 +318,13 @@ struct FamilyManagementView: View {
     }
 
     private var emptyState: some View {
+        // Tara 2026-05-19: mid-cycle plan switching is disabled for v1
+        // launch. The "Switch to Family Plan" CTA + createFamily() call
+        // were removed because changing plans requires Apple
+        // subscription upgrade/downgrade plumbing we haven't built yet
+        // (StoreKit can do it, but our family_groups / RLS / billing
+        // mirror isn't wired). Lock the choice at signup; surface this
+        // screen as informational only.
         VStack(spacing: 18) {
             Image(systemName: "house.fill")
                 .font(.system(size: 38))
@@ -326,34 +332,15 @@ struct FamilyManagementView: View {
                 .padding(.top, 24)
 
             VStack(spacing: 6) {
-                Text("You're on the Single plan")
+                Text("You're on the Individual plan")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("Switch to Family to cover up to 4 playing members + 2 parents on one subscription. Each player keeps their own ladder rank and history.")
+                Text("Your plan was chosen at signup and can't be changed mid-subscription. To move to a Family plan, cancel in iOS Settings → Apple ID → Subscriptions and sign up fresh.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.sub)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 8)
             }
-
-            Button {
-                Task { await createFamily() }
-            } label: {
-                if creating {
-                    ProgressView().tint(.white)
-                } else {
-                    Text("Switch to Family Plan")
-                }
-            }
-            .buttonStyle(.voleePrimary)
-            .disabled(creating)
-            .padding(.horizontal, 18)
-
-            Text("One subscription, no Apple Family Sharing required. Real StoreKit purchase lands at launch.")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.sub.opacity(0.85))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
         }
         .padding(.bottom, 24)
     }
@@ -373,22 +360,6 @@ struct FamilyManagementView: View {
             } else {
                 members = []
             }
-        } catch {
-            loadError = error.localizedDescription
-        }
-    }
-
-    private func createFamily() async {
-        guard let uid = auth.userId else { return }
-        creating = true
-        defer { creating = false }
-        do {
-            // Default to the standard family plan when created from
-            // settings. The plan choice screen at signup is where users
-            // see the full price ladder; this is a "convert me from
-            // single to family" shortcut.
-            _ = try await repo.createFamily(ownerId: uid, name: nil, planTier: .family)
-            await load()
         } catch {
             loadError = error.localizedDescription
         }

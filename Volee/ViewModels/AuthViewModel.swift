@@ -198,10 +198,77 @@ final class AuthViewModel: ObservableObject {
 
         do {
             try await supabase.auth.resetPasswordForEmail(resolvedEmail)
+            // Stash the resolved email so the OTP-verify step below can
+            // call verifyOtp(email:, token:, type:) without making the
+            // user re-type or remember it. Cleared after a successful
+            // reset OR sheet dismissal. Username-resolution happens
+            // here too so the verify step is purely "type the code".
+            pendingResetEmail = resolvedEmail
             return .success(())
         } catch {
             #if DEBUG
             print("requestPasswordReset error:", error)
+            #endif
+            return .failure(error)
+        }
+    }
+
+    /// Email that was just sent a reset OTP. Populated by
+    /// `requestPasswordReset`, consumed by `completePasswordReset`.
+    /// Stays in memory only - if the user backgrounds the app and
+    /// returns, the sheet starts over.
+    @Published var pendingResetEmail: String?
+
+    /// Tara 2026-05-19 forgot-password flow: avoids the email-link
+    /// prefetch-burning problem entirely. The recovery email includes
+    /// a 6-digit `{{ .Token }}` code; the user types it into the app.
+    /// We verify the OTP (signs them in temporarily) and update their
+    /// password in a single round-trip.
+    ///
+    /// Requires the Supabase "Reset Password" email template to expose
+    /// the token, e.g.
+    ///   <p>Or enter this code: <strong>{{ .Token }}</strong></p>
+    /// If the template only shows the link, this returns
+    /// "Invalid OTP code" - the token won't match.
+    func completePasswordReset(code rawCode: String, newPassword: String) async -> Result<Void, Error> {
+        guard let email = pendingResetEmail else {
+            return .failure(NSError(
+                domain: "Volee.Auth", code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "No reset in progress. Tap 'Send code' first."]
+            ))
+        }
+        let code = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard code.count >= 6 else {
+            return .failure(NSError(
+                domain: "Volee.Auth", code: 3,
+                userInfo: [NSLocalizedDescriptionKey: "Enter the 6-digit code from your email."]
+            ))
+        }
+        guard newPassword.count >= 8 else {
+            return .failure(NSError(
+                domain: "Volee.Auth", code: 4,
+                userInfo: [NSLocalizedDescriptionKey: "Password must be at least 8 characters."]
+            ))
+        }
+        do {
+            // Verify the 6-digit OTP. Signs the user in temporarily so
+            // updateUser below has an authenticated session to write to.
+            _ = try await supabase.auth.verifyOTP(
+                email: email, token: code, type: .recovery
+            )
+            // Update password for the now-signed-in user.
+            _ = try await supabase.auth.update(user: UserAttributes(password: newPassword))
+            // Clear the pending email + sign them out so they land on
+            // AuthView and re-sign-in with their new password (matches
+            // how every other password reset flow works - clean state
+            // boundary, no half-authenticated weirdness).
+            pendingResetEmail = nil
+            try? await supabase.auth.signOut()
+            session = nil
+            return .success(())
+        } catch {
+            #if DEBUG
+            print("completePasswordReset error:", error)
             #endif
             return .failure(error)
         }

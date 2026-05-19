@@ -49,6 +49,12 @@ struct MainView: View {
     /// counter was sent by SOMEONE ELSE (i.e. a counter waiting on me).
     /// Used to detect newly-arrived counters per-challenge.
     @State private var previousIncomingCounterIds: Set<UUID> = []
+    /// Score-pending challenges where the OTHER player proposed a
+    /// score - i.e. I need to confirm or dispute. Tracked across
+    /// polls so a newly-arrived one fires a banner + push (Tara
+    /// 2026-05-19 bug report: "someone enters a score, the other
+    /// person doesnt get a push notification to confirm").
+    @State private var previousScoreToConfirmIds: Set<UUID> = []
     @State private var hasInitializedDiffs = false
 
     @StateObject private var notificationManager = InAppNotificationManager.shared
@@ -525,6 +531,17 @@ struct MainView: View {
             }
             let currentIncomingCounterIds = Set(currentIncomingCounters.map(\.id))
 
+            // "A score was proposed against me and I need to confirm
+            // or dispute it" - score_pending challenges where the
+            // OTHER player proposed. Fires the per-challenge banner
+            // + push when a new one arrives so the user doesn't have
+            // to wait for the 20s home-poll to surface it.
+            let currentScoreToConfirm = challenges.filter {
+                $0.isScorePending && $0.proposed_by != uid
+                    && ($0.from_user == uid || $0.to_user == uid)
+            }
+            let currentScoreToConfirmIds = Set(currentScoreToConfirm.map(\.id))
+
             if hasInitializedDiffs {
                 // 1. New incoming pending challenges
                 let newIncomingIds = currentIncomingIds.subtracting(previousIncomingPendingIds)
@@ -598,6 +615,32 @@ struct MainView: View {
                                 extraInfo: ["challengeId": c.id.uuidString]
                             )
                         }
+                    }
+                }
+
+                // 3b. NEW score proposed by opponent - I need to confirm
+                //     or dispute it. Was silent before Tara 2026-05-19
+                //     bug report ("someone enters a score, the other
+                //     person doesnt get a push notification to confirm").
+                let newScoreToConfirmIds = currentScoreToConfirmIds
+                    .subtracting(previousScoreToConfirmIds)
+                if !newScoreToConfirmIds.isEmpty {
+                    let newScoreRows = currentScoreToConfirm.filter {
+                        newScoreToConfirmIds.contains($0.id)
+                    }
+                    let proposerIds = Array(Set(newScoreRows.compactMap(\.proposed_by)))
+                    let nameMap = (try? await profileRepo.fetchProfiles(ids: proposerIds)) ?? [:]
+                    for c in newScoreRows {
+                        let proposerId = c.proposed_by ?? UUID()
+                        let name = nameMap[proposerId]?.display_name ?? "Your opponent"
+                        notificationManager.notifyScoreToConfirm(from: name)
+                        notificationManager.scheduleLocalNotification(
+                            title: "Score to Confirm",
+                            body: "\(name) reported a score. Tap to confirm or dispute.",
+                            identifier: "score_to_confirm_\(c.id.uuidString)",
+                            type: "score_pending",
+                            extraInfo: ["challengeId": c.id.uuidString]
+                        )
                     }
                 }
 
@@ -687,6 +730,7 @@ struct MainView: View {
             previousMyOutgoingPendingIds = currentMyOutgoingPendingIds
             previousMyCounterOfferIds = currentMyCounterOfferIds
             previousIncomingCounterIds = currentIncomingCounterIds
+            previousScoreToConfirmIds = currentScoreToConfirmIds
             hasInitializedDiffs = true
         } catch {
             #if DEBUG

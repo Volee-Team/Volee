@@ -23,6 +23,13 @@ struct ReportMatchView: View {
 
     // Best of 3 / Fast4: up to 3 sets
     @State private var setScores: [(mine: String, theirs: String)] = [("", ""), ("", ""), ("", "")]
+    /// Drives the auto-advance behaviour on set-score entry (Tara
+    /// 2026-05-19): when the user types a single digit in a field,
+    /// focus jumps to the next field so they can type "6 7 5 7" and
+    /// have all 6 fields filled without tapping. Set scores 0-7 are
+    /// always single-digit so this is safe; proSet (0-10) stays
+    /// manual because two-digit input can't auto-advance reliably.
+    @FocusState private var focusedScoreField: ScoreFieldKey?
 
     // Pro Set: single row
     @State private var proMine = ""
@@ -390,15 +397,36 @@ struct ReportMatchView: View {
         }
 
         // Set 1
-        SetInputRow(label: "Set 1", hint: hint, mine: $setScores[0].mine, theirs: $setScores[0].theirs)
+        autoAdvanceSetRow(
+            label: "Set 1",
+            hint: hint,
+            mineKey: .set1Mine,
+            theirsKey: .set1Theirs,
+            mine: $setScores[0].mine,
+            theirs: $setScores[0].theirs
+        )
 
         // Set 2
-        SetInputRow(label: "Set 2", hint: hint, mine: $setScores[1].mine, theirs: $setScores[1].theirs)
+        autoAdvanceSetRow(
+            label: "Set 2",
+            hint: hint,
+            mineKey: .set2Mine,
+            theirsKey: .set2Theirs,
+            mine: $setScores[1].mine,
+            theirs: $setScores[1].theirs
+        )
 
         // Set 3 (conditional)
         if showSet3 {
-            SetInputRow(label: "Set 3", hint: hint, mine: $setScores[2].mine, theirs: $setScores[2].theirs)
-                .transition(.opacity.combined(with: .move(edge: .top)))
+            autoAdvanceSetRow(
+                label: "Set 3",
+                hint: hint,
+                mineKey: .set3Mine,
+                theirsKey: .set3Theirs,
+                mine: $setScores[2].mine,
+                theirs: $setScores[2].theirs
+            )
+            .transition(.opacity.combined(with: .move(edge: .top)))
         }
 
         if !compiledScore.isEmpty {
@@ -495,6 +523,100 @@ struct ReportMatchView: View {
             dismiss()
         } catch {
             submitError = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Auto-advance set row (Tara 2026-05-19)
+//
+// Keys identifying each of the 6 set-score TextFields so .focused()
+// can target them individually and onChange handlers can advance to
+// the next one. The order mirrors the visual flow: Set 1 You → Set 1
+// Them → Set 2 You → Set 2 Them → Set 3 You → Set 3 Them.
+
+private enum ScoreFieldKey: Hashable {
+    case set1Mine, set1Theirs
+    case set2Mine, set2Theirs
+    case set3Mine, set3Theirs
+
+    /// Next field in the flow, or nil if this is the last one.
+    var next: ScoreFieldKey? {
+        switch self {
+        case .set1Mine:   return .set1Theirs
+        case .set1Theirs: return .set2Mine
+        case .set2Mine:   return .set2Theirs
+        case .set2Theirs: return .set3Mine
+        case .set3Mine:   return .set3Theirs
+        case .set3Theirs: return nil
+        }
+    }
+}
+
+extension ReportMatchView {
+    /// Inline replacement for SetInputRow in the set-score path. Uses
+    /// FocusState bound to the parent so digit entry auto-advances to
+    /// the next field. Same visual layout as SetInputRow.
+    @ViewBuilder
+    fileprivate func autoAdvanceSetRow(
+        label: String,
+        hint: String,
+        mineKey: ScoreFieldKey,
+        theirsKey: ScoreFieldKey,
+        mine: Binding<String>,
+        theirs: Binding<String>
+    ) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.text)
+                .frame(width: 52, alignment: .leading)
+
+            Spacer()
+
+            TextField(hint, text: mine)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.center)
+                .frame(width: 60)
+                .padding(.vertical, 8)
+                .background(Theme.bg)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .focused($focusedScoreField, equals: mineKey)
+                .onChange(of: mine.wrappedValue) { _, new in
+                    // Strip non-digits + cap at one char.
+                    let digits = String(new.filter(\.isNumber).prefix(1))
+                    if digits != new { mine.wrappedValue = digits }
+                    // Advance once we have a digit.
+                    if digits.count == 1 {
+                        focusedScoreField = theirsKey
+                    }
+                }
+
+            Text("–")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.sub)
+                .frame(width: 20, alignment: .center)
+
+            TextField(hint, text: theirs)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.center)
+                .frame(width: 60)
+                .padding(.vertical, 8)
+                .background(Theme.bg)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .focused($focusedScoreField, equals: theirsKey)
+                .onChange(of: theirs.wrappedValue) { _, new in
+                    let digits = String(new.filter(\.isNumber).prefix(1))
+                    if digits != new { theirs.wrappedValue = digits }
+                    // Advance to next ROW's "mine" field, or unfocus
+                    // (dismisses keyboard) if this was Set 3 Them.
+                    if digits.count == 1 {
+                        if let next = theirsKey.next {
+                            focusedScoreField = next
+                        } else {
+                            focusedScoreField = nil
+                        }
+                    }
+                }
         }
     }
 }

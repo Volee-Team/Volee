@@ -400,17 +400,14 @@ struct MainView: View {
             let actionRequired  = pendingReceived + counterOffersToMe + scoreToConfirm
             pendingBadgeCount   = actionRequired
 
-            // The "New Activity" notification should only fire on genuinely
-            // action-required growth - not when a stranger posts an open
-            // challenge in your city. Track that separately from the badge.
-            if actionRequired > previousPendingCount && previousPendingCount >= 0 {
-                notificationManager.scheduleLocalNotification(
-                    title: "New Activity",
-                    body: "You have \(actionRequired) action\(actionRequired == 1 ? "" : "s") waiting in Challenges.",
-                    identifier: "challenges_badge",
-                    type: "challenge"
-                )
-            }
+            // The old generic "New Activity - You have N actions waiting"
+            // notification was removed 2026-05-19 (Tara): each action
+            // type already fires its OWN specific notification with the
+            // opponent name (see below: "[name] challenged you",
+            // "[name] proposed a new time", "[name] disputed your
+            // score", etc.), so the generic count notif was always a
+            // duplicate. We still track previousPendingCount so the
+            // badge math stays consistent.
             previousPendingCount = actionRequired
 
             // Detect newly accepted challenges (I sent, they accepted)

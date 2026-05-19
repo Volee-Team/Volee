@@ -49,10 +49,7 @@ struct PlanChoiceView: View {
                             title: "Family",
                             badge: "Most popular",
                             blurb: "Up to 5 players on one subscription",
-                            details: [
-                                "Parents can make manager accounts for their kids at no extra cost",
-                                "One parent pays, kids never do"
-                            ],
+                            details: ["Parent(s) manage all accounts"],
                             tint: Theme.purple
                         )
 

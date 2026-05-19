@@ -71,7 +71,7 @@ struct PrivacyConsentView: View {
                         ConsentCheckRow(
                             icon: "figure.tennis",
                             title: "Singles Only",
-                            description: "I understand Volee currently supports singles matches only. Doubles support is coming soon.",
+                            description: "Doubles support incoming summer 2026",
                             isChecked: $agreedToSinglesOnly
                         )
                     }

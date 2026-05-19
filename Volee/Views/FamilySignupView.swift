@@ -198,10 +198,6 @@ struct FamilySignupView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.purple)
 
-            Text("Up to 5 members in one subscription. Parents can make manager accounts at no extra cost.")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.sub)
-                .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("PRICING PLANS")

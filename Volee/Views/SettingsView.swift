@@ -448,7 +448,7 @@ struct SettingsView: View {
                     icon: "person.crop.circle.badge.checkmark",
                     iconColor: Theme.gold,
                     title: "Switch user",
-                    subtitle: "Hand the phone to a kid - they'll see only their own tile"
+                    subtitle: "See family tiles"
                 ) { showFamilyPicker = true }
             }
             .padding(12)

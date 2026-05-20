@@ -22,6 +22,10 @@ struct FamilyManagementView: View {
     /// picker also lets a parent switch into a kid; both directions go
     /// through the same view.
     @State private var showFamilyPicker = false
+    /// Drives the PaywallView sheet shown when an owner taps the
+    /// "Renew Subscription" CTA in the expired-state card. Tara
+    /// 2026-05-20.
+    @State private var showPaywall = false
 
     // Add-kid sheet state
     // Post-signup "Add Kid" affordance removed 2026-05-16 (Tara): kids
@@ -53,6 +57,14 @@ struct FamilyManagementView: View {
                                 .padding(.top, 60)
                         } else if let f = family {
                             statusCard(f)
+                            // Expired-subscription resubscribe CTA
+                            // (Tara 2026-05-20). Owner-only - non-owner
+                            // members can't repurchase from their own
+                            // tile; their fix is to ask the owner.
+                            if f.subscription_status == "expired",
+                               isCurrentUserOwner {
+                                renewSubscriptionCard
+                            }
                             // Surface the owner's username as the
                             // "household login" everyone in the family
                             // can use on their own device (Tara 2026-05-16).
@@ -108,6 +120,27 @@ struct FamilyManagementView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showPaywall) {
+                // Renew flow (Tara 2026-05-20): re-present PaywallView
+                // for the family's current tier. memberCount drives
+                // the right family.{N} SKU. On success, refresh the
+                // server-side mirror so the gate flips back to active.
+                let playingCount = max(2, members.filter { $0.member.is_playing ?? true }.count)
+                PaywallView(
+                    planTier: .family,
+                    memberCount: playingCount,
+                    userId: auth.userId,
+                    onPurchased: {
+                        showPaywall = false
+                        Task {
+                            if let uid = auth.userId {
+                                await SubscriptionManager.shared.refreshServerFamilyStatus(for: uid)
+                            }
+                            await load()
+                        }
+                    }
+                )
+            }
             // Remove-kid alert removed 2026-05-20 with the
             // minus-button in memberRow. See state-comment near top.
         }
@@ -152,12 +185,50 @@ struct FamilyManagementView: View {
     }
 
     /// Surface the owner's username + a short explainer so the family
-    /// knows they can all sign in on their own devices using that one
-    /// username (Tara 2026-05-16). The actual password is never
-    /// displayed - we just remind them to use the one they chose at
-    /// signup. Anyone in the household who knows username + password
-    /// can sign in and use the family picker to switch to their
-    /// member tile.
+    /// Shown above the household-login card when the family's
+    /// subscription has expired (refund, billing failure, or
+    /// cancel-then-period-end). Tara 2026-05-20. Tapping Renew
+    /// opens PaywallView via the showPaywall sheet binding;
+    /// onPurchased refreshes the server-side mirror so the gate
+    /// reopens for everyone in the family.
+    @ViewBuilder
+    private var renewSubscriptionCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.system(size: 22))
+                    .foregroundStyle(Theme.terracotta)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Subscription expired")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text("Your family is in read-only mode. Renew to send and accept matches again.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+            }
+            Button {
+                showPaywall = true
+            } label: {
+                Text("Renew Subscription")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.voleePrimary)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(Theme.terracotta.opacity(0.5), lineWidth: 1)
+        )
+    }
+
     @ViewBuilder
     private var householdLoginCard: some View {
         let ownerUsername = members.first(where: { $0.member.role == "owner" })?.profile.username
@@ -324,12 +395,36 @@ struct FamilyManagementView: View {
                 Text("You're on the Individual plan")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("Your plan was chosen at signup and can't be changed mid-subscription. To move to a Family plan, cancel in iOS Settings → Apple ID → Subscriptions and sign up fresh.")
+                Text("Plan changes are coming soon. For now you can keep playing on Individual, or cancel in iOS Settings → Apple ID → Subscriptions and sign up fresh on a Family plan.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.sub)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 8)
             }
+
+            // Disabled "Switch to Family" CTA - the only box an
+            // Individual user sees in this view (Tara 2026-05-20:
+            // "no manage family or switch user boxes, just one box
+            // that says switch to family"). v1.1 will hook this up
+            // to launch the iOS subscription manager directly.
+            Button {
+                // Intentionally empty for v1. v1.1 hooks this up.
+            } label: {
+                Text("Switch to Family · Coming soon")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(Theme.card)
+                    .foregroundStyle(Theme.sub)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                    )
+            }
+            .disabled(true)
+            .opacity(0.55)
+            .padding(.horizontal, 18)
         }
         .padding(.bottom, 24)
     }

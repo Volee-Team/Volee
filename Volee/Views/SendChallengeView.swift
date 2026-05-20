@@ -480,6 +480,17 @@ struct SendChallengeView: View {
     // MARK: - Send
 
     private func send() async {
+        // Subscription gate (Tara 2026-05-20 launch wiring): block
+        // billable actions when family_groups.subscription_status is
+        // 'expired'. The check is async because it refreshes the
+        // server-side mirror through the 5-min cache. If the user is
+        // an Individual without a family_groups row, the defensive
+        // default in Subscription.isActive returns true - acknowledged
+        // ungated case for v1.
+        if !(await Subscription.isActive(forUserId: myUserId)) {
+            sendError = Subscription.expiredBody
+            return
+        }
         isSending = true
         defer { isSending = false }
 

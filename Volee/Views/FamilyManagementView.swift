@@ -30,7 +30,14 @@ struct FamilyManagementView: View {
     // below as dead code so v1.1 can re-introduce it (along with a
     // mid-subscription billing path that re-prices the family).
     // @State private var showAddKidSheet = false
-    @State private var pendingRemoval: FamilyMemberSlot?
+    //
+    // Tara 2026-05-20: remove-kid affordance also removed for v1.
+    // Same reason - the price is locked at signup based on member
+    // count, so allowing mid-cycle removal lets the owner pay for 5
+    // and burn 2 seats. v1.1 will pair removal with a billing-tier
+    // adjustment (downgrade to com.volee.family.{N-1}). The
+    // pendingRemoval state + remove() func + alert + minus-button
+    // UI in memberRow all gone.
 
     private let repo = FamilyRepository()
 
@@ -101,16 +108,8 @@ struct FamilyManagementView: View {
                     }
                 }
             }
-            .alert(item: $pendingRemoval) { slot in
-                Alert(
-                    title: Text("Remove \(slot.profile.display_name)?"),
-                    message: Text("They'll lose access on their next launch. Their match history and rank stay on their account in case you re-add them later."),
-                    primaryButton: .destructive(Text("Remove")) {
-                        Task { await remove(slot: slot) }
-                    },
-                    secondaryButton: .cancel()
-                )
-            }
+            // Remove-kid alert removed 2026-05-20 with the
+            // minus-button in memberRow. See state-comment near top.
         }
     }
 
@@ -248,19 +247,9 @@ struct FamilyManagementView: View {
             }
             .buttonStyle(.haptic)
             .disabled(isMe)
-
-            // Owner can remove kids only - not themselves, not other parents.
-            // Outside the outer button so its tap target is independent.
-            if !isMe, slot.member.role == "kid", let me = members.first(where: { $0.profile.id == auth.userId }), me.member.role == "owner" {
-                Button {
-                    pendingRemoval = slot
-                } label: {
-                    Image(systemName: "minus.circle")
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.terracotta)
-                }
-                .buttonStyle(.haptic)
-            }
+            // Remove-kid minus-button removed 2026-05-20 - same reason
+            // as Add Kid (pricing tier locked at signup, can't add or
+            // drop a paid seat mid-cycle).
         }
         .padding(10)
         .background(Theme.card)
@@ -365,14 +354,9 @@ struct FamilyManagementView: View {
         }
     }
 
-    private func remove(slot: FamilyMemberSlot) async {
-        do {
-            try await repo.removeMember(familyMemberId: slot.id)
-            await load()
-        } catch {
-            loadError = error.localizedDescription
-        }
-    }
+    // remove(slot:) removed 2026-05-20 along with the minus-button
+    // UI. repo.removeMember stays in FamilyRepository for v1.1 when
+    // we wire up downgrade-tier billing.
 }
 
 // MARK: - Add Kid Sheet

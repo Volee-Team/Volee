@@ -187,7 +187,7 @@ struct FamilyManagementView: View {
                     Spacer()
                 }
 
-                Text("Anyone in the household can sign in on their own device using this username + the password you chose at signup. After signing in, they'll see the family picker and tap their own tile to play as themselves.")
+                Text("Anyone adult in the household can sign in on their own device using this username/email + the password you chose at signup. After signing in, they'll see the family picker and tap their own tile to play.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.sub)
                     .fixedSize(horizontal: false, vertical: true)

@@ -721,7 +721,7 @@ private struct TutorialFeedbackPage: View {
     var body: some View {
         TutorialPageShell(
             title: "Add your feedback in Settings",
-            subtitle: "Found a bug or have an idea? Tell us in Settings → Beta Feedback. We read everything."
+            subtitle: "Found a bug or have an idea? Tell us in Settings → Beta Feedback. Your comments help us make the app better!"
         ) {
             // Mock of the Settings → Beta Feedback row so the user
             // recognizes the destination when they go to leave feedback.

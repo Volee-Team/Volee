@@ -25,17 +25,17 @@ enum BallType: String, CaseIterable {
 
     var subtitle: String {
         switch self {
-        case .orange: return "Typically up to age 10"
-        case .green:  return "Typically ages 10–12"
-        case .yellow: return "Typically ages 12 and up"
+        case .orange: return "Recommended up to age 10"
+        case .green:  return "Recommended ages 10–12"
+        case .yellow: return "Recommended ages 12 and up"
         }
     }
 
     var ageRecommendation: String {
         switch self {
-        case .orange: return "Typically up to age 10"
-        case .green:  return "Typically ages 10–12"
-        case .yellow: return "Typically ages 12 and up"
+        case .orange: return "Recommended up to age 10"
+        case .green:  return "Recommended ages 10–12"
+        case .yellow: return "Recommended ages 12 and up"
         }
     }
 
@@ -1348,7 +1348,7 @@ private struct TierResultStep: View {
                         Text("Who can you challenge?")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Theme.text)
-                        Text("Any friend in your age group/ladder. To challenge outside of that, you must send them a friend request first.")
+                        Text("Any player in your age group/ladder. To challenge outside of that, you must send them a friend request first.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)

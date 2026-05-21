@@ -139,6 +139,12 @@ final class AuthViewModel: ObservableObject {
             errorMessage = nil
             if let uid = userId {
                 InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
+                // Refresh subscription status on sign-in so the gate
+                // sees fresh server data (Tara 2026-05-20 bug: sign-out
+                // + sign-in kept the cached "active" status from
+                // before the DB flipped to expired). loadSession() did
+                // this at launch but signIn didn't.
+                Task { await SubscriptionManager.shared.refreshServerFamilyStatus(for: uid) }
             }
             #if DEBUG
             print("Signed in. Session:", session as Any)

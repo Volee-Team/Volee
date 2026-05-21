@@ -152,6 +152,30 @@ final class SubscriptionManager: ObservableObject {
             // exercise the post-purchase flow even if the .storekit
             // file isn't selected in their scheme. Never fires in
             // TestFlight or App Store builds.
+            //
+            // Tara 2026-05-20: also flip family_groups.subscription_status
+            // to 'active' here. In production the StoreKit webhook
+            // handles this server-side via the storekit_notifications
+            // edge function. In DEBUG sim with no real Apple
+            // transaction, no webhook fires, so the renew flow can't
+            // be exercised end-to-end without this fallback write.
+            // RELEASE builds never run this path, so the
+            // webhook-is-the-only-writer guarantee still holds in
+            // production.
+            if let uid = userId {
+                struct DebugRenew: Encodable, Sendable {
+                    let subscription_status: String
+                    let storekit_product_id: String
+                }
+                _ = try? await supabase
+                    .from("family_groups")
+                    .update(DebugRenew(
+                        subscription_status: "active",
+                        storekit_product_id: productID
+                    ))
+                    .eq("owner_id", value: uid.uuidString)
+                    .execute()
+            }
             try? await Task.sleep(for: .milliseconds(600))
             return .success
             #else

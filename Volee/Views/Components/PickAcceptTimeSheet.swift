@@ -245,6 +245,14 @@ struct PickAcceptTimeSheet: View {
     }
 
     private func accept() async {
+        // Subscription gate (Tara 2026-05-20): block range-open
+        // accepts when expired, same as the regular open accept in
+        // ChallengesView / HomeView.
+        if !(await Subscription.isActive(forUserId: acceptingUserId)) {
+            self.error = Subscription.expiredBody
+            onCompleted(Subscription.expiredBody)
+            return
+        }
         isAccepting = true
         defer { isAccepting = false }
 

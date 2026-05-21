@@ -122,6 +122,14 @@ final class InAppNotificationManager: ObservableObject {
         content.title = title
         content.body = body
         content.sound = .default
+        // Category label on the notification so the user can tell at a
+        // glance which feature it's about - shows below "Volee" and
+        // above the bold title (Tara 2026-05-19). Falls back to no
+        // subtitle when type is unrecognised so we never show a
+        // confusing empty label.
+        if let type, let category = Self.categoryLabel(for: type) {
+            content.subtitle = category
+        }
         var info: [AnyHashable: Any] = extraInfo
         if let type { info["type"] = type }
         content.userInfo = info
@@ -135,6 +143,27 @@ final class InAppNotificationManager: ObservableObject {
                 print("Local notification error: \(error)")
                 #endif
             }
+        }
+    }
+
+    /// Maps a deep-link `type` to a human-readable category label
+    /// shown as the subtitle on every push/local notification. Keep
+    /// the labels short - they appear in tiny text below the app name.
+    /// Returning nil suppresses the subtitle (better than "Unknown").
+    static func categoryLabel(for type: String) -> String? {
+        switch type {
+        case "challenge", "challenge_accepted", "challenge_declined",
+             "challenge_cancelled", "counter_offer", "counter_accepted":
+            return "Match"
+        case "score_pending", "score_disputed", "score_confirmed",
+             "rating_update":
+            return "Score"
+        case "friend_request", "friend_accepted":
+            return "Friend"
+        case "message":
+            return "Message"
+        default:
+            return nil
         }
     }
 

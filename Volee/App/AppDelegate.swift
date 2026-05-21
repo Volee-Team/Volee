@@ -99,4 +99,12 @@ extension Notification.Name {
     /// `type` (e.g. "challenge", "friend_request", "message") so MainView can
     /// route to the correct tab. See `Volee+DeepLinkRouting` for the mapping.
     static let deepLinkRoute       = Notification.Name("deepLinkRoute")
+    /// Posted by MainView's deep-link handler AFTER switching to the
+    /// Social tab so SocialView can sub-route to the right surface.
+    /// userInfo["target"] is "messages" (push ConversationListView) or
+    /// "requests" (select the Requests sub-tab). Without this, Tara
+    /// 2026-05-19 hit "the notification led me to Friends and there
+    /// wasn't anything there" - message notifications landed on the
+    /// Nearby sub-tab because that's the default selectedTab.
+    static let socialDeepLink      = Notification.Name("socialDeepLink")
 }

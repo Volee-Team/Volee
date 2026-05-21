@@ -1035,9 +1035,18 @@ struct ChallengesView: View {
 
                     Spacer()
 
+                    // Stay on one line even when the city button on the
+                    // left grows (e.g., browsing "Charlotte, NC" instead
+                    // of just the home-city pill). Smaller font + single
+                    // line + minimumScaleFactor lets it shrink slightly
+                    // before truncating - prevents the 3-line wrap Tara
+                    // hit 2026-05-19.
                     Text("\(othersOpen.count) available")
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                         .foregroundStyle(Theme.sub)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if openChallenges.filter({ $0.from_user != userId }).isEmpty {
@@ -1283,6 +1292,11 @@ struct ChallengesView: View {
     }
 
     private func accept(_ challenge: Challenge) async {
+        guard let uid = userId else { return }
+        if !(await Subscription.isActive(forUserId: uid)) {
+            loadError = Subscription.expiredBody
+            return
+        }
         do {
             try await repo.acceptChallenge(id: challenge.id)
             await loadChallenges()
@@ -1324,7 +1338,12 @@ struct ChallengesView: View {
     }
 
     private func acceptCounter(_ challenge: Challenge) async {
-        guard let date = challenge.counter_offer_date else { return }
+        guard let date = challenge.counter_offer_date,
+              let uid = userId else { return }
+        if !(await Subscription.isActive(forUserId: uid)) {
+            loadError = Subscription.expiredBody
+            return
+        }
         let opponentName = opponentName(for: challenge)
         do {
             try await repo.acceptCounterOffer(id: challenge.id, counterDate: date)
@@ -1353,6 +1372,10 @@ struct ChallengesView: View {
 
     private func acceptOpen(_ challenge: Challenge) async {
         guard let uid = userId else { return }
+        if !(await Subscription.isActive(forUserId: uid)) {
+            loadError = Subscription.expiredBody
+            return
+        }
         do {
             try await repo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
             loadError = nil

@@ -1008,6 +1008,11 @@ struct HomeView: View {
     // MARK: - Challenge Actions
 
     private func accept(_ challenge: Challenge) async {
+        guard let uid = auth.userId else { return }
+        if !(await Subscription.isActive(forUserId: uid)) {
+            loadError = Subscription.expiredBody
+            return
+        }
         do {
             try await challengeRepo.acceptChallenge(id: challenge.id)
             await loadData()
@@ -1067,7 +1072,12 @@ struct HomeView: View {
     }
 
     private func acceptCounter(_ challenge: Challenge) async {
-        guard let date = challenge.counter_offer_date else { return }
+        guard let date = challenge.counter_offer_date,
+              let uid = auth.userId else { return }
+        if !(await Subscription.isActive(forUserId: uid)) {
+            loadError = Subscription.expiredBody
+            return
+        }
         do {
             try await challengeRepo.acceptCounterOffer(id: challenge.id, counterDate: date)
             await loadData()
@@ -1078,6 +1088,10 @@ struct HomeView: View {
 
     private func acceptOpen(_ challenge: Challenge) async {
         guard let uid = auth.userId else { return }
+        if !(await Subscription.isActive(forUserId: uid)) {
+            loadError = Subscription.expiredBody
+            return
+        }
         do {
             try await challengeRepo.acceptOpenChallenge(id: challenge.id, acceptingUser: uid)
             loadError = nil

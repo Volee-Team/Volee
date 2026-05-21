@@ -742,6 +742,15 @@ struct PostOpenChallengeView: View {
     // MARK: - Post
 
     private func post() async {
+        // Subscription gate (Tara 2026-05-20): block posting an
+        // open challenge when family_groups.subscription_status is
+        // 'expired'. Mirrors the gate on SendChallengeView /
+        // RespondToChallengeSheet so all "play" actions are
+        // consistent.
+        if !(await Subscription.isActive(forUserId: myUserId)) {
+            sendError = Subscription.expiredBody
+            return
+        }
         isSending = true
         defer { isSending = false }
 

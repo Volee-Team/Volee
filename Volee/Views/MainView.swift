@@ -49,6 +49,12 @@ struct MainView: View {
     /// counter was sent by SOMEONE ELSE (i.e. a counter waiting on me).
     /// Used to detect newly-arrived counters per-challenge.
     @State private var previousIncomingCounterIds: Set<UUID> = []
+    /// Score-pending challenges where the OTHER player proposed a
+    /// score - i.e. I need to confirm or dispute. Tracked across
+    /// polls so a newly-arrived one fires a banner + push (Tara
+    /// 2026-05-19 bug report: "someone enters a score, the other
+    /// person doesnt get a push notification to confirm").
+    @State private var previousScoreToConfirmIds: Set<UUID> = []
     @State private var hasInitializedDiffs = false
 
     @StateObject private var notificationManager = InAppNotificationManager.shared
@@ -252,7 +258,8 @@ struct MainView: View {
             let target: Int? = {
                 switch type {
                 case "challenge", "challenge_accepted", "challenge_cancelled",
-                     "counter_offer", "score_pending", "score_disputed":
+                     "counter_offer", "counter_accepted", "challenge_declined",
+                     "score_pending", "score_disputed":
                     return 2  // Challenges
                 case "friend_request", "friend_accepted", "message":
                     return 3  // Friends/Social
@@ -267,6 +274,26 @@ struct MainView: View {
                 // Force the destination tab to rebuild so it lands on its
                 // root view (not whatever sub-screen was open before).
                 tabResetTokens[target, default: 0] += 1
+                // Sub-route hint for the Social tab so message notifs
+                // open ConversationListView and friend_request notifs
+                // open the Requests sub-tab - Tara 2026-05-19 bug fix
+                // where messages landed on Nearby with "nothing there".
+                if target == 3 {
+                    let socialTarget: String = {
+                        switch type {
+                        case "message": return "messages"
+                        case "friend_request", "friend_accepted": return "requests"
+                        default: return ""
+                        }
+                    }()
+                    if !socialTarget.isEmpty {
+                        NotificationCenter.default.post(
+                            name: .socialDeepLink,
+                            object: nil,
+                            userInfo: ["target": socialTarget]
+                        )
+                    }
+                }
                 Task { await refreshBadges() }
             }
         }
@@ -287,7 +314,8 @@ struct MainView: View {
         let target: Int? = {
             switch type {
             case "challenge", "challenge_accepted", "challenge_cancelled",
-                 "counter_offer", "score_pending", "score_disputed":
+                 "counter_offer", "counter_accepted", "challenge_declined",
+                 "score_pending", "score_disputed":
                 return 2
             case "friend_request", "friend_accepted", "message":
                 return 3
@@ -303,6 +331,29 @@ struct MainView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 withAnimation { selectedTab = target }
                 tabResetTokens[target, default: 0] += 1
+                // Mirror the live-tap path: post a social sub-route hint
+                // so the kid notif lands on the right surface inside
+                // SocialView instead of Nearby (the default selectedTab).
+                if target == 3 {
+                    let socialTarget: String = {
+                        switch type {
+                        case "message": return "messages"
+                        case "friend_request", "friend_accepted": return "requests"
+                        default: return ""
+                        }
+                    }()
+                    if !socialTarget.isEmpty {
+                        // Tiny extra delay so SocialView has mounted its
+                        // onReceive subscription before we fire.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                            NotificationCenter.default.post(
+                                name: .socialDeepLink,
+                                object: nil,
+                                userInfo: ["target": socialTarget]
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -355,17 +406,14 @@ struct MainView: View {
             let actionRequired  = pendingReceived + counterOffersToMe + scoreToConfirm
             pendingBadgeCount   = actionRequired
 
-            // The "New Activity" notification should only fire on genuinely
-            // action-required growth - not when a stranger posts an open
-            // challenge in your city. Track that separately from the badge.
-            if actionRequired > previousPendingCount && previousPendingCount >= 0 {
-                notificationManager.scheduleLocalNotification(
-                    title: "New Activity",
-                    body: "You have \(actionRequired) action\(actionRequired == 1 ? "" : "s") waiting in Challenges.",
-                    identifier: "challenges_badge",
-                    type: "challenge"
-                )
-            }
+            // The old generic "New Activity - You have N actions waiting"
+            // notification was removed 2026-05-19 (Tara): each action
+            // type already fires its OWN specific notification with the
+            // opponent name (see below: "[name] challenged you",
+            // "[name] proposed a new time", "[name] disputed your
+            // score", etc.), so the generic count notif was always a
+            // duplicate. We still track previousPendingCount so the
+            // badge math stays consistent.
             previousPendingCount = actionRequired
 
             // Detect newly accepted challenges (I sent, they accepted)
@@ -483,6 +531,17 @@ struct MainView: View {
             }
             let currentIncomingCounterIds = Set(currentIncomingCounters.map(\.id))
 
+            // "A score was proposed against me and I need to confirm
+            // or dispute it" - score_pending challenges where the
+            // OTHER player proposed. Fires the per-challenge banner
+            // + push when a new one arrives so the user doesn't have
+            // to wait for the 20s home-poll to surface it.
+            let currentScoreToConfirm = challenges.filter {
+                $0.isScorePending && $0.proposed_by != uid
+                    && ($0.from_user == uid || $0.to_user == uid)
+            }
+            let currentScoreToConfirmIds = Set(currentScoreToConfirm.map(\.id))
+
             if hasInitializedDiffs {
                 // 1. New incoming pending challenges
                 let newIncomingIds = currentIncomingIds.subtracting(previousIncomingPendingIds)
@@ -556,6 +615,32 @@ struct MainView: View {
                                 extraInfo: ["challengeId": c.id.uuidString]
                             )
                         }
+                    }
+                }
+
+                // 3b. NEW score proposed by opponent - I need to confirm
+                //     or dispute it. Was silent before Tara 2026-05-19
+                //     bug report ("someone enters a score, the other
+                //     person doesnt get a push notification to confirm").
+                let newScoreToConfirmIds = currentScoreToConfirmIds
+                    .subtracting(previousScoreToConfirmIds)
+                if !newScoreToConfirmIds.isEmpty {
+                    let newScoreRows = currentScoreToConfirm.filter {
+                        newScoreToConfirmIds.contains($0.id)
+                    }
+                    let proposerIds = Array(Set(newScoreRows.compactMap(\.proposed_by)))
+                    let nameMap = (try? await profileRepo.fetchProfiles(ids: proposerIds)) ?? [:]
+                    for c in newScoreRows {
+                        let proposerId = c.proposed_by ?? UUID()
+                        let name = nameMap[proposerId]?.display_name ?? "Your opponent"
+                        notificationManager.notifyScoreToConfirm(from: name)
+                        notificationManager.scheduleLocalNotification(
+                            title: "Score to Confirm",
+                            body: "\(name) reported a score. Tap to confirm or dispute.",
+                            identifier: "score_to_confirm_\(c.id.uuidString)",
+                            type: "score_pending",
+                            extraInfo: ["challengeId": c.id.uuidString]
+                        )
                     }
                 }
 
@@ -645,6 +730,7 @@ struct MainView: View {
             previousMyOutgoingPendingIds = currentMyOutgoingPendingIds
             previousMyCounterOfferIds = currentMyCounterOfferIds
             previousIncomingCounterIds = currentIncomingCounterIds
+            previousScoreToConfirmIds = currentScoreToConfirmIds
             hasInitializedDiffs = true
         } catch {
             #if DEBUG

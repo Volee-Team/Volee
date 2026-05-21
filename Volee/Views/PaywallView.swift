@@ -235,7 +235,7 @@ struct PaywallView: View {
     private var memberSummary: String {
         switch planTier {
         case .individual:
-            return "Just you · 1 account"
+            return "Any single adult or junior (managed by parent)"
         case .family:
             // Reflect what the user ACTUALLY configured in FamilySignupView,
             // not a generic "up to 4 accounts" string. Bug fix 2026-05-14

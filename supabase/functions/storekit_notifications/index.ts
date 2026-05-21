@@ -54,16 +54,27 @@ const ACCEPTED_BUNDLE_IDS = new Set([
   "com.John-Dsouza.volee",
 ]);
 
-// Subscription product IDs Volee offers. 3 plans only:
-// Individual + Student + Family. The legacy `com.volee.family.plus1`
-// was retired 2026-05-13 (Family is flat $10.99/mo regardless of
-// member count); any in-flight notifications for that productID
-// will still log to storekit_events but won't update family_groups.
+// Subscription product IDs Volee offers (Tara 2026-05-20 launch
+// lineup): 1 Individual + 4 Family tiers in a single ASC group.
+// Older IDs (com.volee.student, com.volee.family, com.volee.family.plus1)
+// were retired between 2026-05-14 and 2026-05-18. Any in-flight
+// notifications for retired IDs will still log to storekit_events
+// but won't update family_groups / profiles.
 const ACCEPTED_PRODUCT_IDS = new Set([
   "com.volee.individual",
-  "com.volee.student",
-  "com.volee.family",
+  "com.volee.family2",
+  "com.volee.family3",
+  "com.volee.family4",
+  "com.volee.family5",
 ]);
+
+// Map a product ID back to the Volee plan_tier enum stored on
+// family_groups. Family2-5 all share the 'family' tier.
+function planTierForProduct(productId: string): string | null {
+  if (productId === "com.volee.individual") return "individual";
+  if (productId.startsWith("com.volee.family")) return "family";
+  return null;
+}
 
 interface AppleNotificationBody {
   notificationType: string;

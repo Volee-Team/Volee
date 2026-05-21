@@ -466,6 +466,17 @@ struct RespondToChallengeSheet: View {
         isSubmitting = true
         submitError = nil
         Task {
+            // Subscription gate for accept / counter (Tara 2026-05-20).
+            // Decline stays free - we don't want to trap an expired
+            // user in pending challenges they can't dismiss. Same
+            // defensive default applies: Individuals without a
+            // family_groups row pass through.
+            if mode != .decline,
+               !(await Subscription.isActive(forUserId: myUserId)) {
+                submitError = Subscription.expiredBody
+                isSubmitting = false
+                return
+            }
             do {
                 switch mode {
                 case .accept:

@@ -360,15 +360,30 @@ private struct ForgotPasswordSheet: View {
     @ObservedObject var auth: AuthViewModel
     var onDone: () -> Void
 
+    /// Three-phase flow (Tara 2026-05-19 OTP rebuild — replaces the
+    /// link-only path that kept getting prefetch-burned by email
+    /// scanners). Each phase swaps the sheet body.
+    private enum Phase { case input, codeAndPassword, done }
+    @State private var phase: Phase = .input
+
     @State private var input: String = ""
+    @State private var code: String = ""
+    @State private var newPassword: String = ""
+    @State private var confirmPassword: String = ""
     @State private var submitting = false
-    @State private var didSend = false
     @State private var localError: String?
 
     @Environment(\.dismiss) private var dismiss
 
     private var canSubmit: Bool {
         !submitting && !input.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private var canReset: Bool {
+        !submitting
+            && code.trimmingCharacters(in: .whitespaces).count >= 6
+            && newPassword.count >= 8
+            && newPassword == confirmPassword
     }
 
     var body: some View {
@@ -386,92 +401,17 @@ private struct ForgotPasswordSheet: View {
                         VStack(spacing: 18) {
                             Spacer(minLength: 16)
 
-                            Image(systemName: didSend ? "envelope.badge.fill" : "key.fill")
+                            Image(systemName: phaseIcon)
                                 .font(.system(size: 38))
                                 .foregroundStyle(Theme.purple)
 
-                            if didSend {
-                                // Success state - tell them to check their
-                                // inbox + dismiss. Don't reveal whether the
-                                // account exists.
-                                VStack(spacing: 10) {
-                                    Text("Check your email")
-                                        .font(.system(size: 22, weight: .bold))
-                                        .foregroundStyle(Theme.text)
-                                    Text("If an account exists for that email or username, we just sent a password reset link. Tap the link in the email to set a new password.")
-                                        .font(.system(size: 14))
-                                        .foregroundStyle(Theme.sub)
-                                        .multilineTextAlignment(.center)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .padding(.horizontal, 12)
-                                }
-
-                                Button("Done") {
-                                    onDone()
-                                }
-                                .buttonStyle(.voleePrimary)
-                                .padding(.top, 6)
-
-                            } else {
-                                // Input state - ask for email or username
-                                VStack(spacing: 10) {
-                                    Text("Forgot your password?")
-                                        .font(.system(size: 22, weight: .bold))
-                                        .foregroundStyle(Theme.text)
-                                    Text("Enter the email or username on your account. We'll email you a link to set a new password.")
-                                        .font(.system(size: 14))
-                                        .foregroundStyle(Theme.sub)
-                                        .multilineTextAlignment(.center)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .padding(.horizontal, 12)
-                                }
-
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text("EMAIL OR USERNAME")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(Theme.sub)
-                                        .tracking(1.2)
-
-                                    TextField("Enter email or username", text: $input)
-                                        .font(.system(size: 16))
-                                        .foregroundStyle(Theme.text)
-                                        .textInputAutocapitalization(.never)
-                                        .autocorrectionDisabled()
-                                        .textContentType(.username)
-                                        .submitLabel(.send)
-                                        .onSubmit { Task { await send() } }
-                                        .padding(14)
-                                        .background(Theme.bg)
-                                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 12)
-                                                .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
-                                        )
-                                }
-
-                                if let localError {
-                                    Text(localError)
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(.red)
-                                        .multilineTextAlignment(.center)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                        .padding(.horizontal, 4)
-                                }
-
-                                Button {
-                                    Task { await send() }
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        if submitting {
-                                            ProgressView().tint(.white).scaleEffect(0.85)
-                                        }
-                                        Text(submitting ? "Sending…" : "Send reset link")
-                                            .font(.system(size: 15, weight: .semibold))
-                                    }
-                                }
-                                .buttonStyle(.voleePrimary)
-                                .disabled(!canSubmit)
-                                .opacity(canSubmit ? 1.0 : 0.5)
+                            switch phase {
+                            case .input:
+                                inputPhase
+                            case .codeAndPassword:
+                                codeAndPasswordPhase
+                            case .done:
+                                donePhase
                             }
 
                             Spacer(minLength: 20)
@@ -496,9 +436,241 @@ private struct ForgotPasswordSheet: View {
         let result = await auth.requestPasswordReset(emailOrUsername: input)
         switch result {
         case .success:
-            didSend = true
+            // Tara 2026-05-19: the {{ .TokenHash }} template + Netlify
+            // page now handle password reset entirely via the link in
+            // the email - no in-app code entry needed. Skip the
+            // .codeAndPassword phase and go straight to the
+            // "check your email" success screen.
+            phase = .done
         case .failure(let err):
             localError = err.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func reset() async {
+        guard canReset else { return }
+        submitting = true
+        localError = nil
+        defer { submitting = false }
+
+        let result = await auth.completePasswordReset(code: code, newPassword: newPassword)
+        switch result {
+        case .success:
+            phase = .done
+        case .failure(let err):
+            localError = err.localizedDescription
+        }
+    }
+
+    private var phaseIcon: String {
+        switch phase {
+        case .input:            return "key.fill"
+        case .codeAndPassword:  return "envelope.badge.fill"
+        // Done is now "check your email" not "password updated"
+        // (the actual update happens on the Netlify page now).
+        case .done:             return "envelope.badge.fill"
+        }
+    }
+
+    // MARK: - Phase: Input
+
+    private var inputPhase: some View {
+        VStack(spacing: 18) {
+            VStack(spacing: 10) {
+                Text("Forgot your password?")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                Text("Enter the email or username on your account. We'll email you a link to set a new password.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.sub)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("EMAIL OR USERNAME")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+
+                TextField("Enter email or username", text: $input)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.text)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .textContentType(.username)
+                    .submitLabel(.send)
+                    .onSubmit { Task { await send() } }
+                    .padding(14)
+                    .background(Theme.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                    )
+            }
+
+            if let localError {
+                Text(localError)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
+
+            Button {
+                Task { await send() }
+            } label: {
+                HStack(spacing: 8) {
+                    if submitting {
+                        ProgressView().tint(.white).scaleEffect(0.85)
+                    }
+                    Text(submitting ? "Sending…" : "Send reset link")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+            }
+            .buttonStyle(.voleePrimary)
+            .disabled(!canSubmit)
+            .opacity(canSubmit ? 1.0 : 0.5)
+        }
+    }
+
+    // MARK: - Phase: Code + new password
+
+    private var codeAndPasswordPhase: some View {
+        VStack(spacing: 16) {
+            VStack(spacing: 8) {
+                Text("Check your email")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                Text("We sent a 6-digit code. Enter it below with your new password.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.sub)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("6-DIGIT CODE")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                TextField("123456", text: $code)
+                    .font(.system(size: 18, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.text)
+                    .keyboardType(.numberPad)
+                    .textContentType(.oneTimeCode)
+                    .submitLabel(.next)
+                    .padding(14)
+                    .background(Theme.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                    )
+                    // Strip anything that isn't a digit; cap at 6.
+                    .onChange(of: code) { _, new in
+                        let digits = new.filter(\.isNumber)
+                        code = String(digits.prefix(6))
+                    }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("NEW PASSWORD")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                SecureField("At least 8 characters", text: $newPassword)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.text)
+                    .textContentType(.newPassword)
+                    .submitLabel(.next)
+                    .padding(14)
+                    .background(Theme.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                    )
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("CONFIRM PASSWORD")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+                    .tracking(1.2)
+                SecureField("Re-enter new password", text: $confirmPassword)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.text)
+                    .textContentType(.newPassword)
+                    .submitLabel(.done)
+                    .onSubmit { Task { await reset() } }
+                    .padding(14)
+                    .background(Theme.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                    )
+            }
+
+            if let localError {
+                Text(localError)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
+
+            Button {
+                Task { await reset() }
+            } label: {
+                HStack(spacing: 8) {
+                    if submitting {
+                        ProgressView().tint(.white).scaleEffect(0.85)
+                    }
+                    Text(submitting ? "Resetting…" : "Reset password")
+                        .font(.system(size: 15, weight: .semibold))
+                }
+            }
+            .buttonStyle(.voleePrimary)
+            .disabled(!canReset)
+            .opacity(canReset ? 1.0 : 0.5)
+
+            Button("Didn't get a code? Try again") {
+                phase = .input
+                code = ""
+                newPassword = ""
+                confirmPassword = ""
+                localError = nil
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.sub)
+        }
+    }
+
+    // MARK: - Phase: Done
+
+    private var donePhase: some View {
+        VStack(spacing: 14) {
+            Text("Check your email")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(Theme.text)
+            Text("If an account exists for that email or username, we just sent a password reset link. Tap the link in the email to set a new password, then come back here and sign in.")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.sub)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 12)
+
+            Button("Done") { onDone() }
+                .buttonStyle(.voleePrimary)
+                .padding(.top, 6)
         }
     }
 }

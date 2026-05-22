@@ -31,27 +31,38 @@ struct ReportMatchView: View {
     /// manual because two-digit input can't auto-advance reliably.
     @FocusState private var focusedScoreField: ScoreFieldKey?
 
-    // MARK: - Tiebreak state (Tara 2026-05-21)
+    // MARK: - Tiebreak state (Tara 2026-05-21, refined 2026-05-21)
     //
-    // Best of 3 ALWAYS uses super-tiebreak in lieu of the third set
-    // (USTA league + casual default). Each individual set can ALSO
-    // go to a 7-point tiebreak when it reaches 6-6. Pro set gets the
-    // same set-tiebreak treatment when it reaches 8-8.
-    //
-    // Stored as raw text so the input field can show "" while empty
-    // without forcing 0. Validated + parsed in computed helpers.
+    // Tara's spec:
+    //   • bestOf3: TOGGLE at top - "Full 3 sets" or "2 sets + match TB".
+    //     Each set goes 6-6 → 7-point tiebreak (first to 7, win by 2).
+    //     If toggle = match-TB AND sets split 1-1: 10-point match TB
+    //     (first to 10, win by 2) replaces set 3.
+    //   • proSet: single set, first to 8 games. 7-7 → 7-point tiebreak.
+    //   • fast4: best of 3 short sets. 0-4 game cap. 3-3 → 5-point
+    //     tiebreak (first to 5, win by 1 - matches Fast4's no-ad spirit).
+    //     No match TB - sets split 1-1 just plays a full 3rd set.
 
-    /// 7-point set tiebreak score, one entry per set (index 0 = set 1,
-    /// 1 = set 2). Only consulted when the corresponding setScores[i]
-    /// is 6-6 in bestOf3.
-    @State private var setTiebreaks: [(mine: String, theirs: String)] = [("", ""), ("", "")]
+    /// Set tiebreak score, one entry per set (index 0..2). Only
+    /// consulted when the corresponding setScores[i] hits the format's
+    /// tiebreak trigger (6-6 for bestOf3, 3-3 for fast4). bestOf3 + fast4
+    /// both use this; proSet has its own single proTiebreak below.
+    @State private var setTiebreaks: [(mine: String, theirs: String)] =
+        [("", ""), ("", ""), ("", "")]
 
     /// 10-point match tiebreak that REPLACES set 3 in bestOf3 when
-    /// sets are split 1-1. Win by 2, no upper limit.
+    /// sets are split 1-1 AND useMatchTB is true. Win by 2, no upper
+    /// limit.
     @State private var superTiebreak: (mine: String, theirs: String) = ("", "")
 
-    /// 7-point pro-set tiebreak. Only consulted when proMine = proTheirs = 8.
+    /// 7-point pro-set tiebreak. Consulted at 7-7.
     @State private var proTiebreak: (mine: String, theirs: String) = ("", "")
+
+    /// Best of 3 format choice. true = "2 sets + match TB" (10-point
+    /// super TB replaces set 3); false = "Full 3 sets" (set 3 plays
+    /// out normally). Default true since match TB is much more common
+    /// for rec play. Picker only renders when format == .bestOf3.
+    @State private var useMatchTB: Bool = true
 
     // Pro Set: single row
     @State private var proMine = ""
@@ -73,23 +84,33 @@ struct ReportMatchView: View {
 
     private enum SetSide { case mine, theirs, none }
 
-    /// Who won a single set, accounting for the 6-6 tiebreak path
-    /// in bestOf3. Returns .none when the set is incomplete or the
-    /// tiebreak needed but missing/invalid.
+    /// Who won a single set, accounting for the tiebreak path per
+    /// format (6-6 → 7-pt TB for bestOf3, 3-3 → 5-pt TB for fast4).
+    /// Returns .none when the set is incomplete or the tiebreak is
+    /// needed but missing/invalid.
     private func setWinner(_ idx: Int) -> SetSide {
         guard idx < setScores.count else { return .none }
         let mStr = setScores[idx].mine.trimmingCharacters(in: .whitespaces)
         let tStr = setScores[idx].theirs.trimmingCharacters(in: .whitespaces)
         guard let m = Int(mStr), let t = Int(tStr) else { return .none }
 
-        // bestOf3 + 6-6: tiebreak resolves.
+        // bestOf3 + 6-6: 7-point tiebreak, win by 2 (Tara 2026-05-21).
         if format == .bestOf3, m == 6, t == 6, idx < setTiebreaks.count {
             let tbMStr = setTiebreaks[idx].mine.trimmingCharacters(in: .whitespaces)
             let tbTStr = setTiebreaks[idx].theirs.trimmingCharacters(in: .whitespaces)
             guard let tbM = Int(tbMStr), let tbT = Int(tbTStr) else { return .none }
-            // Standard 7-point tiebreak: first to 7, win by 2.
             if tbM > tbT, tbM >= 7, tbM - tbT >= 2 { return .mine }
             if tbT > tbM, tbT >= 7, tbT - tbM >= 2 { return .theirs }
+            return .none
+        }
+        // fast4 + 3-3: 5-point tiebreak. Fast4 is no-ad in spirit so
+        // we don't require win-by-2 - first to 5 ends it.
+        if format == .fast4, m == 3, t == 3, idx < setTiebreaks.count {
+            let tbMStr = setTiebreaks[idx].mine.trimmingCharacters(in: .whitespaces)
+            let tbTStr = setTiebreaks[idx].theirs.trimmingCharacters(in: .whitespaces)
+            guard let tbM = Int(tbMStr), let tbT = Int(tbTStr) else { return .none }
+            if tbM > tbT, tbM >= 5 { return .mine }
+            if tbT > tbM, tbT >= 5 { return .theirs }
             return .none
         }
         if m > t { return .mine }
@@ -117,7 +138,10 @@ struct ReportMatchView: View {
         return .none
     }
 
-    /// Winner of the pro-set 7-point tiebreak (only consulted at 8-8).
+    /// Winner of the pro-set 7-point tiebreak (only consulted at 7-7).
+    /// Tara 2026-05-21: Pro Set is first-to-8, so 7-7 triggers the TB
+    /// and the winner of the TB wins the set 8-7. (Previously this was
+    /// 8-8 → 9-8 which doesn't match the "first to 8, win by 2" spec.)
     private var proTiebreakWinner: SetSide {
         let mStr = proTiebreak.mine.trimmingCharacters(in: .whitespaces)
         let tStr = proTiebreak.theirs.trimmingCharacters(in: .whitespaces)
@@ -127,13 +151,25 @@ struct ReportMatchView: View {
         return .none
     }
 
-    /// Best of 3 match winner (2 of 3: 2 sets, OR 1 set + super tiebreak).
+    /// Best of 3 match winner. Two paths depending on `useMatchTB`:
+    ///   • useMatchTB == true: best of 2 sets + super TB. Win 2 sets →
+    ///     match. Split 1-1 → match TB resolves it.
+    ///   • useMatchTB == false: best of 3 full sets. Need 2 of 3 sets;
+    ///     set 3 plays out normally with its own 6-6 TB path.
     private var bestOf3MatchWinner: SetSide {
         let w1 = setWinner(0)
         let w2 = setWinner(1)
         if w1 == .none || w2 == .none { return .none }
-        if w1 == w2 { return w1 }
-        return superTiebreakWinner
+        if useMatchTB {
+            // 2 sets + super TB mode.
+            if w1 == w2 { return w1 }
+            return superTiebreakWinner
+        } else {
+            // Full 3 sets mode.
+            if w1 == w2 { return w1 }
+            let w3 = setWinner(2)
+            return w3
+        }
     }
 
     // MARK: - Computed score string
@@ -141,11 +177,15 @@ struct ReportMatchView: View {
     private var compiledScore: String {
         switch format {
         case .bestOf3:
-            // 2 sets max + optional super tiebreak. 6-6 sets render
-            // as 7-6 (tb-loser) or 6-7 (tb-loser) once tiebreak is
-            // resolved; standard USTA notation.
+            // Render up to 3 sets depending on useMatchTB.
+            //   • useMatchTB: 2 sets max + optional [10-X] super TB.
+            //   • !useMatchTB: 3 full sets, no super TB block.
+            // 6-6 sets render as 7-6 (X-Y) or 6-7 (X-Y); standard USTA
+            // notation. Sets that hit 6-6 without a resolved TB render
+            // as raw "6-6" so the user can see what's missing.
+            let setCount = useMatchTB ? 2 : 3
             var parts: [String] = []
-            for i in 0..<min(2, setScores.count) {
+            for i in 0..<min(setCount, setScores.count) {
                 let mStr = setScores[i].mine.trimmingCharacters(in: .whitespaces)
                 let tStr = setScores[i].theirs.trimmingCharacters(in: .whitespaces)
                 guard !mStr.isEmpty, !tStr.isEmpty else { continue }
@@ -160,15 +200,14 @@ struct ReportMatchView: View {
                         else if tbT > tbM { parts.append("6-7 (\(tbM)-\(tbT))") }
                         else { parts.append("6-6") }
                     } else {
-                        // 6-6 with no tiebreak yet: render raw so the
-                        // user can see what they entered.
                         parts.append("6-6")
                     }
                 } else {
                     parts.append("\(m)-\(t)")
                 }
             }
-            if bestOf3Split11 {
+            // Super TB only in useMatchTB mode + sets split 1-1.
+            if useMatchTB, bestOf3Split11 {
                 let stM = superTiebreak.mine.trimmingCharacters(in: .whitespaces)
                 let stT = superTiebreak.theirs.trimmingCharacters(in: .whitespaces)
                 if !stM.isEmpty, !stT.isEmpty {
@@ -178,28 +217,47 @@ struct ReportMatchView: View {
             return parts.joined(separator: ", ")
 
         case .fast4:
+            // 0-4 cap per set. 3-3 → 5-pt TB renders as "4-3 (X-Y)" /
+            // "3-4 (X-Y)" once the TB resolves. Raw "3-3" while
+            // pending. No match TB - if sets split 1-1 the user enters
+            // a full 3rd set.
             var sets: [String] = []
-            for s in setScores {
-                let m = s.mine.trimmingCharacters(in: .whitespaces)
-                let t = s.theirs.trimmingCharacters(in: .whitespaces)
-                if !m.isEmpty && !t.isEmpty {
+            for (i, s) in setScores.enumerated() {
+                let mStr = s.mine.trimmingCharacters(in: .whitespaces)
+                let tStr = s.theirs.trimmingCharacters(in: .whitespaces)
+                guard !mStr.isEmpty, !tStr.isEmpty else { continue }
+                guard let m = Int(mStr), let t = Int(tStr) else { continue }
+                if m == 3, t == 3 {
+                    let tbMStr = i < setTiebreaks.count
+                        ? setTiebreaks[i].mine.trimmingCharacters(in: .whitespaces) : ""
+                    let tbTStr = i < setTiebreaks.count
+                        ? setTiebreaks[i].theirs.trimmingCharacters(in: .whitespaces) : ""
+                    if let tbM = Int(tbMStr), let tbT = Int(tbTStr) {
+                        if tbM > tbT { sets.append("4-3 (\(tbM)-\(tbT))") }
+                        else if tbT > tbM { sets.append("3-4 (\(tbM)-\(tbT))") }
+                        else { sets.append("3-3") }
+                    } else {
+                        sets.append("3-3")
+                    }
+                } else {
                     sets.append("\(m)-\(t)")
                 }
             }
             return sets.joined(separator: ", ")
 
         case .proSet:
+            // First to 8, 7-7 → 7-pt TB → 8-7 (X-Y). Tara 2026-05-21.
             let mStr = proMine.trimmingCharacters(in: .whitespaces)
             let tStr = proTheirs.trimmingCharacters(in: .whitespaces)
             guard !mStr.isEmpty, !tStr.isEmpty else { return "" }
-            if let m = Int(mStr), let t = Int(tStr), m == 8, t == 8 {
+            if let m = Int(mStr), let t = Int(tStr), m == 7, t == 7 {
                 let tbM = proTiebreak.mine.trimmingCharacters(in: .whitespaces)
                 let tbT = proTiebreak.theirs.trimmingCharacters(in: .whitespaces)
                 if let tbMv = Int(tbM), let tbTv = Int(tbT) {
-                    if tbMv > tbTv { return "9-8 (\(tbMv)-\(tbTv))" }
-                    if tbTv > tbMv { return "8-9 (\(tbMv)-\(tbTv))" }
+                    if tbMv > tbTv { return "8-7 (\(tbMv)-\(tbTv))" }
+                    if tbTv > tbMv { return "7-8 (\(tbMv)-\(tbTv))" }
                 }
-                return "8-8"
+                return "7-7"
             }
             return "\(mStr)-\(tStr)"
 
@@ -219,10 +277,11 @@ struct ReportMatchView: View {
                 && validateSetScores()
                 && validateWinnerConsistency()
         case .proSet:
+            // First to 8, win by 2. 7-7 → tiebreak resolves (Tara 2026-05-21).
             guard !proMine.isEmpty, !proTheirs.isEmpty else { return false }
             let m = Int(proMine) ?? 0
             let t = Int(proTheirs) ?? 0
-            if m == 8, t == 8 {
+            if m == 7, t == 7 {
                 let w = proTiebreakWinner
                 if w == .none { return false }
                 return iWon ? (w == .mine) : (w == .theirs)
@@ -234,8 +293,9 @@ struct ReportMatchView: View {
     }
 
     /// Validates that the declared winner actually won the match.
-    /// For bestOf3 this uses the full set/tiebreak/super-tiebreak
-    /// resolution; for fast4 the old "more sets" check still applies.
+    /// Both bestOf3 and fast4 go through setWinner per-set, so a 3-3
+    /// fast4 set or a 6-6 bestOf3 set with a missing/invalid TB
+    /// blocks submission.
     private func validateWinnerConsistency() -> Bool {
         switch format {
         case .bestOf3:
@@ -243,13 +303,22 @@ struct ReportMatchView: View {
             if w == .none { return false }
             return iWon ? (w == .mine) : (w == .theirs)
         case .fast4:
-            let filledSets = setScores.filter { !$0.mine.isEmpty && !$0.theirs.isEmpty }
-            guard !filledSets.isEmpty else { return false }
+            // Use setWinner so 3-3 + valid TB counts the right side
+            // (was previously raw m>t which made 3-3 sets unresolvable).
+            var filledIdx: [Int] = []
+            for i in 0..<setScores.count {
+                if !setScores[i].mine.isEmpty && !setScores[i].theirs.isEmpty {
+                    filledIdx.append(i)
+                }
+            }
+            guard !filledIdx.isEmpty else { return false }
             var iWonSets = 0, theyWonSets = 0
-            for s in filledSets {
-                let m = Int(s.mine) ?? 0
-                let t = Int(s.theirs) ?? 0
-                if m > t { iWonSets += 1 } else if t > m { theyWonSets += 1 }
+            for i in filledIdx {
+                switch setWinner(i) {
+                case .mine:   iWonSets += 1
+                case .theirs: theyWonSets += 1
+                case .none:   return false  // unresolved set blocks submit
+                }
             }
             return iWon ? (iWonSets > theyWonSets) : (theyWonSets > iWonSets)
         default:
@@ -347,6 +416,13 @@ struct ReportMatchView: View {
 
                         // Format banner
                         formatBanner
+
+                        // Best of 3 sub-format picker. Above the
+                        // winner picker so the user sees the rule
+                        // toggle BEFORE entering scores.
+                        if format == .bestOf3 {
+                            bestOf3FormatPicker
+                        }
 
                         // Unranked banner
                         if isUnranked {
@@ -485,6 +561,27 @@ struct ReportMatchView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.purple.opacity(0.2), lineWidth: 1))
     }
 
+    // MARK: - Best of 3 format picker (Tara 2026-05-21)
+    //
+    // Two big buttons matching the .voleePrimary style used elsewhere
+    // in the app. Picked path drives compiledScore, set 3 visibility,
+    // and the super-TB row.
+
+    @ViewBuilder
+    private var bestOf3FormatPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("How are you playing?")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Theme.sub)
+
+            Picker("Best of 3 format", selection: $useMatchTB) {
+                Text("2 sets + match TB").tag(true)
+                Text("Full 3 sets").tag(false)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
     // MARK: - Winner Picker
 
     @ViewBuilder
@@ -570,15 +667,15 @@ struct ReportMatchView: View {
             mine: $setScores[0].mine,
             theirs: $setScores[0].theirs
         )
-        // 6-6 tiebreak prompt (bestOf3 only). Standard 7-point tiebreak,
-        // win by 2, unlimited cap. Tara 2026-05-21.
+        // Per-set tiebreak prompts. bestOf3: 6-6 → 7-pt TB. fast4: 3-3
+        // → 5-pt TB (first to 5). Tara 2026-05-21.
         if format == .bestOf3, setScores[0].mine == "6", setScores[0].theirs == "6" {
-            tiebreakRow(
-                label: "Set 1 TB",
-                mine: $setTiebreaks[0].mine,
-                theirs: $setTiebreaks[0].theirs
-            )
-            .transition(.opacity.combined(with: .move(edge: .top)))
+            tiebreakRow(label: "Set 1 TB", mine: $setTiebreaks[0].mine, theirs: $setTiebreaks[0].theirs)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+        if format == .fast4, setScores[0].mine == "3", setScores[0].theirs == "3" {
+            tiebreakRow(label: "Set 1 TB", mine: $setTiebreaks[0].mine, theirs: $setTiebreaks[0].theirs)
+                .transition(.opacity.combined(with: .move(edge: .top)))
         }
 
         // Set 2
@@ -591,32 +688,30 @@ struct ReportMatchView: View {
             theirs: $setScores[1].theirs
         )
         if format == .bestOf3, setScores[1].mine == "6", setScores[1].theirs == "6" {
-            tiebreakRow(
-                label: "Set 2 TB",
-                mine: $setTiebreaks[1].mine,
-                theirs: $setTiebreaks[1].theirs
-            )
-            .transition(.opacity.combined(with: .move(edge: .top)))
+            tiebreakRow(label: "Set 2 TB", mine: $setTiebreaks[1].mine, theirs: $setTiebreaks[1].theirs)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+        if format == .fast4, setScores[1].mine == "3", setScores[1].theirs == "3" {
+            tiebreakRow(label: "Set 2 TB", mine: $setTiebreaks[1].mine, theirs: $setTiebreaks[1].theirs)
+                .transition(.opacity.combined(with: .move(edge: .top)))
         }
 
-        // bestOf3 with sets split 1-1 → super tiebreak in lieu of
-        // set 3 (USTA league + casual default; pro tennis plays a
-        // full 3rd set but recreational rarely does).
-        if format == .bestOf3, bestOf3Split11 {
-            tiebreakRow(
-                label: "Super TB",
-                mine: $superTiebreak.mine,
-                theirs: $superTiebreak.theirs
-            )
-            .transition(.opacity.combined(with: .move(edge: .top)))
+        // bestOf3 + match-TB mode + sets split 1-1 → super tiebreak
+        // in lieu of set 3 (10 points, win by 2).
+        if format == .bestOf3, useMatchTB, bestOf3Split11 {
+            tiebreakRow(label: "Match TB", mine: $superTiebreak.mine, theirs: $superTiebreak.theirs)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             Text("First to 10, win by 2.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.sub.opacity(0.85))
         }
 
-        // Set 3 - only shown for fast4 (3 actual sets). bestOf3's
-        // 3rd set is replaced by the super tiebreak above.
-        if format == .fast4, showSet3 {
+        // Set 3 shown when:
+        //   • fast4 + split 1-1 (always plays full 3rd set, no match TB)
+        //   • bestOf3 + "Full 3 sets" mode + split 1-1
+        let showFullSet3 = (format == .fast4 && showSet3)
+            || (format == .bestOf3 && !useMatchTB && bestOf3Split11)
+        if showFullSet3 {
             autoAdvanceSetRow(
                 label: "Set 3",
                 hint: hint,
@@ -626,6 +721,16 @@ struct ReportMatchView: View {
                 theirs: $setScores[2].theirs
             )
             .transition(.opacity.combined(with: .move(edge: .top)))
+            // bestOf3 set 3 can also reach 6-6 → 7-pt TB.
+            if format == .bestOf3, setScores[2].mine == "6", setScores[2].theirs == "6" {
+                tiebreakRow(label: "Set 3 TB", mine: $setTiebreaks[2].mine, theirs: $setTiebreaks[2].theirs)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+            // fast4 set 3 can also reach 3-3 → 5-pt TB.
+            if format == .fast4, setScores[2].mine == "3", setScores[2].theirs == "3" {
+                tiebreakRow(label: "Set 3 TB", mine: $setTiebreaks[2].mine, theirs: $setTiebreaks[2].theirs)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
 
         if !compiledScore.isEmpty {
@@ -647,14 +752,16 @@ struct ReportMatchView: View {
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Theme.sub)
 
-        Text("First to 8 games (win by 2). 8-8 plays a tiebreak.")
+        Text("First to 8 games, win by 2. 7-7 plays a 7-point tiebreak.")
             .font(.system(size: 12))
             .foregroundStyle(Theme.sub)
 
-        SetInputRow(label: "Games", hint: "0–10", mine: $proMine, theirs: $proTheirs)
+        SetInputRow(label: "Games", hint: "0–8", mine: $proMine, theirs: $proTheirs)
 
-        // 8-8 → 7-point tiebreak, win by 2 (Tara 2026-05-21).
-        if proMine == "8", proTheirs == "8" {
+        // 7-7 → 7-point tiebreak, win by 2. Winner takes the set 8-7.
+        // Tara 2026-05-21: previously triggered at 8-8 → 9-8 which
+        // contradicted the "first to 8 win by 2" spec.
+        if proMine == "7", proTheirs == "7" {
             tiebreakRow(
                 label: "Tiebreak",
                 mine: $proTiebreak.mine,

@@ -888,9 +888,11 @@ struct PlayerProfileView: View {
 
     private func acceptFriend(_ f: Friendship) async {
         friendshipLoading = true
+        defer { friendshipLoading = false }
+        guard let uid = auth.userId else { return }
         do {
             try await friendshipRepo.acceptFriendRequest(id: f.id)
-            friendship = try? await friendshipRepo.fetchFriendship(userId: auth.userId!, otherId: playerId)
+            friendship = try? await friendshipRepo.fetchFriendship(userId: uid, otherId: playerId)
             let name = profile?.display_name ?? "them"
             notificationManager.show(icon: "person.2.fill",
                                      title: "Now Friends!",
@@ -901,7 +903,6 @@ struct PlayerProfileView: View {
             print("Accept friend error: \(error)")
             #endif
         }
-        friendshipLoading = false
     }
 
     private func declineFriend(_ f: Friendship) async {

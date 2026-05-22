@@ -17,11 +17,14 @@
 //       Updated by the storekit_notifications edge function on every
 //       Apple event (purchase / renew / refund / cancel).
 //
-//    3. If neither resolves, treat as inactive (defensive default).
-//       Pre-launch the storekit_notifications + ASC products may not
-//       be wired up yet - SubscriptionManager.refreshServerFamilyStatus
-//       falls back to nil in that case and `isActiveSync` returns true
-//       (see below) so beta doesn't gate-lock everyone.
+//    3. If neither resolves, treat as INACTIVE.
+//       Tara 2026-05-22 launch fix: prior to launch this defaulted to
+//       active to avoid beta gate-lock, but that path let Individual
+//       subscribers (who never get a family_groups row) cancel via
+//       Apple Settings and keep full send/accept access — revenue hole.
+//       Now: ASC products + storekit_notifications are live, so any
+//       legit subscriber has EITHER a StoreKit entitlement (step 1) OR
+//       a family_groups row (step 2). Anything else = blocked.
 //
 //  See CLAUDE.md → Family Plan & Subscriptions → "Payment".
 //
@@ -51,11 +54,9 @@ enum Subscription {
             return status == "active"
         }
 
-        // 3. No family row + no local entitlement.
-        //    Pre-launch defensive default: allow. We don't want to
-        //    accidentally gate-lock beta testers whose ASC products
-        //    aren't configured yet.
-        return true
+        // 3. No family row + no local entitlement = blocked.
+        //    See file header for the launch-fix rationale.
+        return false
     }
 
     /// Synchronous variant for UI gating where we don't want to await.
@@ -66,8 +67,8 @@ enum Subscription {
         let mgr = SubscriptionManager.shared
         if mgr.hasActiveSubscription { return true }
         if let status = mgr.serverFamilyStatus { return status == "active" }
-        // Defensive default - see comment in isActive(forUserId:).
-        return true
+        // No local entitlement + no server status = blocked. See file header.
+        return false
     }
 
     /// Localized "your subscription expired" copy for the UI prompt. Lives

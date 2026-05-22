@@ -57,6 +57,8 @@ struct ChallengeRepository {
         // Explicitly null so a new proposal clears the prior dispute marker
         // and the "Score Disputed" pill goes away on both players' cards.
         let score_disputed_at: Date?
+        // Drives the 24h auto-accept cron (auto_accept_stale_scores).
+        let score_proposed_at: Date
     }
 
     private struct DisputeScoreUpdate: Encodable, Sendable {
@@ -654,7 +656,8 @@ struct ChallengeRepository {
             proposed_score: score,
             proposed_winner: winner.uuidString,
             proposed_by: proposedBy.uuidString,
-            score_disputed_at: nil  // clears any prior dispute marker
+            score_disputed_at: nil,  // clears any prior dispute marker
+            score_proposed_at: Date()  // 24h auto-accept clock starts now
         )
         try await supabase
             .from("challenges")

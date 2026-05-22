@@ -298,9 +298,15 @@ struct ReportMatchView: View {
             // 2026-05-21 final). 9-7 is a valid straight-up win.
             // Trust the user on the underlying game path - we only
             // gate on "winner has more games" + the TB at 8-8.
+            //
+            // proSet uses plain SetInputRow (not autoAdvanceSetRow),
+            // so the field accepts multi-digit input. Cap at 9 here -
+            // validateSetScores() skips proSet (line 361 comment) so
+            // this is the only gate that rejects "55-1" etc.
             guard !proMine.isEmpty, !proTheirs.isEmpty else { return false }
             let m = Int(proMine) ?? 0
             let t = Int(proTheirs) ?? 0
+            if m > 9 || t > 9 || m < 0 || t < 0 { return false }
             if m == 8, t == 8 {
                 let w = proTiebreakWinner
                 if w == .none { return false }

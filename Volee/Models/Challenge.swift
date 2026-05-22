@@ -32,13 +32,14 @@ enum MatchFormat: String, CaseIterable, Codable {
     var detail: String {
         switch self {
         // Match the actual scoring rules ReportMatchView enforces
-        // (Tara 2026-05-21). Best of 3 supports both "full 3 sets" and
-        // "2 sets + match TB"; Pro Set is a single set with a 7-pt TB
-        // at 7-7; Fast4 is best of 3 short sets with a 5-pt TB at 3-3
-        // and no match TB.
+        // (Tara 2026-05-21 FINAL spec). Best of 3 supports both
+        // "full 3 sets" and "2 sets + match TB" via the toggle on
+        // the report-score screen; Pro Set is a single set with a
+        // 7-pt TB at 8-8; Fast4 is best of 3 short sets with a 7-pt
+        // sudden-death TB at 3-3 (cap 7) and no match TB.
         case .bestOf3: return "Best of 3 sets. 6-6 → 7-point tiebreak. Optional: skip the 3rd set with a 10-point match tiebreak."
-        case .proSet:  return "One set, first to 8 games. 7-7 → 7-point tiebreak."
-        case .fast4:   return "Best of 3 short sets, first to 4 games each. 3-3 → 5-point tiebreak. No match tiebreak."
+        case .proSet:  return "One set, first to 8 games (win by 2). 8-8 → 7-point tiebreak."
+        case .fast4:   return "Best of 3 short sets, first to 4 games each. 3-3 → 7-point sudden-death tiebreak. No match tiebreak."
         case .unstructured: return "No format required. Does not affect ranking."
         }
     }
@@ -61,8 +62,8 @@ enum MatchFormat: String, CaseIterable, Codable {
     var shortSummary: String {
         switch self {
         case .bestOf3:      return "Best of 3 sets, 7-pt tiebreak at 6-6"
-        case .proSet:       return "First to 8 games, 7-pt tiebreak at 7-7"
-        case .fast4:        return "Best of 3, sets to 4, 5-pt tiebreak at 3-3"
+        case .proSet:       return "First to 8 games, 7-pt tiebreak at 8-8"
+        case .fast4:        return "Best of 3, sets to 4, 7-pt sudden-death tiebreak at 3-3"
         case .unstructured: return "No format, just play"
         }
     }

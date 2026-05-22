@@ -31,17 +31,28 @@ struct ReportMatchView: View {
     /// manual because two-digit input can't auto-advance reliably.
     @FocusState private var focusedScoreField: ScoreFieldKey?
 
-    // MARK: - Tiebreak state (Tara 2026-05-21, refined 2026-05-21)
+    // MARK: - Tiebreak state (Tara 2026-05-21 — FINAL spec)
     //
-    // Tara's spec:
-    //   • bestOf3: TOGGLE at top - "Full 3 sets" or "2 sets + match TB".
-    //     Each set goes 6-6 → 7-point tiebreak (first to 7, win by 2).
-    //     If toggle = match-TB AND sets split 1-1: 10-point match TB
-    //     (first to 10, win by 2) replaces set 3.
-    //   • proSet: single set, first to 8 games. 7-7 → 7-point tiebreak.
-    //   • fast4: best of 3 short sets. 0-4 game cap. 3-3 → 5-point
-    //     tiebreak (first to 5, win by 1 - matches Fast4's no-ad spirit).
-    //     No match TB - sets split 1-1 just plays a full 3rd set.
+    // Tara + Thomas (USTA pros) walked through this in detail. Locked
+    // behavior:
+    //
+    //   • bestOf3: TOGGLE at top - "Full 3 sets" vs "2 sets + match TB".
+    //     - Each set: 0-7 cap, win by 2. 6-6 → 7-point tiebreak.
+    //     - Set TB: first to 7, win by 2, NO upper cap (40-42 possible).
+    //       Recorded `7-6 (X-Y)` / `6-7 (X-Y)`.
+    //     - "2 sets + match TB" mode + split 1-1: 10-point match TB
+    //       (first to 10, win by 2, NO upper cap). Recorded `[10-X]`.
+    //     - "Full 3 sets" mode + split 1-1: full 3rd set with its own
+    //       6-6 TB path.
+    //
+    //   • proSet: single set, first to 8 games, win by 2. Game cap 9
+    //     (allows 9-7 straight-up wins). 8-8 → 7-point tiebreak (first
+    //     to 7, win by 2, NO upper cap). Recorded `9-8 (X-Y)`.
+    //
+    //   • fast4: best of 3 short sets. Per-set: 0-4 cap, no win-by-2
+    //     (first to 4 ends the set). 3-3 → tiebreak input CAPPED AT 7
+    //     (sudden death: first to 7, no win-by-2). Recorded `4-3 (X-Y)`.
+    //     No match TB - if sets split 1-1, play a full 3rd set.
 
     /// Set tiebreak score, one entry per set (index 0..2). Only
     /// consulted when the corresponding setScores[i] hits the format's
@@ -103,14 +114,16 @@ struct ReportMatchView: View {
             if tbT > tbM, tbT >= 7, tbT - tbM >= 2 { return .theirs }
             return .none
         }
-        // fast4 + 3-3: 5-point tiebreak. Fast4 is no-ad in spirit so
-        // we don't require win-by-2 - first to 5 ends it.
+        // fast4 + 3-3: 7-point tiebreak, no win-by-2 (Tara 2026-05-21).
+        // Sudden death: first to 7 wins the TB and the set 4-3. Input
+        // is capped at 7 in the UI - the only valid scores are X-7 or
+        // 7-X where the loser is 0-6.
         if format == .fast4, m == 3, t == 3, idx < setTiebreaks.count {
             let tbMStr = setTiebreaks[idx].mine.trimmingCharacters(in: .whitespaces)
             let tbTStr = setTiebreaks[idx].theirs.trimmingCharacters(in: .whitespaces)
             guard let tbM = Int(tbMStr), let tbT = Int(tbTStr) else { return .none }
-            if tbM > tbT, tbM >= 5 { return .mine }
-            if tbT > tbM, tbT >= 5 { return .theirs }
+            if tbM > tbT, tbM >= 7 { return .mine }
+            if tbT > tbM, tbT >= 7 { return .theirs }
             return .none
         }
         if m > t { return .mine }
@@ -138,10 +151,12 @@ struct ReportMatchView: View {
         return .none
     }
 
-    /// Winner of the pro-set 7-point tiebreak (only consulted at 7-7).
-    /// Tara 2026-05-21: Pro Set is first-to-8, so 7-7 triggers the TB
-    /// and the winner of the TB wins the set 8-7. (Previously this was
-    /// 8-8 → 9-8 which doesn't match the "first to 8, win by 2" spec.)
+    /// Winner of the pro-set 7-point tiebreak (only consulted at 8-8).
+    /// Tara 2026-05-21 final: Pro Set is first-to-8, win-by-2. Games
+    /// can reach 8-8 (after passing through 7-7 and 8-7), at which
+    /// point a 7-point tiebreak (win by 2, unlimited cap) decides the
+    /// set. Winner takes it 9-8. Game input is capped at 9 so 9-7
+    /// (won straight up by 2) is enterable.
     private var proTiebreakWinner: SetSide {
         let mStr = proTiebreak.mine.trimmingCharacters(in: .whitespaces)
         let tStr = proTiebreak.theirs.trimmingCharacters(in: .whitespaces)
@@ -246,18 +261,20 @@ struct ReportMatchView: View {
             return sets.joined(separator: ", ")
 
         case .proSet:
-            // First to 8, 7-7 → 7-pt TB → 8-7 (X-Y). Tara 2026-05-21.
+            // First to 8 games, win by 2. 8-8 → 7-pt TB → 9-8 (X-Y).
+            // 9-7 is also a valid straight-up win (passed through 7-7,
+            // 8-7, 9-7). Tara 2026-05-21 final.
             let mStr = proMine.trimmingCharacters(in: .whitespaces)
             let tStr = proTheirs.trimmingCharacters(in: .whitespaces)
             guard !mStr.isEmpty, !tStr.isEmpty else { return "" }
-            if let m = Int(mStr), let t = Int(tStr), m == 7, t == 7 {
+            if let m = Int(mStr), let t = Int(tStr), m == 8, t == 8 {
                 let tbM = proTiebreak.mine.trimmingCharacters(in: .whitespaces)
                 let tbT = proTiebreak.theirs.trimmingCharacters(in: .whitespaces)
                 if let tbMv = Int(tbM), let tbTv = Int(tbT) {
-                    if tbMv > tbTv { return "8-7 (\(tbMv)-\(tbTv))" }
-                    if tbTv > tbMv { return "7-8 (\(tbMv)-\(tbTv))" }
+                    if tbMv > tbTv { return "9-8 (\(tbMv)-\(tbTv))" }
+                    if tbTv > tbMv { return "8-9 (\(tbMv)-\(tbTv))" }
                 }
-                return "7-7"
+                return "8-8"
             }
             return "\(mStr)-\(tStr)"
 
@@ -277,11 +294,14 @@ struct ReportMatchView: View {
                 && validateSetScores()
                 && validateWinnerConsistency()
         case .proSet:
-            // First to 8, win by 2. 7-7 → tiebreak resolves (Tara 2026-05-21).
+            // First to 8, win by 2. 8-8 → tiebreak resolves (Tara
+            // 2026-05-21 final). 9-7 is a valid straight-up win.
+            // Trust the user on the underlying game path - we only
+            // gate on "winner has more games" + the TB at 8-8.
             guard !proMine.isEmpty, !proTheirs.isEmpty else { return false }
             let m = Int(proMine) ?? 0
             let t = Int(proTheirs) ?? 0
-            if m == 7, t == 7 {
+            if m == 8, t == 8 {
                 let w = proTiebreakWinner
                 if w == .none { return false }
                 return iWon ? (w == .mine) : (w == .theirs)
@@ -327,12 +347,20 @@ struct ReportMatchView: View {
     }
 
     private func validateSetScores() -> Bool {
+        // Per-format game cap (Tara 2026-05-21 final). Caps apply to
+        // the REGULAR set score input boxes - tiebreak inputs are
+        // unlimited for bestOf3 + proSet (could be 40-42) and capped
+        // at 7 for fast4 (sudden-death TB).
         let maxGames: Int
         switch format {
-        case .fast4: maxGames = 4
-        case .bestOf3: maxGames = 7  // 7-6 is the highest valid set score
-        default:     maxGames = 7
+        case .fast4:   maxGames = 4   // first to 4, no win-by-2
+        case .bestOf3: maxGames = 7   // 7-6 = highest valid set score
+        case .proSet:  maxGames = 9   // first to 8 win-by-2 → 9-7 possible
+        default:       maxGames = 7
         }
+        // Only validate the setScores array (bestOf3 / fast4). proSet
+        // uses proMine / proTheirs separately and is validated in
+        // isScoreValid.
         for s in setScores {
             let m = s.mine.trimmingCharacters(in: .whitespaces)
             let t = s.theirs.trimmingCharacters(in: .whitespaces)
@@ -667,14 +695,15 @@ struct ReportMatchView: View {
             mine: $setScores[0].mine,
             theirs: $setScores[0].theirs
         )
-        // Per-set tiebreak prompts. bestOf3: 6-6 → 7-pt TB. fast4: 3-3
-        // → 5-pt TB (first to 5). Tara 2026-05-21.
+        // Per-set tiebreak prompts. bestOf3: 6-6 → 7-pt TB (unlimited).
+        // fast4: 3-3 → 7-pt TB capped at 7 (sudden death, no win-by-2).
+        // Tara 2026-05-21 final.
         if format == .bestOf3, setScores[0].mine == "6", setScores[0].theirs == "6" {
             tiebreakRow(label: "Set 1 TB", mine: $setTiebreaks[0].mine, theirs: $setTiebreaks[0].theirs)
                 .transition(.opacity.combined(with: .move(edge: .top)))
         }
         if format == .fast4, setScores[0].mine == "3", setScores[0].theirs == "3" {
-            tiebreakRow(label: "Set 1 TB", mine: $setTiebreaks[0].mine, theirs: $setTiebreaks[0].theirs)
+            tiebreakRow(label: "Set 1 TB", mine: $setTiebreaks[0].mine, theirs: $setTiebreaks[0].theirs, maxValue: 7)
                 .transition(.opacity.combined(with: .move(edge: .top)))
         }
 
@@ -692,7 +721,7 @@ struct ReportMatchView: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
         }
         if format == .fast4, setScores[1].mine == "3", setScores[1].theirs == "3" {
-            tiebreakRow(label: "Set 2 TB", mine: $setTiebreaks[1].mine, theirs: $setTiebreaks[1].theirs)
+            tiebreakRow(label: "Set 2 TB", mine: $setTiebreaks[1].mine, theirs: $setTiebreaks[1].theirs, maxValue: 7)
                 .transition(.opacity.combined(with: .move(edge: .top)))
         }
 
@@ -726,9 +755,9 @@ struct ReportMatchView: View {
                 tiebreakRow(label: "Set 3 TB", mine: $setTiebreaks[2].mine, theirs: $setTiebreaks[2].theirs)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            // fast4 set 3 can also reach 3-3 → 5-pt TB.
+            // fast4 set 3 can also reach 3-3 → 7-pt TB (cap 7).
             if format == .fast4, setScores[2].mine == "3", setScores[2].theirs == "3" {
-                tiebreakRow(label: "Set 3 TB", mine: $setTiebreaks[2].mine, theirs: $setTiebreaks[2].theirs)
+                tiebreakRow(label: "Set 3 TB", mine: $setTiebreaks[2].mine, theirs: $setTiebreaks[2].theirs, maxValue: 7)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -752,16 +781,15 @@ struct ReportMatchView: View {
             .font(.subheadline.weight(.medium))
             .foregroundStyle(Theme.sub)
 
-        Text("First to 8 games, win by 2. 7-7 plays a 7-point tiebreak.")
+        Text("First to 8 games, win by 2. 8-8 plays a 7-point tiebreak (unlimited).")
             .font(.system(size: 12))
             .foregroundStyle(Theme.sub)
 
-        SetInputRow(label: "Games", hint: "0–8", mine: $proMine, theirs: $proTheirs)
+        SetInputRow(label: "Games", hint: "0–9", mine: $proMine, theirs: $proTheirs)
 
-        // 7-7 → 7-point tiebreak, win by 2. Winner takes the set 8-7.
-        // Tara 2026-05-21: previously triggered at 8-8 → 9-8 which
-        // contradicted the "first to 8 win by 2" spec.
-        if proMine == "7", proTheirs == "7" {
+        // 8-8 → 7-point tiebreak, win by 2, no upper cap (Tara
+        // 2026-05-21 final). Winner takes the set 9-8.
+        if proMine == "8", proTheirs == "8" {
             tiebreakRow(
                 label: "Tiebreak",
                 mine: $proTiebreak.mine,
@@ -941,11 +969,17 @@ extension ReportMatchView {
     /// set tiebreaks (7-point, when set ends 6-6), pro-set tiebreak
     /// (when set ends 8-8), and the super tiebreak that replaces
     /// bestOf3's 3rd set. Tara 2026-05-21.
+    /// Tiebreak input row. `maxValue` optionally caps each side - used
+    /// by Fast 4's 3-3 TB (cap 7, sudden death) so a user can't type
+    /// "8" in a field that should top out at 7. bestOf3 set TB,
+    /// bestOf3 match TB, and proSet TB all leave maxValue nil (could
+    /// be 40-42, no upper limit). Tara 2026-05-21 final.
     @ViewBuilder
     fileprivate func tiebreakRow(
         label: String,
         mine: Binding<String>,
-        theirs: Binding<String>
+        theirs: Binding<String>,
+        maxValue: Int? = nil
     ) -> some View {
         HStack {
             Text(label)
@@ -964,7 +998,11 @@ extension ReportMatchView {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .onChange(of: mine.wrappedValue) { _, new in
                     let digits = new.filter(\.isNumber)
-                    if digits != new { mine.wrappedValue = digits }
+                    var clean = digits
+                    if let cap = maxValue, let v = Int(clean), v > cap {
+                        clean = String(cap)
+                    }
+                    if clean != new { mine.wrappedValue = clean }
                 }
 
             Text("–")
@@ -981,7 +1019,11 @@ extension ReportMatchView {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .onChange(of: theirs.wrappedValue) { _, new in
                     let digits = new.filter(\.isNumber)
-                    if digits != new { theirs.wrappedValue = digits }
+                    var clean = digits
+                    if let cap = maxValue, let v = Int(clean), v > cap {
+                        clean = String(cap)
+                    }
+                    if clean != new { theirs.wrappedValue = clean }
                 }
         }
     }

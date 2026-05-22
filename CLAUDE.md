@@ -274,6 +274,84 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 * `unstructured` → **unranked** (activity points only, ladder position unchanged).
 * Never mention "V-rating" in any format description or anywhere in the UI.
 
+### Tennis scoring rules (Tara + Thomas 2026-05-21 FINAL — locked in `997e1ab`)
+
+Source of truth lives in `Volee/Views/ReportMatchView.swift`. Info-box copy in `Volee/Models/Challenge.swift` (`detail` / `shortSummary`) mirrors. Touch one, touch both.
+
+| | **Best of 3** | **Pro Set** | **Fast 4** |
+|---|---|---|---|
+| Sets | Best of 3 (toggle) | 1 set | Best of 3 |
+| Top toggle | "Full 3 sets" vs "2 sets + match TB" | — | — |
+| Per-set first to | 6, win by 2 | 8, win by 2 | 4, no win-by-2 |
+| Game input cap | 0–7 | 0–9 | 0–4 |
+| Set TB trigger | 6-6 | 8-8 | 3-3 |
+| Set TB first to | 7 pts | 7 pts | 7 pts |
+| Set TB win-by-2? | Yes | Yes | **No** (sudden death) |
+| Set TB cap | Unlimited | Unlimited | **Max 7** |
+| Set recorded | `7-6 (X-Y)` | `9-8 (X-Y)` | `4-3 (X-Y)` |
+| Match-level resolver on 1-1 split | Toggle = match-TB → 10-pt match TB. Toggle = full → play set 3 | n/a | Play set 3 (no match TB) |
+| Match TB first to | 10, win by 2 | — | — |
+| Match TB cap | Unlimited | — | — |
+| Match TB recorded | `[10-X]` | — | — |
+
+**Trust-the-user rule:** orange "Score doesn't match a win/loss" warning shows on mismatch but **never blocks submission**. Validation only blocks when truly unsubmittable (missing TB at 6-6, unresolved match TB on split, etc.). Tara: "make it more flexible rather than restrictive."
+
+**`tiebreakRow(...)` accepts an optional `maxValue: Int?`** — pass `7` for Fast 4 set TBs, leave nil for everything else (unlimited).
+
+---
+
+## Subscriptions (Tara 2026-05-20 launch policy)
+
+Source of truth: `family_groups.subscription_status` (server-side, written by `storekit_notifications` edge function on Apple webhook events). Client gate: `Subscription.isActive(forUserId:)` in `Volee/Data/SubscriptionManager.swift`.
+
+### What users CAN do (v1)
+- Start a subscription (Individual or Family 2/3/4/5) at signup
+- Cancel via iOS Settings → Apple ID → Subscriptions
+- Resubscribe via Paywall (gated banner deep-links here)
+
+### What users CANNOT do (v1 — deferred to v1.1)
+- Add a kid after signup (`AddKidSheet` is dead code in `FamilyManagementView.swift`)
+- Remove a kid after signup (Tara 2026-05-20 — pricing locked, can't reduce seats)
+- Switch plans (Individual ↔ Family) — would require mid-cycle billing adjustment
+- Change family tier (e.g. Family-3 → Family-4) — requires Apple SUBSCRIPTION_UPGRADE webhook handling
+
+Settings → Family Plan for an Individual user shows ONE "Switch to Family (coming soon)" placeholder card, not "Manage Family" or "Switch User."
+
+### Gate points (already wired)
+- `SendChallengeView.send()` — direct challenge
+- `PostOpenChallengeView.post()` — open challenge
+- `RespondToChallengeSheet.submit(.accept)` + `.acceptCounter` paths
+- `HomeView.accept` / `acceptCounter` / `acceptOpen`
+- `ChallengesView.accept` / `acceptCounter` / `acceptOpen`
+- Score reporting and DM compose stay open (read-only access continues)
+
+Every gate calls `Subscription.isActive(forUserId:)` and surfaces `Subscription.expiredBody` on fail. Resubscribe CTA opens `PaywallView` directly.
+
+### Cache + refresh rules (Tara 2026-05-20 bug fix)
+- `AuthViewModel.signIn()` refreshes `SubscriptionManager.serverFamilyStatus` so sign-out+sign-in pulls fresh server status (cache TTL is 5 min otherwise).
+- `AuthViewModel.loadSession()` also refreshes on launch.
+- `SubscriptionManager.refreshServerFamilyStatus(for:)` is the canonical refresh entry point.
+
+### DEBUG-only sim convenience (NEVER fires in RELEASE)
+`SubscriptionManager.purchase()` mock fallback writes `family_groups.subscription_status = 'active'` directly when the local product can't be resolved (sim without .storekit wired). Lets sim devs test the full expire → renew → gate-clear loop end-to-end without a real Apple webhook. **Production invariant preserved:** RELEASE builds skip this block — webhook is still the only writer.
+
+### Webhook
+- ASC → App Information → "App Store Server Notifications" → Version 2 → URL = `https://nkkgpoohmndngvivttdc.supabase.co/functions/v1/storekit_notifications`
+- Edge function maps `EXPIRED` / `REFUND` → `expired`, `DID_RENEW` → `active`. See `supabase/functions/storekit_notifications/index.ts`.
+
+---
+
+## Forgot Password (Tara 2026-05-19/20 — locked)
+
+Flow: user taps "Forgot password?" on Sign In → enters email → Supabase sends a recovery email → user clicks link → Netlify-hosted reset page → set new password → returns to app and signs in normally.
+
+- **Reset page**: `web/reset-password/index.html`. Hosted on Netlify at `https://stalwart-klepon-719450.netlify.app` (claimed under Alex's Netlify account, no password gate, no expiration).
+- **Supabase Site URL** (Dashboard → Auth → URL Configuration): `https://stalwart-klepon-719450.netlify.app/`
+- **Email template** (Dashboard → Auth → Emails → "Reset Password"): uses `{{ .SiteURL }}?token_hash={{ .TokenHash }}&type=recovery` — NOT `{{ .ConfirmationURL }}`. The token_hash form survives email prefetchers (which were burning the one-time-use token before the user even tapped).
+- **iOS side**: `AuthViewModel.requestPasswordReset(emailOrUsername:)` calls `supabase.auth.resetPasswordForEmail`. No in-app code entry — link goes directly to web page.
+
+---
+
 ---
 
 ## Build & Run

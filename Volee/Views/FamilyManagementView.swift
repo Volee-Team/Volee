@@ -13,6 +13,16 @@ struct FamilyManagementView: View {
     @ObservedObject var auth: AuthViewModel
     @Environment(\.dismiss) private var dismiss
 
+    // Apple Review 2.1(a) 2026-06-04: observe SubscriptionManager so the
+    // "· expired" status line + Renew card reactively clear the instant a
+    // purchase lands locally. The server-side
+    // family_groups.subscription_status can lag (sandbox webhook delay) or,
+    // until the storekit_notifications webhook is un-401'd, never update at
+    // all — so the buyer would otherwise tap Renew, pay, and land right back
+    // on a screen still saying "Subscription expired." Mirrors HomeView's
+    // banner fix; local entitlement wins.
+    @ObservedObject private var subscriptions = SubscriptionManager.shared
+
     @State private var family: FamilyGroup?
     @State private var members: [FamilyMemberSlot] = []
     @State private var loading = true
@@ -61,7 +71,13 @@ struct FamilyManagementView: View {
                             // (Tara 2026-05-20). Owner-only - non-owner
                             // members can't repurchase from their own
                             // tile; their fix is to ask the owner.
+                            // Local entitlement wins over a stale server
+                            // status — see the `subscriptions` @ObservedObject
+                            // comment. Hides the Renew card the moment the
+                            // owner's purchase completes, even before the
+                            // webhook flips family_groups.subscription_status.
                             if f.subscription_status == "expired",
+                               !subscriptions.hasActiveSubscription,
                                isCurrentUserOwner {
                                 renewSubscriptionCard
                             }
@@ -175,6 +191,10 @@ struct FamilyManagementView: View {
     private func statusLine(_ f: FamilyGroup) -> String {
         let count = members.count
         let plan: String = {
+            // Local StoreKit entitlement overrides a stale server status
+            // (Apple Review 2.1a 2026-06-04) so the line flips to "active"
+            // immediately on purchase, not when/if the webhook catches up.
+            if subscriptions.hasActiveSubscription { return "Family plan · active" }
             switch f.subscription_status {
             case "active":  return "Family plan · active"
             case "expired": return "Family plan · expired"

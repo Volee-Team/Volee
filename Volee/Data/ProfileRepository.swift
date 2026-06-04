@@ -185,11 +185,34 @@ struct ProfileRepository {
         ntrpSource: String? = nil   // 'usta_official' | 'self_rated' - non-nil = adult
     ) async throws {
         // Junior: recompute tier from V-Rating, ntrp stays null.
-        // Adult:  tier stays null, recompute ntrp bucket from V-Rating so the
-        //         denormalized display label always matches the live rating.
+        //
+        // Adult: NTRP is STICKY (Tara 2026-05-22 launch fix). It
+        // reflects the user's real USTA rating and only changes when
+        // they explicitly edit it via Settings → Edit NTRP (deferred
+        // to the next season boundary). Previously this method
+        // recomputed NTRP from the Glicko-2 rating on every profile
+        // upsert, which silently demoted adults after match losses
+        // because the SQL RPCs preserve NTRP correctly but the client
+        // would overwrite it on the next sync. Now: read the existing
+        // NTRP from the DB and preserve it; only fall back to the
+        // bucket-from-rating computation on the very first insert
+        // (when no row exists yet).
         let isAdult = (ntrpSource != nil)
-        let finalTier: Int?       = isAdult ? nil : ProfileRepository.tierFromRating(vRating)
-        let finalNTRP: Double?    = isAdult ? NTRP.bucket(forRating: vRating) : nil
+        let finalTier: Int? = isAdult ? nil : ProfileRepository.tierFromRating(vRating)
+        let finalNTRP: Double?
+        if isAdult {
+            struct NTRPRow: Decodable { let ntrp: Double? }
+            let existing: NTRPRow? = try? await supabase
+                .from("profiles")
+                .select("ntrp")
+                .eq("id", value: userId.uuidString)
+                .single()
+                .execute()
+                .value
+            finalNTRP = existing?.ntrp ?? NTRP.bucket(forRating: vRating)
+        } else {
+            finalNTRP = nil
+        }
 
         let dobString: String? = dateOfBirth.map {
             // PostgREST DATE column wants ISO yyyy-MM-dd, locale-independent.

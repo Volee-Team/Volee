@@ -1,0 +1,11 @@
+-- Friendly matches (is_self_logged=true) carry a free-text opponent
+-- in opponent_name and NULL in p2. The schema's NOT NULL constraint
+-- on p2 was blocking the insert with:
+--   null value in column "p2" of relation "matches" violates not-null constraint
+--
+-- Drop the constraint. p1 stays NOT NULL since that's always the
+-- logged-in user. p2 is required for ranked challenges but the
+-- friendly-match insert path explicitly passes NULL.
+--
+-- Tara 2026-05-23 launch fix.
+ALTER TABLE public.matches ALTER COLUMN p2 DROP NOT NULL;

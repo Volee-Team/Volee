@@ -92,21 +92,26 @@ struct LadderView: View {
     @State private var ineligibleAlert: String? = nil
 
     // City browsing - nil = my home city
-    @State private var browseCity: String? = nil
-    @State private var browseTier: Int? = nil   // nil = all tiers when browsing (juniors)
-    @State private var browseNTRP: Double? = nil  // nil = my own bucket (adults). Non-nil when browsing other adult NTRP buckets.
+    // Tara 2026-05-23: browse selection persists across tab switches via
+    // @SceneStorage — Tara switched to Challenges and lost her browse
+    // city when she came back. SceneStorage lives for the app session
+    // and is cleared on app termination, which matches "remember until
+    // they close the app".
+    @SceneStorage("ladder.browseCity") private var browseCity: String?
+    @SceneStorage("ladder.browseTier") private var browseTier: Int?
+    @SceneStorage("ladder.browseNTRP") private var browseNTRP: Double?
     /// Yellow-ball age-group override. nil = my own age group (default
     /// for yellow players) OR not applicable (T1-T4, adults). Set when
     /// a yellow player picks a different bucket (e.g., a 14U player
     /// browsing the 16U ladder). The split is MANDATORY for yellow -
     /// the picker chip has no "All ages" option per Tara's spec.
-    @State private var browseYellowAgeGroup: String? = nil
+    @SceneStorage("ladder.browseYellowAgeGroup") private var browseYellowAgeGroup: String?
     /// Age bracket override. nil = my own bracket (default). true = browsing 18+
     /// (adult NTRP ladders). false = browsing under-18 (junior tiered ladders).
     /// Set from the Browse sheet so users can see ladders on the other side
     /// without having to switch accounts. Cross-bracket challenges remain
     /// blocked - see canChallenge(_:).
-    @State private var browseAdult: Bool? = nil
+    @SceneStorage("ladder.browseAdult") private var browseAdult: Bool?
     @State private var showCityBrowser = false
     @State private var showMyProfile = false
 
@@ -119,7 +124,7 @@ struct LadderView: View {
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
     @State private var filterByAgeGroup = false
     @State private var filterByTier = true   // default: show only my tier
-    @State private var genderFilter: String? = nil  // "Boys" / "Girls" - defaults to user's own gender
+    @SceneStorage("ladder.genderFilter") private var genderFilter: String?  // "Boys" / "Girls" — defaults to user's own gender, persists for the session
     @State private var showTierInfoSheet = false
 
     // Friendship gate (Apr 2026 policy):
@@ -889,11 +894,18 @@ struct LadderView: View {
     /// pending.
     private func handleChallengeTap(player: Profile) {
         guard let me = myProfile, player.id != userId else { return }
+        // Subscription gate FIRST (Tara 2026-05-30 / Apple Review 2.1).
+        // Fire the renewal prompt the instant they tap Challenge from
+        // the ladder, before any sheet opens.
+        if !Subscription.isActiveSync {
+            ineligibleAlert = Subscription.expiredBody
+            return
+        }
         // Hard wall - cross-bracket cannot challenge. Direct the user to
         // the self-logged casual match flow (Challenges → Past → "Log a
         // match") instead of pretending a friendship would help.
         if me.isAdult != player.isAdult {
-            ineligibleAlert = "Adult and youth ladders are completely separate. To track a match against a parent or sibling outside your age group, log a casual match in Challenges → Past."
+            ineligibleAlert = "Adult and youth ladders are completely separate. To track a match against a parent or sibling outside your age group, log a friendly match in Challenges → Past."
             return
         }
         // Both adults - open challenge, no friend gate.

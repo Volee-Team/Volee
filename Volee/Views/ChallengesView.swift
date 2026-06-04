@@ -500,15 +500,14 @@ struct ChallengesView: View {
                 posterName: profiles[challenge.from_user] ?? "Player",
                 posterProfile: posterProfiles[challenge.from_user],
                 auth: auth,
-                // Range challenges → record the pending challenge; sheet
-                // dismisses itself, onDismiss above presents pick-time.
-                // Single-time challenges → accept immediately.
+                // ALL open accepts route through PickAcceptTimeSheet so
+                // the accepted match always has a real time on it. Range
+                // challenges constrain the picker to the poster's window;
+                // time-less opens get a 7-day-out fallback. Tara
+                // 2026-05-22 — accepted matches that landed with NULL
+                // scheduled_for were showing blank on the upcoming card.
                 onAccept: {
-                    if challenge.hasTimeRange {
-                        pendingPickTimeChallenge = challenge
-                    } else {
-                        await acceptOpen(challenge)
-                    }
+                    pendingPickTimeChallenge = challenge
                 }
             )
         }
@@ -747,7 +746,7 @@ struct ChallengesView: View {
             HStack(spacing: 8) {
                 Image(systemName: "square.and.pencil")
                     .font(.system(size: 14, weight: .semibold))
-                Text("Log a Casual Match")
+                Text("Log a Friendly Match")
                     .font(.system(size: 15, weight: .semibold))
             }
             .foregroundStyle(Theme.purple)
@@ -762,7 +761,7 @@ struct ChallengesView: View {
         .padding(.bottom, 4)
 
         if !selfLoggedMatches.isEmpty {
-            challengeSection("Casual Matches")
+            challengeSection("Friendly Matches")
             ForEach(selfLoggedMatches) { match in
                 Button {
                     editPastMatchTarget = match
@@ -1437,11 +1436,11 @@ private struct SelfLoggedMatchRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(match.opponent_name?.isEmpty == false ? match.opponent_name! : "Casual")
+                    Text(match.opponent_name?.isEmpty == false ? match.opponent_name! : "Friendly")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
-                    Text("CASUAL")
+                    Text("FRIENDLY")
                         .font(.system(size: 9, weight: .heavy))
                         .tracking(0.6)
                         .foregroundStyle(.white)
@@ -1504,7 +1503,12 @@ private struct CompletedChallengeRow: View {
     }
 
     private var isRanked: Bool {
-        match?.is_ranked != false
+        // Friendly (unstructured) matches are never on the ladder by
+        // definition, regardless of what's in the matches.is_ranked
+        // column. Tara 2026-05-23: testers saw "Friendly vs. X" with
+        // a "Ladder Match" badge on the past tab — contradictory.
+        if challenge.matchFormatEnum == .unstructured { return false }
+        return match?.is_ranked != false
     }
 
     var body: some View {
@@ -1729,9 +1733,18 @@ private struct ChallengeRow: View {
             }
 
             // Action buttons
-            if isReceived && challenge.isPending, let onRespond {
-                Button("Respond", action: onRespond)
+            //
+            // Tara 2026-05-22: Respond used to open a separate sheet,
+            // but Alex/Tara want tapping the row OR the Respond button
+            // to land on the same destination — the ChallengeDetailView,
+            // which already shows full match details + its own Respond
+            // and Message buttons at the bottom. Disabling hit testing
+            // on the chip lets the tap fall through to the parent
+            // NavigationLink so both surfaces route identically.
+            if isReceived && challenge.isPending, onRespond != nil {
+                Button("Respond") {}
                     .buttonStyle(.voleePrimary)
+                    .allowsHitTesting(false)
             }
 
             // Counter offer triple: Accept / Counter Again / Decline.

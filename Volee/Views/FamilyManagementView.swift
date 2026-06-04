@@ -395,27 +395,29 @@ struct FamilyManagementView: View {
                 Text("You're on the Individual plan")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("Plan changes are coming soon. For now you can keep playing on Individual, or cancel in iOS Settings → Apple ID → Subscriptions and sign up fresh on a Family plan.")
+                Text("To switch to a Family plan, cancel your current subscription in iOS Settings → Apple ID → Subscriptions, then sign up fresh on a Family plan.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.sub)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 8)
             }
 
-            // Disabled "Switch to Family" CTA - the only box an
-            // Individual user sees in this view (Tara 2026-05-20:
-            // "no manage family or switch user boxes, just one box
-            // that says switch to family"). v1.1 will hook this up
-            // to launch the iOS subscription manager directly.
-            Button {
-                // Intentionally empty for v1. v1.1 hooks this up.
-            } label: {
-                Text("Switch to Family · Coming soon")
+            // Manage in iOS Settings — deep link to the iOS
+            // subscription manager. Apple Review (Guideline 2.1(a),
+            // Tara 2026-05-30) rejected the previous "Switch to
+            // Family · Coming Soon" disabled button. Replaced with
+            // a functional link to the standard iOS subscription
+            // screen where the user can actually cancel / switch.
+            // itms-apps:// deep-links straight to Settings → Apple ID →
+            // Subscriptions on iOS. The https:// variant opens Safari
+            // to apple.com, which isn't useful.
+            Link(destination: URL(string: "itms-apps://apps.apple.com/account/subscriptions")!) {
+                Text("Manage Subscription in Settings")
                     .font(.system(size: 15, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                     .background(Theme.card)
-                    .foregroundStyle(Theme.sub)
+                    .foregroundStyle(Theme.purple)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)

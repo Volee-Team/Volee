@@ -71,9 +71,22 @@ struct PrivacyConsentView: View {
                         ConsentCheckRow(
                             icon: "figure.tennis",
                             title: "Singles Only",
-                            description: "Doubles support incoming summer 2026",
+                            description: "I understand Volee currently supports singles matches only.",
                             isChecked: $agreedToSinglesOnly
                         )
+                    }
+
+                    // Tiny link to the hosted Privacy Policy. Notion URL
+                    // matches the one published in App Privacy on ASC so the
+                    // in-app surface and the App Store listing stay in sync.
+                    Link(destination: URL(string: "https://www.notion.so/Volee-Privacy-Policy-360679596cda80e1ae4ed6aca1d39c22")!) {
+                        HStack(spacing: 4) {
+                            Text("Read full Privacy Policy")
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 9))
+                        }
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.purple)
                     }
 
                     // Disclaimer

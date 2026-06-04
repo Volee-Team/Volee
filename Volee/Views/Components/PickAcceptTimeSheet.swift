@@ -61,12 +61,31 @@ struct PickAcceptTimeSheet: View {
         // two players figure out the actual finish in person. So
         // `latestStart` is just `windowEnd` now - not `windowEnd -
         // duration`. SQL `accept_open_challenge` was relaxed to match.
-        let windowStart = challenge.scheduled_for ?? Date()
-        let windowEnd   = challenge.scheduled_for_end ?? windowStart.addingTimeInterval(3600)
+        //
+        // Tara 2026-05-22 launch fix: open challenges can be posted
+        // with NO time window at all. In that case the accepter still
+        // needs to pick a specific match time — otherwise the accepted
+        // match lands in their schedule with no start, which broke the
+        // upcoming-matches card. Fall back to a 7-day-out window when
+        // the poster didn't set one.
         let now = Date()
+        let windowStart: Date
+        let windowEnd: Date
+        if let s = challenge.scheduled_for {
+            windowStart = s
+            windowEnd = challenge.scheduled_for_end ?? s.addingTimeInterval(3600)
+        } else {
+            // No time on the open challenge — let the accepter pick
+            // anything from now to 7 days out.
+            windowStart = now
+            windowEnd = now.addingTimeInterval(7 * 24 * 3600)
+        }
         let initial: Date
         if now >= windowStart && now <= windowEnd {
-            initial = now
+            // Default to the next round hour so the picker doesn't
+            // open showing a weird "9:43 AM" default.
+            let comps = Calendar.current.dateComponents([.year, .month, .day, .hour], from: now)
+            initial = Calendar.current.date(from: comps)?.addingTimeInterval(3600) ?? now
         } else if now < windowStart {
             initial = windowStart
         } else {
@@ -80,9 +99,14 @@ struct PickAcceptTimeSheet: View {
     /// spill past it; the two players figure it out IRL (Tara
     /// 2026-05-14). For Casual (no fixed duration) the upper bound was
     /// already the full window.
+    ///
+    /// If the poster set no time at all, fall back to a 7-day window
+    /// starting now (Tara 2026-05-22 launch fix).
     private var startLowerBound: Date { challenge.scheduled_for ?? Date() }
     private var startUpperBound: Date {
-        challenge.scheduled_for_end ?? startLowerBound.addingTimeInterval(3600)
+        if let e = challenge.scheduled_for_end { return e }
+        if let s = challenge.scheduled_for { return s.addingTimeInterval(3600) }
+        return Date().addingTimeInterval(7 * 24 * 3600)
     }
 
     /// Computed match end based on the picked start + format duration.
@@ -226,18 +250,24 @@ struct PickAcceptTimeSheet: View {
         }
     }
 
-    /// Plain-English version of the poster's full window.
+    /// Plain-English version of the poster's full window. Empty when
+    /// the poster didn't set one (no-window open challenges).
     /// "Today, 10:00 AM – 2:00 PM" / "Mon, Apr 29, 6:30 PM – 8:00 PM".
     private var rangeDisplay: String {
         guard let start = challenge.scheduled_for,
               let end   = challenge.scheduled_for_end else {
-            return ""
+            return "Flexible on time"
         }
         return VoleeDate.dayAndRange(start: start, end: end)
     }
 
-    /// Intro copy depends on whether the format has a fixed duration.
+    /// Intro copy depends on whether the format has a fixed duration
+    /// and whether the poster set a window at all.
     private var intro: String {
+        let noWindow = challenge.scheduled_for == nil
+        if noWindow {
+            return "\(posterName) is flexible — pick a time that works for both of you."
+        }
         if let format = challenge.matchFormatEnum, format.estimatedDuration != nil {
             return "Pick when you'd like to start. We'll lock in the match window based on \(format.shortName) length."
         }

@@ -18,7 +18,7 @@ enum MatchFormat: String, CaseIterable, Codable {
         case .bestOf3:      return "Best of 3 Sets"
         case .proSet:       return "Pro Set"
         case .fast4:        return "Fast4"
-        case .unstructured: return "Casual"
+        case .unstructured: return "Friendly"
         }
     }
     var shortName: String {
@@ -26,7 +26,7 @@ enum MatchFormat: String, CaseIterable, Codable {
         case .bestOf3:      return "Best of 3"
         case .proSet:       return "Pro Set"
         case .fast4:        return "Fast4"
-        case .unstructured: return "Casual"
+        case .unstructured: return "Friendly"
         }
     }
     var detail: String {

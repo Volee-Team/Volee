@@ -13,6 +13,13 @@ import Supabase
 struct HomeView: View {
     @ObservedObject var auth: AuthViewModel
     @EnvironmentObject private var notificationManager: InAppNotificationManager
+    // Tara 2026-06-04 / App Review 2.1(a): observe SubscriptionManager
+    // so the expired banner reactively disappears the moment the user's
+    // entitlement flips (purchase completes, restore succeeds, webhook
+    // updates family_groups). Previously the @Published changes fired
+    // but HomeView wasn't observing, so the banner stayed even after a
+    // successful purchase — which Apple flagged as a bug.
+    @ObservedObject private var subscriptions = SubscriptionManager.shared
 
     @State private var profile: Profile?
     @State private var matches: [Match] = []
@@ -53,6 +60,9 @@ struct HomeView: View {
     @State private var pendingPickTimeChallenge: Challenge? = nil
     // Score confirmation
     @State private var confirmTarget: Challenge? = nil
+    /// Tara 2026-05-22: set when the user disputes a proposed score.
+    /// Presents ReportMatchView so they can submit their counter-score.
+    @State private var disputeReportTarget: Challenge? = nil
     @State private var isConfirming = false
     @State private var isDisputing = false
 
@@ -154,6 +164,17 @@ struct HomeView: View {
                     } else if let profile {
                         ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
+
+                            // MARK: Expired-subscription banner
+                            // Tara 2026-05-30 / Apple Review 2.1: when
+                            // the user's subscription has ended, surface
+                            // a persistent banner at the very top of the
+                            // home screen with a direct path to the
+                            // subscription manager. Stays visible until
+                            // they resubscribe.
+                            if !Subscription.isActiveSync {
+                                expiredSubscriptionBanner
+                            }
 
                             // MARK: Combined Season Card
                             combinedSeasonCard(profile: profile)
@@ -424,16 +445,11 @@ struct HomeView: View {
                     posterName: challengeProfiles[challenge.from_user] ?? "Player",
                     posterProfile: nil,
                     auth: auth,
-                    // Range challenges → record the pending challenge and let
-                    // the sheet dismiss itself. The handoff to PickAcceptTimeSheet
-                    // happens in onDismiss above. Single-time challenges →
-                    // accept immediately, no time-pick step.
+                    // ALL open accepts go through PickAcceptTimeSheet so
+                    // the accepted match always has a concrete time —
+                    // both range and time-less opens. Tara 2026-05-22.
                     onAccept: {
-                        if challenge.hasTimeRange {
-                            pendingPickTimeChallenge = challenge
-                        } else {
-                            await acceptOpen(challenge)
-                        }
+                        pendingPickTimeChallenge = challenge
                     }
                 )
             }
@@ -458,9 +474,22 @@ struct HomeView: View {
                     opponentName: challengeOpponentName(for: c),
                     myUserId: auth.userId,
                     matchRepo: matchRepo,
-                    challengeRepo: challengeRepo
-                ) {
-                    Task { await loadData() }
+                    challengeRepo: challengeRepo,
+                    onDone: { Task { await loadData() } },
+                    // Open ReportMatchView so the disputer enters their
+                    // counter-score immediately.
+                    onDispute: { disputeReportTarget = c }
+                )
+            }
+            .sheet(item: $disputeReportTarget) { c in
+                if let uid = auth.userId {
+                    ReportMatchView(
+                        challenge: c,
+                        myUserId: uid,
+                        opponentName: challengeOpponentName(for: c)
+                    ) {
+                        Task { await loadData() }
+                    }
                 }
             }
         }
@@ -835,6 +864,42 @@ struct HomeView: View {
         .padding(.top, 8)
     }
 
+    /// Persistent banner shown at the top of the home screen when the
+    /// user's subscription has ended. Direct CTA to the iOS subscription
+    /// manager so they can resubscribe in one tap. Apple Review 2.1
+    /// (Tara 2026-05-30): the expired state needs to be obvious AND
+    /// reachable — not buried at submit time.
+    private var expiredSubscriptionBanner: some View {
+        // Tara 2026-05-30: non-interactive informational banner. The
+        // earlier link variant deep-linked to Settings → Apple ID →
+        // Subscriptions but the URL behaviour was inconsistent
+        // (Simulator vs device, with/without iCloud signed in), so the
+        // banner is now read-only. The body text spells out the path
+        // ("Settings → Family Plan") so the user knows where to go.
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Subscription.expiredBannerTitle)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                Text(Subscription.expiredBannerBody)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity)
+        .background(Theme.terracotta)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 18)
+        .padding(.top, 4)
+    }
+
     private func combinedSeasonCard(profile: Profile) -> some View {
         let tier = profile.tier ?? 0
         let tierColor = TierMeta.color(for: tier)
@@ -981,7 +1046,7 @@ struct HomeView: View {
         // have a real Volee account on the other side, so the cache maps
         // are irrelevant.
         if match.isSelfLogged {
-            return match.opponent_name?.isEmpty == false ? match.opponent_name! : "Casual"
+            return match.opponent_name?.isEmpty == false ? match.opponent_name! : "Friendly"
         }
         guard let oppId = (match.p1 == uid ? match.p2 : match.p1) else { return "Player" }
         return matchOpponentNames[oppId] ?? challengeProfiles[oppId] ?? "Player"
@@ -1412,7 +1477,7 @@ private struct HomeMatchResultRow: View {
                     // the user can tell at a glance the row is off-record
                     // without having to look for a missing rank delta.
                     if match.isSelfLogged {
-                        Text("CASUAL")
+                        Text("FRIENDLY")
                             .font(.system(size: 9, weight: .heavy))
                             .tracking(0.6)
                             .foregroundStyle(.white)
@@ -1485,6 +1550,11 @@ struct ScoreConfirmationSheet: View {
     let matchRepo: MatchRepository
     let challengeRepo: ChallengeRepository
     var onDone: () -> Void
+    /// Tara 2026-05-22: called when the user disputes the proposed
+    /// score. Parent should present ReportMatchView so the disputer
+    /// can submit THEIR version of the score; that counter-proposal
+    /// then goes to the original proposer as a new score_pending.
+    var onDispute: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var notificationManager: InAppNotificationManager
@@ -1518,7 +1588,20 @@ struct ScoreConfirmationSheet: View {
                             opponentName: opponentName,
                             iWon: proposedWinnerIsMe,
                             format: challenge.matchFormatEnum,
-                            onDone: { dismiss() }
+                            // Tara 2026-05-22 (round 2): panel was
+                            // flashing away before the user could
+                            // press Done. Root cause: confirm() was
+                            // calling parent.onDone() right after
+                            // didConfirm=true, which kicked off a
+                            // loadData refresh that re-rendered the
+                            // parent and racey-dismissed the sheet.
+                            // Now: confirm() only flips didConfirm;
+                            // the parent refresh + dismiss both fire
+                            // here when the user taps Done.
+                            onDone: {
+                                onDone()
+                                dismiss()
+                            }
                         )
                     } else {
                         reviewContent
@@ -1645,7 +1728,7 @@ struct ScoreConfirmationSheet: View {
                 .disabled(isConfirming || isDisputing)
                 .opacity((isConfirming || isDisputing) ? 0.6 : 1.0)
 
-                Text("Confirming updates both players' rankings. Disputing lets you re-enter the score.")
+                Text("Confirm to lock in the score. Dispute to submit your version — \(opponentName) will then confirm or dispute that.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.sub)
                     .multilineTextAlignment(.center)
@@ -1708,17 +1791,12 @@ struct ScoreConfirmationSheet: View {
                 }
             }
 
-            // Swap to the success panel FIRST so the user sees the
-            // "Match Confirmed → Add to UTR" view immediately. Then
-            // refresh the parent's home list in the background.
-            //
-            // Previous order (onDone before didConfirm) was racing the
-            // panel animation - parent re-render landed mid-animation
-            // and the panel appeared to "flash" without staying. Tara
-            // 2026-05-16: "the screen to report to UTR flashed but
-            // didn't stay so I couldn't report on UTR".
+            // Swap to the success panel and STAY there until the user
+            // taps Done. Tara 2026-05-22 (round 2): the earlier fix
+            // moved onDone() AFTER didConfirm but the parent refresh
+            // still raced the sheet. Now onDone() is wired to the
+            // panel's Done button — confirm() only flips the swap.
             withAnimation(.easeOut(duration: 0.25)) { didConfirm = true }
-            onDone()
         } catch {
             self.error = error.localizedDescription
         }
@@ -1728,8 +1806,32 @@ struct ScoreConfirmationSheet: View {
         isDisputing = true
         defer { isDisputing = false }
         do {
+            // Clears the prior proposal + marks score_disputed_at so
+            // both players see the dispute pill until a new score is
+            // proposed.
             try await challengeRepo.disputeScore(challengeId: challenge.id)
             notificationManager.notifyScoreDisputed()
+
+            // Tara 2026-05-22 (round 2): push-notify the original
+            // proposer so the match never silently vanishes from their
+            // dashboard. They'll see the dispute pill on the card and
+            // know the disputer is about to submit their version.
+            if let proposedBy = challenge.proposed_by {
+                try? await supabase.functions
+                    .invoke("send-push", options: .init(body: [
+                        "recipientUserId": proposedBy.uuidString,
+                        "title": "Score Disputed",
+                        "body": "\(opponentName) disputed your score. They'll submit their version."
+                    ] as [String: String]))
+            }
+
+            // Tara 2026-05-22: the disputer needs an immediate path to
+            // enter THEIR version of the score. We dismiss this sheet,
+            // signal the parent, and let the parent present
+            // ReportMatchView. Without this, the disputed match
+            // appeared to "vanish" — it was just buried in the
+            // accepted-matches list with no clear CTA.
+            onDispute?()
             onDone()
             dismiss()
         } catch {
@@ -1740,14 +1842,16 @@ struct ScoreConfirmationSheet: View {
 
 // MARK: - Match Confirmed Panel
 //
-// Shown inside ScoreConfirmationSheet after the user taps Confirm. The
-// primary CTA opens UTR so the player can log this match against their
-// real UTR profile (we can't push results via API). The explainer is
-// the single source of truth for how Volee weights matches:
-//   - everything on Volee is unverified
-//   - UTR-logged matches weigh more
-//   - longer formats weigh more, but every format counts
-//   - consistency over time beats any single result
+// Shown inside ScoreConfirmationSheet after the user taps Confirm.
+//
+// Tara 2026-05-22 launch fix: stripped the "Add to UTR" external CTA
+// and the "How Ratings Work" explainer. For adult matches Tara
+// specifically wants the screen to just say "Match Confirmed, you beat
+// X 6-4, 6-2 Best of 3" with nothing else. We extend that to junior
+// matches too — the explainer was generic and the external UTR link
+// also raised an App Review question about driving traffic to a
+// competitor. If we want a junior-specific rating explainer back, add
+// it conditionally in v1.1 keyed off Profile.isAdult.
 
 private struct MatchConfirmedPanel: View {
     let score: String
@@ -1755,8 +1859,6 @@ private struct MatchConfirmedPanel: View {
     let iWon: Bool
     let format: MatchFormat?
     let onDone: () -> Void
-
-    private static let utrURL = URL(string: "https://app.utrsports.net")!
 
     var body: some View {
         ScrollView {
@@ -1799,49 +1901,6 @@ private struct MatchConfirmedPanel: View {
                 )
                 .padding(.horizontal, 20)
 
-                // Primary CTA - open UTR so the player can log this match.
-                // We can't push to UTR via API, so this is a manual nudge.
-                Link(destination: Self.utrURL) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "arrow.up.right.square.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text("Add to UTR")
-                            .font(.system(size: 16, weight: .semibold))
-                    }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Theme.purple)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                }
-                .padding(.horizontal, 20)
-
-                // Rating explainer - the rules of the road in 4 short lines.
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("How Ratings Work")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.sub)
-                        .textCase(.uppercase)
-                        .tracking(1.2)
-
-                    explainerRow(icon: "questionmark.circle",
-                                 text: "Volee matches are unverified.")
-                    explainerRow(icon: "checkmark.shield.fill",
-                                 text: "UTR matches weigh more once they're logged.")
-                    explainerRow(icon: "tennisball.fill",
-                                 text: "Best of 3 counts more than Pro Set. Both still matter.")
-                    explainerRow(icon: "chart.line.uptrend.xyaxis",
-                                 text: "Consistency builds your rating - keep playing.")
-                }
-                .padding(14)
-                .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
-                )
-                .padding(.horizontal, 20)
-
                 // Done - closes the sheet. Home has already refreshed in the
                 // background by the time we get here.
                 Button("Done", action: onDone)
@@ -1853,19 +1912,7 @@ private struct MatchConfirmedPanel: View {
         }
     }
 
-    @ViewBuilder
-    private func explainerRow(icon: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.purple)
-                .frame(width: 18)
-            Text(text)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
+    // (explainerRow helper + UTR link removed 2026-05-22 — see file comment.)
 }
 
 // MARK: - Tier Pill
@@ -2064,10 +2111,16 @@ private struct HomeChallengeRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
-            // Respond button for received pending challenges
-            if isReceived && challenge.isPending, let onRespond {
-                Button("Respond", action: onRespond)
+            // Respond button for received pending challenges.
+            // Tara 2026-05-22: hit-testing disabled so taps fall through
+            // to the parent NavigationLink → ChallengeDetailView, which
+            // already has Respond + Message buttons at the bottom.
+            // Both surfaces (row and button) now route to the same
+            // destination.
+            if isReceived && challenge.isPending, onRespond != nil {
+                Button("Respond") {}
                     .buttonStyle(.voleePrimary)
+                    .allowsHitTesting(false)
             }
         }
         .padding(14)

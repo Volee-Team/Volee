@@ -53,11 +53,11 @@ VOLEE MAY REVISE AND UPDATE THE TERMS OF THIS AGREEMENT FROM TIME TO TIME IN ITS
 \t•\tYour Account. To access certain features, functionality, and services, You may be required to create an account. As an account holder, You agree to: (a) protect against wrongful access to your account (e.g., use a strong password and keep it confidential); (b) not share or transfer your account or any part of it; (c) be responsible for maintaining the confidentiality of your account credentials; and (d) be responsible for anything that happens through your account. You agree to notify Volee immediately of any unauthorized use or suspected breach of security.
 \t•\tPayment. If You buy any of Volee’s paid features, functionality, or services (“Paid Services”), You agree to pay Volee the applicable fees and taxes. Failure to pay these fees or any other breach of this Agreement will result in the termination of the Paid Services or your right to use the Application or any services offered in connection therewith. You agree that:
 \t•\tVolee may store and continue billing Your payment method (e.g., credit card), even after it has expired, to avoid interruptions in Your Paid Services and to use it to pay for other services You may buy. If Your primary payment method fails, Volee may automatically charge a secondary payment method, if You have provided one. You may update or change your payment method.
-\t•\tIf You purchase a subscription, Your payment method automatically will be charged at the start of each subscription period for the fees and taxes applicable to that period. To avoid future charges, cancel before the renewal date.
+\t•\tIf You purchase a subscription, Your payment method automatically will be charged at the start of each subscription period for the fees and taxes applicable to that period. To avoid future charges, cancel before the renewal date. If you subscribe to a paid plan, billing is handled by Apple. We receive transaction confirmation from Apple but do not see or store your payment card details.
 \t•\tVolee may modify its prices effective prospectively upon reasonable notice to the extent allowed under the law.
 \t•\tVolee may calculate taxes payable by You based on the billing information that You provide.
 ALL PAYMENTS AND PURCHASES MADE THROUGH THE APPLICATION ARE FINAL AND NON-REFUNDABLE UNLESS OTHERWISE REQUIRED BY APPLICABLE LAW.
-\t•\tCollection and Use of Your Personal Information. You acknowledge that when You download, install, or use the Application, Volee may collect information, including through automatic means (including, for example, cookies and web beacons), about Your Device and about Your use of the Application (“Device and Use Information”). You also may be required to provide certain personal information about Yourself as a condition to downloading, installing, or using the Application or certain of its features or functionality (together, the foregoing personal information and the Device and Use Information, “Personal Information”). All Personal Information Volee collects through or in connection with this Application is subject to its Privacy Policy found at [INSERT LINK TO PRIVACY POLICY]. By downloading, installing, using, and providing information to or through this Application, You acknowledge that You have read the Privacy Policy and consent to all actions taken by Volee with respect to Your Personal Information in compliance with the Privacy Policy.
+\t•\tCollection and Use of Your Personal Information. You acknowledge that when You download, install, or use the Application, Volee may collect information, including through automatic means (including, for example, cookies and web beacons), about Your Device and about Your use of the Application (“Device and Use Information”). You also may be required to provide certain personal information about Yourself as a condition to downloading, installing, or using the Application or certain of its features or functionality (together, the foregoing personal information and the Device and Use Information, “Personal Information”). All Personal Information Volee collects through or in connection with this Application is subject to its Privacy Policy found at https://www.notion.so/Volee-Privacy-Policy-360679596cda80e1ae4ed6aca1d39c22. By downloading, installing, using, and providing information to or through this Application, You acknowledge that You have read the Privacy Policy and consent to all actions taken by Volee with respect to Your Personal Information in compliance with the Privacy Policy.
 \t•\tIntellectual Property.
 \t•\tOwnership of the Application. You acknowledge and agree that the Application is provided under license, and not sold, to You. You do not acquire any ownership interest in the Application under this Agreement, or any other rights thereto other than to use the Application in accordance with the license granted, and subject to all terms, conditions, and restrictions, under this Agreement. Volee reserves and shall retain its entire right, title, and interest in and to the Application (including any and all improvements, derivatives, enhancements, or modifications relating to it), including all copyrights, trademarks, and other intellectual property rights therein or relating thereto.
 \t•\tFeedback. If You send or transmit any communication or materials to Volee relating to feedback, modifications, enhancements, ideas, new features or functionality, or the like to the Application, whether originated by You or otherwise (“Feedback”), Volee is free to use such Feedback irrespective of any other obligations. All Feedback is and will be treated as non-confidential. You hereby assign to Volee all right, title, and interest in, and Volee is free to use, without any attribution or compensation to You, any ideas, know-how, concepts, techniques, or other intellectual property rights contained in the Feedback, for any purpose whatsoever, although Volee is not required to use any Feedback.
@@ -106,7 +106,7 @@ SOME JURISDICTIONS DO NOT ALLOW CERTAIN LIMITATIONS OF LIABILITY, SO SOME OR ALL
 \t•\tA statement that the information in the written notice is accurate.
 \t•\tA statement, under penalty of perjury, that You are authorized to act on behalf of the copyright owner.
 If You fail to comply with all of the requirements of Section 512(c)(3) of the DMCA, Your DMCA Notice may not be effective. Please be aware that if You knowingly materially misrepresent that material or activity on the Application is infringing your copyright, You may be held liable for damages (including costs and attorneys’ fees) under Section 512(f) of the DMCA.
-Volee’s designated Copyright Agent to receive DMCA Notices is: [FIRST AND LAST NAME OF AGENT], [NAME OF AGENT’S ORGANIZATION], [PHYSICAL MAILING ADDRESS OF AGENT], [TELEPHONE NUMBER OF AGENT], [EMAIL ADDRESS OF AGENT].
+Volee’s designated Copyright Agent to receive DMCA Notices is: Tara Brown, Volee, LLC, 1837 Bobolink Ln, Charlotte, NC 28226, 563-419-6818, fersctennispro@gmail.com.
 \t•\tCounter Notification Procedures. If You believe that material You posted on the Application was removed or access to it was disabled by mistake or misidentification, You may file a counter notification with Volee (a “Counter Notice”) by submitting written notification to Volee’s Copyright Agent designated above. Pursuant to the DMCA, the Counter Notice must include substantially the following:
 \t•\tYour physical or electronic signature.
 \t•\tAn identification of the material that has been removed or to which access has been disabled and the location at which the material appeared before it was removed or access disabled.
@@ -121,49 +121,109 @@ Please be aware that if You knowingly materially misrepresent that material or a
 \t•\tSeverability. If any provision of this Agreement is illegal or unenforceable under applicable law, the remainder of the provision will be amended to achieve as closely as possible the effect of the original term and all other provisions of this Agreement will continue in full force and effect.
 \t•\tEntire Agreement. This Agreement and the Privacy Policy constitute the entire agreement between You and Volee with respect to the Application and supersede all prior or contemporaneous understandings and agreements, whether written or oral, with respect to the Application.
 \t•\tWaiver. No failure to exercise, and no delay in exercising, on the part of either party, any right or any power hereunder shall operate as a waiver thereof, nor shall any single or partial exercise of any right or power hereunder preclude further exercise of that or any other right hereunder. In the event of a conflict between this Agreement and any applicable purchase or other terms, the terms of this Agreement shall govern.
-\t•\tComments and Concerns. This Application is operated by Volee, LLC. All notices of copyright infringement claims should be sent to Volee’s Copyright Agent designated above in the manner and by the means set out in Section 21. All other notices, feedback, comments, requests for technical support, and other communications relating to the Application should be directed to: [EMAIL ADDRESS].
+\t•\tComments and Concerns. This Application is operated by Volee, LLC. All notices of copyright infringement claims should be sent to Volee’s Copyright Agent designated above in the manner and by the means set out in Section 21. All other notices, feedback, comments, requests for technical support, and other communications relating to the Application should be directed to: team@voleeapp.com.
 """
 
     /// Volee Privacy Policy.
     /// Source: docs/legal/privacy-policy.md (Volee, LLC).
     static let privacyPolicy: String = """
 Privacy Policy
-This Privacy Policy describes policies and procedures of Volee, LLC (“Volee,” “we,” “our,” or “us”) on the collection, use and disclosure of your information when you use the Volee Application (the “Services”) and tells you about your privacy rights and how the law protects you.
-We use your personal information to provide and improve the Services. By using the Services, you agree to the collection and use of information in accordance with this Privacy Policy. Volee is committed to safeguarding the privacy of our users. We want to assure you that we do not share your personal information with third parties. This Privacy Policy outlines how we collect, use, and protect the information you provide to us.
-INFORMATION COLLECTION
-We collect only the information necessary to provide and improve our Services. This may include your name, email address, and phone number, along with information about your general location (but not geolocation data), match results, and player ratings.  We do not sell, rent, or share this information with any third parties.
+
+This Privacy Policy describes the policies and procedures of Volee, LLC ("Volee," "we," "our," or "us") on the collection, use, and disclosure of your information when you use the Volee Application (the "Services") and tells you about your privacy rights and how the law protects you.
+
+We use your personal information to provide and improve the Services. By using the Services, you agree to the collection and use of information in accordance with this Privacy Policy. Volee is committed to safeguarding the privacy of our users. We do not sell or share your personal information with third parties for advertising. This Privacy Policy outlines how we collect, use, and protect the information you provide to us.
+
+INFORMATION WE COLLECT
+
+We collect only the information necessary to provide and improve the Services:
+
+• Account information: name, email address, username, date of birth, gender, and the city/state you choose during onboarding.
+• Approximate location: city plus general coordinates (accuracy within a few hundred meters) so you can see and be seen by players near you. We do not collect precise GPS. You can disable location entirely in iOS Settings without losing access to your account.
+• Profile content: avatar photo (if you upload one), bio, and answers to optional profile prompts.
+• Match data: scheduled matches, scores you report, and the resulting ladder rating.
+• Messages: direct messages you send to other players are stored on our servers so the recipient can read them.
+• Subscription status: if you subscribe to a paid plan, Apple sends us confirmation that your subscription is active or has lapsed. We do not see or store your payment card details — billing is handled entirely by Apple.
+• Diagnostics: anonymous crash logs to help us fix bugs.
+
 HOW WE USE YOUR INFORMATION
-The information collected is used solely for providing the Services, including match scheduling, score tracking, player development, and rating progression. We do not share or sell your personal information with external parties for marketing or any other purposes.
-We may use personal information for the following purposes:
-• To provide and maintain our Services, including to monitor the usage of our Services.
-• For the performance of a contract: the development, compliance and undertaking of any Services you have purchased or of any other contract with us through the Services.
-• To contact you: To contact you by email, telephone, or other equivalent forms of electronic communication, and to facilitate communications among users of the Services.
-• To provide you with news, special offers and general information about other Services and events which we offer that are similar to those that you have already purchased or inquired about, unless you have opted not to receive such information.
-• To manage your requests: To attend to and manage your requests to us. All messages you send through the Services are stored on our servers.
+
+The information we collect is used solely to provide the Services, including:
+
+• Matchmaking, scheduling, and score tracking.
+• Computing your ladder rating and surfacing nearby opponents.
+• Enabling communications between users (challenges, direct messages, score confirmations).
+• Account management and customer support.
+• Sending you transactional notifications (challenge received, score confirmed, etc.) — you can disable these in iOS Settings → Notifications.
+• Complying with legal obligations and enforcing our Terms of Service.
+
+We do not sell or share your personal information with external parties for marketing or advertising.
+
 DISCLOSURE OF YOUR INFORMATION
-Volee does not share any client data with third parties for marketing, promotional purposes, or any other purposes. Your personal information is kept confidential and is not disclosed to any outside organizations, except as required by law or with your explicit consent. We may disclose your personal information under the following limited circumstances:
-• We have obtained your consent.
-• We need to enforce our Terms of Service.
-• We may provide such information to a company controlled by or under common control with Volee for any purpose allowed by this Policy.
-• We respond to subpoenas, court orders, or legal processes, or to establish or exercise our legal rights, or the legal rights of others, or defend against legal claims.
-• When we believe it is necessary to disclose personal information to investigate, prevent, or take action regarding illegal activities, suspected fraud, potential threats to anyone’s physical safety, violations of Volee’s Terms of Service, or as otherwise required by law.
-• We transfer personal information about you if Volee or its assets are acquired by or merged with another company.
-We may share aggregated, non-identifiable information with others without further notice to you, such as the total number of people who used the Services in a specific month, or the total number of messages sent during a particular period.
+
+Volee does not share user data with third parties for marketing, promotional, or advertising purposes. We may disclose personal information only in these limited circumstances:
+
+• With your explicit consent.
+• To enforce our Terms of Service.
+• To affiliated entities controlled by or under common control with Volee, for purposes consistent with this Policy.
+• In response to subpoenas, court orders, or legal processes, or to establish or defend legal claims.
+• When necessary to investigate or prevent illegal activity, suspected fraud, threats to physical safety, or violations of Volee's Terms of Service.
+• In the event Volee is acquired by or merged with another company, in which case the acquiring entity will be bound by the terms of this Policy.
+
+We may share aggregated, non-identifiable information (e.g., total users in a city) without further notice.
+
 SECURITY OF DATA
-Any personal information that we collect will be stored in secure servers hosted. We are always striving to ensure a safe and convenient experience with the Services. This goes beyond our technologies to include physical, contractual, and managerial safeguards to protect your personal information.
-THIRD PARTIES
-\tThe Services may contain links to websites operated and maintained by third parties, over which we have no control. Privacy policies on such linked websites may be different from our privacy policy. You access such linked websites at your own risk. You should always read the privacy policy of a linked website before disclosing any of your information on such website.
-CHILDREN’S PRIVACY
-We do not knowingly collect personal information from children under the age of 18 without first providing the parent or legal guardian with notice and obtaining prior verifiable consent.  The Services are not intended to be used by individuals under 18 absent parental supervisor.  For players under the age of 18, match scheduling should be handled by parents.  In the event of any inadvertent collection of personal information related to a minor, we will delete such personal information upon notice.
+
+Personal information we collect is stored on secure servers hosted by Supabase Inc., a third-party infrastructure provider. We use physical, contractual, and managerial safeguards to protect your information. No method of transmission or storage is 100% secure, but we follow industry-standard practices to protect your data.
+
+CHILDREN'S PRIVACY
+
+The Services are intended for users age 13 and older. Users under 18 must use the Services under parental supervision and with parental consent, and their accounts are typically set up and managed by a parent or guardian via Volee's Family Plan.
+
+We do not knowingly collect personal information from children under 13. If we learn that we have collected information from a child under 13, we will delete it promptly.
+
+Volee enforces strict separation between users under 18 and users 18 and over across all ladder, discovery, search, and messaging features. Adult users cannot view, search for, message, or challenge users under 18, and vice versa.
+
+If you are a parent or guardian and believe that a child under 13 has provided us with personal information, please contact us at team@voleeapp.com and we will delete it.
+
 INTERNATIONAL DATA
-The Services are intended to be used by U.S. residents.  Personal information you provide to us will be maintained and processed on servers located in the United States.
+
+The Services are intended for use by U.S. residents. Personal information you provide to us will be maintained and processed on servers located in the United States. If you access the Services from outside the United States, you consent to having your information transferred to and processed in the United States.
+
 DATA RETENTION
-We retain your personal information only as long as necessary to fulfill the purposes outlined in this Policy unless a longer retention period is required or permitted by law.  Generally, this means we retain your personal information until you terminate your use of the Services by deleting your account. We will also retain and use your personal information as necessary to comply with legal obligations, resolve disputes, and enforce our agreements.
-COOKIES AND TRACKING TECHNOLOGIES
-The Services may use cookies and similar tracking technologies to enhance your experience. Cookies are small text files placed on your device to collect information about your activity on the Services. You can control the use of cookies through your settings, but disabling cookies may limit your ability to use certain features of the Services.
+
+We retain your personal information only as long as necessary to provide the Services or as required by law. You can delete your account at any time from Settings → Account → Delete Account. Account deletion is permanent and cascades to your profile, matches, messages, friendships, and family roster.
+
+If you cancel your subscription, that is managed separately by Apple via iOS Settings → Apple ID → Subscriptions.
+
+We will retain certain information (for example, anonymized match results and audit logs) as necessary to comply with legal obligations, resolve disputes, and enforce our agreements.
+
+YOUR PRIVACY RIGHTS
+
+Depending on where you live (including California, Colorado, Connecticut, Utah, Virginia, Texas, and the European Economic Area), you may have the right to:
+
+• Request a copy of the personal information we hold about you.
+• Request correction or deletion of your personal information.
+• Opt out of the sale or sharing of your personal information. (Note: we do not sell or share your personal information.)
+• Withdraw consent you previously gave.
+
+To exercise any of these rights, contact us at team@voleeapp.com. We will respond within 45 days. California residents may designate an authorized agent to make a request on their behalf.
+
+THIRD PARTIES
+
+The Services may contain links to websites or services operated by third parties (for example, the Apple App Store for subscription management). We have no control over those services and their privacy policies may differ from ours. Review their policies before disclosing your information to them.
+
 POLICY CHANGES
-We may update this Policy from time to time. Your continued use of our Services implies your acceptance of the updated Policy.
-If you have any concerns or questions about your data, please contact us at:
-[INSERT CONTACT INFORMATION]
+
+We may update this Policy from time to time. Material changes will be announced via in-app notice or email. Your continued use of the Services after a change becomes effective constitutes acceptance of the updated Policy.
+
+CONTACT US
+
+If you have questions or concerns about your data, please contact us at:
+
+team@voleeapp.com
+
+Volee, LLC
+1837 Bobolink Ln
+Charlotte, NC 28226
 """
 }

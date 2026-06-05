@@ -338,6 +338,7 @@ Every gate calls `Subscription.isActive(forUserId:)` and surfaces `Subscription.
 ### Webhook
 - ASC → App Information → "App Store Server Notifications" → Version 2 → URL = `https://nkkgpoohmndngvivttdc.supabase.co/functions/v1/storekit_notifications`
 - Edge function maps `EXPIRED` / `REFUND` → `expired`, `DID_RENEW` → `active`. See `supabase/functions/storekit_notifications/index.ts`.
+- **🚨 MUST be deployed with `verify_jwt = false`** (pinned in `supabase/config.toml`). Apple sends no Supabase JWT, so with the default `verify_jwt = true` the gateway 401s **every** Apple call and `family_groups.subscription_status` silently never updates. This was the root cause of the June 2026 App Review rejection loop ("Subscription Expired" after purchase; demo accounts un-transitionable). Verify after any redeploy: `curl -i -X POST <url> -d '{}'` should return **400** (function ran), not **401** (gateway blocked). The function self-auths via `ACCEPTED_BUNDLE_IDS` (`com.John-Dsouza.volee`) + secret URL.
 
 ---
 

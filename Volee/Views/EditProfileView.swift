@@ -29,7 +29,6 @@ struct EditProfileView: View {
     @State private var imageToCrop: UIImage? = nil
     @State private var uploadingAvatar = false
     @State private var uploadError: String?
-    @State private var gender: String
     @State private var saving = false
     @State private var saveError: String?
 
@@ -45,54 +44,16 @@ struct EditProfileView: View {
         _city           = State(initialValue: currentProfile.city ?? "")
         _utrText        = State(initialValue: currentProfile.utr.map { String(format: "%.1f", $0) } ?? "")
         _avatarUrl      = State(initialValue: currentProfile.avatar_url)
-        // Canonicalize the stored gender to the current bracket's label
-        // set on init. Without this, an adult whose row somehow stored
-        // "Boys" would land here with `gender = "Boys"` and the picker
-        // (Mens/Womens) would highlight NEITHER option, leaving them
-        // in an invalid state. Map junior labels -> adult equivalents
-        // when the profile is on the adult ladder, and vice versa.
-        let storedGender = currentProfile.gender ?? ""
-        _gender = State(initialValue: Self.canonicalGender(
-            stored: storedGender,
-            isAdult: currentProfile.isAdult
-        ))
         _parentName     = State(initialValue: currentProfile.parent_name ?? "")
         _outsideTennis  = State(initialValue: currentProfile.outside_tennis ?? "")
         _favoritePlayer = State(initialValue: currentProfile.favorite_player ?? "")
         _otherSports    = State(initialValue: currentProfile.other_sports ?? "")
     }
 
-    /// Bracket-correct ladder options shown in the picker. Adults see
-    /// Mens / Womens; juniors see Boys / Girls. The decision keys off
-    /// `currentProfile.isAdult` (ntrp != nil) - that's the source of
-    /// truth for which ladder this user is actually on.
-    private var ladderGenderOptions: [String] {
-        currentProfile.isAdult ? ["Mens", "Womens"] : ["Boys", "Girls"]
-    }
-
-    /// Normalize a stored gender value to the active bracket's label
-    /// set. Used on init so a stale label (e.g. an adult whose row has
-    /// "Boys" because of an earlier bug) shows the correct picker
-    /// selection. Also called from save() so we write the canonical
-    /// value back to the DB.
-    private static func canonicalGender(stored: String, isAdult: Bool) -> String {
-        let trimmed = stored.trimmingCharacters(in: .whitespaces)
-        if isAdult {
-            switch trimmed {
-            case "Boys":  return "Mens"
-            case "Girls": return "Womens"
-            case "Mens", "Womens": return trimmed
-            default: return ""
-            }
-        } else {
-            switch trimmed {
-            case "Mens":   return "Boys"
-            case "Womens": return "Girls"
-            case "Boys", "Girls": return trimmed
-            default: return ""
-            }
-        }
-    }
+    // Gender is set at onboarding and is intentionally NOT editable in
+    // Edit Profile for v1 (picker removed 2026-06-05 — see save() and the
+    // body removal note). Editing it here re-derived ntrp and could flip an
+    // adult to a junior, corrupting the ladder.
 
     private var canSave: Bool {
         !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !saving && !uploadingAvatar
@@ -174,44 +135,11 @@ struct EditProfileView: View {
 
                             CityPickerButton(label: "CITY", city: $city)
 
-                            // Gender / Ladder
-                            //
-                            // Bracket-aware. Adults (currentProfile.isAdult,
-                            // i.e. ntrp != nil) get the Mens / Womens
-                            // picker - the Boys / Girls labels belong to
-                            // the junior ladder ONLY and tapping them
-                            // would silently flip an adult into the
-                            // wrong bracket (Tara, 2026-05-13: "if you
-                            // click boys or girls it changes it to that
-                            // on the ladder THIS IS BAD"). Saving
-                            // canonicalizes any stale junior label on an
-                            // adult profile (or vice versa) - see save().
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("LADDER")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Theme.sub)
-                                    .tracking(1.2)
-                                HStack(spacing: 8) {
-                                    ForEach(ladderGenderOptions, id: \.self) { option in
-                                        Button {
-                                            withAnimation(.spring(duration: 0.2)) { gender = option }
-                                        } label: {
-                                            Text(option)
-                                                .font(.system(size: 15, weight: .semibold))
-                                                .frame(maxWidth: .infinity)
-                                                .padding(.vertical, 12)
-                                                .foregroundStyle(gender == option ? .white : Theme.text)
-                                                .background(gender == option ? Theme.purple : Theme.card)
-                                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 10)
-                                                        .stroke(gender == option ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: 1)
-                                                )
-                                        }
-                                        .buttonStyle(.haptic)
-                                    }
-                                }
-                            }
+                            // Ladder/gender picker removed 2026-06-05: editing
+                            // gender here round-tripped through upsertMyProfile's
+                            // ntrp re-derivation and could flip an adult to a
+                            // junior (null ntrp), corrupting the ladder. Gender
+                            // is set at onboarding only for v1.
 
                             // UTR
                             VStack(alignment: .leading, spacing: 6) {
@@ -305,17 +233,6 @@ struct EditProfileView: View {
                 let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
                 return t.isEmpty ? nil : t
             }
-            // Canonicalize the gender to the active bracket's label set
-            // before saving. This way an adult who somehow had "Boys"
-            // stored gets healed to "Mens" the moment they touch this
-            // screen, and a junior who picked "Mens" via a stale UI
-            // gets healed back to "Boys". Source of truth is
-            // currentProfile.isAdult (i.e. ntrp != nil).
-            let canonicalized = Self.canonicalGender(
-                stored: gender,
-                isAdult: currentProfile.isAdult
-            )
-
             try await repo.upsertMyProfile(
                 userId: uid,
                 displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -326,15 +243,22 @@ struct EditProfileView: View {
                 vRating: currentProfile.rating,
                 utr: utrValue,
                 ageRange: currentProfile.age_range,
-                gender: canonicalized.isEmpty ? nil : canonicalized,
+                // Pass the stored gender straight through — Edit Profile
+                // never changes it (picker removed 2026-06-05).
+                gender: currentProfile.gender,
                 city: cityValue.isEmpty ? nil : cityValue,
                 parentName: trim(parentName),
                 outsideTennis: trim(outsideTennis),
                 favoritePlayer: trim(favoritePlayer),
                 otherSports: trim(otherSports),
-                // Preserve the adult-vs-junior side. ntrp re-derives from
-                // rating inside upsertMyProfile; ntrp_source picks the path.
-                ntrpSource: currentProfile.ntrp_source
+                // Preserve the adult-vs-junior side RELIABLY. upsertMyProfile
+                // decides adult-ness from ntrpSource (non-nil = adult), so key
+                // it off currentProfile.isAdult (ntrp != nil) — NOT the stored
+                // ntrp_source, which is nil on seeded/legacy adult rows and
+                // would otherwise null their ntrp and demote them to a junior
+                // tier on ANY save. That was the real "gender ladder" corruption.
+                // 2026-06-05.
+                ntrpSource: currentProfile.isAdult ? (currentProfile.ntrp_source ?? "self_rated") : nil
             )
             saveError = nil
             onSaved()

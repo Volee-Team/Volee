@@ -80,12 +80,57 @@ from auth.users u where u.id=fg.owner_id and u.email='reviewer_expired@volee.app
 >
 > This build also fixes the earlier issue where subscription state did not refresh after purchase. Verified on iPad (iPadOS 26).
 
-## What to do next
-1. **Read the latest rejection** (Resolution Center) — get the exact guideline.
-2. If it's still the expired/purchase flow: confirm the reviewed build is **10** (or cut a new one from this branch), confirm **ASC Sign-In = `reviewer_expired@volee.app` / `VoleeDemo2026!`**, confirm `reviewer_expired` is still **EXPIRED** in the DB, and paste the reviewer message into Notes.
-3. If it's a NEW issue: address per the guideline, then resubmit.
-4. Submit: **App Review → Drafts → open the draft → Submit for Review.**
-5. Expedited review (optional): https://developer.apple.com/contact/app-store/?topic=expedite — must be Account Holder/Admin/App Manager; the submission must already be in the queue.
+## Runbook: fix → new build → resubmit (run this each cycle)
+
+### 0. Read the latest rejection first
+ASC → Distribution → App Review → the message thread. Get the exact guideline before changing anything.
+
+### 1. Make the fix on the branch
+- Work on `30-final-week-for-real` (or branch off it).
+- Reproduce the reported failure BEFORE fixing (SQL probe / screenshot / log).
+- Apply SQL via the Supabase MCP, never by hand.
+
+### 2. Verify (a clean build is NOT proof)
+- Swift logic → add/run an XCTest: `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17' test`
+- UI flow → run on the sim and screenshot the actual screens.
+- SQL/RPC → call it via the Supabase MCP with realistic + boundary args.
+- Purchase flow → real iPad + TestFlight + Sandbox Apple ID, OR the local `Volee.storekit` config on the sim (real sandbox hangs on the sim).
+
+### 3. Bump the build number
+Xcode → Volee target → General → Identity → **Build** = next integer (10 → 11). Version stays 1.3. Apple rejects a build number ≤ the last upload.
+
+### 4. Archive
+- Set the run destination to **"Any iOS Device (arm64)."** (Archive is greyed out if a simulator is selected — #1 gotcha.)
+- Optional hygiene: Edit Scheme → Run → Options → StoreKit Configuration → **None** (Archive ignores it, but this restores real IAP for any from-Xcode run).
+- **Product → Archive.** The Organizer opens.
+
+### 5. Upload
+- Organizer → select the archive → **Distribute App → App Store Connect → Upload** → keep defaults (upload symbols, automatic signing) → **Upload.**
+- Export compliance / encryption prompt → standard HTTPS only → **No / exempt.**
+- Wait for "Upload Successful."
+
+### 6. Wait for processing (~10–30 min)
+ASC → TestFlight tab → the build shows **"Processing."** You can't attach it to the version until it finishes.
+
+### 7. Configure the version in ASC
+- ASC → Apps → Volee → the **1.3** version.
+- **App Review → Sign-In Information:** check "Sign-in required," enter **`reviewer_expired@volee.app` / `VoleeDemo2026!`**.
+- **App Review Notes:** paste the reviewer message (above).
+- **Build** section → select the new build.
+- Confirm `reviewer_expired` is still **EXPIRED** in Supabase (re-expire SQL above if a test purchase flipped it).
+- **Save.**
+
+### 8. Submit
+**App Review → Drafts → open the draft → Submit for Review.** ("Add for Review" only *stages* it; "Submit for Review" is the real send → status goes to "Waiting for Review.")
+
+### 9. Request expedite (optional, sparingly)
+https://developer.apple.com/contact/app-store/?topic=expedite — Account Holder/Admin/App Manager only; the submission must already be in the queue. Use a genuine, specific reason (critical IAP fix, launch-blocking). Over-requesting gets denied.
+
+### Gotchas seen this cycle
+- "Add for Review" ≠ submitted. The real send is "Submit for Review."
+- Removing a version from a submission shows "Removed" — not a rejection, just un-submitted; re-add + submit.
+- App Review Information (Sign-In, Notes) is editable **during** review — you can fix the demo login without a new build, and the Resolution Center reply reaches the reviewer directly.
+- A pure "2.1 Information Needed" (just need the demo account) needs **no new binary** — reply + update Sign-In Information. **Code** changes DO need a new build.
 
 ## Build / submission notes
 - Build number bumped to **10** (`project.pbxproj`).

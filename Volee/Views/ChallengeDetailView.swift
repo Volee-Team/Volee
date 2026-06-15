@@ -944,11 +944,23 @@ struct ChallengeDetailView: View {
                     opponentName: opponentName,
                     myUserId: uid,
                     matchRepo: matchRepo,
-                    challengeRepo: challengeRepo
-                ) {
-                    onReported?()
-                    dismiss()
-                }
+                    challengeRepo: challengeRepo,
+                    onDone: {
+                        onReported?()
+                        dismiss()
+                    },
+                    // Tara 2026-05-22: after dispute, immediately open
+                    // ReportMatchView so the disputer can submit their
+                    // counter-score. The brief delay lets the confirm
+                    // sheet fully dismiss before the next sheet opens
+                    // (SwiftUI doesn't like overlapping sheet
+                    // presentations).
+                    onDispute: {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            showReportSheet = true
+                        }
+                    }
+                )
             }
         }
     }

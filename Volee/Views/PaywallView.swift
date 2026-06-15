@@ -51,13 +51,11 @@ struct PaywallView: View {
     @State private var purchasing = false
     @State private var purchaseError: String?
 
-    /// Promo code typed by the user (Tara 2026-05-16). v1 doesn't
-    /// apply any discount - the value is recorded server-side via
-    /// PromoCodeRepository when the user taps Subscribe so the team
-    /// can see which codes are being entered. Empty input is allowed
-    /// and skipped silently.
-    @State private var promoCode: String = ""
-    private let promoRepo = PromoCodeRepository()
+    // Promo-code text field removed 2026-06-01 — Apple Review 3.1.1
+    // rejected an in-app code-entry field that wasn't backed by
+    // Apple's own offer-code system, even when the field only logged
+    // telemetry. Discounted access goes through ASC Subscription
+    // Offers + StoreKit's presentCodeRedemptionSheet (post-launch).
 
     private var totalPriceLabel: String {
         // Family plans scale by playing-member count; individual is
@@ -116,8 +114,6 @@ struct PaywallView: View {
 
                     pricingCard
 
-                    promoCodeField
-
                     Button {
                         Task { await runPurchase() }
                     } label: {
@@ -125,8 +121,13 @@ struct PaywallView: View {
                             if purchasing {
                                 ProgressView().tint(.white).scaleEffect(0.9)
                             } else {
-                                Image(systemName: "applelogo").font(.system(size: 16, weight: .semibold))
-                                Text("Subscribe · Pay with Apple Pay")
+                                // Apple Pay branding stripped 2026-06-03
+                                // per App Review 1.1.6 — "Apple Pay" is
+                                // reserved for tap-to-pay / physical
+                                // goods. Subscription IAPs use plain
+                                // Subscribe copy with no Apple logo or
+                                // Apple-Pay-styled cues.
+                                Text("Subscribe")
                                     .font(.system(size: 16, weight: .semibold))
                             }
                         }
@@ -143,14 +144,80 @@ struct PaywallView: View {
                             .padding(.horizontal, 24)
                     }
 
-                    // Footer "$X/mo, billed monthly..." text removed
-                    // 2026-05-16 (Tara) - same info already lives in
-                    // the pricing card (price + cancel-anytime row) so
-                    // the footer was redundant.
+                    // Apple App Review Guideline 3.1.1 compliance
+                    // (Tara 2026-05-23 launch fix). Subscription IAPs
+                    // MUST surface, on the same screen as the buy
+                    // button:
+                    //   • Restore Purchases — re-syncs existing
+                    //     entitlements for users on a fresh install /
+                    //     new device.
+                    //   • Auto-renew disclosure — exact wording per
+                    //     Apple's docs.
+                    //   • Privacy Policy + Terms of Use (EULA) links.
+                    // Without these the binary will be rejected at
+                    // review on the IAP screen.
+                    Button {
+                        Task { await restorePurchases() }
+                    } label: {
+                        Text("Restore Purchases")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(Theme.purple)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 8)
+
+                    VStack(spacing: 6) {
+                        Text("Auto-renewable subscription. Your iTunes account is charged at confirmation of purchase and renews automatically each month at the price above unless cancelled at least 24 hours before the end of the current period. Manage or cancel in iOS Settings → Apple ID → Subscriptions.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        HStack(spacing: 18) {
+                            Link("Privacy Policy",
+                                 destination: URL(string: "https://www.notion.so/Volee-Privacy-Policy-360679596cda80e1ae4ed6aca1d39c22")!)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Theme.purple)
+                            Link("Terms of Use",
+                                 destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Theme.purple)
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 8)
+
                     Spacer(minLength: 16)
                 }
                 }  // ScrollView
             }  // outer VStack (back-button header + content)
+        }
+    }
+
+    /// Apple Guideline 3.1.1 — restore existing StoreKit entitlements.
+    /// Required button on every subscription paywall. Calls AppStore.sync()
+    /// which re-fetches transactions for the signed-in Apple ID; the
+    /// SubscriptionManager.listenForTransactions loop picks up any
+    /// restored entitlement and flips hasActiveSubscription accordingly.
+    private func restorePurchases() async {
+        purchasing = true
+        defer { purchasing = false }
+        do {
+            try await AppStore.sync()
+            // Refresh server-side family status too, in case the
+            // restore brought back a family plan whose row exists.
+            if let uid = userId {
+                await SubscriptionManager.shared.refreshServerFamilyStatus(for: uid)
+            }
+            // If the sync brought a valid entitlement, flow naturally
+            // continues — the user can now tap Subscribe (which will
+            // detect the existing entitlement) OR the gates simply
+            // pass without another purchase.
+            if SubscriptionManager.shared.hasActiveSubscription {
+                onPurchased()
+            }
+        } catch {
+            purchaseError = "Couldn't restore purchases: \(error.localizedDescription)"
         }
     }
 
@@ -192,14 +259,11 @@ struct PaywallView: View {
             if planTier.allowsKids {
                 featureRow(text: "One subscription, the whole family plays")
             }
-            // Coming-soon teaser. Bold + sparkles icon set it apart
-            // from the everyday checkmark bullets so users read it as
-            // "future upgrade" not "you have this today."
-            featureRow(
-                text: "DOUBLES LADDER COMING SUMMER 2026",
-                icon: "sparkles",
-                bold: true
-            )
+            // Tara 2026-05-30: removed the "DOUBLES LADDER COMING
+            // SUMMER 2026" teaser. Apple App Review (Guideline 2.1(a))
+            // rejects shipped builds that include placeholder /
+            // coming-soon content. When doubles ships, add it back as
+            // a normal feature row (no "coming soon" framing).
 
             // Cancel-anytime line moved OUT of the bullet list 2026-05-16
             // (Tara): visually separated from "what you get" since it's
@@ -264,53 +328,15 @@ struct PaywallView: View {
         }
     }
 
-    @MainActor
-    /// Promo code input. Optional - we don't apply a discount in v1,
-    /// just capture what the user typed for the team to inspect via
-    /// SQL. Empty / whitespace input is silently ignored downstream.
-    private var promoCodeField: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("PROMO CODE (OPTIONAL)")
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(1.0)
-                .foregroundStyle(Theme.sub)
-
-            TextField("Enter code", text: $promoCode)
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.text)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .padding(14)
-                .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
-                )
-        }
-        .padding(.horizontal, 18)
-    }
-
     private func runPurchase() async {
         purchasing = true
         defer { purchasing = false }
         purchaseError = nil
 
-        // Record the promo code BEFORE invoking the StoreKit purchase
-        // so we capture even the "user cancelled" / "purchase errored"
-        // cases. Telemetry only - we don't block the purchase if the
-        // INSERT fails (network blip, RLS hiccup, etc.). Fires only
-        // when there's a real user id + the field isn't empty (the
-        // repo handles the empty-string skip internally).
-        if let uid = userId {
-            try? await promoRepo.submit(
-                userId: uid,
-                code: promoCode,
-                planTier: planTier.rawValue,
-                memberCount: memberCount
-            )
-        }
+        // Promo-code telemetry call removed 2026-06-01 — the field
+        // that fed this was removed from the paywall per Apple
+        // Review 3.1.1. Discounts now flow exclusively through ASC
+        // Subscription Offers (post-launch).
 
         do {
             // Pass memberCount so the family path resolves the right
@@ -324,6 +350,18 @@ struct PaywallView: View {
             switch outcome {
             case .success:
                 Haptics.notification(.success)
+                // Apple Review 2.1(a) 2026-06-04: force-refresh server
+                // family status BEFORE handing control back. Sandbox
+                // webhooks can lag, so we trust the local entitlement
+                // (which Apple just confirmed via the verified
+                // Transaction in subscriptions.purchase) — but we also
+                // pull the server side so step-2 of isActive resolves
+                // consistently across processes. This combined with
+                // HomeView's @ObservedObject on SubscriptionManager
+                // makes the expired banner disappear instantly.
+                if let uid = userId {
+                    await subscriptions.refreshServerFamilyStatus(for: uid)
+                }
                 onPurchased()
             case .userCancelled:
                 // Silent - user dismissed the Apple Pay sheet. No

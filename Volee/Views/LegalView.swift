@@ -38,17 +38,14 @@ enum LegalDocument: String, CaseIterable, Identifiable {
     /// latest on web" link below the title. ASC's Privacy Policy URL
     /// MUST match `LegalDocument.privacy.canonicalURL`.
     ///
-    /// TODO before App Store submit:
-    ///   - Host docs/legal/*.md publicly (GitHub Pages on docs/ works).
-    ///   - Plug the URLs in below.
-    ///   - ASC: paste the privacy URL into App Information → Privacy
-    ///     Policy URL, and (optionally) the EULA URL into the
-    ///     Custom EULA field. Skip the Custom EULA field and Apple
-    ///     uses the Standard EULA instead.
+    /// Tara 2026-05-23: Privacy Policy is hosted on Notion (same URL
+    /// declared in ASC → App Privacy). EULA uses Apple's Standard EULA
+    /// (no custom doc submitted with ASC), so no external URL — the
+    /// in-app text is the canonical surface for that.
     var canonicalURL: URL? {
         switch self {
         case .eula:    return nil
-        case .privacy: return nil
+        case .privacy: return URL(string: "https://www.notion.so/Volee-Privacy-Policy-360679596cda80e1ae4ed6aca1d39c22")
         }
     }
 
@@ -162,7 +159,7 @@ struct LegalDocumentView: View {
                                 Text("Singles only")
                                     .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(Theme.text)
-                                Text("Volee currently supports singles matches only. Doubles support is coming soon.")
+                                Text("Volee currently supports singles matches only.")
                                     .font(.system(size: 12))
                                     .foregroundStyle(Theme.sub)
                                     .fixedSize(horizontal: false, vertical: true)

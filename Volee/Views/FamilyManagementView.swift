@@ -13,6 +13,16 @@ struct FamilyManagementView: View {
     @ObservedObject var auth: AuthViewModel
     @Environment(\.dismiss) private var dismiss
 
+    // Apple Review 2.1(a) 2026-06-04: observe SubscriptionManager so the
+    // "· expired" status line + Renew card reactively clear the instant a
+    // purchase lands locally. The server-side
+    // family_groups.subscription_status can lag (sandbox webhook delay) or,
+    // until the storekit_notifications webhook is un-401'd, never update at
+    // all — so the buyer would otherwise tap Renew, pay, and land right back
+    // on a screen still saying "Subscription expired." Mirrors HomeView's
+    // banner fix; local entitlement wins.
+    @ObservedObject private var subscriptions = SubscriptionManager.shared
+
     @State private var family: FamilyGroup?
     @State private var members: [FamilyMemberSlot] = []
     @State private var loading = true
@@ -61,7 +71,13 @@ struct FamilyManagementView: View {
                             // (Tara 2026-05-20). Owner-only - non-owner
                             // members can't repurchase from their own
                             // tile; their fix is to ask the owner.
+                            // Local entitlement wins over a stale server
+                            // status — see the `subscriptions` @ObservedObject
+                            // comment. Hides the Renew card the moment the
+                            // owner's purchase completes, even before the
+                            // webhook flips family_groups.subscription_status.
                             if f.subscription_status == "expired",
+                               !subscriptions.hasActiveSubscription,
                                isCurrentUserOwner {
                                 renewSubscriptionCard
                             }
@@ -175,6 +191,10 @@ struct FamilyManagementView: View {
     private func statusLine(_ f: FamilyGroup) -> String {
         let count = members.count
         let plan: String = {
+            // Local StoreKit entitlement overrides a stale server status
+            // (Apple Review 2.1a 2026-06-04) so the line flips to "active"
+            // immediately on purchase, not when/if the webhook catches up.
+            if subscriptions.hasActiveSubscription { return "Family plan · active" }
             switch f.subscription_status {
             case "active":  return "Family plan · active"
             case "expired": return "Family plan · expired"
@@ -395,27 +415,29 @@ struct FamilyManagementView: View {
                 Text("You're on the Individual plan")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                Text("Plan changes are coming soon. For now you can keep playing on Individual, or cancel in iOS Settings → Apple ID → Subscriptions and sign up fresh on a Family plan.")
+                Text("To switch to a Family plan, cancel your current subscription in iOS Settings → Apple ID → Subscriptions, then sign up fresh on a Family plan.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.sub)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 8)
             }
 
-            // Disabled "Switch to Family" CTA - the only box an
-            // Individual user sees in this view (Tara 2026-05-20:
-            // "no manage family or switch user boxes, just one box
-            // that says switch to family"). v1.1 will hook this up
-            // to launch the iOS subscription manager directly.
-            Button {
-                // Intentionally empty for v1. v1.1 hooks this up.
-            } label: {
-                Text("Switch to Family · Coming soon")
+            // Manage in iOS Settings — deep link to the iOS
+            // subscription manager. Apple Review (Guideline 2.1(a),
+            // Tara 2026-05-30) rejected the previous "Switch to
+            // Family · Coming Soon" disabled button. Replaced with
+            // a functional link to the standard iOS subscription
+            // screen where the user can actually cancel / switch.
+            // itms-apps:// deep-links straight to Settings → Apple ID →
+            // Subscriptions on iOS. The https:// variant opens Safari
+            // to apple.com, which isn't useful.
+            Link(destination: URL(string: "itms-apps://apps.apple.com/account/subscriptions")!) {
+                Text("Manage Subscription in Settings")
                     .font(.system(size: 15, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                     .background(Theme.card)
-                    .foregroundStyle(Theme.sub)
+                    .foregroundStyle(Theme.purple)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)

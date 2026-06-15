@@ -518,6 +518,20 @@ private struct BallTypeStep: View {
             }
             .padding(.horizontal)
 
+            // Tara 2026-05-22: pick carefully — ladder is locked
+            // until season-end. Same expectation-setting as the
+            // adult NTRP screen.
+            HStack(spacing: 6) {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.sub)
+                Text("You won't be able to change your ladder until next season.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.sub)
+            }
+            .padding(.top, 8)
+            .padding(.horizontal)
+
             Spacer()
 
             NextButton(action: onNext)
@@ -1783,12 +1797,42 @@ private struct NTRPNumericStep: View {
                                     lineWidth: 1)
                     )
                     .padding(.horizontal)
+                    // Auto-decimal NTRP entry (Tara 2026-05-22): NTRP values
+                    // are always single-digit-dot-single-digit (3.5, 4.0,
+                    // etc.), so typing two digits in a row "35" / "40"
+                    // is unambiguously "3.5" / "4.0". Insert the decimal
+                    // automatically so users don't have to fish for the
+                    // dot on the decimal pad.
+                    .onChange(of: ntrpText) { _, new in
+                        let digitsOnly = new.filter(\.isNumber)
+                        // Only rewrite when the user typed pure digits
+                        // and we have exactly 2 of them and no existing
+                        // dot. "3" stays "3", "3.5" stays "3.5",
+                        // "35" → "3.5".
+                        if digitsOnly.count == 2 && !new.contains(".") {
+                            let first = digitsOnly.first!
+                            let rest  = digitsOnly.dropFirst()
+                            ntrpText = "\(first).\(rest)"
+                        }
+                    }
 
                 Text("Must be 2.0–5.0 in 0.5 steps. Pick 5.0 for any rating above 5.0.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.78))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
+
+                // Tara 2026-05-22: rating is locked until season-end,
+                // same as junior ladder. Set expectations up front.
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub)
+                    Text("You won't be able to change your rating until next season.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.sub)
+                }
+                .padding(.horizontal)
             }
 
             Spacer()
@@ -1845,7 +1889,18 @@ private struct NTRPDescriptionsStep: View {
                         .buttonStyle(.haptic)
                     }
 
-                    Text("You can refine your rating later by playing matches - every win nudges your placement.")
+                    // Tara 2026-05-22: rating is locked mid-season.
+                    HStack(spacing: 6) {
+                        Image(systemName: "info.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub)
+                        Text("You won't be able to change your rating until next season.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    .padding(.top, 6)
+
+                    Text("Self-rated. You can change to a USTA-verified rating later in Settings.")
                         .font(.caption)
                         .foregroundStyle(Theme.text.opacity(0.75))
                         .multilineTextAlignment(.center)

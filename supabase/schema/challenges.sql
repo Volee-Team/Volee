@@ -37,5 +37,6 @@ CREATE TABLE public.challenges (
     counter_offer_location_lng double precision,
     cancelled_by               uuid,
     counter_offer_by           uuid,
-    score_disputed_at          timestamptz  -- set on dispute, cleared on next proposeScore
+    score_disputed_at          timestamptz, -- set on dispute, cleared on next proposeScore
+    score_proposed_at          timestamptz  -- set on propose; drives 24h auto-accept cron (auto_accept_stale_scores)
 );

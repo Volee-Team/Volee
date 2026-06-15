@@ -36,7 +36,7 @@ struct PlanChoiceView: View {
                         Text("Pick your plan")
                             .font(.voleeWordmark(size: 28))
                             .foregroundStyle(Theme.text)
-                        Text("Monthly subscription via Apple Pay, cancel anytime")
+                        Text("Monthly auto-renewing subscription. Cancel anytime in iOS Settings → Apple ID → Subscriptions.")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)

@@ -292,12 +292,25 @@ final class SubscriptionManager: ObservableObject {
     private func listenForTransactions() -> Task<Void, Never> {
         // Detached so it survives the SubscriptionManager instance's
         // own MainActor.
+        //
+        // Tara 2026-05-22 launch fix: previously only INSERTED on every
+        // update event, never REMOVED on refund / revoke / expire.
+        // Mid-session cancellation left the user ungated until next
+        // launch (when refreshEntitlements() rebuilt the set). Now we
+        // mirror Apple's semantics: revocationDate != nil OR an
+        // already-expired expirationDate means the entitlement is gone.
         Task.detached { [weak self] in
             for await update in Transaction.updates {
                 guard let self else { return }
                 if let safe = try? Self.checkVerified(update) {
+                    let isRevoked = safe.revocationDate != nil
+                    let isExpired = safe.expirationDate.map { $0 < Date() } ?? false
                     await MainActor.run {
-                        self.purchasedProductIDs.insert(safe.productID)
+                        if isRevoked || isExpired {
+                            self.purchasedProductIDs.remove(safe.productID)
+                        } else {
+                            self.purchasedProductIDs.insert(safe.productID)
+                        }
                     }
                     await safe.finish()
                 }

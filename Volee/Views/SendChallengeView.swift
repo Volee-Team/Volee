@@ -235,18 +235,30 @@ struct SendChallengeView: View {
                                 .foregroundStyle(matchFormat == format ? .white : Theme.purple)
                                 .frame(width: 28)
 
-                            HStack(spacing: 8) {
-                                Text(format.displayName)
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(matchFormat == format ? .white : Theme.text)
+                            // Tara 2026-05-23: mirror PostOpenChallengeView
+                            // — show the format short-summary line under
+                            // the name + duration chip so the direct
+                            // challenge picker reads the same as the open
+                            // challenge one (was just name + duration).
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 8) {
+                                    Text(format.displayName)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(matchFormat == format ? .white : Theme.text)
 
-                                Text(format.estimatedTime)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(matchFormat == format ? .white.opacity(0.8) : Theme.sub)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(matchFormat == format ? .white.opacity(0.2) : Theme.bg)
-                                    .clipShape(Capsule())
+                                    Text(format.estimatedTime)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(matchFormat == format ? .white.opacity(0.8) : Theme.sub)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(matchFormat == format ? .white.opacity(0.2) : Theme.bg)
+                                        .clipShape(Capsule())
+                                }
+                                Text(format.shortSummary)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(matchFormat == format ? .white.opacity(0.85) : Theme.sub)
+                                    .lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
 
                             Spacer()
@@ -284,7 +296,7 @@ struct SendChallengeView: View {
                     Image(systemName: "info.circle.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.sub)
-                    Text("Casual matches don't affect your ranking.")
+                    Text("Friendly matches don't affect your ranking.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.text.opacity(0.75))
                 }

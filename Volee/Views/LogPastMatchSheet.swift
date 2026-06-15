@@ -57,7 +57,7 @@ struct LogPastMatchSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 VoleeHeader(
-                    title: isEdit ? "Edit Casual Match" : "Log a Casual Match",
+                    title: isEdit ? "Edit Friendly Match" : "Log a Friendly Match",
                     leading: { VoleeBackButton { dismiss() } }
                 )
 
@@ -117,7 +117,7 @@ struct LogPastMatchSheet: View {
                 Text("Off the record")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.text)
-                Text("Casual matches don't affect your ladder rank or career stats. Use this to track a match you played outside the app - like with a parent or older sibling.")
+                Text("Friendly matches don't affect your ladder rank or career stats. Use this to track a match you played outside the app - like with a parent or older sibling.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.sub)
                     .fixedSize(horizontal: false, vertical: true)
@@ -223,7 +223,7 @@ struct LogPastMatchSheet: View {
             Button {
                 Task { await savePressed() }
             } label: {
-                Text(isSaving ? "Saving…" : (isEdit ? "Save Changes" : "Log Match"))
+                Text(isSaving ? "Saving…" : (isEdit ? "Save Changes" : "Log Score"))
             }
             .buttonStyle(.voleePrimary)
             .disabled(!canSave || isSaving)

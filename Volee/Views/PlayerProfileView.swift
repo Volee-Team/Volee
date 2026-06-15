@@ -739,7 +739,7 @@ struct PlayerProfileView: View {
     private func opponentName(for match: Match) -> String {
         // Self-logged casual matches use a free-text opponent label.
         if match.isSelfLogged {
-            return match.opponent_name?.isEmpty == false ? match.opponent_name! : "Casual"
+            return match.opponent_name?.isEmpty == false ? match.opponent_name! : "Friendly"
         }
         guard let oppId = (match.p1 == playerId ? match.p2 : match.p1) else { return "Unknown" }
         return opponentNames[oppId] ?? "Unknown"
@@ -888,9 +888,11 @@ struct PlayerProfileView: View {
 
     private func acceptFriend(_ f: Friendship) async {
         friendshipLoading = true
+        defer { friendshipLoading = false }
+        guard let uid = auth.userId else { return }
         do {
             try await friendshipRepo.acceptFriendRequest(id: f.id)
-            friendship = try? await friendshipRepo.fetchFriendship(userId: auth.userId!, otherId: playerId)
+            friendship = try? await friendshipRepo.fetchFriendship(userId: uid, otherId: playerId)
             let name = profile?.display_name ?? "them"
             notificationManager.show(icon: "person.2.fill",
                                      title: "Now Friends!",
@@ -901,7 +903,6 @@ struct PlayerProfileView: View {
             print("Accept friend error: \(error)")
             #endif
         }
-        friendshipLoading = false
     }
 
     private func declineFriend(_ f: Friendship) async {
@@ -940,9 +941,18 @@ struct PlayerProfileView: View {
     ///   - Both juniors → require accepted friendship; otherwise prompt.
     private func handleChallengeTap() {
         guard let profile, let me = myProfile else { return }
+        // Subscription gate fires AT TAP (Tara 2026-05-30): previously
+        // we let the user fill out the SendChallengeView form and only
+        // blocked on Send. Apple Review wants the gate obvious — fire
+        // it the instant they tap Challenge so the IAP flow is one tap
+        // away from the profile.
+        if !Subscription.isActiveSync {
+            challengeGateInfo = Subscription.expiredBody
+            return
+        }
         // Hard wall.
         if me.isAdult != profile.isAdult {
-            challengeGateInfo = "Adult and youth ladders are completely separate. To track a match against a parent or sibling outside your age group, log a casual match in Challenges → Past."
+            challengeGateInfo = "Adult and youth ladders are completely separate. To track a match against a parent or sibling outside your age group, log a friendly match in Challenges → Past."
             return
         }
         // Both adults - no friend gate.

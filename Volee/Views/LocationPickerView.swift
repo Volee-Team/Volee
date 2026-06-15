@@ -115,12 +115,26 @@ struct LocationPickerView: View {
                         searchCompleter.update(query: newValue)
                     }
 
-                    // Autocomplete results
+                    // Autocomplete results.
+                    //
+                    // Tara 2026-05-22: results required two taps to
+                    // register — first tap was being eaten by the
+                    // keyboard dismissing, second tap fired the button.
+                    // Fix: dismiss the keyboard explicitly inside the
+                    // tap handler (immediate, doesn't consume the tap),
+                    // make the whole row hit-testable via
+                    // contentShape(Rectangle()), use .plain button
+                    // style, and set scrollDismissesKeyboard so any
+                    // scroll on the list also drops the keyboard.
                     if !searchCompleter.completions.isEmpty && pickedCoordinate == nil {
                         ScrollView {
                             VStack(spacing: 0) {
                                 ForEach(searchCompleter.completions, id: \.self) { completion in
                                     Button {
+                                        UIApplication.shared.sendAction(
+                                            #selector(UIResponder.resignFirstResponder),
+                                            to: nil, from: nil, for: nil
+                                        )
                                         Task { await selectCompletion(completion) }
                                     } label: {
                                         VStack(alignment: .leading, spacing: 2) {
@@ -137,11 +151,14 @@ struct LocationPickerView: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.horizontal, 14)
                                         .padding(.vertical, 10)
+                                        .contentShape(Rectangle())
                                     }
+                                    .buttonStyle(.plain)
                                     Divider().padding(.leading, 14)
                                 }
                             }
                         }
+                        .scrollDismissesKeyboard(.immediately)
                         .frame(maxHeight: 280)
                         .background(.ultraThinMaterial)
                         .clipShape(RoundedRectangle(cornerRadius: 12))

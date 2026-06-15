@@ -1,0 +1,20 @@
+# Supabase CLI project config.
+#
+# ⚠️ Pinned 2026-06-05 — storekit_notifications MUST deploy with verify_jwt = false.
+# Apple's App Store Server Notifications carry no Supabase JWT, so with the CLI/MCP
+# default (verify_jwt = true) the gateway returns 401 on every Apple call and
+# subscription status silently never updates. That was the root cause of the
+# multi-round App Review rejections in June 2026 (the app kept showing
+# "Subscription Expired" / demo accounts couldn't be transitioned). The function
+# does its own auth: it checks data.bundleId against ACCEPTED_BUNDLE_IDS and the
+# endpoint URL is treated as a secret. Do NOT flip these back to true.
+#
+# The other functions (create_family_kid, family_switch, delete_account) are
+# called by an authenticated client and correctly keep the default verify_jwt = true.
+project_id = "nkkgpoohmndngvivttdc"
+
+[functions.storekit_notifications]
+verify_jwt = false
+
+[functions.send-push]
+verify_jwt = false

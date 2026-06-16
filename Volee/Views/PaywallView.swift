@@ -50,6 +50,11 @@ struct PaywallView: View {
     @ObservedObject private var subscriptions = SubscriptionManager.shared
     @State private var purchasing = false
     @State private var purchaseError: String?
+    // Apple Offer Code redemption — the compliant 100%-off path. Presents
+    // Apple's OWN redemption sheet, not a custom in-app code field (that was
+    // rejected 3.1.1/3.1.2 on 2026-06-01). The free offer is configured in
+    // App Store Connect → Subscriptions → Offer Codes.
+    @State private var showRedeemCode = false
 
     // Promo-code text field removed 2026-06-01 — Apple Review 3.1.1
     // rejected an in-app code-entry field that wasn't backed by
@@ -156,6 +161,33 @@ struct PaywallView: View {
                     //   • Privacy Policy + Terms of Use (EULA) links.
                     // Without these the binary will be rejected at
                     // review on the IAP screen.
+                    // Redeem an App Store offer code (e.g. a 100%-off promo).
+                    // Prominent secondary CTA, above Restore — opens Apple's
+                    // own redemption sheet via .offerCodeRedemption.
+                    Button {
+                        showRedeemCode = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "gift.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                            Text("REDEEM PROMO CODE")
+                                .font(.system(size: 15, weight: .bold))
+                                .tracking(0.5)
+                        }
+                        .foregroundStyle(Theme.purple)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Theme.purple.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(Theme.purple.opacity(0.55), lineWidth: 1.5)
+                        )
+                    }
+                    .buttonStyle(.haptic)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 12)
+
                     Button {
                         Task { await restorePurchases() }
                     } label: {
@@ -164,7 +196,7 @@ struct PaywallView: View {
                             .foregroundStyle(Theme.purple)
                     }
                     .buttonStyle(.plain)
-                    .padding(.top, 8)
+                    .padding(.top, 10)
 
                     VStack(spacing: 6) {
                         Text("Auto-renewable subscription. Your iTunes account is charged at confirmation of purchase and renews automatically each month at the price above unless cancelled at least 24 hours before the end of the current period. Manage or cancel in iOS Settings → Apple ID → Subscriptions.")
@@ -191,6 +223,23 @@ struct PaywallView: View {
                 }
                 }  // ScrollView
             }  // outer VStack (back-button header + content)
+        }
+        // Apple Offer Code redemption sheet — compliant 100%-off path.
+        // Presents Apple's own redemption UI, then pulls the granted
+        // entitlement so the gate opens and the paywall dismisses.
+        .offerCodeRedemption(isPresented: $showRedeemCode) { result in
+            switch result {
+            case .success:
+                Task {
+                    await subscriptions.refreshEntitlements()
+                    if let uid = userId {
+                        await subscriptions.refreshServerFamilyStatus(for: uid)
+                    }
+                    if subscriptions.hasActiveSubscription { onPurchased() }
+                }
+            case .failure(let error):
+                purchaseError = "Couldn't redeem code: \(error.localizedDescription)"
+            }
         }
     }
 

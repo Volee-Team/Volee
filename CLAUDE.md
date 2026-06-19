@@ -327,6 +327,14 @@ Settings → Family Plan for an Individual user shows ONE "Switch to Family (com
 
 Every gate calls `Subscription.isActive(forUserId:)` and surfaces `Subscription.expiredBody` on fail. Resubscribe CTA opens `PaywallView` directly.
 
+### Paywall hard gate (2026-06-19 — security fix)
+The signup paywall (`PaywallView`, rendered inline by `ContentView.newUserFlow` while `!hasPurchased`) may advance into registration ONLY through `PaywallGate.shouldAdvance(didAttemptPaidAction:isEntitled:)`, which requires BOTH:
+1. `didAttemptPaidAction` — a real paid action taken on this screen this session (verified Subscribe purchase, successful offer-code redemption, or a Restore that brought back an entitlement), AND
+2. a verified active entitlement (`SubscriptionManager.hasActiveSubscription`).
+This closed two holes: (a) tap Redeem → X out → walk into registration free, and (b) a device carrying a stale / background entitlement auto-advancing via the old blanket `.onChange`. The rule is pinned by `VoleeTests/PaywallGateTests`. A successful redemption auto-advances (entitlement lands async via `Transaction.updates`, caught by the guarded `.onChange`). The `#if DEBUG` sim mock now also sets a local entitlement so DEBUG testing stays consistent; RELEASE never runs the mock, so the live flow still demands a real Apple transaction. **Do not reintroduce an unguarded `.onChange(hasActiveSubscription) { onPurchased() }` — that is the bypass.**
+
+**Known remaining hole (v1.1, Phase 3):** `Subscription.isActive` defaults to ALLOW when a user has no `family_groups` row, so an Individual buyer who cancels in Apple Settings keeps access. Fix belongs at the webhook layer (write `subscription_status='expired'` keyed by `user_id`). See `SubscriptionStatus.swift` header.
+
 ### Cache + refresh rules (Tara 2026-05-20 bug fix)
 - `AuthViewModel.signIn()` refreshes `SubscriptionManager.serverFamilyStatus` so sign-out+sign-in pulls fresh server status (cache TTL is 5 min otherwise).
 - `AuthViewModel.loadSession()` also refreshes on launch.

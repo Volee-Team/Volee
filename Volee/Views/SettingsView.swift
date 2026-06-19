@@ -855,7 +855,7 @@ struct SettingsView: View {
                 showDeleteAccountFinalConfirm = true
             }
         } message: {
-            Text("This permanently removes your profile, matches, family, and any kid accounts you created. This can't be undone")
+            Text("This permanently removes your profile, matches, family, and any kid accounts you created. This can't be undone. Deleting your account does not cancel your subscription: to stop billing, also cancel in iOS Settings, Apple ID, Subscriptions.")
         }
         // Second-step "really really" confirm.
         .alert("Are you sure?", isPresented: $showDeleteAccountFinalConfirm) {

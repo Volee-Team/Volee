@@ -176,6 +176,12 @@ final class SubscriptionManager: ObservableObject {
                     .eq("owner_id", value: uid.uuidString)
                     .execute()
             }
+            // Set the local entitlement too so hasActiveSubscription
+            // reflects reality in sim, matching what a verified RELEASE
+            // transaction does. Without this the new PaywallGate (which
+            // requires a verified entitlement) would refuse to advance in
+            // DEBUG, breaking sim testing of the post-purchase flow.
+            purchasedProductIDs.insert(productID)
             try? await Task.sleep(for: .milliseconds(600))
             return .success
             #else

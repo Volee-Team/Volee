@@ -98,3 +98,7 @@ BEGIN
     RETURN v_count;
 END;
 $function$;
+
+-- Lockdown (2026_06_19_privileged_rpc_lockdown.sql): cron/service_role only.
+REVOKE EXECUTE ON FUNCTION public.apply_activity_decay() FROM PUBLIC, anon, authenticated;
+GRANT  EXECUTE ON FUNCTION public.apply_activity_decay() TO service_role;

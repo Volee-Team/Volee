@@ -356,9 +356,16 @@ struct ContentView: View {
     @ViewBuilder
     private var newUserFlow: some View {
         if chosenPlan == nil {
-            PlanChoiceView { plan in
+            PlanChoiceView(onChoose: { plan in
                 chosenPlan = plan
-            }
+            }, onSignIn: {
+                // User already has an account — drop back to AuthView.
+                // signOut() flips auth.session = nil, which re-routes the
+                // root to AuthView. Clear any half-entered new-user state.
+                chosenPlan = nil
+                familySignupDrafts = nil
+                Task { await auth.signOut() }
+            })
         } else if let plan = chosenPlan, plan.allowsKids, familySignupDrafts == nil {
             FamilySignupView(
                 planTier: plan,

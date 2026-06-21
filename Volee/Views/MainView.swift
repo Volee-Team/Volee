@@ -9,6 +9,10 @@ import SwiftUI
 import Combine
 
 struct MainView: View {
+    /// How often the recipient-side badge/notification poll runs. See the
+    /// `.task` loop below for why this is 10s and not 30s.
+    static let badgePollSeconds: Int = 10
+
     @ObservedObject var auth: AuthViewModel
     @EnvironmentObject private var blockManager: BlockManager
     @State private var hasSeenTutorial = true  // default true to prevent flash
@@ -231,7 +235,15 @@ struct MainView: View {
         .task {
             while !Task.isCancelled {
                 await refreshBadges()
-                try? await Task.sleep(for: .seconds(30))
+                // Recipient-side notifications (incoming challenge / score /
+                // DM) have NO local trigger — the sender's device refreshes
+                // instantly via .challengesChanged, but the recipient only
+                // learns of a new row when this poll runs. 30s made it feel
+                // like "only the sender gets notified" (tester report
+                // 2026-06-20). 10s closes that gap. For a beta the extra read
+                // load is negligible; if this app scales, replace the poll
+                // with Supabase Realtime (subscribe → call refreshBadges()).
+                try? await Task.sleep(for: .seconds(Self.badgePollSeconds))
             }
         }
         // Also refresh immediately when app comes back to foreground

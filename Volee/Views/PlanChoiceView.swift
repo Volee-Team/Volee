@@ -18,6 +18,13 @@ struct PlanChoiceView: View {
     ///   - .family     → FamilySignupView
     var onChoose: (FamilyPlanTier) -> Void
 
+    /// Escape hatch back to the sign-in screen. A user who already has an
+    /// account can land here (e.g. they signed up by mistake, or want to
+    /// switch accounts) with no other way back to AuthView. ContentView
+    /// wires this to `auth.signOut()`, which flips `session = nil` and
+    /// re-routes the root to AuthView. Default no-op keeps previews happy.
+    var onSignIn: () -> Void = {}
+
     @State private var selected: FamilyPlanTier? = nil
 
     var body: some View {
@@ -79,7 +86,22 @@ struct PlanChoiceView: View {
                         .foregroundStyle(Theme.sub.opacity(0.85))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
-                        .padding(.bottom, 28)
+
+                    Button {
+                        onSignIn()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Already have an account?")
+                                .foregroundStyle(Theme.sub)
+                            Text("Sign In")
+                                .foregroundStyle(Theme.purple)
+                                .fontWeight(.semibold)
+                        }
+                        .font(.system(size: 14))
+                    }
+                    .buttonStyle(.haptic)
+                    .padding(.top, 4)
+                    .padding(.bottom, 28)
                 }
             }
             .scrollDismissesKeyboard(.interactively)

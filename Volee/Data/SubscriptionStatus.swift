@@ -37,6 +37,21 @@
 
 import Foundation
 
+/// App-wide configuration flags.
+///
+/// `paymentsEnabled` is the master switch for monetization. Tara 2026-06:
+/// the app is going **totally free for the launch / density push** (~6
+/// months, goal = get a critical mass of Charlotte players before charging).
+/// While this is `false`:
+///   - every billable action is allowed (`Subscription.isActive` returns true),
+///   - the signup paywall is skipped (`ContentView.newUserFlow`).
+/// The StoreKit products, PaywallView, and the whole gate stay in the code,
+/// dormant. Flip this back to `true` (and ship a build) to re-enable paid
+/// subscriptions. That single change restores the full gate, no other edits.
+enum AppConfig {
+    static let paymentsEnabled = false
+}
+
 enum Subscription {
 
     /// True if the user is allowed to take billable actions. Refreshes
@@ -44,6 +59,10 @@ enum Subscription {
     /// reflects renewal / cancel events that landed via webhook.
     @MainActor
     static func isActive(forUserId userId: UUID) async -> Bool {
+        // 0. Free-launch mode: payments disabled app-wide, everything is
+        //    allowed. See AppConfig.paymentsEnabled.
+        if !AppConfig.paymentsEnabled { return true }
+
         let mgr = SubscriptionManager.shared
 
         // 1. Local entitlement wins.
@@ -73,6 +92,9 @@ enum Subscription {
     /// `SubscriptionManager.refreshServerFamilyStatus(for:)`.
     @MainActor
     static var isActiveSync: Bool {
+        // Free-launch mode: payments disabled app-wide. See AppConfig.
+        if !AppConfig.paymentsEnabled { return true }
+
         let mgr = SubscriptionManager.shared
         if mgr.hasActiveSubscription { return true }
         if let status = mgr.serverFamilyStatus { return status == "active" }

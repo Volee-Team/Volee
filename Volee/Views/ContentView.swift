@@ -370,7 +370,11 @@ struct ContentView: View {
                     kidsCompleted = 0
                 }
             )
-        } else if !hasPurchased {
+        } else if !hasPurchased && AppConfig.paymentsEnabled {
+            // Free-launch mode (AppConfig.paymentsEnabled == false) skips
+            // the paywall entirely: new users go PlanChoice -> (family
+            // signup) -> onboarding with no payment. Plan choice is kept
+            // so family accounts still collect their kid roster.
             PaywallView(
                 planTier: chosenPlan ?? .individual,
                 // Member count = playing parent (if any) + kid count.

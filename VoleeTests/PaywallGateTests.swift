@@ -44,4 +44,14 @@ final class PaywallGateTests: XCTestCase {
             PaywallGate.shouldAdvance(didAttemptPaidAction: false, isEntitled: false)
         )
     }
+
+    /// Free-launch mode (Tara 2026-06): while AppConfig.paymentsEnabled is
+    /// false the action gate is fully open regardless of StoreKit/server
+    /// state. Auto-skips once payments are re-enabled, so it won't block a
+    /// future monetization build.
+    @MainActor
+    func testFreeLaunchModeOpensTheGate() throws {
+        try XCTSkipIf(AppConfig.paymentsEnabled, "Payments enabled — free-launch gate test N/A")
+        XCTAssertTrue(Subscription.isActiveSync, "Free-launch mode must allow all actions")
+    }
 }

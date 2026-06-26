@@ -64,6 +64,37 @@ This file is committed to the repo, so every Claude session reading the codebase
 
 ---
 
+## Project Overview & Business Context
+
+High-level context so any session / teammate is fully oriented. Keep this current.
+
+**What Volee is:** a local tennis ladder app. Players find others at their level nearby, challenge them, play, report scores, and climb a ladder scoped by city / gender / tier / (junior) age group. iOS-only (SwiftUI), Supabase backend.
+
+**Stage:** Live on the App Store (id6762168017). v1.4.1 build 12 submitted 2026-06-19 (payment-gate hardening). Mode = "harden before we promote widely": core gameplay is well tested; the payment / subscription / renew / expire paths are the current risk area.
+
+**Team:**
+- **Tara** — FXE Tennis pro, founder/owner. Business, partnerships, the $4k Luther grant, launch comms. Source of most product decisions (tagged "Tara <date>" throughout this file).
+- **Alex Epstein** — founder + developer.
+- **John D'Souza** — developer. Owns bundle id `com.John-Dsouza.volee` + the ASC account.
+- **Thomas Eek** — contributor (tennis scoring rules).
+- **Growth & Community associate** (new, 2026-06) — Luther College CS senior, 11 UTR, grant-funded. Marketing, social, events, outreach, feedback, light data/QA.
+
+**Go-to-market:** Launching **Charlotte, NC** first. Strategy = **local density over raw reach.** A ladder is a marketplace: it is only valuable when there are enough compatible opponents within a few miles + a close rating band. Beachheads: FXE junior academy, a few Charlotte clubs, Luther College (grant funds free access). Stretch goal floated: 2000 Charlotte signups — but concentrated into dense pods, not spread thin.
+
+**Business model:** auto-renewable subscriptions. Individual $6.99/mo; Family $10.99–$22.99/mo by playing-member count. Offer codes grant a free month (`VOLEEINDIVIDUAL`, `VOLEEFAMILY2`–`5`), one per plan (Apple scopes each code string to a single product). Browsing is free; sending/accepting matches requires an active sub.
+
+**Core value / "job to be done":** quickly get a competitive match at my level, near me, when I'm free (tournament/tryout/league prep, or just to play more). **Activation metric: time-to-first-match.** Biggest risk: a new user sees an empty ladder and churns. Seed each `(city, gender, tier, age)` ladder to a minimum density before inviting the next cohort.
+
+**Roadmap / known open items:**
+- Doubles ladders ("this summer", per launch email).
+- Family plan up/downgrade pipeline (home banner + add/remove-kid + Apple tier-change webhooks) — spec'd, deferred, needs real webhook testing. Open decision: on downgrade, do removed kids drop to limbo immediately or at next renewal.
+- Individual-cancel revenue leak (`Subscription.isActive` defaults ALLOW when no `family_groups` row) — fix at the webhook layer.
+
+**Changelog (running — newest first; add an entry per significant session so the next context window / teammate has continuity):**
+- **2026-06-19** — Payment hard-gate on signup paywall (`PaywallGate.shouldAdvance`, blocks redeem→X-out and stale-entitlement bypass; pinned by `PaywallGateTests`) + delete-account billing warning + DB cleanup (purged pre-launch test accounts, kept last 5 days). Submitted v1.4.1 build 12. NOTE: the DB cleanup deleted the App Review demo account (`reviewer_expired@volee.app`) — recreate before submitting.
+
+---
+
 ## Database
 
 Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift fetch code. Never assume a table exists.

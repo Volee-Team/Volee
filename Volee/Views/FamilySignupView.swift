@@ -135,18 +135,26 @@ struct FamilySignupView: View {
                     kidsCountSection
 
                     Button { onSubmit(parentDisplayName, clampedKidCount, parentIsPlaying) } label: {
-                        Text("Continue to Payment")
+                        Text(Subscription.subscriptionsRequired ? "Continue to Payment" : "Continue")
                     }
                     .buttonStyle(.voleePrimary)
                     .disabled(!canContinue)
                     .opacity(canContinue ? 1 : 0.5)
                     .padding(.top, 6)
 
-                    Text("You'll review and confirm payment on the next screen. You can cancel anytime in iOS Settings → Apple ID → Subscriptions")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub.opacity(0.85))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if Subscription.subscriptionsRequired {
+                        Text("You'll review and confirm payment on the next screen. You can cancel anytime in iOS Settings → Apple ID → Subscriptions")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub.opacity(0.85))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Free — no payment, no subscription. Set up your family and start playing.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub.opacity(0.85))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 16)
@@ -194,26 +202,27 @@ struct FamilySignupView: View {
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Theme.text)
 
-            Text("\(livePrice) selected based on the family below")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.purple)
+            if Subscription.subscriptionsRequired {
+                Text("\(livePrice) selected based on the family below")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.purple)
 
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("PRICING PLANS")
-                    .font(.system(size: 10, weight: .heavy))
-                    .foregroundStyle(Theme.sub)
-                    .tracking(1.2)
-                pricingRow("2 players", price: "$10.99 / mo", emphasize: playingMemberCount == 2)
-                pricingRow("3 players", price: "$14.99 / mo", emphasize: playingMemberCount == 3)
-                pricingRow("4 players", price: "$18.99 / mo", emphasize: playingMemberCount == 4)
-                pricingRow("5 players", price: "$22.99 / mo", emphasize: playingMemberCount == 5)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("PRICING PLANS")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(Theme.sub)
+                        .tracking(1.2)
+                    pricingRow("2 players", price: "$10.99 / mo", emphasize: playingMemberCount == 2)
+                    pricingRow("3 players", price: "$14.99 / mo", emphasize: playingMemberCount == 3)
+                    pricingRow("4 players", price: "$18.99 / mo", emphasize: playingMemberCount == 4)
+                    pricingRow("5 players", price: "$22.99 / mo", emphasize: playingMemberCount == 5)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
         }
     }
 

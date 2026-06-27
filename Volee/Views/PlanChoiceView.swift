@@ -43,7 +43,9 @@ struct PlanChoiceView: View {
                         Text("Pick your plan")
                             .font(.voleeWordmark(size: 28))
                             .foregroundStyle(Theme.text)
-                        Text("Monthly auto-renewing subscription. Cancel anytime in iOS Settings → Apple ID → Subscriptions.")
+                        Text(Subscription.subscriptionsRequired
+                             ? "Monthly auto-renewing subscription. Cancel anytime in iOS Settings → Apple ID → Subscriptions."
+                             : "Free — no subscription needed. Just pick how you'll play.")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)
@@ -55,7 +57,7 @@ struct PlanChoiceView: View {
                             tier: .family,
                             title: "Family",
                             badge: "Most popular",
-                            blurb: "Up to 5 players on one subscription",
+                            blurb: "Up to 5 players on one account",
                             details: ["Parent(s) manage all accounts"],
                             tint: Theme.purple
                         )
@@ -81,11 +83,13 @@ struct PlanChoiceView: View {
                     .disabled(selected == nil)
                     .opacity(selected == nil ? 0.5 : 1)
 
-                    Text("Your plan is locked at signup. Cancel anytime in iOS Settings → Apple ID → Subscriptions.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub.opacity(0.85))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
+                    if Subscription.subscriptionsRequired {
+                        Text("Your plan is locked at signup. Cancel anytime in iOS Settings → Apple ID → Subscriptions.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub.opacity(0.85))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                    }
 
                     Button {
                         onSignIn()
@@ -140,9 +144,11 @@ struct PlanChoiceView: View {
                     // Use the range label so the Family card shows
                     // "$10.99-18.99 / mo" rather than just the starting
                     // price (Tara 2026-05-14).
-                    Text(tier.displayPriceRange)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(isSelected ? .white : Theme.text)
+                    if Subscription.subscriptionsRequired {
+                        Text(tier.displayPriceRange)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(isSelected ? .white : Theme.text)
+                    }
                 }
                 Text(blurb)
                     .font(.system(size: 13))

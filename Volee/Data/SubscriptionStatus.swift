@@ -39,11 +39,22 @@ import Foundation
 
 enum Subscription {
 
+    /// Master monetization switch. `false` = the entire app is free:
+    /// no signup paywall, every feature unlocked. The StoreKit plumbing
+    /// (SubscriptionManager, PaywallView, offer codes) is left intact so
+    /// this can be flipped back on — or repurposed for a future freemium
+    /// tier — without a rebuild. Went free 2026-06-27: the paywall was
+    /// dropping ~75% of signups during the launch push.
+    static let subscriptionsRequired = false
+
     /// True if the user is allowed to take billable actions. Refreshes
     /// the server-side family status before deciding so the answer
     /// reflects renewal / cancel events that landed via webhook.
     @MainActor
     static func isActive(forUserId userId: UUID) async -> Bool {
+        // Free mode (subscriptionsRequired == false): all features unlocked.
+        if !subscriptionsRequired { return true }
+
         let mgr = SubscriptionManager.shared
 
         // 1. Local entitlement wins.
@@ -73,6 +84,7 @@ enum Subscription {
     /// `SubscriptionManager.refreshServerFamilyStatus(for:)`.
     @MainActor
     static var isActiveSync: Bool {
+        if !subscriptionsRequired { return true }
         let mgr = SubscriptionManager.shared
         if mgr.hasActiveSubscription { return true }
         if let status = mgr.serverFamilyStatus { return status == "active" }

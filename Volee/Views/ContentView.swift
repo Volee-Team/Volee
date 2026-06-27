@@ -377,7 +377,10 @@ struct ContentView: View {
                     kidsCompleted = 0
                 }
             )
-        } else if !hasPurchased {
+        } else if Subscription.subscriptionsRequired && !hasPurchased {
+            // Free mode (Subscription.subscriptionsRequired == false) skips
+            // this branch entirely, so the flow falls through PlanChoice →
+            // onboarding with no paywall. Flip the flag to bring it back.
             PaywallView(
                 planTier: chosenPlan ?? .individual,
                 // Member count = playing parent (if any) + kid count.

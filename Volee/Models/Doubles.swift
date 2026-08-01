@@ -1,0 +1,316 @@
+//
+//  Doubles.swift
+//  Volee
+//
+//  Models for the doubles competitive ladder. Mirrors the schema created by
+//  supabase/migrations/2026_07_30_doubles_foundation.sql and
+//  2026_07_30_doubles_challenges_and_scoring.sql.
+//
+//  Two decoding rules are load-bearing here, both learned the hard way
+//  elsewhere in this codebase:
+//
+//  1. DATE columns decode as String, never Date. PostgREST emits a plain
+//     "yyyy-MM-dd" with no time component, which the default decoder rejects
+//     — and one bad row takes down the WHOLE fetch, not just that field. See
+//     the same note on Profile.date_of_birth. Parse at the call site if you
+//     need date math. `timestamptz` columns are fine as Date.
+//
+//  2. Enum-ish columns are stored as String with a computed enum accessor,
+//     following Challenge.matchFormatEnum. Decoding straight into an enum
+//     means any value the server learns before the app does throws and kills
+//     the fetch. String + computed accessor degrades to nil instead.
+//
+
+import Foundation
+
+// MARK: - Vocabularies
+//
+// Raw values match the SQL CHECK constraints exactly. Nothing decodes
+// directly into these — see rule 2 above.
+
+enum DoublesSeasonState: String {
+    case registrationOpen  = "registration_open"
+    case lateRegistration  = "late_registration"
+    case active
+    case closed
+    case archived
+
+    /// True while a team can still be registered (REQ-R1, REQ-R2).
+    var acceptsRegistrations: Bool {
+        self == .registrationOpen || self == .lateRegistration
+    }
+
+    var displayName: String {
+        switch self {
+        case .registrationOpen: return "Registration open"
+        case .lateRegistration: return "Late registration"
+        case .active:           return "Season in progress"
+        case .closed:           return "Season closed"
+        case .archived:         return "Archived"
+        }
+    }
+}
+
+enum DoublesTeamState: String {
+    case pending          // awaiting partner acceptance (REQ-E7)
+    case confirmed        // roster locked, playing (REQ-T2)
+    case withdrawn        // hardship withdrawal (PRD F1)
+    case disqualified     // admin action (REQ-SB3)
+}
+
+enum DoublesMemberStatus: String {
+    case invited
+    case accepted
+    case declined
+    case expired
+}
+
+/// REQ-K4 anchors the team's display rating on the two PRIMARY partners, so
+/// the distinction matters beyond bookkeeping.
+enum DoublesMemberRole: String {
+    case primary
+    case alternate
+}
+
+/// REQ-C2. `.flex` here is a friendly played between two ladder teams: no
+/// score, no standings impact (REQ-FP1).
+enum DoublesMatchKind: String {
+    case competitive
+    case flex
+
+    var displayName: String {
+        switch self {
+        case .competitive: return "Competitive"
+        case .flex:        return "Flex (unranked)"
+        }
+    }
+}
+
+/// REQ-C4 state machine.
+enum DoublesChallengeState: String {
+    case sent
+    case accepted
+    case declined
+    case expired
+    case scheduled
+    case played
+    case reported
+    case confirmed
+    case cancelled
+
+    /// States in which a score can still be submitted.
+    var acceptsScore: Bool {
+        self == .accepted || self == .scheduled || self == .played
+    }
+}
+
+enum DoublesMatchStatus: String {
+    case pendingConfirm = "pending_confirm"
+    case confirmed
+    case disputed
+    case void
+}
+
+// MARK: - Season
+
+struct DoublesSeason: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let name: String
+    let bracket: String              // 'adult' | 'junior' — v1 only ever 'adult'
+
+    // DATE columns — String by necessity, see rule 1 in the file header.
+    let registration_opens_on: String
+    let registration_closes_on: String
+    let late_registration_ends_on: String
+    let starts_on: String
+    let ends_on: String
+
+    let state: String
+
+    var stateEnum: DoublesSeasonState? { DoublesSeasonState(rawValue: state) }
+
+    /// REQ-R1/R2 — can a team still be registered right now?
+    var acceptsRegistrations: Bool { stateEnum?.acceptsRegistrations ?? false }
+}
+
+// MARK: - Ladder
+
+struct DoublesLadder: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let season_id: UUID
+    let bracket: String
+    /// Same tokens as profiles.gender: 'Mens'/'Womens' (adults),
+    /// 'Boys'/'Girls' (juniors), so eligibility is a direct comparison.
+    let gender: String
+    /// nil on adult ladders; '12U'…'18U' when junior ladders are added.
+    let age_group: String?
+    /// nil means one combined ladder for this gender — the v1 cold-start
+    /// posture (PRD F4). Non-nil is an NTRP-banded ladder, e.g. 4.5.
+    let skill_band: Double?
+    let region: String
+    let state: String
+
+    /// "Mens · Charlotte" or "Boys 14U 4.0 · Charlotte" once bands are used.
+    var displayName: String {
+        var parts = [gender]
+        if let age_group { parts.append(age_group) }
+        if let skill_band { parts.append(String(format: "%.1f", skill_band)) }
+        return parts.joined(separator: " ") + " · " + region
+    }
+}
+
+// MARK: - Team
+
+struct DoublesTeam: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let ladder_id: UUID
+    let name: String?
+    let created_by: UUID
+    let state: String
+    let confirmed_at: Date?
+    /// REQ-ST3 level 6 (coin toss). Admin-set; nil sorts last.
+    let manual_tiebreak_rank: Int?
+
+    var stateEnum: DoublesTeamState? { DoublesTeamState(rawValue: state) }
+
+    /// Roster is locked once confirmed (REQ-T2) — the UI should stop
+    /// offering invite/remove actions at this point.
+    var rosterIsLocked: Bool { stateEnum == .confirmed }
+}
+
+// MARK: - Team membership
+
+struct DoublesTeamMember: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let team_id: UUID
+    let ladder_id: UUID
+    let player_id: UUID
+    let role: String
+    /// 'ntrp' (adults) | 'tier' (juniors, when added). Present so the value
+    /// below is interpretable without knowing the player's bracket.
+    let skill_system: String
+    /// SNAPSHOT taken at registration, not a live read of profiles.ntrp —
+    /// REQ-T2 locks the roster, so a later rating change must not
+    /// retroactively invalidate a pairing that was legal at signup.
+    let skill_value: Double
+    let status: String
+    let invited_at: Date
+    let responded_at: Date?
+
+    var roleEnum: DoublesMemberRole?   { DoublesMemberRole(rawValue: role) }
+    var statusEnum: DoublesMemberStatus? { DoublesMemberStatus(rawValue: status) }
+
+    var isPending: Bool { statusEnum == .invited }
+}
+
+// MARK: - Challenge
+
+struct DoublesChallenge: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let ladder_id: UUID
+    let challenger_team_id: UUID
+    let challenged_team_id: UUID
+    let match_kind: String
+    let state: String
+    let message: String?
+    let scheduled_for: Date?
+    let location_name: String?
+    let location_lat: Double?
+    let location_lng: Double?
+    let created_by: UUID
+    let responded_by: UUID?
+    let expires_at: Date?
+    let created_at: Date
+    let responded_at: Date?
+
+    var kindEnum: DoublesMatchKind?       { DoublesMatchKind(rawValue: match_kind) }
+    var stateEnum: DoublesChallengeState? { DoublesChallengeState(rawValue: state) }
+
+    /// Only the challenged team may accept/decline, and only from `sent`.
+    var awaitingResponse: Bool { stateEnum == .sent }
+
+    /// REQ-FP1: flex matches are never scored.
+    var needsScore: Bool {
+        kindEnum == .competitive && (stateEnum?.acceptsScore ?? false)
+    }
+
+    func isChallenger(teamId: UUID) -> Bool { challenger_team_id == teamId }
+}
+
+// MARK: - Match
+
+struct DoublesMatch: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let challenge_id: UUID
+    let ladder_id: UUID
+    let winner_team_id: UUID?
+    let status: String
+    /// REQ-M2: 'no_show' | 'withdrawal'. A defaulted match deliberately
+    /// carries NO set rows, so it contributes a win/loss and nothing to the
+    /// games tiebreakers (PRD Q6 unresolved).
+    let default_reason: String?
+    let defaulting_team_id: UUID?
+    let played_at: Date
+    let reported_by: UUID?
+    let reported_at: Date?
+    let confirmed_by: UUID?
+    let confirmed_at: Date?
+    let disputed_at: Date?
+
+    var statusEnum: DoublesMatchStatus? { DoublesMatchStatus(rawValue: status) }
+    var wasDefaulted: Bool { default_reason != nil }
+
+    /// True when this user's team still owes a confirmation (REQ-C5). The
+    /// caller supplies whether the viewer reported it, since that requires
+    /// team membership the model doesn't carry.
+    func awaitingMyConfirmation(iReportedIt: Bool) -> Bool {
+        statusEnum == .pendingConfirm && !iReportedIt
+    }
+}
+
+// MARK: - Set score
+
+struct DoublesMatchSet: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let match_id: UUID
+    let set_number: Int
+    let challenger_games: Int
+    let challenged_games: Int
+    let challenger_tiebreak: Int?
+    let challenged_tiebreak: Int?
+    /// REQ-M1: the third set is a 10-point match tiebreak, and when true the
+    /// "games" columns hold tiebreak POINTS rather than games.
+    let is_match_tiebreak: Bool
+
+    /// "6-4", or "10-8" for a match tiebreak. Always from the challenger's
+    /// side — flip at the call site when rendering for the other team.
+    var displayScore: String { "\(challenger_games)-\(challenged_games)" }
+}
+
+// MARK: - Standings row (view: public.doubles_standings)
+
+struct DoublesStanding: Decodable, Identifiable, Hashable, Sendable {
+    let team_id: UUID
+    let ladder_id: UUID
+    let team_name: String?
+    let team_state: String
+    let wins: Int
+    let losses: Int
+    let sets_won: Int
+    let sets_lost: Int
+    let games_won: Int
+    let games_lost: Int
+    /// REQ-K4: highest primary partner's rating. nil until a primary accepts.
+    let team_skill: Double?
+    /// REQ-ST3 rank. Ties share a position — the view uses rank(), not
+    /// row_number(), so an unbroken tie is visible rather than papered over.
+    let position: Int
+
+    var id: UUID { team_id }
+
+    var record: String { "\(wins)-\(losses)" }
+    var setsRecord: String  { "\(sets_won)-\(sets_lost)" }
+    var gamesRecord: String { "\(games_won)-\(games_lost)" }
+
+    var displayName: String { team_name ?? "Unnamed team" }
+}

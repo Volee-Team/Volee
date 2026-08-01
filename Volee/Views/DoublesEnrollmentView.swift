@@ -1,0 +1,339 @@
+//
+//  DoublesEnrollmentView.swift
+//  Volee
+//
+//  Entry point for competitive doubles. Resolves the player's standing in the
+//  current season and shows exactly one of: register, respond to an invite,
+//  wait on a partner, you're enrolled, or why you can't be.
+//
+//  Every dead end here is deliberate about giving the player a next action —
+//  a closed registration window offers the next-season reminder (REQ-R4), and
+//  an ineligible state names the specific fix rather than just refusing.
+//
+
+import SwiftUI
+
+struct DoublesEnrollmentView: View {
+    let userId: UUID
+
+    @StateObject private var vm = DoublesEnrollmentViewModel()
+    @State private var showPartnerPicker = false
+    @State private var banner: String?
+
+    var body: some View {
+        ZStack {
+            Theme.bgGradient.ignoresSafeArea()
+
+            ScrollView {
+                VStack(spacing: 18) {
+                    header
+
+                    switch vm.stage {
+                    case .loading:
+                        ProgressView().padding(.top, 60)
+
+                    case .registrationClosed(let seasonName):
+                        closedCard(seasonName: seasonName)
+
+                    case .ineligible(let reason, let fixHint):
+                        ineligibleCard(reason: reason, fixHint: fixHint)
+
+                    case .ready(let season, let ladder):
+                        readyCard(season: season, ladder: ladder)
+
+                    case .inviteReceived(let team, let roster, let ladder):
+                        inviteCard(team: team, roster: roster, ladder: ladder)
+
+                    case .awaitingPartner(let team, let roster, let ladder):
+                        rosterCard(team: team, roster: roster, ladder: ladder,
+                                   title: "Waiting on your partner",
+                                   note: "Your registration isn't complete until everyone accepts.")
+
+                    case .enrolled(let team, let roster, let ladder):
+                        rosterCard(team: team, roster: roster, ladder: ladder,
+                                   title: "You're enrolled",
+                                   note: "Your roster is locked for the season.")
+
+                    case .failed(let message):
+                        errorCard(message)
+                    }
+
+                    Spacer(minLength: 30)
+                }
+                .padding(.horizontal, 18)
+            }
+        }
+        .task { await vm.load(userId: userId) }
+        .refreshable { await vm.reload(userId: userId) }
+        .sheet(isPresented: $showPartnerPicker) {
+            if case .ready(_, let ladder) = vm.stage {
+                DoublesPartnerPickerView(userId: userId, ladder: ladder) {
+                    showPartnerPicker = false
+                    Task { await vm.reload(userId: userId) }
+                }
+            }
+        }
+        .overlay(alignment: .top) {
+            if let banner {
+                Text(banner)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Theme.sage, in: Capsule())
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3), value: banner)
+        .alert("Couldn't do that",
+               isPresented: Binding(get: { vm.actionError != nil },
+                                    set: { if !$0 { vm.actionError = nil } })) {
+            Button("OK", role: .cancel) { vm.actionError = nil }
+        } message: {
+            // The server's own wording — these RPCs raise player-readable text.
+            Text(vm.actionError ?? "")
+        }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        VStack(spacing: 6) {
+            Image("VLogo").resizable().scaledToFit().frame(width: 64, height: 64)
+            Text("Doubles")
+                .font(.voleeWordmark(size: 26))
+                .foregroundStyle(Theme.text)
+            Text("Team up and climb the doubles ladder.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.sub)
+        }
+        .padding(.top, 18)
+    }
+
+    // MARK: - Cards
+
+    private func readyCard(season: DoublesSeason, ladder: DoublesLadder) -> some View {
+        card {
+            pill("Registration open", tint: Theme.sage)
+
+            Text(season.name)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(Theme.text)
+
+            labeled("Your ladder", ladder.displayName)
+            labeled("Season", "\(season.starts_on) → \(season.ends_on)")
+            labeled("Register by", season.late_registration_ends_on)
+
+            Text("You'll need a partner within 0.5 NTRP of you. We'll check before you send the invite.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+
+            Button("Choose your partner") { showPartnerPicker = true }
+                .buttonStyle(.voleePrimary)
+                .padding(.top, 6)
+        }
+    }
+
+    private func inviteCard(team: DoublesTeam, roster: [DoublesTeamMember], ladder: DoublesLadder) -> some View {
+        card {
+            pill("Invitation", tint: Theme.ochre)
+
+            Text(team.name ?? "Doubles team")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(Theme.text)
+
+            Text("\(vm.name(for: team.created_by)) invited you to team up for \(ladder.displayName).")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.text.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
+
+            rosterList(roster)
+
+            Text("Accepting locks your roster for the whole season — no swaps once the team is confirmed.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 10) {
+                Button("Decline") {
+                    Task { _ = await vm.respondToInvite(teamId: team.id, accept: false, userId: userId) }
+                }
+                .buttonStyle(.haptic)
+                .foregroundStyle(Theme.terracotta)
+                .font(.system(size: 15, weight: .semibold))
+
+                Spacer()
+
+                Button("Accept") {
+                    Task {
+                        if let msg = await vm.respondToInvite(teamId: team.id, accept: true, userId: userId) {
+                            showBanner(msg)
+                        }
+                    }
+                }
+                .buttonStyle(.voleePrimary)
+                .frame(maxWidth: 170)
+            }
+            .disabled(vm.isWorking)
+            .opacity(vm.isWorking ? 0.5 : 1)
+            .padding(.top, 4)
+        }
+    }
+
+    private func rosterCard(team: DoublesTeam, roster: [DoublesTeamMember],
+                            ladder: DoublesLadder, title: String, note: String) -> some View {
+        card {
+            pill(team.rosterIsLocked ? "Confirmed" : "Pending",
+                 tint: team.rosterIsLocked ? Theme.sage : Theme.ochre)
+
+            Text(title)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(Theme.text)
+
+            labeled("Team", team.name ?? "Unnamed")
+            labeled("Ladder", ladder.displayName)
+
+            rosterList(roster)
+
+            Text(note)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func closedCard(seasonName: String?) -> some View {
+        card {
+            pill("Closed", tint: Theme.sageMute)
+            Text("Registration is closed")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(Theme.text)
+            Text(seasonName.map { "\($0) is already under way." }
+                 ?? "There's no doubles season open right now.")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.text.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
+
+            // REQ-R4: capture for the next cycle instead of a dead end. Wiring
+            // this to the drip campaign is Phase 2 — until then it's honest
+            // about being a heads-up, not a signup.
+            Text("We'll let you know as soon as the next season opens for registration.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func ineligibleCard(reason: String, fixHint: String?) -> some View {
+        card {
+            pill("Not yet", tint: Theme.sageMute)
+            Text(reason)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            if let fixHint {
+                Text(fixHint)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func errorCard(_ message: String) -> some View {
+        card {
+            pill("Something went wrong", tint: Theme.terracotta)
+            Text(message)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.text.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Try again") { Task { await vm.load(userId: userId) } }
+                .buttonStyle(.voleePrimary)
+                .padding(.top, 4)
+        }
+    }
+
+    // MARK: - Pieces
+
+    private func rosterList(_ roster: [DoublesTeamMember]) -> some View {
+        VStack(spacing: 8) {
+            ForEach(roster.sorted { $0.invited_at < $1.invited_at }) { member in
+                HStack(spacing: 10) {
+                    Text(vm.name(for: member.player_id))
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                    if member.roleEnum == .alternate {
+                        Text("ALT")
+                            .font(.system(size: 9, weight: .heavy))
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(Theme.sageMute.opacity(0.25), in: Capsule())
+                            .foregroundStyle(Theme.sub)
+                    }
+                    Spacer()
+                    Text(String(format: "%.1f", member.skill_value))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                    statusDot(member)
+                }
+                .padding(.vertical, 6)
+                .padding(.horizontal, 10)
+                .background(Theme.bg.opacity(0.6),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func statusDot(_ member: DoublesTeamMember) -> some View {
+        let (label, tint): (String, Color) = switch member.statusEnum {
+        case .accepted: ("In", Theme.sage)
+        case .invited:  ("Pending", Theme.ochre)
+        case .declined: ("Declined", Theme.terracotta)
+        case .expired:  ("Expired", Theme.sageMute)
+        case .none:     ("—", Theme.sageMute)
+        }
+        return Text(label)
+            .font(.system(size: 10, weight: .heavy))
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .background(tint.opacity(0.18), in: Capsule())
+            .foregroundStyle(tint)
+    }
+
+    private func pill(_ text: String, tint: Color) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 10, weight: .heavy))
+            .tracking(0.6)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(tint.opacity(0.18), in: Capsule())
+            .foregroundStyle(tint)
+    }
+
+    private func labeled(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).font(.system(size: 13)).foregroundStyle(Theme.sub)
+            Spacer()
+            Text(value).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+        }
+    }
+
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) { content() }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+            )
+    }
+
+    private func showBanner(_ text: String) {
+        banner = text
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            banner = nil
+        }
+    }
+}

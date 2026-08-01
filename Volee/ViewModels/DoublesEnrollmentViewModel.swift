@@ -1,0 +1,183 @@
+//
+//  DoublesEnrollmentViewModel.swift
+//  Volee
+//
+//  Drives the doubles enrollment flow: work out where this player stands in
+//  the current season and what, if anything, they can do next.
+//
+//  Deliberately does NOT re-implement eligibility. The server rejects every
+//  invalid case with a player-readable message (see
+//  supabase/migrations/2026_07_30_doubles_write_rpcs.sql), and this class
+//  surfaces those messages verbatim. The two checks it does make locally —
+//  missing gender and missing NTRP — exist only so the UI can explain the
+//  problem and point at a fix instead of offering a button that will fail.
+//
+
+import Foundation
+import Supabase
+import Combine
+
+@MainActor
+final class DoublesEnrollmentViewModel: ObservableObject {
+
+    /// Where the player stands. Exactly one of these is true at a time, which
+    /// keeps the view a switch rather than a pile of optional bindings.
+    enum Stage {
+        /// Still resolving season / ladder / membership.
+        case loading
+        /// No season is accepting registrations. REQ-R4: this is the moment to
+        /// capture interest for the next cycle rather than show a dead end.
+        case registrationClosed(seasonName: String?)
+        /// The player can't register regardless of season — no gender on file,
+        /// or unrated (REQ-E3). `fixHint` says what would unblock them.
+        case ineligible(reason: String, fixHint: String?)
+        /// Ready to register: season is open and a ladder matches them.
+        case ready(season: DoublesSeason, ladder: DoublesLadder)
+        /// Someone invited this player; they need to accept or decline (REQ-E7).
+        case inviteReceived(team: DoublesTeam, roster: [DoublesTeamMember], ladder: DoublesLadder)
+        /// This player registered and is waiting on a partner to accept.
+        case awaitingPartner(team: DoublesTeam, roster: [DoublesTeamMember], ladder: DoublesLadder)
+        /// Team confirmed, roster locked for the season (REQ-T2).
+        case enrolled(team: DoublesTeam, roster: [DoublesTeamMember], ladder: DoublesLadder)
+        case failed(String)
+    }
+
+    @Published private(set) var stage: Stage = .loading
+    @Published var actionError: String?
+    @Published private(set) var isWorking = false
+
+    /// Display names for roster rows, keyed by player id. Loaded alongside the
+    /// roster so the UI never has to fetch per-row.
+    @Published private(set) var playerNames: [UUID: String] = [:]
+
+    private let repo = DoublesRepository()
+    private let profiles = ProfileRepository()
+
+    // MARK: - Load
+
+    func load(userId: UUID) async {
+        stage = .loading
+        actionError = nil
+        do {
+            let me = try await profiles.fetchMyProfile(userId: userId)
+
+            // Local pre-checks. These mirror server rules purely to give a
+            // useful screen instead of a button that throws.
+            guard let gender = me?.gender, !gender.isEmpty else {
+                stage = .ineligible(
+                    reason: "Your profile doesn't have a ladder set yet.",
+                    fixHint: "Doubles teams are split by ladder, so we need this before you can register."
+                )
+                return
+            }
+
+            guard let season = try await repo.fetchOpenSeason() else {
+                // Distinguish "a season exists but its window closed" from
+                // "no season at all" — the copy differs and REQ-R4 wants the
+                // remind-me capture in the first case.
+                let latest = try? await repo.fetchSeasons().first
+                stage = .registrationClosed(seasonName: latest?.name)
+                return
+            }
+
+            guard let ladder = try await repo.fetchEligibleLadder(seasonId: season.id, gender: gender) else {
+                stage = .ineligible(
+                    reason: "There's no \(gender) ladder in \(season.name) yet.",
+                    fixHint: "Ladders open as enough players register. We'll let you know when yours does."
+                )
+                return
+            }
+
+            // REQ-E3: unrated players can't join the competitive ladder. Checked
+            // after the ladder so an unrated player still learns their ladder
+            // exists — the fix is actionable rather than a flat refusal.
+            if ladder.bracket == "adult" && me?.ntrp == nil {
+                stage = .ineligible(
+                    reason: "You need an NTRP rating to join a competitive doubles ladder.",
+                    fixHint: "Add your USTA rating or self-rate in your profile, then come back."
+                )
+                return
+            }
+
+            // Already involved in a team on this ladder?
+            let memberships = try await repo.fetchMyMemberships(userId: userId)
+            if let mine = memberships.first(where: {
+                $0.ladder_id == ladder.id && ($0.statusEnum == .invited || $0.statusEnum == .accepted)
+            }) {
+                guard let team = try await repo.fetchTeam(id: mine.team_id) else {
+                    stage = .ready(season: season, ladder: ladder)
+                    return
+                }
+                let roster = try await repo.fetchRoster(teamId: team.id)
+                await loadNames(for: roster.map(\.player_id))
+
+                if mine.statusEnum == .invited {
+                    stage = .inviteReceived(team: team, roster: roster, ladder: ladder)
+                } else if team.stateEnum == .confirmed {
+                    stage = .enrolled(team: team, roster: roster, ladder: ladder)
+                } else {
+                    stage = .awaitingPartner(team: team, roster: roster, ladder: ladder)
+                }
+                return
+            }
+
+            stage = .ready(season: season, ladder: ladder)
+
+        } catch {
+            stage = .failed(Self.message(from: error))
+        }
+    }
+
+    // MARK: - Actions
+
+    /// REQ-E7. On the accept that completes the roster the server returns
+    /// "accepted_team_confirmed", which is the cue to tell the player their
+    /// team is locked in rather than just "accepted".
+    func respondToInvite(teamId: UUID, accept: Bool, userId: UUID) async -> String? {
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            let outcome = try await repo.respondToInvite(teamId: teamId, accept: accept)
+            await load(userId: userId)
+            switch outcome {
+            case "accepted_team_confirmed":
+                return "You're in — your team is locked in for the season."
+            case "accepted":
+                return "Accepted. Waiting on the rest of your team."
+            default:
+                return nil
+            }
+        } catch {
+            actionError = Self.message(from: error)
+            return nil
+        }
+    }
+
+    func reload(userId: UUID) async { await load(userId: userId) }
+
+    // MARK: - Helpers
+
+    private func loadNames(for ids: [UUID]) async {
+        for id in ids where playerNames[id] == nil {
+            // `try?` on a throwing call returning Profile? flattens to Profile?,
+            // so `p` here is already non-optional.
+            if let p = try? await profiles.fetchMyProfile(userId: id) {
+                playerNames[id] = p.display_name ?? "Player"
+            }
+        }
+    }
+
+    func name(for id: UUID) -> String { playerNames[id] ?? "Player" }
+
+    /// The doubles RPCs raise messages written to be shown to a player, so the
+    /// server's text is preferred over anything generic we'd invent here.
+    nonisolated static func message(from error: Error) -> String {
+        if let postgrest = error as? PostgrestError, !postgrest.message.isEmpty {
+            return postgrest.message
+        }
+        if let local = error as? LocalizedError, let d = local.errorDescription {
+            return d
+        }
+        return error.localizedDescription
+    }
+}

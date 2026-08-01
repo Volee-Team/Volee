@@ -86,6 +86,9 @@ struct SettingsView: View {
                     familyPlanSection
                     notificationsSection
                     privacyAndSafetySection
+                    #if DEBUG
+                    doublesPreviewSection
+                    #endif
                     signOutSection
                     Spacer(minLength: 100)
                 }
@@ -755,6 +758,39 @@ struct SettingsView: View {
         }
         .buttonStyle(.haptic)
     }
+
+    // MARK: - Doubles (DEBUG only)
+    //
+    // Temporary entry point so the doubles enrollment flow can be driven on a
+    // dev build while it is built out. Doubles is NOT ready for users: there
+    // is no Flex Play, no challenge or scoring UI, and no real season data.
+    // Wrapped in #if DEBUG so it cannot reach a TestFlight or App Store build.
+    //
+    // Replace this with the real navigation entry once the feature ships —
+    // do not just delete the #if.
+    #if DEBUG
+    @ViewBuilder
+    private var doublesPreviewSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(icon: "hammer.fill", title: "Doubles (in development)")
+
+            if let uid = auth.userId {
+                settingsLink(
+                    icon: "person.2.fill",
+                    iconColor: Theme.teal,
+                    label: "Doubles enrollment"
+                ) {
+                    DoublesEnrollmentView(userId: uid)
+                }
+            }
+
+            Text("Debug build only. Needs an open season in doubles_seasons to show anything.")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    #endif
 
     private var privacyAndSafetySection: some View {
         VStack(alignment: .leading, spacing: 10) {

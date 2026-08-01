@@ -250,7 +250,14 @@ struct OnboardingView: View {
     @State private var yearsPlaying: Int                = 0
     @State private var tournaments: TournamentFrequency = .never
     @State private var matchExperience: MatchExperience = .some
-    @State private var genderLadder: String             = "Boys"
+    // nil until the user explicitly picks. Was defaulted to "Boys", which
+    // meant tapping straight through the gender step silently wrote that
+    // value — and gender decides which ladder you land on, so a wrong guess
+    // puts a player on the wrong ladder entirely. Doubles makes it worse:
+    // team eligibility is gender-scoped (REQ-T5), so a silent default would
+    // block or mis-place competitive registration. Required now: Continue
+    // stays disabled until a choice is made.
+    @State private var genderLadder: String?            = nil
     // Default DOB: January 1 of the current year (Tara 2026-05-16).
     // Lands the wheel at "top of every column" - January, day 1,
     // current year - so the user scrolls DOWN to find their actual
@@ -272,7 +279,8 @@ struct OnboardingView: View {
     @State private var utrText: String                  = ""
 
     // Adult answers (used only when DOB indicates 18+)
-    @State private var adultGender: String              = "Mens"
+    // nil until explicitly picked — same reasoning as genderLadder above.
+    @State private var adultGender: String?             = nil
     @State private var ntrpInput: String                = ""
     /// Set after the user picks (or types) their NTRP. Drives the result
     /// summary screen so we can highlight which bucket they're in.
@@ -373,6 +381,10 @@ struct OnboardingView: View {
                                    matchExperience: matchExperience,
                                    utr: parsedUTR,
                                    isYellow: isYellow) { finalVRating in
+                // Unreachable: step 8 gates Continue on a non-nil selection,
+                // and every path into step 9 passes through it. Bounce back
+                // rather than writing a guessed gender.
+                guard let genderLadder else { step = 8; return }
                 let ag: String? = isYellow ? yellowAgeGroup(forDOB: dateOfBirth) : nil
                 onComplete(result.tier, finalVRating, genderLadder, dateOfBirth, ag, parsedUTR, nil, nil)
             }
@@ -407,9 +419,9 @@ struct OnboardingView: View {
             // (case 9) so adults end on the same kind of confirmation screen
             // before profile setup.
             case 14:
-                if let n = pickedNTRP, let src = pickedNTRPSource {
-                    AdultNTRPResultStep(pickedNTRP: n, gender: adultGender) {
-                        finishAdult(ntrp: n, source: src)
+                if let n = pickedNTRP, let src = pickedNTRPSource, let g = adultGender {
+                    AdultNTRPResultStep(pickedNTRP: n, gender: g) {
+                        finishAdult(ntrp: n, source: src, gender: g)
                     }
                     .overlay(alignment: .topLeading) {
                         BackChevron {
@@ -420,8 +432,10 @@ struct OnboardingView: View {
                         .padding(.top, 8)
                     }
                 } else {
-                    // Defensive fallback - should never happen.
-                    Color.clear.onAppear { step = 11 }
+                    // Defensive fallback - should never happen. Route to the
+                    // step that can actually supply the missing value: gender
+                    // (step 10) takes priority, otherwise the rating picker.
+                    Color.clear.onAppear { step = (adultGender == nil) ? 10 : 11 }
                 }
             default: EmptyView()
         }
@@ -431,9 +445,11 @@ struct OnboardingView: View {
         Double(utrText.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    private func finishAdult(ntrp: Double, source: String) {
+    /// `gender` is passed in rather than read off `adultGender` so the
+    /// non-nil unwrap happens once, at the call site in case 14.
+    private func finishAdult(ntrp: Double, source: String, gender: String) {
         let vRating = NTRP.startingRating(forNTRP: ntrp)
-        onComplete(nil, vRating, adultGender, dateOfBirth, nil, nil, ntrp, source)
+        onComplete(nil, vRating, gender, dateOfBirth, nil, nil, ntrp, source)
     }
 }
 
@@ -1124,7 +1140,8 @@ private struct UTRStep: View {
 
 private struct GenderStep: View {
     let total: Int
-    @Binding var selection: String
+    /// Optional and starts nil — the user must pick before Continue enables.
+    @Binding var selection: String?
     var onNext: () -> Void
     var onBack: () -> Void
 
@@ -1157,7 +1174,7 @@ private struct GenderStep: View {
 
             Spacer()
 
-            NextButton(action: onNext)
+            NextButton(isEnabled: selection != nil, action: onNext)
                 .padding(.horizontal)
                 .padding(.bottom, 40)
         }
@@ -1544,7 +1561,8 @@ private struct OrientationCard: View {
 
 private struct AdultGenderStep: View {
     let total: Int
-    @Binding var selection: String
+    /// Optional and starts nil — the user must pick before Continue enables.
+    @Binding var selection: String?
     var onNext: () -> Void
     var onBack: () -> Void
 
@@ -1594,7 +1612,7 @@ private struct AdultGenderStep: View {
 
             Spacer()
 
-            NextButton(action: onNext)
+            NextButton(isEnabled: selection != nil, action: onNext)
                 .padding(.horizontal)
                 .padding(.bottom, 40)
         }
@@ -2137,10 +2155,15 @@ private struct OnboardingHeader: View {
 
 private struct NextButton: View {
     var label: String = "Continue"
+    /// Steps that require an explicit choice pass `false` until the user has
+    /// made one, so tapping through can't silently accept a default.
+    var isEnabled: Bool = true
     var action: () -> Void
 
     var body: some View {
         Button(label, action: action)
             .buttonStyle(.voleePrimary)
+            .disabled(!isEnabled)
+            .opacity(isEnabled ? 1 : 0.5)
     }
 }

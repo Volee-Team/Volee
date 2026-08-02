@@ -156,6 +156,39 @@ final class DoublesUITests: XCTestCase {
                       "Own team should be marked on the ladder")
     }
 
+    /// Flex Play is reachable and its feed renders.
+    ///
+    /// REQ-FP4 makes Flex available to EVERY player, so the entry point sits
+    /// outside the enrollment state machine — this asserts it's present
+    /// regardless of which enrollment state the account is in.
+    func testFlexPlayFeedLoads() throws {
+        let app = XCUIApplication()
+        app.launchAsDoublesTester()
+        try openSettings(app)
+
+        let entry = app.staticTexts["Doubles enrollment"]
+        var tries = 0
+        while !entry.exists && tries < 8 { app.swipeUp(); tries += 1 }
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+
+        let flex = app.buttons["doubles_hub_flex"]
+        XCTAssertTrue(flex.waitForExistence(timeout: 20),
+                      "Flex Play entry point missing — it must be available to every player")
+        flex.tap()
+
+        // REQ-FP1 is stated up front, so this header is the load signal.
+        XCTAssertTrue(app.staticTexts["Just want a game?"].waitForExistence(timeout: 15),
+                      "Flex screen never finished loading")
+        snap(app, "doubles-flex")
+
+        // Either an open request or the empty state — both mean the feed
+        // resolved. A seeded request should put us in the first case.
+        let hasFeed  = app.staticTexts["Doubles Tester"].exists
+        let hasEmpty = app.staticTexts["Nothing open right now"].exists
+        XCTAssertTrue(hasFeed || hasEmpty, "Flex feed rendered neither results nor an empty state")
+    }
+
     /// The matches screen loads for an enrolled team. With no challenges yet
     /// this is the empty state — which is a valid, expected state, not a bug.
     func testMatchesScreenLoads() throws {

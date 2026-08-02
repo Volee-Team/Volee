@@ -310,6 +310,69 @@ struct DoublesRecommendedPartner: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
+// MARK: - Flex Play (PRD §4)
+
+/// A row from `doubles_flex_feed` — an open request this player is eligible
+/// for. The server has already applied the 🚨 bracket wall, the requester's
+/// skill and gender filters, and blocks in both directions, so anything here
+/// can be offered without further filtering.
+struct DoublesFlexRequest: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let created_by: UUID
+    let creator_name: String?
+    let partner_id: UUID?
+    let partner_name: String?
+    let scheduled_for: Date
+    let duration_minutes: Int?
+    let location_name: String?
+    let city: String?
+    /// REQ-NF4 — system-derived from the posting pair's genders, never set by
+    /// a user. False when either gender is unknown rather than guessed.
+    let is_mixed: Bool
+    let filter_any_level: Bool
+    let filter_levels: [Double]
+    let filter_gender: String
+    let approval_mode: String
+    let response_count: Int
+    let i_responded: Bool
+
+    var isFirstToFill: Bool { approval_mode == "first_to_fill" }
+
+    /// "Dubs Alpha & Dubs Bravo", or just the creator when posting solo.
+    var hostNames: String {
+        let a = creator_name ?? "Player"
+        guard let b = partner_name else { return a }
+        return "\(a) & \(b)"
+    }
+
+    /// "Any level" or "3.0, 3.5" — REQ-NF1/NF2.
+    var levelLabel: String {
+        if filter_any_level { return "Any level" }
+        return filter_levels
+            .sorted()
+            .map { String(format: "%.1f", $0) }
+            .joined(separator: ", ")
+    }
+
+    /// What the poster still needs. Flex is 4 players, so a solo poster needs
+    /// three and a pair needs two.
+    var slotsWanted: Int { partner_id == nil ? 3 : 2 }
+}
+
+/// A request this player posted, with the offers on it.
+struct DoublesFlexResponse: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let request_id: UUID
+    let responder_id: UUID
+    let partner_id: UUID?
+    let state: String
+    let no_show: Bool
+    let created_at: Date
+
+    var isPending: Bool { state == "interested" }
+    var isAccepted: Bool { state == "accepted" }
+}
+
 // MARK: - Standings row (view: public.doubles_standings)
 
 struct DoublesStanding: Decodable, Identifiable, Hashable, Sendable {

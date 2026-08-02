@@ -59,6 +59,12 @@ struct DoublesEnrollmentView: View {
                         errorCard(message)
                     }
 
+                    // REQ-FP4: Flex Play is open to EVERY player, including
+                    // anyone not on a ladder and anyone who can't register at
+                    // all. So it sits outside the switch — an unrated player
+                    // or one who missed registration still gets here.
+                    flexRow
+
                     Spacer(minLength: 30)
                 }
                 .padding(.horizontal, 18)
@@ -231,6 +237,19 @@ struct DoublesEnrollmentView: View {
             .buttonStyle(.haptic)
             .accessibilityIdentifier("doubles_hub_matches")
         }
+    }
+
+    /// Always available (REQ-FP4), so it lives outside the enrollment state
+    /// machine rather than inside the enrolled branch.
+    private var flexRow: some View {
+        NavigationLink {
+            DoublesFlexView(userId: userId)
+        } label: {
+            hubRow(icon: "bolt.horizontal.fill", title: "Flex Play",
+                   subtitle: "Casual doubles — no scores, no rankings")
+        }
+        .buttonStyle(.haptic)
+        .accessibilityIdentifier("doubles_hub_flex")
     }
 
     private func hubRow(icon: String, title: String, subtitle: String) -> some View {

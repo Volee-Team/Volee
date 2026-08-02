@@ -275,6 +275,152 @@ struct DoublesRepository {
         return (row.eligible, row.reason)
     }
 
+    // MARK: - Flex Play (PRD §4)
+
+    /// Open Flex requests this player is eligible for (REQ-OM2).
+    ///
+    /// No ladder membership is required anywhere in this path — REQ-FP4 makes
+    /// Flex available to every player, including those on no ladder at all.
+    /// The 🚨 bracket wall is applied server-side inside the function AND by
+    /// RLS, so nothing here filters by age and nothing here should.
+    func fetchFlexFeed(limit: Int = 50) async throws -> [DoublesFlexRequest] {
+        struct Params: Encodable, Sendable { let p_limit: Int }
+        return try await supabase
+            .rpc("doubles_flex_feed", params: Params(p_limit: limit))
+            .execute()
+            .value
+    }
+
+    /// Requests this player posted, newest first.
+    func fetchMyFlexRequests(userId: UUID) async throws -> [DoublesFlexRequest] {
+        // The feed excludes your own posts by design, so read the table
+        // directly — RLS still scopes it to rows you're allowed to see.
+        struct Row: Decodable {
+            let id: UUID
+            let created_by: UUID
+            let partner_id: UUID?
+            let scheduled_for: Date
+            let duration_minutes: Int?
+            let location_name: String?
+            let city: String?
+            let is_mixed: Bool
+            let filter_any_level: Bool
+            let filter_levels: [Double]
+            let filter_gender: String
+            let approval_mode: String
+            let state: String
+        }
+        let rows: [Row] = try await supabase
+            .from("doubles_flex_requests")
+            .select()
+            .eq("created_by", value: userId.uuidString)
+            .in("state", values: ["open", "filled"])
+            .order("scheduled_for", ascending: true)
+            .execute()
+            .value
+
+        return rows.map {
+            DoublesFlexRequest(
+                id: $0.id, created_by: $0.created_by, creator_name: nil,
+                partner_id: $0.partner_id, partner_name: nil,
+                scheduled_for: $0.scheduled_for, duration_minutes: $0.duration_minutes,
+                location_name: $0.location_name, city: $0.city,
+                is_mixed: $0.is_mixed, filter_any_level: $0.filter_any_level,
+                filter_levels: $0.filter_levels, filter_gender: $0.filter_gender,
+                approval_mode: $0.approval_mode, response_count: 0, i_responded: false
+            )
+        }
+    }
+
+    func fetchFlexResponses(requestId: UUID) async throws -> [DoublesFlexResponse] {
+        try await supabase
+            .from("doubles_flex_responses")
+            .select()
+            .eq("request_id", value: requestId.uuidString)
+            .order("created_at", ascending: true)
+            .execute()
+            .value
+    }
+
+    /// REQ-OM1: post an open request. Passing no levels means "any level"
+    /// (REQ-NF2) — the server normalises that, so callers don't have to.
+    @discardableResult
+    func createFlexRequest(
+        scheduledFor: Date,
+        partnerId: UUID? = nil,
+        durationMinutes: Int = 90,
+        locationName: String? = nil,
+        latitude: Double? = nil,
+        longitude: Double? = nil,
+        anyLevel: Bool = false,
+        levels: [Double] = [],
+        gender: String = "Both",
+        manualApproval: Bool = false
+    ) async throws -> UUID {
+        struct Params: Encodable, Sendable {
+            let p_scheduled_for: Date
+            let p_partner_id: String?
+            let p_duration_minutes: Int
+            let p_location_name: String?
+            let p_location_lat: Double?
+            let p_location_lng: Double?
+            let p_any_level: Bool
+            let p_levels: [Double]
+            let p_gender: String
+            let p_approval_mode: String
+        }
+        return try await supabase
+            .rpc("doubles_flex_create_request", params: Params(
+                p_scheduled_for: scheduledFor,
+                p_partner_id: partnerId?.uuidString,
+                p_duration_minutes: durationMinutes,
+                p_location_name: locationName?.nilIfEmpty,
+                p_location_lat: latitude,
+                p_location_lng: longitude,
+                p_any_level: anyLevel,
+                p_levels: levels,
+                p_gender: gender,
+                p_approval_mode: manualApproval ? "manual" : "first_to_fill"
+            ))
+            .execute()
+            .value
+    }
+
+    /// REQ-OM3. Returns "filled" when this response closed the request
+    /// (first-to-fill), or "interested" when it's awaiting approval.
+    @discardableResult
+    func respondToFlex(requestId: UUID, partnerId: UUID? = nil) async throws -> String {
+        struct Params: Encodable, Sendable {
+            let p_request_id: String
+            let p_partner_id: String?
+        }
+        return try await supabase
+            .rpc("doubles_flex_respond",
+                 params: Params(p_request_id: requestId.uuidString,
+                                p_partner_id: partnerId?.uuidString))
+            .execute()
+            .value
+    }
+
+    /// Manual-approval mode only — the poster picks who fills the match.
+    @discardableResult
+    func approveFlexResponse(responseId: UUID) async throws -> String {
+        struct Params: Encodable, Sendable { let p_response_id: String }
+        return try await supabase
+            .rpc("doubles_flex_approve", params: Params(p_response_id: responseId.uuidString))
+            .execute()
+            .value
+    }
+
+    @discardableResult
+    func cancelFlexRequest(requestId: UUID) async throws -> String {
+        struct Params: Encodable, Sendable { let p_request_id: String }
+        return try await supabase
+            .rpc("doubles_flex_cancel", params: Params(p_request_id: requestId.uuidString))
+            .execute()
+            .value
+    }
+
     // MARK: - Writes (all via RPC)
 
     /// Creates a PENDING team with the caller accepted and each partner

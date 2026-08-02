@@ -53,6 +53,7 @@ struct DoublesEnrollmentView: View {
                         rosterCard(team: team, roster: roster, ladder: ladder,
                                    title: "You're enrolled",
                                    note: "Your roster is locked for the season.")
+                        enrolledActions(ladder: ladder)
 
                     case .failed(let message):
                         errorCard(message)
@@ -202,6 +203,61 @@ struct DoublesEnrollmentView: View {
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// Once enrolled, this screen becomes the hub: the ladder you're on and
+    /// the matches you're in.
+    private func enrolledActions(ladder: DoublesLadder) -> some View {
+        VStack(spacing: 10) {
+            // Explicit identifiers: the bottom tab bar stays mounted behind
+            // this screen and also has a "Ladder" label, so a text-based
+            // lookup is ambiguous. Identifiers keep tests (and VoiceOver)
+            // pointed at the right control.
+            NavigationLink {
+                DoublesLadderView(ladder: ladder, userId: userId)
+            } label: {
+                hubRow(icon: "list.number", title: "Ladder",
+                       subtitle: "Standings and who to challenge")
+            }
+            .buttonStyle(.haptic)
+            .accessibilityIdentifier("doubles_hub_ladder")
+
+            NavigationLink {
+                DoublesChallengesView(ladder: ladder, userId: userId)
+            } label: {
+                hubRow(icon: "figure.tennis", title: "Matches",
+                       subtitle: "Challenges, scores and confirmations")
+            }
+            .buttonStyle(.haptic)
+            .accessibilityIdentifier("doubles_hub_matches")
+        }
+    }
+
+    private func hubRow(icon: String, title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16))
+                .foregroundStyle(Theme.purple)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.sub.opacity(0.6))
+        }
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+        )
     }
 
     private func closedCard(seasonName: String?) -> some View {

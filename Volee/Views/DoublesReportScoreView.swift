@@ -1,0 +1,305 @@
+//
+//  DoublesReportScoreView.swift
+//  Volee
+//
+//  Set-by-set score entry for a doubles match (REQ-M1, REQ-M2, REQ-M3).
+//
+//  Two things drive the design:
+//
+//  1. REQ-M1 — the standard format is 2 out of 3 sets with the THIRD set
+//     played as a 10-point tiebreak. So set 3 is labelled and validated as a
+//     tiebreak, not a game set, and is only offered when the first two are
+//     split. Entering a third set after someone already won 2-0 is not a
+//     thing that can happen.
+//
+//  2. REQ-M3 — scores must be captured set-by-set and game-by-game, because
+//     REQ-ST3's tiebreakers need sets-won/lost and games-won/lost. That's why
+//     this is per-set fields rather than the free-text box the singles side
+//     uses; a text blob cannot be counted without a parser.
+//
+//  The score is always sent challenger-first, regardless of which side is
+//  reporting, because that is the orientation doubles_match_sets stores. The
+//  flip happens here so the payload always matches the schema.
+//
+//  The WINNER is not submitted. The server derives it from the set rows, so a
+//  client cannot declare a result its own scores don't support.
+//
+
+import SwiftUI
+
+struct DoublesReportScoreView: View {
+    let challenge: DoublesChallenge
+    /// Which side the reporting player is on. Decides the "us / them" labels
+    /// and how entries map onto challenger/challenged when submitting.
+    let iAmChallenger: Bool
+    let opponentNames: String
+    var onReported: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    /// Games (or tiebreak points in set 3) as typed. Strings so a half-entered
+    /// field isn't forced to be a number mid-typing.
+    @State private var us   = ["", "", ""]
+    @State private var them = ["", "", ""]
+
+    @State private var isDefault = false
+    @State private var weDefaulted = false
+    @State private var defaultReason: DoublesRepository.DefaultReason = .noShow
+
+    @State private var submitting = false
+    @State private var errorText: String?
+
+    private let repo = DoublesRepository()
+
+    // MARK: - Derived
+
+    private func intPair(_ i: Int) -> (Int, Int)? {
+        guard let a = Int(us[i]), let b = Int(them[i]) else { return nil }
+        return (a, b)
+    }
+
+    private var completedSets: [(Int, Int)] {
+        (0..<3).compactMap { intPair($0) }
+    }
+
+    /// Set 3 only exists when the first two are split — REQ-M1's 2-of-3.
+    private var needsThirdSet: Bool {
+        guard let s1 = intPair(0), let s2 = intPair(1) else { return false }
+        let firstToUs  = s1.0 > s1.1
+        let secondToUs = s2.0 > s2.1
+        return firstToUs != secondToUs
+    }
+
+    private var setsWonByUs: Int {
+        completedSets.filter { $0.0 > $0.1 }.count
+    }
+    private var setsWonByThem: Int {
+        completedSets.filter { $0.1 > $0.0 }.count
+    }
+
+    /// Local sanity only — the server validates independently and is the
+    /// authority. This just stops an obviously-broken submission.
+    private var validationError: String? {
+        guard intPair(0) != nil, intPair(1) != nil else {
+            return "Enter both of the first two sets."
+        }
+        if completedSets.contains(where: { $0.0 == $0.1 }) {
+            return "A set can't end level."
+        }
+        if needsThirdSet && intPair(2) == nil {
+            return "Sets are split — enter the deciding tiebreak."
+        }
+        if !needsThirdSet && intPair(2) != nil {
+            return "Someone already won in two sets, so there's no third set."
+        }
+        if setsWonByUs == setsWonByThem {
+            return "The match can't be a draw."
+        }
+        return nil
+    }
+
+    private var canSubmit: Bool {
+        isDefault ? true : validationError == nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Theme.bgGradient.ignoresSafeArea()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        opponentHeader
+
+                        Toggle(isOn: $isDefault.animation(.spring(duration: 0.25))) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("No-show or withdrawal")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(Theme.text)
+                                Text("Records a win and a loss with no scores.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.sub)
+                            }
+                        }
+                        .tint(Theme.purple)
+
+                        if isDefault {
+                            defaultSection
+                        } else {
+                            scoreSection
+                        }
+
+                        if let validationError, !isDefault {
+                            Text(validationError)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.terracotta)
+                        }
+
+                        Text("The other team confirms this before it counts.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+
+                        Button(submitting ? "Submitting…" : "Submit score") {
+                            Task { await submit() }
+                        }
+                        .buttonStyle(.voleePrimary)
+                        .disabled(!canSubmit || submitting)
+                        .opacity((!canSubmit || submitting) ? 0.5 : 1)
+
+                        Spacer(minLength: 20)
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 10)
+                }
+            }
+            .navigationTitle("Report score")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .alert("Couldn't submit",
+                   isPresented: Binding(get: { errorText != nil },
+                                        set: { if !$0 { errorText = nil } })) {
+                Button("OK", role: .cancel) { errorText = nil }
+            } message: {
+                Text(errorText ?? "")
+            }
+        }
+    }
+
+    // MARK: - Sections
+
+    private var opponentHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Match against")
+                .font(.system(size: 11, weight: .heavy))
+                .tracking(0.5)
+                .foregroundStyle(Theme.sub)
+            Text(opponentNames)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.text)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var scoreSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("").frame(width: 62, alignment: .leading)
+                Text("US").frame(maxWidth: .infinity)
+                Text("THEM").frame(maxWidth: .infinity)
+            }
+            .font(.system(size: 10, weight: .heavy))
+            .tracking(0.5)
+            .foregroundStyle(Theme.sub)
+
+            setRow(index: 0, label: "Set 1")
+            setRow(index: 1, label: "Set 2")
+
+            if needsThirdSet {
+                setRow(index: 2, label: "Tiebreak")
+                // REQ-M1: the decider is a 10-point match tiebreak, not a set.
+                Text("Sets are split, so the third is a 10-point match tiebreak. Enter points, not games.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if validationError == nil {
+                Text(setsWonByUs > setsWonByThem
+                     ? "You win \(setsWonByUs)–\(setsWonByThem)."
+                     : "They win \(setsWonByThem)–\(setsWonByUs).")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(setsWonByUs > setsWonByThem ? Theme.sage : Theme.terracotta)
+            }
+        }
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private func setRow(index: Int, label: String) -> some View {
+        HStack(spacing: 10) {
+            Text(label)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .frame(width: 62, alignment: .leading)
+
+            scoreField(text: $us[index])
+            scoreField(text: $them[index])
+        }
+    }
+
+    private func scoreField(text: Binding<String>) -> some View {
+        TextField("–", text: text)
+            .keyboardType(.numberPad)
+            .multilineTextAlignment(.center)
+            .font(.system(size: 17, weight: .semibold))
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .background(Theme.bg.opacity(0.7),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var defaultSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Who defaulted", selection: $weDefaulted) {
+                Text("They did").tag(false)
+                Text("We did").tag(true)
+            }
+            .pickerStyle(.segmented)
+
+            Picker("Reason", selection: $defaultReason) {
+                Text("No-show").tag(DoublesRepository.DefaultReason.noShow)
+                Text("Withdrawal").tag(DoublesRepository.DefaultReason.withdrawal)
+            }
+            .pickerStyle(.segmented)
+
+            // REQ-M2 + PRD Q6: a default counts as a win/loss but contributes
+            // no games, so it can't distort the games tiebreakers.
+            Text("This counts as a win and a loss in the standings. It doesn't add any sets or games.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    // MARK: - Submit
+
+    private func submit() async {
+        submitting = true
+        defer { submitting = false }
+        do {
+            if isDefault {
+                let myTeam = iAmChallenger ? challenge.challenger_team_id : challenge.challenged_team_id
+                let theirTeam = iAmChallenger ? challenge.challenged_team_id : challenge.challenger_team_id
+                try await repo.reportDefault(
+                    challengeId: challenge.id,
+                    defaultingTeamId: weDefaulted ? myTeam : theirTeam,
+                    reason: defaultReason
+                )
+            } else {
+                // Always challenger-first — that's how doubles_match_sets
+                // stores it, so flip here rather than anywhere downstream.
+                let entries: [DoublesSetEntry] = completedSets.enumerated().map { idx, pair in
+                    let (mine, theirs) = pair
+                    return DoublesSetEntry(
+                        challenger_games: iAmChallenger ? mine : theirs,
+                        challenged_games: iAmChallenger ? theirs : mine,
+                        is_match_tiebreak: idx == 2
+                    )
+                }
+                try await repo.reportScore(challengeId: challenge.id, sets: entries)
+            }
+            onReported()
+            dismiss()
+        } catch {
+            errorText = DoublesEnrollmentViewModel.message(from: error)
+        }
+    }
+}

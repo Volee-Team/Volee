@@ -1,0 +1,333 @@
+//
+//  DoublesChallengesView.swift
+//  Volee
+//
+//  Every challenge this player's team is involved in, and the actions
+//  available at each point of the REQ-C4 state machine:
+//
+//      sent -> accepted | declined | expired -> scheduled -> played
+//           -> reported -> confirmed
+//
+//  Which actions appear depends on which SIDE you're on — only the challenged
+//  team can accept or decline, only the challenger can cancel — but the server
+//  is the authority on that. This view hides actions it knows aren't yours so
+//  the screen stays honest; the RPC still refuses if the state moved underneath
+//  you between load and tap.
+//
+//  REQ-T1: any accepted member of a team may act for it, so nothing here
+//  restricts actions to the person who created the team.
+//
+
+import SwiftUI
+
+struct DoublesChallengesView: View {
+    let ladder: DoublesLadder
+    let userId: UUID
+
+    @StateObject private var vm = DoublesLadderViewModel()
+    @State private var working: UUID?
+    @State private var errorText: String?
+    @State private var scoreTarget: DoublesChallenge?
+    /// Set rows per challenge id, so a confirming player can see the score
+    /// they're being asked to agree to rather than confirming blind.
+    @State private var reportedSets: [UUID: [DoublesMatchSet]] = [:]
+
+    private let repo = DoublesRepository()
+
+    var body: some View {
+        ZStack {
+            Theme.bgGradient.ignoresSafeArea()
+
+            if vm.isLoading {
+                ProgressView()
+            } else if vm.myTeamId == nil {
+                notEnrolled
+            } else if vm.challenges.isEmpty {
+                emptyState
+            } else {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        ForEach(vm.challenges) { challenge in
+                            challengeCard(challenge)
+                        }
+                        Spacer(minLength: 30)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                }
+            }
+        }
+        .navigationTitle("Matches")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await reload() }
+        .refreshable { await reload() }
+        .sheet(item: $scoreTarget) { challenge in
+            DoublesReportScoreView(
+                challenge: challenge,
+                iAmChallenger: challenge.challenger_team_id == vm.myTeamId,
+                opponentNames: opponentNames(for: challenge)
+            ) {
+                scoreTarget = nil
+                Task { await reload() }
+            }
+        }
+        .alert("Couldn't do that",
+               isPresented: Binding(get: { errorText != nil },
+                                    set: { if !$0 { errorText = nil } })) {
+            Button("OK", role: .cancel) { errorText = nil }
+        } message: {
+            Text(errorText ?? "")
+        }
+    }
+
+    private func reload() async {
+        await vm.load(ladderId: ladder.id, userId: userId)
+
+        // Pull the set rows for anything I'm being asked to confirm, so the
+        // Confirm button isn't a blind "yes".
+        var loaded: [UUID: [DoublesMatchSet]] = [:]
+        for c in vm.challenges {
+            if let match = vm.matchAwaitingMyConfirmation(c, userId: userId),
+               let sets = try? await repo.fetchSets(matchId: match.id) {
+                loaded[c.id] = sets
+            }
+        }
+        reportedSets = loaded
+    }
+
+    private func settle(_ match: DoublesMatch, _ c: DoublesChallenge, confirm: Bool) {
+        working = c.id
+        Task {
+            defer { working = nil }
+            do {
+                try await repo.settleScore(matchId: match.id, confirm: confirm)
+                await reload()
+            } catch {
+                errorText = DoublesEnrollmentViewModel.message(from: error)
+            }
+        }
+    }
+
+    private func opponentNames(for c: DoublesChallenge) -> String {
+        guard let mine = vm.myTeamId else { return "Opponent" }
+        let other = c.challenger_team_id == mine ? c.challenged_team_id : c.challenger_team_id
+        return vm.rosterNames(for: other)
+    }
+
+    // MARK: - Card
+
+    private func challengeCard(_ c: DoublesChallenge) -> some View {
+        let mine = vm.myTeamId
+        let iAmChallenger = c.challenger_team_id == mine
+        let state = c.stateEnum ?? .sent
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                statePill(state)
+                Spacer()
+                if c.kindEnum == .flex {
+                    Text("FLEX")
+                        .font(.system(size: 9, weight: .heavy))
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(Theme.teal.opacity(0.18), in: Capsule())
+                        .foregroundStyle(Theme.teal)
+                }
+            }
+
+            Text(opponentNames(for: c))
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.text)
+
+            Text(iAmChallenger ? "You challenged them" : "They challenged you")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+
+            if let when = c.scheduled_for {
+                detailLine(icon: "calendar", text: when.formatted(date: .abbreviated, time: .shortened))
+            }
+            if let place = c.location_name, !place.isEmpty {
+                detailLine(icon: "mappin.and.ellipse", text: place)
+            }
+            if let msg = c.message, !msg.isEmpty {
+                Text("“\(msg)”")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.text.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            actions(for: c, state: state, iAmChallenger: iAmChallenger)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private func actions(for c: DoublesChallenge,
+                         state: DoublesChallengeState,
+                         iAmChallenger: Bool) -> some View {
+        let busy = working == c.id
+
+        switch state {
+        case .sent where !iAmChallenger:
+            // Only the challenged team may answer (REQ-C4).
+            HStack(spacing: 10) {
+                Button("Decline") { act(c, .decline) }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.terracotta)
+                    .buttonStyle(.haptic)
+                Spacer()
+                Button("Accept") { act(c, .accept) }
+                    .buttonStyle(.voleePrimary)
+                    .frame(maxWidth: 150)
+            }
+            .disabled(busy)
+            .opacity(busy ? 0.5 : 1)
+
+        case .sent:
+            HStack {
+                Text("Waiting for them to respond")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                Spacer()
+                Button("Cancel") { act(c, .cancel) }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.terracotta)
+                    .buttonStyle(.haptic)
+            }
+            .disabled(busy)
+            .opacity(busy ? 0.5 : 1)
+
+        case .accepted, .scheduled, .played:
+            if c.kindEnum == .flex {
+                // REQ-FP1 — flex is never scored, so offering a score button
+                // would be a dead end the server rejects.
+                Text("Flex match — no score needed. Enjoy it.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+            } else {
+                Button("Report score") { scoreTarget = c }
+                    .buttonStyle(.voleePrimary)
+            }
+
+        case .reported:
+            // REQ-C5: the OTHER team confirms. If the report came from my own
+            // team there is nothing for me to do but wait — showing Confirm
+            // here would be a button the server always refuses.
+            if let match = vm.matchAwaitingMyConfirmation(c, userId: userId) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("They reported a result. Does it look right?")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+
+                    if let sets = reportedSets[c.id], !sets.isEmpty {
+                        Text(sets.map(\.displayScore).joined(separator: ", "))
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(Theme.text)
+                    } else if match.wasDefaulted {
+                        Text("Recorded as a \(match.default_reason == "no_show" ? "no-show" : "withdrawal").")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.sub)
+                    }
+
+                    HStack(spacing: 10) {
+                        Button("Dispute") { settle(match, c, confirm: false) }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.terracotta)
+                            .buttonStyle(.haptic)
+                        Spacer()
+                        Button("Confirm") { settle(match, c, confirm: true) }
+                            .buttonStyle(.voleePrimary)
+                            .frame(maxWidth: 150)
+                    }
+                    .disabled(busy)
+                    .opacity(busy ? 0.5 : 1)
+                }
+            } else {
+                Text("Score reported — waiting on them to confirm.")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.ochre)
+            }
+
+        case .confirmed:
+            Text("Result confirmed and counted.")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.sage)
+
+        case .declined, .expired, .cancelled:
+            EmptyView()
+        }
+    }
+
+    private func act(_ c: DoublesChallenge, _ action: DoublesRepository.ChallengeAction) {
+        working = c.id
+        Task {
+            defer { working = nil }
+            do {
+                try await repo.respondToChallenge(challengeId: c.id, action: action)
+                await reload()
+            } catch {
+                errorText = DoublesEnrollmentViewModel.message(from: error)
+            }
+        }
+    }
+
+    // MARK: - Pieces
+
+    private func statePill(_ state: DoublesChallengeState) -> some View {
+        let (text, tint): (String, Color) = switch state {
+        case .sent:      ("Pending", Theme.ochre)
+        case .accepted:  ("Accepted", Theme.sage)
+        case .scheduled: ("Scheduled", Theme.sage)
+        case .played:    ("Played", Theme.teal)
+        case .reported:  ("Awaiting confirm", Theme.ochre)
+        case .confirmed: ("Final", Theme.sage)
+        case .declined:  ("Declined", Theme.terracotta)
+        case .expired:   ("Expired", Theme.sageMute)
+        case .cancelled: ("Cancelled", Theme.sageMute)
+        }
+        return Text(text.uppercased())
+            .font(.system(size: 9, weight: .heavy))
+            .tracking(0.5)
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(tint.opacity(0.18), in: Capsule())
+            .foregroundStyle(tint)
+    }
+
+    private func detailLine(icon: String, text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 11)).foregroundStyle(Theme.sub)
+            Text(text).font(.system(size: 12)).foregroundStyle(Theme.sub)
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 6) {
+            Text("No matches yet")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.text)
+            Text("Challenge a team from the ladder to get started.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.sub)
+                .multilineTextAlignment(.center)
+        }
+        .padding(30)
+    }
+
+    private var notEnrolled: some View {
+        VStack(spacing: 6) {
+            Text("You're not on a team yet")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.text)
+            Text("Register with a partner to start playing matches.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.sub)
+                .multilineTextAlignment(.center)
+        }
+        .padding(30)
+    }
+}

@@ -1,0 +1,141 @@
+//
+//  DoublesLadderViewModel.swift
+//  Volee
+//
+//  Backs the doubles ladder: standings, each team's roster, and the
+//  challenges this player's team is involved in.
+//
+//  Assembles in bulk rather than per-row. Standings can hold every team on a
+//  ladder, so fetching a roster or a display name per team would be an N+1
+//  against a list the server already sorted for us.
+//
+
+import Foundation
+import Supabase
+import Combine
+
+@MainActor
+final class DoublesLadderViewModel: ObservableObject {
+
+    @Published private(set) var standings: [DoublesStanding] = []
+    /// Accepted members per team id, for the roster line under each row.
+    @Published private(set) var rosters: [UUID: [DoublesTeamMember]] = [:]
+    @Published private(set) var names: [UUID: String] = [:]
+    @Published private(set) var challenges: [DoublesChallenge] = []
+    /// Match row per challenge id, for challenges that have been scored.
+    @Published private(set) var matches: [UUID: DoublesMatch] = [:]
+
+    /// The signed-in player's team on this ladder, if any. Drives "you"
+    /// highlighting and decides which teams are challengeable.
+    @Published private(set) var myTeamId: UUID?
+
+    @Published private(set) var isLoading = true
+    @Published var errorText: String?
+
+    private let repo = DoublesRepository()
+    private let profiles = ProfileRepository()
+
+    func load(ladderId: UUID, userId: UUID) async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            async let standingsTask = repo.fetchStandings(ladderId: ladderId)
+            async let membersTask   = repo.fetchRostersForLadder(ladderId: ladderId)
+
+            let (rows, members) = try await (standingsTask, membersTask)
+            standings = rows
+
+            var byTeam: [UUID: [DoublesTeamMember]] = [:]
+            for m in members { byTeam[m.team_id, default: []].append(m) }
+            rosters = byTeam
+
+            myTeamId = members.first { $0.player_id == userId }?.team_id
+
+            // One lookup for every player on the ladder.
+            let ids = Array(Set(members.map(\.player_id)))
+            if !ids.isEmpty {
+                let fetched = try await profiles.fetchProfiles(ids: ids)
+                names = fetched.mapValues { $0.display_name ?? "Player" }
+            }
+
+            if let mine = myTeamId {
+                challenges = try await repo.fetchChallenges(forTeamIds: [mine])
+
+                // Reported matches need their match row so the screen can tell
+                // WHO reported — REQ-C5 says the other team confirms, and
+                // offering Confirm to the reporter would be a button that
+                // always fails.
+                var found: [UUID: DoublesMatch] = [:]
+                for c in challenges where c.stateEnum == .reported || c.stateEnum == .confirmed {
+                    if let m = try? await repo.fetchMatch(challengeId: c.id) {
+                        found[c.id] = m
+                    }
+                }
+                matches = found
+            } else {
+                challenges = []
+                matches = [:]
+            }
+        } catch {
+            errorText = DoublesEnrollmentViewModel.message(from: error)
+        }
+    }
+
+    // MARK: - Derived
+
+    func rosterNames(for teamId: UUID) -> String {
+        let members = rosters[teamId] ?? []
+        let sorted = members.sorted {
+            // Primaries first — REQ-K4 makes them the meaningful pair.
+            ($0.roleEnum == .primary ? 0 : 1) < ($1.roleEnum == .primary ? 0 : 1)
+        }
+        return sorted.map { names[$0.player_id] ?? "Player" }.joined(separator: " & ")
+    }
+
+    func isMyTeam(_ standing: DoublesStanding) -> Bool {
+        standing.team_id == myTeamId
+    }
+
+    /// REQ-C1: any team may challenge any other on the ladder — no positional
+    /// restriction. The only teams excluded are your own and any you already
+    /// have a live challenge with, since a second one would just be noise.
+    func canChallenge(_ standing: DoublesStanding) -> Bool {
+        guard let mine = myTeamId, standing.team_id != mine else { return false }
+        return !hasOpenChallenge(with: standing.team_id)
+    }
+
+    func hasOpenChallenge(with teamId: UUID) -> Bool {
+        challenges.contains { c in
+            let involves = c.challenger_team_id == teamId || c.challenged_team_id == teamId
+            let live = ![.declined, .expired, .cancelled, .confirmed].contains(c.stateEnum ?? .sent)
+            return involves && live
+        }
+    }
+
+    /// Challenges waiting on THIS player's team to respond (REQ-C4). Drives the
+    /// badge on the challenges tab.
+    var incomingPending: [DoublesChallenge] {
+        guard let mine = myTeamId else { return [] }
+        return challenges.filter { $0.challenged_team_id == mine && $0.stateEnum == .sent }
+    }
+
+    /// Matches this team has agreed to play but not yet scored.
+    var awaitingScore: [DoublesChallenge] {
+        challenges.filter { $0.needsScore }
+    }
+
+    /// REQ-C5: only the team that did NOT report may confirm. Returns nil when
+    /// there's nothing to confirm, so the view can hide the action rather than
+    /// offer one the server will refuse.
+    func matchAwaitingMyConfirmation(_ challenge: DoublesChallenge, userId: UUID) -> DoublesMatch? {
+        guard let match = matches[challenge.id],
+              match.statusEnum == .pendingConfirm,
+              let reporter = match.reported_by
+        else { return nil }
+
+        // Was the report filed by someone on my team?
+        let myMembers = rosters[myTeamId ?? UUID()] ?? []
+        let reportedByMyTeam = myMembers.contains { $0.player_id == reporter }
+        return reportedByMyTeam ? nil : match
+    }
+}

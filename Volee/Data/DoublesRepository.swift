@@ -180,6 +180,19 @@ struct DoublesRepository {
         return rows.first
     }
 
+    /// Every roster on a ladder in one round trip. The standings screen needs
+    /// member names for every team, and fetching per-team would be N+1 against
+    /// a list that is already sorted and paged server-side.
+    func fetchRostersForLadder(ladderId: UUID) async throws -> [DoublesTeamMember] {
+        try await supabase
+            .from("doubles_team_members")
+            .select()
+            .eq("ladder_id", value: ladderId.uuidString)
+            .eq("status", value: "accepted")
+            .execute()
+            .value
+    }
+
     func fetchRoster(teamId: UUID) async throws -> [DoublesTeamMember] {
         try await supabase
             .from("doubles_team_members")

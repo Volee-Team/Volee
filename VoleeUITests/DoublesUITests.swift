@@ -172,10 +172,18 @@ final class DoublesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["You're enrolled"].waitForExistence(timeout: 20))
         app.buttons["doubles_hub_matches"].tap()
 
-        // Either a challenge list or the empty state — both mean it loaded.
-        let empty = app.staticTexts["No matches yet"]
+        // Either the empty state or at least one challenge card means the
+        // screen finished loading. Both are valid — which one you get depends
+        // on whether this team has played, so the assertion must accept both
+        // rather than assuming a fresh ladder.
+        let empty       = app.staticTexts["No matches yet"]
+        let theyDid     = app.staticTexts["They challenged you"]
+        let weDid       = app.staticTexts["You challenged them"]
+
         let loaded = empty.waitForExistence(timeout: 15)
-            || app.staticTexts["Challenge"].exists
+            || theyDid.waitForExistence(timeout: 5)
+            || weDid.exists
+
         snap(app, "doubles-matches")
         XCTAssertTrue(loaded, "Matches screen never finished loading")
     }

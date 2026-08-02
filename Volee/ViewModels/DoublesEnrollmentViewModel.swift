@@ -71,6 +71,20 @@ final class DoublesEnrollmentViewModel: ObservableObject {
                 return
             }
 
+            // An existing enrollment ALWAYS wins over the registration window.
+            //
+            // Registration closes when the season starts, which is precisely
+            // when people play. Resolving the open-registration season first
+            // meant an enrolled player flipped to "registration closed" on
+            // day one of their own season and lost access to their ladder and
+            // matches. So: find where this player already belongs, whatever
+            // state that season is in, and only fall back to the registration
+            // window for someone not yet on a team.
+            if let existing = try await activeEnrollment(userId: userId) {
+                stage = existing
+                return
+            }
+
             guard let season = try await repo.fetchOpenSeason() else {
                 // Distinguish "a season exists but its window closed" from
                 // "no season at all" — the copy differs and REQ-R4 wants the
@@ -126,6 +140,49 @@ final class DoublesEnrollmentViewModel: ObservableObject {
         } catch {
             stage = .failed(Self.message(from: error))
         }
+    }
+
+    /// The player's live membership on ANY season, resolved to the stage that
+    /// should be shown for it. nil when they aren't on a team anywhere, which
+    /// is the cue to fall back to the registration window.
+    ///
+    /// Deliberately season-agnostic: a team on an active or even closed season
+    /// still needs its ladder and match history reachable.
+    private func activeEnrollment(userId: UUID) async throws -> Stage? {
+        let memberships = try await repo.fetchMyMemberships(userId: userId)
+        let live = memberships.filter { $0.statusEnum == .invited || $0.statusEnum == .accepted }
+        guard !live.isEmpty else { return nil }
+
+        // Prefer an outstanding invite — it's the only one needing an action.
+        let chosen = live.first { $0.statusEnum == .invited } ?? live[0]
+
+        guard let team = try await repo.fetchTeam(id: chosen.team_id) else { return nil }
+
+        let ladders = try await supabaseLadder(id: chosen.ladder_id)
+        guard let ladder = ladders else { return nil }
+
+        let roster = try await repo.fetchRoster(teamId: team.id)
+        await loadNames(for: roster.map(\.player_id))
+
+        if chosen.statusEnum == .invited {
+            return .inviteReceived(team: team, roster: roster, ladder: ladder)
+        }
+        if team.stateEnum == .confirmed {
+            return .enrolled(team: team, roster: roster, ladder: ladder)
+        }
+        return .awaitingPartner(team: team, roster: roster, ladder: ladder)
+    }
+
+    /// Single ladder by id. RLS still applies, so a ladder from the other
+    /// bracket resolves to nil rather than leaking.
+    private func supabaseLadder(id: UUID) async throws -> DoublesLadder? {
+        let seasons = try await repo.fetchSeasons()
+        for season in seasons {
+            if let match = try await repo.fetchLadders(seasonId: season.id).first(where: { $0.id == id }) {
+                return match
+            }
+        }
+        return nil
     }
 
     // MARK: - Actions

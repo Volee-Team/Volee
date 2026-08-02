@@ -4,17 +4,28 @@
 //
 //  Partner selection for competitive doubles (REQ-E6a, REQ-E9).
 //
-//  The important behaviour here is that eligibility is checked BEFORE the
-//  invite is sent, against the server's own doubles_partner_eligible(). REQ-E9
-//  asks for exactly this — "so the user is blocked before wasting an invite" —
-//  and it means the rejection copy the player sees is the same text the server
-//  would have produced, not a second implementation that can drift from it.
+//  Two ways in, one selection path:
+//
+//    * RECOMMENDED — shown before you type anything. Comes from
+//      doubles_recommended_partners, which has already applied bracket,
+//      gender, ±0.5 NTRP, already-on-a-team and two-way blocks. Everything in
+//      this list is known-legal, so picking one should never be rejected.
+//    * SEARCH — for when you know who you're looking for. This can surface
+//      people you CAN'T partner with (wrong rating, already on a team), so
+//      selecting one runs the eligibility probe and may come back refused.
+//
+//  Either way, eligibility is confirmed against the server's own
+//  doubles_partner_eligible BEFORE the invite is sent. REQ-E9 asks for exactly
+//  that — "so the user is blocked before wasting an invite" — and it means the
+//  refusal text shown is the server's, not a second implementation that can
+//  drift from it.
 //
 //  Not implemented here, deliberately:
 //    * REQ-E6b (invite a non-member by email/SMS). That adds an outbound
 //      contact channel to an app with minors on it, which needs a product and
 //      privacy decision first.
-//    * REQ-E6c (Partner Finder pool). Needs its own opt-in surface.
+//    * The opt-in half of REQ-E6c — a "looking for a partner" pool players
+//      explicitly join. Recommendations below infer availability instead.
 //
 
 import SwiftUI
@@ -27,12 +38,25 @@ struct DoublesPartnerPickerView: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    /// One row in either list. Search returns Profiles and recommendations
+    /// return a different shape; collapsing them here keeps a single
+    /// selection + eligibility path rather than two near-identical ones.
+    private struct Candidate: Identifiable, Hashable {
+        let id: UUID
+        let name: String
+        let ntrp: Double?
+        let city: String?
+        /// Only set for recommendations — search hits have no gap to show.
+        let gapLabel: String?
+    }
+
     @State private var query = ""
-    @State private var results: [Profile] = []
+    @State private var searchHits: [Candidate] = []
+    @State private var recommended: [Candidate] = []
+    @State private var loadingRecommended = true
     @State private var searching = false
 
-    @State private var selected: Profile?
-    /// Result of the server-side eligibility probe for `selected`.
+    @State private var selected: Candidate?
     @State private var eligibility: (ok: Bool, reason: String?)?
     @State private var checking = false
 
@@ -43,6 +67,10 @@ struct DoublesPartnerPickerView: View {
     private let repo = DoublesRepository()
     private let profiles = ProfileRepository()
 
+    private var isSearching: Bool {
+        query.trimmingCharacters(in: .whitespaces).count >= 2
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -50,24 +78,19 @@ struct DoublesPartnerPickerView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Both of you have to be within 0.5 NTRP, on the \(ladder.gender) ladder, and not already on a team this season.")
+                        Text("Partners have to be within 0.5 NTRP of you, on the \(ladder.gender) ladder, and not already on a team this season.")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)
 
                         searchField
 
-                        if searching {
-                            ProgressView().frame(maxWidth: .infinity).padding(.top, 8)
-                        } else if let selected {
+                        if let selected {
                             selectedPartnerCard(selected)
-                        } else if !results.isEmpty {
-                            resultsList
-                        } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                            Text("No players found.")
-                                .font(.system(size: 14))
-                                .foregroundStyle(Theme.sub)
-                                .padding(.top, 8)
+                        } else if isSearching {
+                            searchResultsSection
+                        } else {
+                            recommendedSection
                         }
 
                         Spacer(minLength: 20)
@@ -83,6 +106,7 @@ struct DoublesPartnerPickerView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .task { await loadRecommended() }
             .alert("Couldn't register",
                    isPresented: Binding(get: { errorText != nil },
                                         set: { if !$0 { errorText = nil } })) {
@@ -90,6 +114,52 @@ struct DoublesPartnerPickerView: View {
             } message: {
                 Text(errorText ?? "")
             }
+        }
+    }
+
+    // MARK: - Recommended
+
+    private var recommendedSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionLabel("Recommended for you")
+
+            if loadingRecommended {
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
+            } else if recommended.isEmpty {
+                emptyState(
+                    "No one available right now",
+                    detail: "Everyone in your rating band is already on a team, or hasn't joined yet. Try searching by name."
+                )
+            } else {
+                Text("Closest rating first — everyone here is already a legal partner for you.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+
+                VStack(spacing: 8) {
+                    ForEach(recommended) { candidate in
+                        candidateRow(candidate, showsGap: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func loadRecommended() async {
+        loadingRecommended = true
+        defer { loadingRecommended = false }
+        do {
+            let rows = try await repo.fetchRecommendedPartners(ladderId: ladder.id)
+            recommended = rows.map {
+                Candidate(id: $0.player_id,
+                          name: $0.display_name ?? "Player",
+                          ntrp: $0.ntrp,
+                          city: $0.city,
+                          gapLabel: $0.gapLabel)
+            }
+        } catch {
+            // A failed suggestion load is not worth an alert — search still
+            // works, and the empty state already points there.
+            recommended = []
         }
     }
 
@@ -104,7 +174,7 @@ struct DoublesPartnerPickerView: View {
                 .onSubmit { Task { await runSearch() } }
             if !query.isEmpty {
                 Button {
-                    query = ""; results = []; selected = nil; eligibility = nil
+                    query = ""; searchHits = []; selected = nil; eligibility = nil
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.sub)
                 }
@@ -118,8 +188,6 @@ struct DoublesPartnerPickerView: View {
                 .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
         )
         .onChange(of: query) { _, _ in
-            // Simple debounce — the search hits the network on every keystroke
-            // otherwise, and this list is small enough not to need more.
             Task {
                 try? await Task.sleep(for: .milliseconds(350))
                 if !Task.isCancelled { await runSearch() }
@@ -127,67 +195,106 @@ struct DoublesPartnerPickerView: View {
         }
     }
 
-    private func runSearch() async {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard q.count >= 2 else { results = []; return }
-        searching = true
-        defer { searching = false }
-        do {
-            let hits = try await profiles.searchPlayers(query: q)
-            // Drop myself, and anyone whose ladder gender doesn't match — the
-            // server would reject them anyway, so showing them is just a
-            // guaranteed dead end. Cross-bracket players are already excluded
-            // upstream by the profiles RLS policy.
-            results = hits.filter { $0.id != userId && $0.gender == ladder.gender }
-        } catch {
-            results = []
-        }
-    }
+    private var searchResultsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionLabel("Search results")
 
-    private var resultsList: some View {
-        VStack(spacing: 8) {
-            ForEach(results, id: \.id) { player in
-                Button {
-                    selected = player
-                    Task { await checkEligibility(player) }
-                } label: {
-                    HStack(spacing: 10) {
-                        Text(player.display_name ?? "Player")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Theme.text)
-                        Spacer()
-                        if let n = player.ntrp {
-                            Text(String(format: "%.1f", n))
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.sub)
-                        }
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
+            if searching {
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
+            } else if searchHits.isEmpty {
+                emptyState("No players found", detail: nil)
+            } else {
+                // Unlike recommendations, these are NOT pre-vetted — the
+                // eligibility probe runs on selection and can refuse.
+                VStack(spacing: 8) {
+                    ForEach(searchHits) { candidate in
+                        candidateRow(candidate, showsGap: false)
                     }
-                    .padding(12)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
-                .buttonStyle(.haptic)
             }
         }
     }
 
+    private func runSearch() async {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.count >= 2 else { searchHits = []; return }
+        searching = true
+        defer { searching = false }
+        do {
+            let hits = try await profiles.searchPlayers(query: q)
+            searchHits = hits
+                .filter { $0.id != userId && $0.gender == ladder.gender }
+                .map { Candidate(id: $0.id,
+                                 name: $0.display_name ?? "Player",
+                                 ntrp: $0.ntrp,
+                                 city: $0.city,
+                                 gapLabel: nil) }
+        } catch {
+            searchHits = []
+        }
+    }
+
+    // MARK: - Rows
+
+    private func candidateRow(_ c: Candidate, showsGap: Bool) -> some View {
+        Button {
+            selected = c
+            Task { await checkEligibility(c) }
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.name)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                    if let city = c.city {
+                        Text(city)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub)
+                    }
+                }
+                Spacer()
+                if showsGap, let gap = c.gapLabel {
+                    Text(gap)
+                        .font(.system(size: 10, weight: .heavy))
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(Theme.sage.opacity(0.18), in: Capsule())
+                        .foregroundStyle(Theme.sage)
+                }
+                if let n = c.ntrp {
+                    Text(String(format: "%.1f", n))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.sub)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+            }
+            .padding(12)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.haptic)
+    }
+
     // MARK: - Selected partner
 
-    private func selectedPartnerCard(_ player: Profile) -> some View {
+    private func selectedPartnerCard(_ c: Candidate) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(player.display_name ?? "Player")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Theme.text)
-                Spacer()
-                Button("Change") {
-                    selected = nil; eligibility = nil
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.name)
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Theme.text)
+                    if let n = c.ntrp {
+                        Text("NTRP \(String(format: "%.1f", n))")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+                    }
                 }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.purple)
-                .buttonStyle(.haptic)
+                Spacer()
+                Button("Change") { selected = nil; eligibility = nil }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.purple)
+                    .buttonStyle(.haptic)
             }
 
             if checking {
@@ -200,7 +307,7 @@ struct DoublesPartnerPickerView: View {
                 if eligibility.ok {
                     HStack(spacing: 6) {
                         Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.sage)
-                        Text("You can partner with \(player.display_name ?? "them").")
+                        Text("You can partner with \(c.name).")
                             .font(.system(size: 13)).foregroundStyle(Theme.text)
                     }
                 } else {
@@ -229,7 +336,7 @@ struct DoublesPartnerPickerView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button(submitting ? "Sending…" : "Send invite") {
-                    Task { await register(partner: player) }
+                    Task { await register(partner: c) }
                 }
                 .buttonStyle(.voleePrimary)
                 .disabled(submitting)
@@ -244,21 +351,48 @@ struct DoublesPartnerPickerView: View {
         )
     }
 
+    // MARK: - Pieces
+
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 11, weight: .heavy))
+            .tracking(0.6)
+            .foregroundStyle(Theme.sub)
+    }
+
+    private func emptyState(_ title: String, detail: String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.text)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Theme.card.opacity(0.7),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
     // MARK: - Actions
 
-    private func checkEligibility(_ player: Profile) async {
+    private func checkEligibility(_ c: Candidate) async {
         checking = true
         eligibility = nil
         defer { checking = false }
         do {
-            let r = try await repo.checkPartnerEligibility(playerA: userId, playerB: player.id)
+            let r = try await repo.checkPartnerEligibility(playerA: userId, playerB: c.id)
             eligibility = (r.eligible, r.reason)
         } catch {
             eligibility = (false, DoublesEnrollmentViewModel.message(from: error))
         }
     }
 
-    private func register(partner: Profile) async {
+    private func register(partner: Candidate) async {
         submitting = true
         defer { submitting = false }
         do {

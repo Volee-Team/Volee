@@ -224,6 +224,25 @@ struct DoublesRepository {
             .value
     }
 
+    /// Partners the caller could legally team up with, best match first.
+    ///
+    /// The server applies every rule (bracket, gender, ±0.5 NTRP, already-on-a-
+    /// team, and blocks in both directions), so results need no further
+    /// filtering here — and shouldn't get any, or the rules would exist twice.
+    /// An empty result can mean "nobody available" OR "you aren't eligible";
+    /// the picker treats both the same, since registration surfaces the real
+    /// reason with better wording.
+    func fetchRecommendedPartners(ladderId: UUID, limit: Int = 20) async throws
+        -> [DoublesRecommendedPartner]
+    {
+        struct Params: Encodable, Sendable { let p_ladder_id: String; let p_limit: Int }
+        return try await supabase
+            .rpc("doubles_recommended_partners",
+                 params: Params(p_ladder_id: ladderId.uuidString, p_limit: limit))
+            .execute()
+            .value
+    }
+
     /// Pre-flight partner check so the UI can disable Invite and explain why
     /// BEFORE an invite is spent (REQ-E9). Mirrors — never replaces — the
     /// identical check inside doubles_register_team.

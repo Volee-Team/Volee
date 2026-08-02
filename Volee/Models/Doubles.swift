@@ -287,6 +287,29 @@ struct DoublesMatchSet: Decodable, Identifiable, Hashable, Sendable {
     var displayScore: String { "\(challenger_games)-\(challenged_games)" }
 }
 
+// MARK: - Recommended partner (rpc: doubles_recommended_partners)
+
+/// A player the caller could legally partner with right now. The server has
+/// already applied every eligibility rule — bracket, gender, ±0.5 NTRP,
+/// not-already-on-a-team, and blocks in both directions — so anything that
+/// arrives here is safe to offer without further filtering.
+struct DoublesRecommendedPartner: Decodable, Identifiable, Hashable, Sendable {
+    let player_id: UUID
+    let display_name: String?
+    let ntrp: Double
+    let city: String?
+    let avatar_url: String?
+    /// Absolute NTRP distance from the caller. 0.0 is an exact match.
+    let rating_gap: Double
+
+    var id: UUID { player_id }
+
+    /// "Same rating" reads better than "0.0 apart" on an exact match.
+    var gapLabel: String {
+        rating_gap == 0 ? "Same rating" : String(format: "%.1f apart", rating_gap)
+    }
+}
+
 // MARK: - Standings row (view: public.doubles_standings)
 
 struct DoublesStanding: Decodable, Identifiable, Hashable, Sendable {

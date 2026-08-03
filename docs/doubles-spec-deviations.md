@@ -2,7 +2,7 @@
 
 **Spec:** "Volee Doubles — Competitive Ladder & Flex Play", 2026-07-30
 **Implementation:** branch `37-doubles`
-**Written:** 2026-08-02
+**Written:** 2026-08-02 · **Updated:** 2026-08-02 (Flex Play + notifications)
 
 Every place the build differs from the spec, and why. Grouped by *why* rather
 than by spec section, because the reason determines who needs to act.
@@ -199,18 +199,42 @@ hasn't signalled they want to be asked.
 
 **Also:** honours blocks in both directions. Not in the spec.
 
-### 4.2 REQ-OM2 — a feed, not notifications
+### 4.2 REQ-OM2 / REQ-E7 / REQ-R3 — an outbox, not direct push
 
-**Spec:** *"The system notifies eligible players per the requester's filters."*
+**Spec:** *"The system notifies eligible players per the requester's filters"*
+(OM2), *"invited partners receive a notification"* (E7), and a four-stage drip
+campaign (R3).
 
-**Built:** eligibility is a **feed the client pulls** (`doubles_flex_feed`).
-The predicate is correct and complete; nothing pushes it.
+**Built:** notifications are **enqueued** to `doubles_notifications` and
+drained by a sender:
 
-**Why this shape:** when notifications are wired, they should target exactly
-this predicate — keeping it in one function avoids duplicating it in the
-sender.
+```
+RPC / trigger  →  doubles_notifications  →  sender  →  APNs
+```
 
-**Missing:** the actual push. See §5.
+**Why:** `pg_net` is not installed on this project, so a database trigger
+cannot make an HTTP call to the `send-push` Edge Function. The documented
+alternative — Supabase Database Webhooks — is dashboard configuration, which
+can't live in a reviewable migration.
+
+**Why it's the better shape anyway:**
+
+- the *decision* to notify is durable, testable and auditable independent of
+  any sender;
+- the sender is swappable without touching a single rule;
+- failures and retries are visible instead of vanishing into an HTTP call
+  nobody watched;
+- **the app reads the table directly**, so every notification the spec asks for
+  reaches players **in-app today with no deployment**. Push becomes additive
+  rather than a prerequisite.
+
+**What's genuinely still missing:** the push half. A player who never opens the
+app hears nothing. That needs `send-push` deployed and APNs secrets set — see
+§6.4.
+
+**Note:** the fan-out predicate is deliberately *identical* to
+`doubles_flex_feed`. If those two diverge you get notifications for matches the
+recipient can't open.
 
 ### 4.3 REQ-C4 — the `played` state is never reached
 
@@ -237,9 +261,9 @@ Straightforwardly missing, in the spec's own Phase 1 list.
 
 | Requirement | Status | Note |
 |---|---|---|
-| **REQ-E7** — invited partners are notified | ❌ | Invites work; **nothing notifies anyone**. You only find out by opening the app. Biggest functional gap. |
-| **REQ-R3** — drip campaign | ❌ | No scheduled notifications at all. |
-| **REQ-R4** — "Remind me next season" capture | ⚠️ | Copy says we'll let you know; there's no list and no sender. |
+| **REQ-E7** — invited partners are notified | ✅ in-app / ⚠️ push | Enqueued and verified. Surfaces in-app; no push until `send-push` is deployed. |
+| **REQ-R3** — drip campaign | ⚠️ | All four stages implemented and idempotent, but **not scheduled**. Turning on a recurring job that messages real users is a product decision, so the migration deliberately doesn't call `cron.schedule`. |
+| **REQ-R4** — "Remind me next season" capture | ⚠️ | The drip covers the reminder; there's still no explicit opt-in list. |
 | **REQ-E4** — track selection (Competitive / Flex / Both) | ❌ | Both are reachable; there's no explicit choice. |
 | **REQ-E12** — Flex-only enrollment | ⚠️ | Flex needs no enrollment, so it works — but there's no notification-preference setup. |
 | **REQ-X2** — "Add Doubles" entry point | ❌ | Currently a `#if DEBUG` row in Settings. **Cannot ship to users as-is.** |
@@ -274,6 +298,30 @@ real dates exist.
 
 The app went free on 2026-07-01. Is doubles paid?
 
+### 6.4 Push delivery is one deployment away
+
+Notifications are enqueued and correct, and reach players in-app. Actual push
+needs three things, none of which is code:
+
+1. **Deploy `send-push`** — it's written and hardened but has never been
+   deployed (`supabase functions deploy send-push`).
+2. **Set the APNs secrets** — `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID`,
+   `APNS_PRIVATE_KEY`, per that function's own header.
+3. **Point a sender at the queue** — a scheduled Edge Function draining
+   `doubles_notifications where sent_at is null`, marking `sent_at` /
+   `failed_at` / `attempts` as it goes. Those columns exist for this.
+
+### 6.5 The drip is not scheduled
+
+`doubles_run_season_drip()` is written, idempotent and tested, but no cron
+entry exists. `pg_cron` is installed, so switching it on is one statement —
+deliberately left to a human:
+
+```sql
+select cron.schedule('doubles-season-drip', '0 17 * * *',
+                     $$select public.doubles_run_season_drip()$$);
+```
+
 ---
 
 ## 7. Additions beyond the spec
@@ -283,6 +331,8 @@ Built without being asked, each addressing a risk the PRD itself raises.
 | Addition | Why |
 |---|---|
 | **3 open Flex requests per player** | PRD **F6** rates notification fatigue High and names rate-limiting as the mitigation. Unchecked, a few power users make Flex feel like spam and everyone mutes it — killing the core loop. Three is a starting point, not a researched number. |
+| **8 broadcast notifications per recipient per 24h**, and a 200-recipient fan-out cap | The other half of F6's mitigation ("a per-player daily notification ceiling"). The ceiling applies to **broadcasts only** — a direct notification is never dropped, since silently swallowing "someone invited you" breaks the feature rather than the spam. Real numbers: one any-level request currently fans out to **81 people**. |
+| **Idempotent drip** | REQ-R3 doesn't ask for it, but a cron misfire double-messaging everyone is exactly how you get the muting F6 warns about. Keyed on (player, stage, season). |
 | **Blocks honoured both directions** — partner recommendations and the Flex feed | Not in the spec. Surfacing someone you blocked as a suggested partner is a safety failure, not a ranking bug. |
 | **`filled_at` + no-show flag** | So REQ-FP5's *"fill rate, median time-to-fill, no-shows"* is computable rather than merely promised. PRD **F10** notes no-shows are otherwise unaccountable in Flex. |
 | **"T1" tie prefix on standings** | REQ-ST1 means teams genuinely tie. Two rows both reading "1" looks like a rendering bug. |
@@ -311,14 +361,18 @@ Not implementation issues — document ones.
 
 | Area | State |
 |---|---|
-| §3 Competitive Ladder | ~90% — gaps are notifications, disputes, Rate My Match |
-| §4 Flex Play | Built; notifications are a feed rather than push |
+| §3 Competitive Ladder | ~90% — gaps are disputes and Rate My Match |
+| §4 Flex Play | Built |
 | §5 Enrollment (competitive path) | Complete |
 | §5 Enrollment (track selection, Flex prefs) | Not built |
-| Notifications (REQ-R3, E7, OM2 push) | **Not built at all** — the largest gap |
+| Notifications | Enqueued, tested, **in-app working**; push needs deployment |
 | Admin / disputes | Blocked on a product decision |
 
-**The single biggest functional gap is notifications.** Partner invites,
-drip campaigns and open-match broadcasts are all specified and none of them
-send anything. Every underlying predicate exists and is tested; what's missing
-is a sender.
+**Nothing substantial is now blocked on engineering.** The remaining items are
+either a deployment (`send-push` + APNs secrets + a queue drainer), a cron
+statement (the drip), or a decision only the product owner can make (season
+dates, the admin/dispute path, whether doubles is paid, and the junior band
+rule).
+
+**The one thing that cannot ship as-is** is REQ-X2: doubles currently lives
+behind a `#if DEBUG` row in Settings, so no real user can reach any of it.

@@ -275,6 +275,39 @@ struct DoublesRepository {
         return (row.eligible, row.reason)
     }
 
+    // MARK: - Notifications
+
+    /// This player's notifications, newest first. RLS scopes it to
+    /// `recipient_id = auth.uid()`, so there's nothing to filter here.
+    ///
+    /// Reads the outbox directly rather than waiting on push: partner invites
+    /// (REQ-E7), challenges, score confirmations and Flex broadcasts all
+    /// surface in-app immediately, and APNs delivery is additive on top.
+    func fetchNotifications(limit: Int = 50) async throws -> [DoublesNotification] {
+        try await supabase
+            .from("doubles_notifications")
+            .select()
+            .order("created_at", ascending: false)
+            .limit(limit)
+            .execute()
+            .value
+    }
+
+    func unreadNotificationCount() async throws -> Int {
+        try await fetchNotifications(limit: 100).filter(\.isUnread).count
+    }
+
+    @discardableResult
+    func markNotificationsRead(ids: [UUID]) async throws -> Int {
+        guard !ids.isEmpty else { return 0 }
+        struct Params: Encodable, Sendable { let p_ids: [String] }
+        return try await supabase
+            .rpc("doubles_mark_notifications_read",
+                 params: Params(p_ids: ids.map(\.uuidString)))
+            .execute()
+            .value
+    }
+
     // MARK: - Flex Play (PRD §4)
 
     /// Open Flex requests this player is eligible for (REQ-OM2).

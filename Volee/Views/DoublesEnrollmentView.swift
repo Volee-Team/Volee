@@ -64,10 +64,19 @@ struct DoublesEnrollmentView: View {
                     // all. So it sits outside the switch — an unrated player
                     // or one who missed registration still gets here.
                     flexRow
+                    notificationsRow
 
-                    Spacer(minLength: 30)
                 }
                 .padding(.horizontal, 18)
+                // Must clear the custom tab bar, which floats OVER this scroll
+                // view rather than insetting it. The last hub row otherwise
+                // sits under the bar — visible, but taps land on the tab bar
+                // instead of the row, so Notifications is simply unreachable.
+                //
+                // Padding, not Spacer: a Spacer has nothing to expand against
+                // inside a ScrollView, so `Spacer(minLength:)` added no space
+                // at all here and the row stayed clipped.
+                .padding(.bottom, 130)
             }
         }
         .task { await vm.load(userId: userId) }
@@ -250,6 +259,20 @@ struct DoublesEnrollmentView: View {
         }
         .buttonStyle(.haptic)
         .accessibilityIdentifier("doubles_hub_flex")
+    }
+
+    /// Also outside the enrollment switch: a player who can't register still
+    /// gets Flex broadcasts and season reminders, so they need somewhere to
+    /// read them.
+    private var notificationsRow: some View {
+        NavigationLink {
+            DoublesNotificationsView(userId: userId)
+        } label: {
+            hubRow(icon: "bell.fill", title: "Notifications",
+                   subtitle: "Invites, challenges and match requests")
+        }
+        .buttonStyle(.haptic)
+        .accessibilityIdentifier("doubles_hub_notifications")
     }
 
     private func hubRow(icon: String, title: String, subtitle: String) -> some View {

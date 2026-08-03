@@ -373,6 +373,49 @@ struct DoublesFlexResponse: Decodable, Identifiable, Hashable, Sendable {
     var isAccepted: Bool { state == "accepted" }
 }
 
+// MARK: - Notifications (table: public.doubles_notifications)
+
+/// One entry from the notification outbox.
+///
+/// The outbox exists because `pg_net` isn't installed, so database triggers
+/// can't call the send-push Edge Function directly. Notifications are enqueued
+/// and drained by a sender — which means the app can read this table and show
+/// in-app notifications TODAY, with the push half arriving when send-push is
+/// deployed. See supabase/migrations/2026_07_30_doubles_notifications.sql.
+struct DoublesNotification: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let recipient_id: UUID
+    let kind: String
+    let title: String
+    let body: String
+    let payload: [String: String]?
+    let is_broadcast: Bool
+    let read_at: Date?
+    let created_at: Date
+
+    var isUnread: Bool { read_at == nil }
+
+    /// Deep-link target, e.g. "challenge" / "flex" / "partner_invite".
+    var linkType: String? { payload?["type"] }
+
+    /// SF Symbol for the row. Falls back to a bell for kinds this build
+    /// doesn't know about — the server may learn new ones before the app does.
+    var icon: String {
+        switch kind {
+        case "partner_invite", "partner_accepted", "partner_declined": return "person.2.fill"
+        case "team_confirmed":                                         return "checkmark.seal.fill"
+        case "challenge_received", "challenge_accepted",
+             "challenge_declined":                                     return "figure.tennis"
+        case "score_reported", "score_confirmed", "score_disputed":    return "list.clipboard.fill"
+        case "flex_request", "flex_response", "flex_filled":           return "bolt.horizontal.fill"
+        default:
+            // `default where …` isn't valid Swift, and the season kinds share
+            // a prefix rather than being enumerable here.
+            return kind.hasPrefix("season_reg") ? "calendar" : "bell.fill"
+        }
+    }
+}
+
 // MARK: - Standings row (view: public.doubles_standings)
 
 struct DoublesStanding: Decodable, Identifiable, Hashable, Sendable {

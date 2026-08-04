@@ -23,15 +23,25 @@ Then run on a simulator or device from Xcode (Debug configuration).
 | Email | Password | NTRP | Purpose |
 |---|---|---|---|
 | `dubs.charlie@volee.test` | `VoleeDubs!Charlie26` | 3.5 | **On no team** — use for enrollment |
+| `dubs.echo@volee.test` | `VoleeDubs!Echo26` | 3.5 | **Charlie's partner** — invite this one |
+| `dubs.delta@volee.test` | `VoleeDubs!Delta26` | **5.0** | The **rejection** case — 1.5 outside the band |
 | `dubs.alpha@volee.test` | `VoleeDubs!Alpha26` | 3.5 | On a confirmed team — ladder, matches |
 | `dubs.bravo@volee.test` | `VoleeDubs!Bravo26` | 3.5 | Alpha's partner |
-| `dubs.delta@volee.test` | `VoleeDubs!Delta26` | **5.0** | The **rejection** case — 1.5 outside the band |
 | `test18489@volee.test` | *(yours)* | 3.5 | On the opposing team |
 
 All adults, Mens, Honolulu. Sign in with the **email** — none have usernames.
 
-Searching **"Dubs"** in the partner picker returns all four, which makes the
-eligible and ineligible cases easy to compare side by side.
+Searching **"Dubs"** in the partner picker returns all five.
+
+> ⚠️ **Invite `Dubs Echo`, not whoever is at the top of the list.**
+>
+> The recommended list contains **real users** — anyone in your rating band who
+> isn't already on a team in that ladder. Inviting one creates a real pending
+> team and files a real notification against their account. They'd never see it
+> (doubles is DEBUG-only), but it's still live data on a stranger's profile.
+>
+> Test accounts sort near the top because they share Charlie's city, but check
+> the name before you tap.
 
 ### Two test seasons
 
@@ -79,9 +89,14 @@ distinction the two lists are meant to draw.
   5.0 (a 1.5 spread)."*
 - ✅ **No Send invite button** — you're blocked before the invite is spent
 
-Tap **Change**, then pick a recommended 3.5 instead (Dubs Alpha and Bravo are already on a team, so they will not appear).
+Tap **Change**, then select **Dubs Echo** (3.5).
 
 - ✅ Green check, team-name field, and **Send invite** appears
+
+> Dubs Alpha and Bravo *do* appear in this list even though they're on a team.
+> That's correct: REQ-T4 is one team **per ladder per season**, and their team
+> is on the other test season's ladder. Inviting them here would legitimately
+> succeed — use Echo so the two seasons stay independent.
 
 ### 1.4 Send the invite
 Give the team a name and send.
@@ -90,7 +105,7 @@ Give the team a name and send.
 - ✅ Roster shows you **In** and them **Pending**
 
 ### 1.5 The other side (REQ-E7)
-Sign in as whoever you invited.
+Sign in as `dubs.echo@volee.test`.
 
 - ✅ Their Doubles screen shows the **invitation** with Accept / Decline
 - ✅ Copy warns the roster locks for the season (REQ-T2)

@@ -53,6 +53,16 @@ Searching **"Dubs"** in the partner picker returns all five.
 Two are needed because **registration closes the moment a season goes active**,
 so one season can't exercise both halves.
 
+> ⚠️ **Each season has its OWN `Mens · Charlotte` ladder**, and standings are
+> scoped per season (REQ-S3). A team registered in one season does **not**
+> appear in the other's ladder — that's the rule, not a bug. The ladder header
+> now names the season so you can tell which one you're on.
+>
+> All four `dubs.*` accounts are on the **Preview** ladder, so Parts 2 and 3
+> show everyone together. Charlie & Echo also hold a team on the Open
+> Registration ladder from Part 1 — REQ-T4 is one team per *ladder* per season,
+> so both are valid.
+
 **Getting there every time:** Settings (gear, top right of Home) → scroll to
 the bottom → **Doubles (in development)** → **Doubles enrollment**.
 
@@ -126,13 +136,19 @@ Accept.
 
 Tap **Ladder**.
 
-- ✅ Header: **Mens · Charlotte**, "2 teams · ranked by record, then sets, then games"
+- ✅ Header leads with the **season name**, then **Mens · Charlotte**, then
+  "3 teams · ranked by record, then sets, then games"
 - ✅ Real records from the match already played:
 
 ```
 1  Dubs Alpha & Dubs Bravo      1-0   2-0
-2  Doubles Tester & Test Acct   0-1   0-2
+2  Dubs Charlie & Dubs Echo     0-0   0-0   "The goats"
+3  Doubles Tester & Test Acct   0-1   0-2
 ```
+
+> Worth noticing: Charlie & Echo rank **above** Test Acct even though both have
+> zero wins. That's REQ-ST3 tiebreaker level 3 — **sets lost**, 0 versus 2. The
+> chain is doing real work here, not just ordering by record.
 
 - ✅ Your row highlighted purple with a **YOU** badge
 - ✅ **Challenge** button on the opponent's row only

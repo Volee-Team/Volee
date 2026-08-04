@@ -153,13 +153,46 @@ final class DoublesEnrollmentViewModel: ObservableObject {
         let live = memberships.filter { $0.statusEnum == .invited || $0.statusEnum == .accepted }
         guard !live.isEmpty else { return nil }
 
-        // Prefer an outstanding invite — it's the only one needing an action.
-        let chosen = live.first { $0.statusEnum == .invited } ?? live[0]
+        // A player can legitimately hold teams in SEVERAL seasons at once —
+        // REQ-T4 is one team per LADDER per season, and REQ-S1 runs three
+        // seasons a year, so a current team plus last season's is normal.
+        // Picking `live[0]` meant whichever row Postgres happened to return
+        // first, which showed a player their OTHER season's ladder with no way
+        // to reach the one they're actually playing.
+        //
+        // Rank instead:
+        //   0  an outstanding invite      — the only one needing an action
+        //   1  a team in the ACTIVE season — what you're playing now
+        //   2  a team in a season still open for registration — upcoming
+        //   3  anything else               — history
+        // Ties break on the later season start.
+        let seasons = try await repo.fetchSeasons()
+        let ladders = try await allLadders(seasons: seasons)
+        let seasonById = Dictionary(uniqueKeysWithValues: seasons.map { ($0.id, $0) })
+
+        func rank(_ m: DoublesTeamMember) -> Int {
+            if m.statusEnum == .invited { return 0 }
+            guard let ladder = ladders[m.ladder_id],
+                  let season = seasonById[ladder.season_id] else { return 3 }
+            switch season.stateEnum {
+            case .active:                              return 1
+            case .registrationOpen, .lateRegistration: return 2
+            default:                                   return 3
+            }
+        }
+
+        func startsOn(_ m: DoublesTeamMember) -> String {
+            guard let ladder = ladders[m.ladder_id],
+                  let season = seasonById[ladder.season_id] else { return "" }
+            return season.starts_on
+        }
+
+        guard let chosen = live.sorted(by: {
+            rank($0) != rank($1) ? rank($0) < rank($1) : startsOn($0) > startsOn($1)
+        }).first else { return nil }
 
         guard let team = try await repo.fetchTeam(id: chosen.team_id) else { return nil }
-
-        let ladders = try await supabaseLadder(id: chosen.ladder_id)
-        guard let ladder = ladders else { return nil }
+        guard let ladder = ladders[chosen.ladder_id] else { return nil }
 
         let roster = try await repo.fetchRoster(teamId: team.id)
         await loadNames(for: roster.map(\.player_id))
@@ -173,16 +206,20 @@ final class DoublesEnrollmentViewModel: ObservableObject {
         return .awaitingPartner(team: team, roster: roster, ladder: ladder)
     }
 
-    /// Single ladder by id. RLS still applies, so a ladder from the other
-    /// bracket resolves to nil rather than leaking.
-    private func supabaseLadder(id: UUID) async throws -> DoublesLadder? {
-        let seasons = try await repo.fetchSeasons()
+    /// Every ladder the caller can see, keyed by id.
+    ///
+    /// Fetched once per load rather than per membership — ranking enrollments
+    /// needs each one's season, and a lookup per row would be N+1 against a
+    /// list that's already small. RLS still applies, so a ladder from the
+    /// other bracket simply isn't in the map.
+    private func allLadders(seasons: [DoublesSeason]) async throws -> [UUID: DoublesLadder] {
+        var out: [UUID: DoublesLadder] = [:]
         for season in seasons {
-            if let match = try await repo.fetchLadders(seasonId: season.id).first(where: { $0.id == id }) {
-                return match
+            for ladder in (try? await repo.fetchLadders(seasonId: season.id)) ?? [] {
+                out[ladder.id] = ladder
             }
         }
-        return nil
+        return out
     }
 
     // MARK: - Actions

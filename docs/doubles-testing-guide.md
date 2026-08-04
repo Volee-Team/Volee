@@ -1,0 +1,298 @@
+# Doubles — Testing Guide
+
+Everything built on `37-doubles`, in the order that makes sense to test it.
+Roughly **25 minutes** end to end.
+
+> **All of this is DEBUG-only.** Doubles lives behind `#if DEBUG` in Settings,
+> so none of it is reachable in a TestFlight or App Store build. That's
+> deliberate — see REQ-X2 in the deviations doc.
+
+---
+
+## Setup
+
+```bash
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee"
+git checkout 37-doubles && git pull
+```
+
+Then run on a simulator or device from Xcode (Debug configuration).
+
+### Test accounts
+
+| Email | Password | Purpose |
+|---|---|---|
+| `dubs.charlie@volee.test` | `VoleeDubs!Charlie26` | **On no team** — use for enrollment |
+| `dubs.alpha@volee.test` | `VoleeDubs!Alpha26` | On a confirmed team — ladder, matches |
+| `dubs.bravo@volee.test` | `VoleeDubs!Bravo26` | Alpha's partner |
+| `test18489@volee.test` | *(yours)* | On the opposing team |
+
+All are adults, Mens, **NTRP 3.5**, Honolulu. Sign in with the **email** — none
+have usernames.
+
+### Two test seasons
+
+| Season | State | Use it for |
+|---|---|---|
+| **TEST — Doubles Preview** | `active` | Ladder, challenges, scores, matches |
+| **TEST — Open Registration** | `registration_open` | Enrollment, partner picker |
+
+Two are needed because **registration closes the moment a season goes active**,
+so one season can't exercise both halves.
+
+**Getting there every time:** Settings (gear, top right of Home) → scroll to
+the bottom → **Doubles (in development)** → **Doubles enrollment**.
+
+---
+
+## Part 1 — Enrollment & partner picker (~8 min)
+
+**Sign in as `dubs.charlie@volee.test`.**
+
+### 1.1 Enrollment screen
+Go to Doubles enrollment.
+
+- ✅ **"Registration open"** badge, season name, and **Mens · Charlotte**
+  auto-selected as your ladder (REQ-E5/X3 — you confirm, you don't choose)
+- ✅ Season dates and a register-by date (REQ-X9)
+- ❌ It should **not** say "registration closed"
+
+### 1.2 Recommended partners
+Tap **Choose your partner**. Don't type anything.
+
+- ✅ A **"Recommended for you"** list appears immediately
+- ✅ Everyone tagged **"Same rating"** or **"0.5 apart"**, closest first
+- ✅ Nobody already on a team in this ladder appears (REQ-T4)
+
+### 1.3 Eligibility check (REQ-E9/K3)
+Search for a **5.0** player by name and select them.
+
+- ✅ Red warning with the **server's own wording**:
+  *"Partners must be within 0.5 NTRP of each other. These ratings are 3.5 and
+  5.0 (a 1.5 spread)."*
+- ✅ **No Send invite button** — you're blocked before the invite is spent
+
+Tap **Change**, pick a recommended 3.5 instead.
+
+- ✅ Green check, team-name field, and **Send invite** appears
+
+### 1.4 Send the invite
+Give the team a name and send.
+
+- ✅ Screen becomes **"Waiting on your partner"**
+- ✅ Roster shows you **In** and them **Pending**
+
+### 1.5 The other side (REQ-E7)
+Sign in as whoever you invited.
+
+- ✅ Their Doubles screen shows the **invitation** with Accept / Decline
+- ✅ Copy warns the roster locks for the season (REQ-T2)
+
+Accept.
+
+- ✅ Green banner: *"You're in — your team is locked in for the season."*
+- ✅ Both accounts now read **"You're enrolled"**
+
+---
+
+## Part 2 — Ladder & standings (~4 min)
+
+**Sign in as `dubs.alpha@volee.test`** → Doubles enrollment.
+
+- ✅ **"You're enrolled"**, roster shows Dubs Alpha + Dubs Bravo, both **In**
+- ✅ *"Your roster is locked for the season."*
+
+Tap **Ladder**.
+
+- ✅ Header: **Mens · Charlotte**, "2 teams · ranked by record, then sets, then games"
+- ✅ Real records from the match already played:
+
+```
+1  Dubs Alpha & Dubs Bravo      1-0   2-0
+2  Doubles Tester & Test Acct   0-1   0-2
+```
+
+- ✅ Your row highlighted purple with a **YOU** badge
+- ✅ **Challenge** button on the opponent's row only
+- ✅ Full names, not truncated
+
+> Ties show as **T1** rather than two rows both reading "1". You'll only see
+> that when records are level.
+
+---
+
+## Part 3 — Challenge → score → confirm (~8 min)
+
+The most intricate flow, and the one I'd most want your eyes on.
+
+### 3.1 Send (REQ-C1/C2)
+Still as Alpha, tap **Challenge** on the other team.
+
+- ✅ **Competitive vs Flex** is an explicit choice every time (REQ-C2), with
+  copy saying Flex never affects standings
+- ✅ Optional time and location
+
+Pick Competitive and send.
+
+### 3.2 Accept (REQ-C4)
+**Sign in as `test18489@volee.test`** → Doubles → **Matches**.
+
+- ✅ The challenge, marked **"They challenged you"**, with Accept / Decline
+
+Accept.
+
+### 3.3 Report the score (REQ-M1/M3)
+Tap **Report score**. Test the validation deliberately:
+
+| Enter | Expect |
+|---|---|
+| **6-4** then **6-3** | No third row. *"You win 2–0."* |
+| Change set 2 to **3-6** | A **Tiebreak** row appears, with copy explaining it's a 10-point match tiebreak (REQ-M1) |
+| **6-6** in any set | *"A set can't end level."* |
+| A third set after a 2-0 | *"Someone already won in two sets…"* |
+| Toggle **No-show or withdrawal** | Swaps to who-defaulted + reason, and says it adds no sets or games (REQ-M2) |
+
+Submit a real score — say **6-4, 3-6, 10-8**.
+
+### 3.4 Confirm (REQ-C5)
+
+First, still as the reporter, go back to Matches.
+
+- ✅ *"Score reported — waiting on them to confirm."*
+- ✅ **No Confirm button** — you can't confirm your own report
+
+**Sign in as `dubs.alpha@volee.test`** → Matches.
+
+- ✅ *"They reported a result. Does it look right?"* **with the set scores shown**
+- ✅ **Confirm** and **Dispute**
+
+**Check the scores read correctly from your side.** This is the one bug that
+would silently record the wrong winner, so it's worth a careful look.
+
+Confirm.
+
+- ✅ Card becomes **FINAL** — *"Result confirmed and counted."*
+- ✅ **Ladder** now reflects the new result
+
+---
+
+## Part 4 — Flex Play (~4 min)
+
+Any account. Doubles enrollment → **Flex Play**.
+
+- ✅ *"Flex matches don't need scores and never affect your ranking."* (REQ-FP1)
+- ✅ Open requests listed with **Any level** / level tags and "Looking for N more"
+
+### 4.1 Post one (REQ-OM1, NF1–NF4)
+Tap **Post a match request**.
+
+- ✅ Skill and gender are labelled as **who hears about it**, not who may play —
+  worth checking that reads clearly
+- ✅ **Any level** is its own toggle (REQ-NF2); turning it off requires picking
+  at least one band
+- ✅ **Approve who joins** switches first-to-fill → manual (REQ-OM3)
+
+**Add a partner of the opposite gender** and watch for:
+
+- ✅ *"This will be labelled a Mixed Doubles match."* — derived, never a control
+  you set (REQ-NF4)
+
+Post it, then sign in as another account.
+
+- ✅ It appears in their feed, tagged **MIXED DOUBLES**
+- ✅ Tap **I'm in** → *"You're on — the match is set."*
+- ✅ It disappears from the feed (filled)
+
+### 4.2 Rate limit
+Post **4 requests** from one account.
+
+- ✅ The fourth is refused: *"You already have 3 open match requests…"* (PRD F6)
+
+---
+
+## Part 5 — Notifications (~3 min)
+
+Doubles enrollment → **Notifications**.
+
+- ✅ Entries for what happened above — partner invites, challenges, score
+  confirmations, Flex broadcasts
+- ✅ Unread rows are bolder with a purple dot
+- ✅ **Mark all read** clears them
+
+> **Push does not fire yet.** `send-push` has never been deployed and APNs
+> secrets aren't set, so nothing arrives on the lock screen. Everything is
+> enqueued correctly and shows in-app — see §6.4 of the deviations doc.
+
+**Cross-check while you're here:** every notification you see should be one you
+should have received. Nothing about matches you weren't part of.
+
+---
+
+## Part 6 — The onboarding gender fix (~2 min)
+
+Not doubles, but it shipped on this branch.
+
+Fresh signup, either path:
+
+- ✅ At "Which ladder do you play in?" **nothing is pre-selected**
+- ✅ **Continue is greyed out at 50%** until you tap a ladder
+- ✅ Tapping enables it
+
+Previously "Boys"/"Mens" was pre-selected with Continue always enabled, so
+tapping through wrote a *guessed* gender — and gender decides your ladder.
+
+---
+
+## Automated tests
+
+```bash
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee"
+xcodebuild -project Volee.xcodeproj -scheme Volee \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -only-testing:VoleeUITests/DoublesUITests/testCompetitiveDoublesJourney test
+```
+
+```bash
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee"
+xcodebuild -project Volee.xcodeproj -scheme Volee \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -only-testing:VoleeUITests/DoublesUITests/testSocialDoublesJourney test
+```
+
+⚠️ **Run them one at a time.** Each signs in against live Supabase auth, and
+back-to-back sign-ins get rate limited — `auth.userId` goes nil, the DEBUG
+doubles row never renders, and the failure reads *"'Doubles enrollment' never
+became reachable"*, which points at entirely the wrong thing. Both pass alone.
+
+Unit tests are unaffected:
+
+```bash
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:VoleeTests test
+```
+
+---
+
+## What you can't test
+
+| | Why |
+|---|---|
+| **Push notifications** | `send-push` not deployed, APNs secrets not set |
+| **Season drip (REQ-R3)** | Written and idempotent, but no cron entry — switching on a job that messages real users is your call |
+| **Junior doubles** | Adults-only by design in v1 |
+| **Disputes** | Dispute parks the match out of standings and stops. No admin console exists |
+| **Rate My Match** | Not built |
+
+---
+
+## Teardown
+
+Removes both test seasons, all three `dubs.*` accounts, and everything
+cascading from them. **Do this when you're done** — those are real loginable
+credentials.
+
+```bash
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked "delete from public.doubles_seasons where id in ('7e572000-0000-4000-8000-000000000001','7e572000-0000-4000-8000-000000000002'); delete from public.doubles_flex_requests where created_by in (select id from auth.users where email like 'dubs.%@volee.test'); delete from public.profiles where id in (select id from auth.users where email like 'dubs.%@volee.test'); delete from auth.users where email like 'dubs.%@volee.test';"
+```
+
+The `test18489` profile I created for you stays — strip it separately if you
+want.

@@ -55,15 +55,15 @@ struct DoublesLadderView: View {
         }
         .navigationTitle("Ladder")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await vm.load(ladderId: ladder.id, userId: userId) }
-        .refreshable { await vm.load(ladderId: ladder.id, userId: userId) }
+        .task { await vm.load(ladderId: ladder.id, userId: userId, seasonId: ladder.season_id) }
+        .refreshable { await vm.load(ladderId: ladder.id, userId: userId, seasonId: ladder.season_id) }
         .sheet(item: $challengeTarget) { target in
             DoublesSendChallengeView(
                 opponent: target,
                 opponentNames: vm.rosterNames(for: target.team_id)
             ) {
                 challengeTarget = nil
-                Task { await vm.load(ladderId: ladder.id, userId: userId) }
+                Task { await vm.load(ladderId: ladder.id, userId: userId, seasonId: ladder.season_id) }
             }
         }
         .alert("Something went wrong",
@@ -79,6 +79,26 @@ struct DoublesLadderView: View {
 
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // Season first. Ladders are labelled by gender + region only, so
+            // two seasons give you two identical "Mens · Charlotte" headers —
+            // and a ladder that looks like it's missing teams is usually just
+            // a different season's ladder.
+            if let seasonName = vm.seasonName {
+                HStack(spacing: 6) {
+                    Text(seasonName.uppercased())
+                        .font(.system(size: 10, weight: .heavy))
+                        .tracking(0.6)
+                        .foregroundStyle(Theme.purple)
+                    if let state = vm.seasonState, state != .active {
+                        Text(state.displayName)
+                            .font(.system(size: 9, weight: .heavy))
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(Theme.ochre.opacity(0.18), in: Capsule())
+                            .foregroundStyle(Theme.ochre)
+                    }
+                }
+            }
+
             Text(ladder.displayName)
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.text)

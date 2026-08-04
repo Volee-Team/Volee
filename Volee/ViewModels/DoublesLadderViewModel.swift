@@ -29,16 +29,29 @@ final class DoublesLadderViewModel: ObservableObject {
     /// highlighting and decides which teams are challengeable.
     @Published private(set) var myTeamId: UUID?
 
+    /// Season this ladder belongs to. Ladders are named by gender + region, so
+    /// two seasons produce two identically-labelled "Mens · Charlotte"
+    /// ladders. Without the season on screen, a player looking at a ladder
+    /// that's missing teams has no way to tell they're on the wrong one —
+    /// which is exactly what happens with three seasons a year (REQ-S1).
+    @Published private(set) var seasonName: String?
+    @Published private(set) var seasonState: DoublesSeasonState?
+
     @Published private(set) var isLoading = true
     @Published var errorText: String?
 
     private let repo = DoublesRepository()
     private let profiles = ProfileRepository()
 
-    func load(ladderId: UUID, userId: UUID) async {
+    func load(ladderId: UUID, userId: UUID, seasonId: UUID? = nil) async {
         isLoading = true
         defer { isLoading = false }
         do {
+            if let seasonId,
+               let season = try? await repo.fetchSeasons().first(where: { $0.id == seasonId }) {
+                seasonName  = season.name
+                seasonState = season.stateEnum
+            }
             async let standingsTask = repo.fetchStandings(ladderId: ladderId)
             async let membersTask   = repo.fetchRostersForLadder(ladderId: ladderId)
 

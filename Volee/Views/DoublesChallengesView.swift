@@ -81,7 +81,7 @@ struct DoublesChallengesView: View {
     }
 
     private func reload() async {
-        await vm.load(ladderId: ladder.id, userId: userId)
+        await vm.load(ladderId: ladder.id, userId: userId, seasonId: ladder.season_id)
 
         // Pull the set rows for anything I'm being asked to confirm, so the
         // Confirm button isn't a blind "yes".

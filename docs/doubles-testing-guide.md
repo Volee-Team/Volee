@@ -20,15 +20,18 @@ Then run on a simulator or device from Xcode (Debug configuration).
 
 ### Test accounts
 
-| Email | Password | Purpose |
-|---|---|---|
-| `dubs.charlie@volee.test` | `VoleeDubs!Charlie26` | **On no team** — use for enrollment |
-| `dubs.alpha@volee.test` | `VoleeDubs!Alpha26` | On a confirmed team — ladder, matches |
-| `dubs.bravo@volee.test` | `VoleeDubs!Bravo26` | Alpha's partner |
-| `test18489@volee.test` | *(yours)* | On the opposing team |
+| Email | Password | NTRP | Purpose |
+|---|---|---|---|
+| `dubs.charlie@volee.test` | `VoleeDubs!Charlie26` | 3.5 | **On no team** — use for enrollment |
+| `dubs.alpha@volee.test` | `VoleeDubs!Alpha26` | 3.5 | On a confirmed team — ladder, matches |
+| `dubs.bravo@volee.test` | `VoleeDubs!Bravo26` | 3.5 | Alpha's partner |
+| `dubs.delta@volee.test` | `VoleeDubs!Delta26` | **5.0** | The **rejection** case — 1.5 outside the band |
+| `test18489@volee.test` | *(yours)* | 3.5 | On the opposing team |
 
-All are adults, Mens, **NTRP 3.5**, Honolulu. Sign in with the **email** — none
-have usernames.
+All adults, Mens, Honolulu. Sign in with the **email** — none have usernames.
+
+Searching **"Dubs"** in the partner picker returns all four, which makes the
+eligible and ineligible cases easy to compare side by side.
 
 ### Two test seasons
 
@@ -65,14 +68,18 @@ Tap **Choose your partner**. Don't type anything.
 - ✅ Nobody already on a team in this ladder appears (REQ-T4)
 
 ### 1.3 Eligibility check (REQ-E9/K3)
-Search for a **5.0** player by name and select them.
+Search **"Dubs"** and select **Dubs Delta** (5.0).
+
+Note he is **not** in the recommended list — recommendations only ever contain
+legal partners, so the ineligible case has to be reached by search. That's the
+distinction the two lists are meant to draw.
 
 - ✅ Red warning with the **server's own wording**:
   *"Partners must be within 0.5 NTRP of each other. These ratings are 3.5 and
   5.0 (a 1.5 spread)."*
 - ✅ **No Send invite button** — you're blocked before the invite is spent
 
-Tap **Change**, pick a recommended 3.5 instead.
+Tap **Change**, then pick a recommended 3.5 instead (Dubs Alpha and Bravo are already on a team, so they will not appear).
 
 - ✅ Green check, team-name field, and **Send invite** appears
 

@@ -839,6 +839,11 @@ struct HomeView: View {
                         .foregroundStyle(Theme.purple)
                 }
                 .buttonStyle(.haptic)
+                // An SF Symbol with no label is invisible to VoiceOver and
+                // unaddressable in UI tests, which left automation guessing at
+                // "the last hittable button" and tapping a tab instead.
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("settings_button")
             }
 
             // Avatar + name. Not tappable - see comment on

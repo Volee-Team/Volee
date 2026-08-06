@@ -25,6 +25,9 @@ struct DoublesFlexView: View {
 
     @State private var feed: [DoublesFlexRequest] = []
     @State private var mine: [DoublesFlexRequest] = []
+    /// Direct player-to-player challenges (REQ-FC1).
+    @State private var directChallenges: [DoublesFlexChallenge] = []
+    @State private var showChallengePlayer = false
     @State private var loading = true
     @State private var showPost = false
     @State private var working: UUID?
@@ -46,6 +49,23 @@ struct DoublesFlexView: View {
 
                         Button("Post a match request") { showPost = true }
                             .buttonStyle(.voleePrimary)
+
+                        // REQ-FC1/FC2 — the direct route: ask one person
+                        // rather than posting to the board.
+                        Button("Challenge someone directly") { showChallengePlayer = true }
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.purple)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Theme.purple.opacity(0.10),
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .buttonStyle(.haptic)
+                            .accessibilityIdentifier("flex_challenge_player")
+
+                        if !directChallenges.isEmpty {
+                            section("Your matches")
+                            ForEach(directChallenges) { c in directCard(c) }
+                        }
 
                         if !mine.isEmpty {
                             section("Your requests")
@@ -70,6 +90,12 @@ struct DoublesFlexView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await reload() }
         .refreshable { await reload() }
+        .sheet(isPresented: $showChallengePlayer) {
+            DoublesFlexChallengeView(userId: userId) {
+                showChallengePlayer = false
+                Task { await reload() }
+            }
+        }
         .sheet(isPresented: $showPost) {
             DoublesFlexPostView(userId: userId) {
                 showPost = false
@@ -215,6 +241,93 @@ struct DoublesFlexView: View {
         )
     }
 
+    /// A direct challenge (REQ-FC1). Unlike the board, this has a named
+    /// opponent from the start and partner slots that fill in after acceptance.
+    private func directCard(_ c: DoublesFlexChallenge) -> some View {
+        let busy = working == c.id
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                if c.is_mixed { tag("Mixed doubles", Theme.purple) }
+                tag(c.isAccepted ? "On" : (c.i_am_challenger ? "Sent" : "Invited"),
+                    c.isAccepted ? Theme.sage : Theme.ochre)
+                Spacer()
+            }
+
+            Text(c.opponentName)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.text)
+            Text(c.i_am_challenger ? "You invited them" : "They invited you")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+
+            if let when = c.scheduled_for {
+                detail("calendar", when.formatted(date: .abbreviated, time: .shortened))
+            }
+            if let place = c.location_name, !place.isEmpty {
+                detail("mappin.and.ellipse", place)
+            }
+            if let msg = c.message, !msg.isEmpty {
+                Text("\u{201C}\(msg)\u{201D}")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.text.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if c.isAccepted {
+                // REQ-FC1: partners are picked after acceptance, and either
+                // side may still be deciding.
+                detail("person.2", "You + \(c.myPartnerName ?? "partner TBC")")
+                detail("person.2", "\(c.opponentName) + \(c.theirPartnerName ?? "partner TBC")")
+                if c.needsMyPartner {
+                    Text("Pick your partner when you know who's coming.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.ochre)
+                }
+            }
+
+            if c.awaitingMyResponse {
+                HStack(spacing: 10) {
+                    Button("Decline") { respondDirect(c, accept: false) }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.terracotta)
+                        .buttonStyle(.haptic)
+                    Spacer()
+                    Button("I'm in") { respondDirect(c, accept: true) }
+                        .buttonStyle(.voleePrimary)
+                        .frame(maxWidth: 150)
+                }
+                .disabled(busy)
+                .opacity(busy ? 0.5 : 1)
+            } else if c.awaitingTheirResponse {
+                Text("Waiting for them to reply.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.purple.opacity(0.30), lineWidth: 1)
+        )
+    }
+
+    private func respondDirect(_ c: DoublesFlexChallenge, accept: Bool) {
+        working = c.id
+        Task {
+            defer { working = nil }
+            do {
+                try await repo.respondToFlexChallenge(id: c.id, accept: accept)
+                if accept { show("You're on — pick your partners.") }
+                await reload()
+            } catch {
+                errorText = DoublesEnrollmentViewModel.message(from: error)
+            }
+        }
+    }
+
     private func tag(_ text: String, _ tint: Color) -> some View {
         Text(text.uppercased())
             .font(.system(size: 9, weight: .heavy))
@@ -237,11 +350,13 @@ struct DoublesFlexView: View {
         loading = true
         defer { loading = false }
         do {
-            async let feedTask = repo.fetchFlexFeed()
-            async let mineTask = repo.fetchMyFlexRequests(userId: userId)
-            let (f, m) = try await (feedTask, mineTask)
+            async let feedTask   = repo.fetchFlexFeed()
+            async let mineTask   = repo.fetchMyFlexRequests(userId: userId)
+            async let directTask = repo.fetchFlexChallenges()
+            let (f, m, d) = try await (feedTask, mineTask, directTask)
             feed = f
             mine = m
+            directChallenges = d
         } catch {
             errorText = DoublesEnrollmentViewModel.message(from: error)
         }

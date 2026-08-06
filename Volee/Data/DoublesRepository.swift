@@ -275,6 +275,92 @@ struct DoublesRepository {
         return (row.eligible, row.reason)
     }
 
+    // MARK: - Direct Flex challenges (REQ-FC1 / REQ-FC2)
+
+    /// Live player-to-player Flex challenges involving this player.
+    func fetchFlexChallenges() async throws -> [DoublesFlexChallenge] {
+        struct Empty: Encodable, Sendable {}
+        return try await supabase
+            .rpc("doubles_flex_challenges_mine", params: Empty())
+            .execute()
+            .value
+    }
+
+    /// REQ-FC1/FC2: challenge a specific PLAYER to a Flex match.
+    ///
+    /// Takes a player id rather than a team, which is what lets the same call
+    /// serve both entry points the spec asks for — the ladder and general
+    /// player search. There is deliberately no rating check: Flex has no skill
+    /// band (§6's worked example pairs a 4.5 with a 2.5).
+    @discardableResult
+    func challengePlayerToFlex(
+        playerId: UUID,
+        scheduledFor: Date? = nil,
+        durationMinutes: Int = 90,
+        locationName: String? = nil,
+        message: String? = nil,
+        myPartnerId: UUID? = nil
+    ) async throws -> UUID {
+        struct Params: Encodable, Sendable {
+            let p_to_player: String
+            let p_scheduled_for: Date?
+            let p_duration_minutes: Int
+            let p_location_name: String?
+            let p_location_lat: Double?
+            let p_location_lng: Double?
+            let p_message: String?
+            let p_my_partner: String?
+        }
+        return try await supabase
+            .rpc("doubles_flex_challenge_player", params: Params(
+                p_to_player: playerId.uuidString,
+                p_scheduled_for: scheduledFor,
+                p_duration_minutes: durationMinutes,
+                p_location_name: locationName?.nilIfEmpty,
+                p_location_lat: nil,
+                p_location_lng: nil,
+                p_message: message?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+                p_my_partner: myPartnerId?.uuidString))
+            .execute()
+            .value
+    }
+
+    @discardableResult
+    func respondToFlexChallenge(id: UUID, accept: Bool, myPartnerId: UUID? = nil) async throws -> String {
+        struct Params: Encodable, Sendable {
+            let p_challenge_id: String
+            let p_accept: Bool
+            let p_my_partner: String?
+        }
+        return try await supabase
+            .rpc("doubles_flex_challenge_respond",
+                 params: Params(p_challenge_id: id.uuidString, p_accept: accept,
+                                p_my_partner: myPartnerId?.uuidString))
+            .execute()
+            .value
+    }
+
+    /// REQ-FC1 + REQ-FP2: pick or change your partner, any time before the
+    /// match. Unlike a ladder roster (REQ-T2) this is never locked.
+    @discardableResult
+    func setFlexChallengePartner(id: UUID, partnerId: UUID) async throws -> String {
+        struct Params: Encodable, Sendable { let p_challenge_id: String; let p_partner: String }
+        return try await supabase
+            .rpc("doubles_flex_challenge_set_partner",
+                 params: Params(p_challenge_id: id.uuidString, p_partner: partnerId.uuidString))
+            .execute()
+            .value
+    }
+
+    @discardableResult
+    func cancelFlexChallenge(id: UUID) async throws -> String {
+        struct Params: Encodable, Sendable { let p_challenge_id: String }
+        return try await supabase
+            .rpc("doubles_flex_challenge_cancel", params: Params(p_challenge_id: id.uuidString))
+            .execute()
+            .value
+    }
+
     // MARK: - Notifications
 
     /// This player's notifications, newest first. RLS scopes it to

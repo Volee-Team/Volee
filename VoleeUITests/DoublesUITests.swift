@@ -226,9 +226,15 @@ final class DoublesUITests: XCTestCase {
         tapHubRow(app, "doubles_hub_flex")
         XCTAssertTrue(app.staticTexts["Just want a game?"].waitForExistence(timeout: 20),
                       "Flex screen never finished loading")
-        XCTAssertTrue(app.staticTexts["Doubles Tester"].exists
-                      || app.staticTexts["Nothing open right now"].exists,
-                      "Flex feed rendered neither results nor an empty state")
+        // Assert on STRUCTURE, not on a particular poster's name — who posted
+        // changes every time the demo data is re-staged, and a stale name
+        // reads as an app failure when it's just different fixture data.
+        XCTAssertTrue(app.staticTexts["OPEN NEAR YOU"].exists,
+                      "Flex feed section never rendered")
+
+        // REQ-FC1/FC2: the direct route must be reachable alongside the board.
+        XCTAssertTrue(app.buttons["flex_challenge_player"].exists,
+                      "Direct Flex challenge entry point missing (REQ-FC2)")
         snap(app, "doubles-flex")
         goBackToHub(app)
 

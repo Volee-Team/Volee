@@ -373,6 +373,51 @@ struct DoublesFlexResponse: Decodable, Identifiable, Hashable, Sendable {
     var isAccepted: Bool { state == "accepted" }
 }
 
+/// A direct player-to-player Flex challenge (REQ-FC1).
+///
+/// Distinct from `DoublesChallenge`, which is team-vs-team on a ladder. This
+/// one has no team, no season and — importantly — **no skill band**: §6 of the
+/// PRD pairs a 4.5 with a 2.5 and calls it legal in Flex while illegal on the
+/// ladder. Partners are chosen after acceptance and may change (REQ-FP2).
+struct DoublesFlexChallenge: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let from_player: UUID
+    let from_name: String?
+    let to_player: UUID
+    let to_name: String?
+    let from_partner: UUID?
+    let from_partner_name: String?
+    let to_partner: UUID?
+    let to_partner_name: String?
+    let scheduled_for: Date?
+    let location_name: String?
+    let message: String?
+    let state: String
+    let is_mixed: Bool
+    let i_am_challenger: Bool
+    let created_at: Date
+
+    var stateEnum: DoublesChallengeState? { DoublesChallengeState(rawValue: state) }
+    var awaitingMyResponse: Bool { state == "sent" && !i_am_challenger }
+    var awaitingTheirResponse: Bool { state == "sent" && i_am_challenger }
+    var isAccepted: Bool { state == "accepted" }
+
+    var opponentName: String {
+        (i_am_challenger ? to_name : from_name) ?? "Player"
+    }
+
+    /// This player's own partner slot — whichever side they're on.
+    var myPartnerName: String? {
+        i_am_challenger ? from_partner_name : to_partner_name
+    }
+    var theirPartnerName: String? {
+        i_am_challenger ? to_partner_name : from_partner_name
+    }
+
+    /// REQ-FC1: after acceptance both sides still need a partner.
+    var needsMyPartner: Bool { isAccepted && myPartnerName == nil }
+}
+
 // MARK: - Notifications (table: public.doubles_notifications)
 
 /// One entry from the notification outbox.

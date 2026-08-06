@@ -255,6 +255,36 @@ about.
 
 ---
 
+### 4.5 REQ-FC1 / REQ-FC2 — direct Flex challenges: NOT BUILT
+
+**Spec (§4.2):** *"A player may challenge a specific player and designate the
+match as Flex. On acceptance, each side selects any partner they wish."* And
+*"Flex challenges are available both from within the ladder UI and from general
+player search."*
+
+**Built:** neither. What exists is adjacent but different:
+
+| Spec | Built |
+|---|---|
+| Player challenges a **player**, both then pick partners | ✗ |
+| Flex reachable from **general player search** | ✗ |
+| `match_kind = 'flex'` on a **team-vs-team ladder** challenge | ✓ (that's REQ-C2) |
+| Open Match Requests (REQ-OM1–OM3) | ✓ |
+
+**Why it matters:** this is the low-friction path in the whole spec — challenge
+one person you know, sort partners out afterwards. Open Match Requests are
+broadcast-shaped and need someone to already be looking; direct Flex is
+one-to-one. Missing it means Flex only works as a noticeboard, not as "text
+your mate".
+
+**What it needs:** a player-scoped Flex challenge (not team-scoped), with a
+partner slot on each side filled after acceptance. It cannot reuse
+`doubles_challenges`, which is team-to-team by design and requires both sides
+to be registered ladder teams — REQ-FP4 makes Flex open to players on no
+ladder at all.
+
+---
+
 ## 5. Not built — Phase 1 gaps
 
 Straightforwardly missing, in the spec's own Phase 1 list.
@@ -362,7 +392,7 @@ Not implementation issues — document ones.
 | Area | State |
 |---|---|
 | §3 Competitive Ladder | ~90% — gaps are disputes and Rate My Match |
-| §4 Flex Play | Built |
+| §4 Flex Play | Open Match Requests built; **direct player-to-player Flex challenges (REQ-FC1/FC2) missing** |
 | §5 Enrollment (competitive path) | Complete |
 | §5 Enrollment (track selection, Flex prefs) | Not built |
 | Notifications | Enqueued, tested, **in-app working**; push needs deployment |
@@ -374,5 +404,10 @@ statement (the drip), or a decision only the product owner can make (season
 dates, the admin/dispute path, whether doubles is paid, and the junior band
 rule).
 
-**The one thing that cannot ship as-is** is REQ-X2: doubles currently lives
-behind a `#if DEBUG` row in Settings, so no real user can reach any of it.
+**Two things cannot ship as-is:**
+
+1. **REQ-X2** — doubles lives behind a `#if DEBUG` row in Settings, so no real
+   user can reach any of it.
+2. **REQ-FC1/FC2** — direct player-to-player Flex challenges don't exist, so
+   Flex only works as a noticeboard. This is the lowest-friction path in the
+   spec and the one most likely to actually get used at low density.

@@ -29,6 +29,20 @@ struct DoublesFlexView: View {
     /// Direct player-to-player challenges (REQ-FC1).
     @State private var directChallenges: [DoublesFlexChallenge] = []
     @State private var showChallengePlayer = false
+    /// What the partner sheet is currently picking for. REQ-FC1/REQ-OM3 both
+    /// want a partner chosen at the moment you say yes.
+    private enum PartnerTarget: Identifiable {
+        case directChallenge(DoublesFlexChallenge)   // accepting an invite
+        case editChallenge(DoublesFlexChallenge)     // changing it afterwards
+        case openRequest(DoublesFlexRequest)         // joining the board
+        var id: UUID {
+            switch self {
+            case .directChallenge(let c), .editChallenge(let c): return c.id
+            case .openRequest(let r): return r.id
+            }
+        }
+    }
+    @State private var partnerTarget: PartnerTarget?
     @State private var loading = true
     @State private var showPost = false
     @State private var working: UUID?
@@ -91,6 +105,12 @@ struct DoublesFlexView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await reload() }
         .refreshable { await reload() }
+        .sheet(item: $partnerTarget) { target in
+            DoublesFlexPartnerSheet(userId: userId,
+                                    contextLine: partnerContext(target)) { partnerId in
+                handlePartnerPick(target, partnerId)
+            }
+        }
         .sheet(isPresented: $showChallengePlayer) {
             DoublesFlexChallengeView(userId: userId) {
                 showChallengePlayer = false
@@ -196,7 +216,9 @@ struct DoublesFlexView: View {
                     .foregroundStyle(Theme.sage)
             } else {
                 Button(busy ? "Sending…" : (r.isFirstToFill ? "I'm in" : "Ask to join")) {
-                    respond(r)
+                    // REQ-OM3: responders "form the opposing team", so ask who
+                    // they're bringing before joining.
+                    partnerTarget = .openRequest(r)
                 }
                 .buttonStyle(.voleePrimary)
                 .disabled(busy)
@@ -307,11 +329,12 @@ struct DoublesFlexView: View {
                 // side may still be deciding.
                 detail("person.2", "You + \(c.myPartnerName ?? "partner TBC")")
                 detail("person.2", "\(c.opponentName) + \(c.theirPartnerName ?? "partner TBC")")
-                if c.needsMyPartner {
-                    Text("Pick your partner when you know who's coming.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.ochre)
+                Button(c.needsMyPartner ? "Add your partner" : "Change your partner") {
+                    partnerTarget = .editChallenge(c)
                 }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.purple)
+                .buttonStyle(.haptic)
             }
 
             if c.awaitingMyResponse {
@@ -321,7 +344,7 @@ struct DoublesFlexView: View {
                         .foregroundStyle(Theme.terracotta)
                         .buttonStyle(.haptic)
                     Spacer()
-                    Button("I'm in") { respondDirect(c, accept: true) }
+                    Button("I'm in") { partnerTarget = .directChallenge(c) }
                         .buttonStyle(.voleePrimary)
                         .frame(maxWidth: 150)
                 }
@@ -342,12 +365,44 @@ struct DoublesFlexView: View {
         )
     }
 
-    private func respondDirect(_ c: DoublesFlexChallenge, accept: Bool) {
+    private func partnerContext(_ t: PartnerTarget) -> String {
+        switch t {
+        case .directChallenge(let c): return "Playing \(c.opponentName)"
+        case .editChallenge(let c):   return "Your partner against \(c.opponentName)"
+        case .openRequest(let r):     return "Joining \(r.hostNames)"
+        }
+    }
+
+    /// One place where a picked partner (or a deliberate "later") is applied,
+    /// so accepting and editing can't drift apart.
+    private func handlePartnerPick(_ target: PartnerTarget, _ partnerId: UUID?) {
+        switch target {
+        case .directChallenge(let c):
+            respondDirect(c, accept: true, partnerId: partnerId)
+        case .editChallenge(let c):
+            guard let partnerId else { return }   // "later" = leave it as it is
+            working = c.id
+            Task {
+                defer { working = nil }
+                do {
+                    try await repo.setFlexChallengePartner(id: c.id, partnerId: partnerId)
+                    await reload()
+                } catch {
+                    errorText = DoublesEnrollmentViewModel.message(from: error)
+                }
+            }
+        case .openRequest(let r):
+            respond(r, partnerId: partnerId)
+        }
+    }
+
+    private func respondDirect(_ c: DoublesFlexChallenge, accept: Bool, partnerId: UUID? = nil) {
         working = c.id
         Task {
             defer { working = nil }
             do {
-                try await repo.respondToFlexChallenge(id: c.id, accept: accept)
+                try await repo.respondToFlexChallenge(id: c.id, accept: accept,
+                                                      myPartnerId: partnerId)
                 if accept { show("You're on — pick your partners.") }
                 await reload()
             } catch {
@@ -390,12 +445,13 @@ struct DoublesFlexView: View {
         }
     }
 
-    private func respond(_ r: DoublesFlexRequest) {
+    private func respond(_ r: DoublesFlexRequest, partnerId: UUID? = nil) {
         working = r.id
         Task {
             defer { working = nil }
             do {
-                let outcome = try await repo.respondToFlex(requestId: r.id)
+                let outcome = try await repo.respondToFlex(requestId: r.id,
+                                                           partnerId: partnerId)
                 show(outcome == "filled"
                      ? "You're on — the match is set."
                      : "Sent. The host will confirm.")

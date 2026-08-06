@@ -255,33 +255,30 @@ about.
 
 ---
 
-### 4.5 REQ-FC1 / REQ-FC2 — direct Flex challenges: NOT BUILT
+### 4.5 REQ-FC1 / REQ-FC2 — direct Flex challenges: BUILT
 
-**Spec (§4.2):** *"A player may challenge a specific player and designate the
-match as Flex. On acceptance, each side selects any partner they wish."* And
-*"Flex challenges are available both from within the ladder UI and from general
-player search."*
+Implemented as a separate `doubles_flex_challenges` table rather than reusing
+`doubles_challenges` with `match_kind='flex'`, because that table is
+team-to-team and needs both sides to be confirmed teams on the same ladder in
+an active season — while REQ-FP4 opens Flex to players on **no ladder at all**.
 
-**Built:** neither. What exists is adjacent but different:
+Three further differences justified the split:
 
-| Spec | Built |
-|---|---|
-| Player challenges a **player**, both then pick partners | ✗ |
-| Flex reachable from **general player search** | ✗ |
-| `match_kind = 'flex'` on a **team-vs-team ladder** challenge | ✓ (that's REQ-C2) |
-| Open Match Requests (REQ-OM1–OM3) | ✓ |
+- the unit is a **player**, not a team;
+- partners are chosen **after** acceptance and either side may change theirs
+  right up to the match (REQ-FP2), the opposite of the ladder's locked roster
+  (REQ-T2);
+- **no skill band** — §6's worked example pairs a 4.5 with a 2.5 and calls it
+  legal in Flex while illegal on the ladder, so `doubles_partner_eligible` is
+  deliberately not applied.
 
-**Why it matters:** this is the low-friction path in the whole spec — challenge
-one person you know, sort partners out afterwards. Open Match Requests are
-broadcast-shaped and need someone to already be looking; direct Flex is
-one-to-one. Missing it means Flex only works as a noticeboard, not as "text
-your mate".
+Still enforced: the 🚨 bracket wall on the challenge and on every partner slot,
+blocks both ways, no self-challenge, one live challenge per pair.
 
-**What it needs:** a player-scoped Flex challenge (not team-scoped), with a
-partner slot on each side filled after acceptance. It cannot reuse
-`doubles_challenges`, which is team-to-team by design and requires both sides
-to be registered ladder teams — REQ-FP4 makes Flex open to players on no
-ladder at all.
+**Remaining nuance:** REQ-FC2 asks for this "from within the ladder UI and from
+general player search". Player search is done. The ladder-UI entry point is
+not — from the ladder you can currently only send a *team* Flex challenge
+(REQ-C2), not a player-to-player one.
 
 ---
 
@@ -392,7 +389,7 @@ Not implementation issues — document ones.
 | Area | State |
 |---|---|
 | §3 Competitive Ladder | ~90% — gaps are disputes and Rate My Match |
-| §4 Flex Play | Open Match Requests built; **direct player-to-player Flex challenges (REQ-FC1/FC2) missing** |
+| §4 Flex Play | Built — open requests **and** direct challenges. Only the ladder-UI entry point for REQ-FC2 is outstanding |
 | §5 Enrollment (competitive path) | Complete |
 | §5 Enrollment (track selection, Flex prefs) | Not built |
 | Notifications | Enqueued, tested, **in-app working**; push needs deployment |
@@ -408,6 +405,5 @@ rule).
 
 1. **REQ-X2** — doubles lives behind a `#if DEBUG` row in Settings, so no real
    user can reach any of it.
-2. **REQ-FC1/FC2** — direct player-to-player Flex challenges don't exist, so
-   Flex only works as a noticeboard. This is the lowest-friction path in the
-   spec and the one most likely to actually get used at low density.
+2. ~~REQ-FC1/FC2~~ — **built.** Only the ladder-UI entry point remains, which
+   is a second button, not a feature.

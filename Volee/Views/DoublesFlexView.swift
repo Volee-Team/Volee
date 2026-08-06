@@ -24,7 +24,8 @@ struct DoublesFlexView: View {
     let userId: UUID
 
     @State private var feed: [DoublesFlexRequest] = []
-    @State private var mine: [DoublesFlexRequest] = []
+    /// Every Flex match this player is in — posted, partnered or joined.
+    @State private var mine: [DoublesFlexMatch] = []
     /// Direct player-to-player challenges (REQ-FC1).
     @State private var directChallenges: [DoublesFlexChallenge] = []
     @State private var showChallengePlayer = false
@@ -68,8 +69,8 @@ struct DoublesFlexView: View {
                         }
 
                         if !mine.isEmpty {
-                            section("Your requests")
-                            ForEach(mine) { req in myRequestCard(req) }
+                            section("Your Flex matches")
+                            ForEach(mine) { m in myMatchCard(m) }
                         }
 
                         section("Open near you")
@@ -211,29 +212,56 @@ struct DoublesFlexView: View {
         )
     }
 
-    private func myRequestCard(_ r: DoublesFlexRequest) -> some View {
-        let busy = working == r.id
+    /// A Flex match you're in, whichever way you got there.
+    ///
+    /// Previously only matches you POSTED appeared here, so joining someone
+    /// else's made it vanish — out of the feed (correctly, it's filled) and
+    /// absent from your own list.
+    private func myMatchCard(_ m: DoublesFlexMatch) -> some View {
+        let busy = working == m.id
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                if r.is_mixed { tag("Mixed doubles", Theme.purple) }
-                tag(r.levelLabel, Theme.teal)
+                if m.is_mixed { tag("Mixed doubles", Theme.purple) }
+                tag(m.isFilled ? "Confirmed" : "Open",
+                    m.isFilled ? Theme.sage : Theme.ochre)
                 Spacer()
-            }
-            detail("calendar", r.scheduled_for.formatted(date: .abbreviated, time: .shortened))
-            if let place = r.location_name, !place.isEmpty {
-                detail("mappin.and.ellipse", place)
+                Text(m.roleLabel)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
             }
 
-            Button(busy ? "Cancelling…" : "Cancel request") { cancel(r) }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.terracotta)
-                .buttonStyle(.haptic)
-                .disabled(busy)
+            Text(m.opponentLine)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.text)
+
+            detail("calendar", m.scheduled_for.formatted(date: .abbreviated, time: .shortened))
+            if let place = m.location_name, !place.isEmpty {
+                detail("mappin.and.ellipse", place)
+            } else if let city = m.city {
+                detail("mappin.and.ellipse", city)
+            }
+
+            if m.isFilled {
+                detail("checkmark.circle", "Match is set — no score needed.")
+            } else if m.isMine {
+                detail("person.2", "\(m.response_count) interested")
+            } else if m.awaitingApproval {
+                detail("clock", "Waiting for the host to approve you.")
+            }
+
+            // Only the host can cancel; joining is undone by the host.
+            if m.my_role == "host" {
+                Button(busy ? "Cancelling…" : "Cancel match") { cancel(m.id) }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.terracotta)
+                    .buttonStyle(.haptic)
+                    .disabled(busy)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.card.opacity(0.85),
+        .background(Theme.card.opacity(0.9),
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -351,7 +379,7 @@ struct DoublesFlexView: View {
         defer { loading = false }
         do {
             async let feedTask   = repo.fetchFlexFeed()
-            async let mineTask   = repo.fetchMyFlexRequests(userId: userId)
+            async let mineTask   = repo.fetchMyFlexMatches()
             async let directTask = repo.fetchFlexChallenges()
             let (f, m, d) = try await (feedTask, mineTask, directTask)
             feed = f
@@ -378,12 +406,12 @@ struct DoublesFlexView: View {
         }
     }
 
-    private func cancel(_ r: DoublesFlexRequest) {
-        working = r.id
+    private func cancel(_ requestId: UUID) {
+        working = requestId
         Task {
             defer { working = nil }
             do {
-                try await repo.cancelFlexRequest(requestId: r.id)
+                try await repo.cancelFlexRequest(requestId: requestId)
                 await reload()
             } catch {
                 errorText = DoublesEnrollmentViewModel.message(from: error)

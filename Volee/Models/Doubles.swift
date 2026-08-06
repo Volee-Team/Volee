@@ -373,6 +373,46 @@ struct DoublesFlexResponse: Decodable, Identifiable, Hashable, Sendable {
     var isAccepted: Bool { state == "accepted" }
 }
 
+/// A Flex match the player is involved in, however they got there.
+///
+/// Exists because joining someone else's open match used to vanish: the feed
+/// shows only `open` requests, and "your requests" matched only ones you
+/// created — so a confirmed, scheduled game had nowhere to appear.
+struct DoublesFlexMatch: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let created_by: UUID
+    let state: String
+    /// 'host' | 'partner' | 'joined' | 'pending'
+    let my_role: String
+    let scheduled_for: Date
+    let duration_minutes: Int?
+    let location_name: String?
+    let city: String?
+    let is_mixed: Bool
+    let host_names: String?
+    let joined_names: String?
+    let response_count: Int
+
+    var isMine: Bool { my_role == "host" || my_role == "partner" }
+    var isFilled: Bool { state == "filled" }
+    var awaitingApproval: Bool { my_role == "pending" }
+
+    /// "You're playing Charlie & Gigi" reads better than a bare list.
+    var opponentLine: String {
+        if isMine { return joined_names ?? "Waiting for players" }
+        return host_names ?? "Host"
+    }
+
+    var roleLabel: String {
+        switch my_role {
+        case "host":    return "You posted this"
+        case "partner": return "You're the partner"
+        case "joined":  return "You joined"
+        default:        return "Waiting on the host"
+        }
+    }
+}
+
 /// A direct player-to-player Flex challenge (REQ-FC1).
 ///
 /// Distinct from `DoublesChallenge`, which is team-vs-team on a ladder. This

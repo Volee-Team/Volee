@@ -410,45 +410,18 @@ struct DoublesRepository {
             .value
     }
 
-    /// Requests this player posted, newest first.
-    func fetchMyFlexRequests(userId: UUID) async throws -> [DoublesFlexRequest] {
-        // The feed excludes your own posts by design, so read the table
-        // directly — RLS still scopes it to rows you're allowed to see.
-        struct Row: Decodable {
-            let id: UUID
-            let created_by: UUID
-            let partner_id: UUID?
-            let scheduled_for: Date
-            let duration_minutes: Int?
-            let location_name: String?
-            let city: String?
-            let is_mixed: Bool
-            let filter_any_level: Bool
-            let filter_levels: [Double]
-            let filter_gender: String
-            let approval_mode: String
-            let state: String
-        }
-        let rows: [Row] = try await supabase
-            .from("doubles_flex_requests")
-            .select()
-            .eq("created_by", value: userId.uuidString)
-            .in("state", values: ["open", "filled"])
-            .order("scheduled_for", ascending: true)
+    /// Every Flex match this player is involved in — as host, named partner,
+    /// or accepted responder.
+    ///
+    /// Replaces a read that filtered on `created_by`, which meant joining
+    /// someone else's match made it disappear entirely: gone from the feed
+    /// (correctly — it's no longer open) and absent from your own list.
+    func fetchMyFlexMatches() async throws -> [DoublesFlexMatch] {
+        struct Empty: Encodable, Sendable {}
+        return try await supabase
+            .rpc("doubles_flex_my_matches", params: Empty())
             .execute()
             .value
-
-        return rows.map {
-            DoublesFlexRequest(
-                id: $0.id, created_by: $0.created_by, creator_name: nil,
-                partner_id: $0.partner_id, partner_name: nil,
-                scheduled_for: $0.scheduled_for, duration_minutes: $0.duration_minutes,
-                location_name: $0.location_name, city: $0.city,
-                is_mixed: $0.is_mixed, filter_any_level: $0.filter_any_level,
-                filter_levels: $0.filter_levels, filter_gender: $0.filter_gender,
-                approval_mode: $0.approval_mode, response_count: 0, i_responded: false
-            )
-        }
     }
 
     func fetchFlexResponses(requestId: UUID) async throws -> [DoublesFlexResponse] {

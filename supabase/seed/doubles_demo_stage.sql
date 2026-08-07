@@ -384,3 +384,15 @@ where a.email = 'dubs.juliet@volee.test'
   and not exists (select 1 from public.friendships f
                    where (f.user_id=a.id and f.friend_id=b.id)
                       or (f.user_id=b.id and f.friend_id=a.id));
+
+-- Juliet befriends Charlie, who is already on a Winter 2027 team. Gives the
+-- picker a live REQ-T4 "on a team" case to demonstrate, the way Delta gives it
+-- a live rating-band case.
+insert into public.friendships (user_id, friend_id, status)
+select a.id, b.id, 'accepted'
+from auth.users a, auth.users b
+where a.email = 'dubs.juliet@volee.test'
+  and b.email in ('dubs.charlie@volee.test','dubs.delta@volee.test')
+  and not exists (select 1 from public.friendships f
+                   where (f.user_id=a.id and f.friend_id=b.id)
+                      or (f.user_id=b.id and f.friend_id=a.id));

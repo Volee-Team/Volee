@@ -156,6 +156,29 @@ final class DoublesDemoCapture: XCTestCase {
         Thread.sleep(forTimeInterval: 3.0)
         shot(app, 21, "team-friends-list")
 
+        // REQ-T4 — a friend who's already on a team stays findable (so the
+        // search doesn't look broken) but can't be added.
+        let field = app.textFields["Search your friends"]
+        if field.waitForExistence(timeout: 5) {
+            field.tap()
+            field.typeText("Dubs Char")
+            Thread.sleep(forTimeInterval: 2.5)
+            XCTAssertTrue(app.staticTexts["Dubs Charlie"].waitForExistence(timeout: 6),
+                          "A taken friend should still be findable by search")
+            XCTAssertTrue(app.staticTexts["ON A TEAM"].exists,
+                          "Taken friend isn't flagged")
+            app.staticTexts["Dubs Charlie"].firstMatch.tap()
+            Thread.sleep(forTimeInterval: 2.5)
+            XCTAssertFalse(app.staticTexts["2 of 4"].exists,
+                           "Tapping a player already on a team added them anyway")
+            shot(app, 26, "team-taken-friend-blocked")
+
+            // Clear the field so the friends list comes back.
+            if app.buttons["Clear text"].exists { app.buttons["Clear text"].tap() }
+            else { field.tap(); field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 9)) }
+            Thread.sleep(forTimeInterval: 2.0)
+        }
+
         // Each tap probes the new pick against you AND everyone already on the
         // roster, so give the round trips room.
         for (i, name) in ["Dubs Bravo", "Dubs Echo", "Dubs Foxtrot"].enumerated() {

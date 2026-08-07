@@ -215,6 +215,21 @@ hasn't signalled they want to be asked.
 
 **Also:** honours blocks in both directions. Not in the spec.
 
+**REQ-T4 availability, and where it was missing.** `doubles_register_team`
+always refused a partner who was already on a team, and
+`doubles_recommended_partners` always filtered them out — but
+`doubles_friend_candidates` (which the picker's *search* filters) had no
+availability check, and `doubles_partner_eligible` took two player ids and no
+ladder, so it structurally could not have one. Searching therefore offered a
+taken friend, tapping them succeeded, and the refusal only arrived at "Send
+invites" naming nobody: *"One of those players is already on a team in this
+ladder."* Fixed in `2026_07_30_doubles_partner_availability.sql`:
+`doubles_partner_eligible` takes an **optional** ladder (optional because
+`doubles_register_team`'s pairwise loop asks the ladder-independent question and
+reports availability better itself), and `doubles_friend_candidates` returns
+`already_on_team` **flagged rather than filtered** — same reasoning as the
+rating band, which that function also deliberately doesn't apply.
+
 ### 4.2 REQ-OM2 / REQ-E7 / REQ-R3 — an outbox, not direct push
 
 **Spec:** *"The system notifies eligible players per the requester's filters"*

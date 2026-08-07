@@ -91,8 +91,19 @@ Tap **Register for doubles**. Don't type anything.
 - ✅ **Only friends.** Registration doesn't surface the player directory, so
   someone you haven't added won't be here even if their rating fits.
 
-### 1.3 Eligibility check (REQ-E9/K3)
-Search **"Dubs"** and select **Dubs Delta** (5.0).
+### 1.3 Eligibility check (REQ-E9/K3/T4)
+Two ways a friend can be un-pickable, and both explain themselves on the row
+rather than at submit.
+
+**Already on a team (REQ-T4).** Search **"Dubs Char"**.
+
+- ✅ Charlie is **still in the results** — a friend who silently vanishes from
+  search reads as a broken search
+- ✅ Badged **ON A TEAM**, no **+** control, and the row reads *"Dubs Charlie is
+  already on a team in this ladder this season."*
+- ✅ Tapping does nothing — he never enters your roster
+
+**Wrong rating (REQ-K3).** Search **"Dubs"** and select **Dubs Delta** (5.0).
 
 Note he is **not** in the recommended list — recommendations only ever contain
 legal partners, so the ineligible case has to be reached by search. That's the

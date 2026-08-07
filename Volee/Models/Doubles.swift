@@ -302,6 +302,10 @@ struct DoublesFriendCandidate: Decodable, Identifiable, Hashable, Sendable {
     let display_name: String?
     let ntrp: Double?
     let city: String?
+    /// REQ-T4: already on a team in this ladder this season, so they can't be
+    /// picked. Flagged rather than filtered out — a friend who silently isn't
+    /// in the search results reads as a broken search.
+    let already_on_team: Bool
     var id: UUID { player_id }
 }
 

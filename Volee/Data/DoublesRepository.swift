@@ -273,16 +273,26 @@ struct DoublesRepository {
     /// Pre-flight partner check so the UI can disable Invite and explain why
     /// BEFORE an invite is spent (REQ-E9). Mirrors — never replaces — the
     /// identical check inside doubles_register_team.
-    func checkPartnerEligibility(playerA: UUID, playerB: UUID) async throws
+    ///
+    /// Pass the ladder whenever you have one. Without it the server can only
+    /// answer the ladder-independent question ("could these two ever be
+    /// partners?"); with it, it also enforces REQ-T4 availability and names
+    /// whoever is already on a team.
+    func checkPartnerEligibility(playerA: UUID, playerB: UUID, ladderId: UUID? = nil) async throws
         -> (eligible: Bool, reason: String?)
     {
         struct Row: Decodable { let eligible: Bool; let reason: String? }
-        struct Params: Encodable, Sendable { let player_a: String; let player_b: String }
+        struct Params: Encodable, Sendable {
+            let player_a: String
+            let player_b: String
+            let p_ladder_id: String?
+        }
 
         let rows: [Row] = try await supabase
             .rpc("doubles_partner_eligible",
                  params: Params(player_a: playerA.uuidString,
-                                player_b: playerB.uuidString))
+                                player_b: playerB.uuidString,
+                                p_ladder_id: ladderId?.uuidString))
             .execute()
             .value
         guard let row = rows.first else { return (false, "Couldn't check that partner.") }

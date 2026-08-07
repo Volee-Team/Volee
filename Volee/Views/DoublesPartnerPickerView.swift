@@ -73,6 +73,10 @@ struct DoublesPartnerPickerView: View {
         let city: String?
         /// Only set for recommendations — search hits have no gap to show.
         let gapLabel: String?
+        /// REQ-T4: on a team in this ladder already, so they can't be picked.
+        /// Only ever true for search hits — the recommended list excludes them
+        /// server-side, because that list is "people you can pick".
+        var alreadyOnTeam: Bool = false
     }
 
     /// A pick the server refused, held against the candidate that caused it so
@@ -324,7 +328,8 @@ struct DoublesPartnerPickerView: View {
                               name: $0.display_name ?? "Player",
                               ntrp: $0.ntrp,
                               city: $0.city,
-                              gapLabel: nil)
+                              gapLabel: nil,
+                              alreadyOnTeam: $0.already_on_team)
                 }
             }
             let rows = try await repo.fetchRecommendedPartners(ladderId: ladder.id)
@@ -419,8 +424,10 @@ struct DoublesPartnerPickerView: View {
     private func candidateRow(_ c: Candidate, showsGap: Bool) -> some View {
         // A full roster doesn't hide the rest of the list — you may well want
         // to swap someone out — but it does stop the tap, with the reason
-        // visible rather than the row just not responding.
-        let blocked = isFull
+        // visible rather than the row just not responding. Same for a friend
+        // who's already on a team (REQ-T4): they stay findable so the search
+        // doesn't look broken, but the row says why it won't take.
+        let blocked = isFull || c.alreadyOnTeam
         let busy = checking == c.id
 
         return VStack(alignment: .leading, spacing: 0) {
@@ -439,7 +446,14 @@ struct DoublesPartnerPickerView: View {
                         }
                     }
                     Spacer()
-                    if showsGap, let gap = c.gapLabel {
+                    if c.alreadyOnTeam {
+                        Text("ON A TEAM")
+                            .font(.system(size: 9, weight: .heavy))
+                            .tracking(0.3)
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(Theme.sageMute.opacity(0.25), in: Capsule())
+                            .foregroundStyle(Theme.sub)
+                    } else if showsGap, let gap = c.gapLabel {
                         Text(gap)
                             .font(.system(size: 10, weight: .heavy))
                             .padding(.horizontal, 6).padding(.vertical, 3)
@@ -453,7 +467,9 @@ struct DoublesPartnerPickerView: View {
                     }
                     if busy {
                         ProgressView().controlSize(.small)
-                    } else {
+                    } else if !c.alreadyOnTeam {
+                        // No plus on a taken player — offering an add control
+                        // that can't work is worse than offering none.
                         Image(systemName: "plus.circle")
                             .font(.system(size: 16))
                             .foregroundStyle(blocked ? Theme.sub : Theme.purple)
@@ -465,7 +481,14 @@ struct DoublesPartnerPickerView: View {
             .disabled(blocked || busy)
             .opacity(blocked ? 0.45 : 1)
 
-            if rejection?.candidateId == c.id, let text = rejection?.text {
+            if c.alreadyOnTeam {
+                Text("\(c.name) is already on a team in this ladder this season.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 12)
+            } else if rejection?.candidateId == c.id, let text = rejection?.text {
                 HStack(alignment: .top, spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 12))
@@ -518,7 +541,7 @@ struct DoublesPartnerPickerView: View {
     /// concurrent: at most three calls, and first-failure order means the
     /// message is deterministic rather than whichever probe lost the race.
     private func add(_ c: Candidate) async {
-        guard !isFull else { return }
+        guard !isFull, !c.alreadyOnTeam else { return }
         checking = c.id
         defer { checking = nil }
 
@@ -528,7 +551,13 @@ struct DoublesPartnerPickerView: View {
 
         do {
             for pair in pairs {
-                let r = try await repo.checkPartnerEligibility(playerA: pair.id, playerB: c.id)
+                // The ladder matters: with it the server also enforces REQ-T4
+                // availability, which it structurally cannot do from two
+                // player ids alone. Catches someone who joined a team between
+                // this list loading and this tap.
+                let r = try await repo.checkPartnerEligibility(playerA: pair.id,
+                                                               playerB: c.id,
+                                                               ladderId: ladder.id)
                 guard r.eligible else {
                     let reason = r.reason ?? "You can't have both of these players on one team."
                     // The server's reason is player-agnostic ("These ratings

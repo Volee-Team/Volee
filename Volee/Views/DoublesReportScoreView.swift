@@ -33,6 +33,10 @@ struct DoublesReportScoreView: View {
     /// and how entries map onto challenger/challenged when submitting.
     let iAmChallenger: Bool
     let opponentNames: String
+    /// Your own team's name. Shown instead of "US"/"THEM" so the columns say
+    /// who they mean — with four people on court, "us" is ambiguous the moment
+    /// someone other than you is filling the form in.
+    let myTeamNames: String
     var onReported: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -188,14 +192,19 @@ struct DoublesReportScoreView: View {
 
     private var scoreSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(alignment: .bottom) {
                 Text("").frame(width: 62, alignment: .leading)
-                Text("US").frame(maxWidth: .infinity)
-                Text("THEM").frame(maxWidth: .infinity)
+                Text(myTeamNames)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
+                Text(opponentNames)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
             }
-            .font(.system(size: 10, weight: .heavy))
-            .tracking(0.5)
+            .font(.system(size: 11, weight: .heavy))
+            .tracking(0.3)
             .foregroundStyle(Theme.sub)
+            .fixedSize(horizontal: false, vertical: true)
 
             setRow(index: 0, label: "Set 1")
             setRow(index: 1, label: "Set 2")
@@ -211,8 +220,8 @@ struct DoublesReportScoreView: View {
 
             if validationError == nil {
                 Text(setsWonByUs > setsWonByThem
-                     ? "You win \(setsWonByUs)–\(setsWonByThem)."
-                     : "They win \(setsWonByThem)–\(setsWonByUs).")
+                     ? "\(myTeamNames) win \(setsWonByUs)–\(setsWonByThem)."
+                     : "\(opponentNames) win \(setsWonByThem)–\(setsWonByUs).")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(setsWonByUs > setsWonByThem ? Theme.sage : Theme.terracotta)
             }
@@ -247,8 +256,8 @@ struct DoublesReportScoreView: View {
     private var defaultSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Picker("Who defaulted", selection: $weDefaulted) {
-                Text("They did").tag(false)
-                Text("We did").tag(true)
+                Text(opponentNames).tag(false)
+                Text(myTeamNames).tag(true)
             }
             .pickerStyle(.segmented)
 

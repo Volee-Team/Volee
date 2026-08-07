@@ -287,6 +287,19 @@ struct DoublesMatchSet: Decodable, Identifiable, Hashable, Sendable {
     var displayScore: String { "\(challenger_games)-\(challenged_games)" }
 }
 
+/// A friend who could be a doubles partner (rpc: doubles_friend_candidates).
+///
+/// Deliberately NOT rating-filtered — the picker shows all eligible friends
+/// and lets the server explain why a particular one can't be chosen, which is
+/// more useful than quietly omitting them.
+struct DoublesFriendCandidate: Decodable, Identifiable, Hashable, Sendable {
+    let player_id: UUID
+    let display_name: String?
+    let ntrp: Double?
+    let city: String?
+    var id: UUID { player_id }
+}
+
 // MARK: - Recommended partner (rpc: doubles_recommended_partners)
 
 /// A player the caller could legally partner with right now. The server has

@@ -256,6 +256,20 @@ struct DoublesRepository {
             .value
     }
 
+    /// Friends who could partner the caller on this ladder.
+    ///
+    /// Registration is friends-only: it shouldn't hand a new player a list of
+    /// strangers' names. Returns everyone eligible by bracket and ladder
+    /// WITHOUT the rating band, so the picker can explain why an ineligible
+    /// friend can't be chosen rather than silently omitting them.
+    func fetchFriendCandidates(ladderId: UUID) async throws -> [DoublesFriendCandidate] {
+        struct Params: Encodable, Sendable { let p_ladder_id: String }
+        return try await supabase
+            .rpc("doubles_friend_candidates", params: Params(p_ladder_id: ladderId.uuidString))
+            .execute()
+            .value
+    }
+
     /// Pre-flight partner check so the UI can disable Invite and explain why
     /// BEFORE an invite is spent (REQ-E9). Mirrors — never replaces — the
     /// identical check inside doubles_register_team.

@@ -301,3 +301,29 @@ begin
     false, array[3.0,3.5,4.0]::numeric[], 'Both', 'manual');
 end $$;
 
+
+-- ---------------------------------------------------------------------------
+-- Friendships
+-- ---------------------------------------------------------------------------
+-- Registration is friends-only, so the partner picker needs real friendships
+-- or it correctly shows an empty list.
+insert into public.friendships (user_id, friend_id, status)
+select a.id, b.id, 'accepted'
+from auth.users a, auth.users b
+where a.email = 'dubs.charlie@volee.test'
+  and b.email in ('dubs.echo@volee.test','dubs.foxtrot@volee.test',
+                  'dubs.hotel@volee.test','dubs.india@volee.test',
+                  'dubs.delta@volee.test','dubs.gigi@volee.test')
+  and not exists (select 1 from public.friendships f
+                   where (f.user_id=a.id and f.friend_id=b.id)
+                      or (f.user_id=b.id and f.friend_id=a.id));
+
+insert into public.friendships (user_id, friend_id, status)
+select a.id, b.id, 'accepted'
+from auth.users a, auth.users b
+where a.email = 'dubs.alpha@volee.test'
+  and b.email in ('dubs.bravo@volee.test','dubs.echo@volee.test',
+                  'dubs.foxtrot@volee.test','dubs.charlie@volee.test')
+  and not exists (select 1 from public.friendships f
+                   where (f.user_id=a.id and f.friend_id=b.id)
+                      or (f.user_id=b.id and f.friend_id=a.id));

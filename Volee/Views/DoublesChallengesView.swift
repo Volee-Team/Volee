@@ -65,7 +65,8 @@ struct DoublesChallengesView: View {
             DoublesReportScoreView(
                 challenge: challenge,
                 iAmChallenger: challenge.challenger_team_id == vm.myTeamId,
-                opponentNames: opponentNames(for: challenge)
+                opponentNames: opponentNames(for: challenge),
+                myTeamNames: vm.myTeamId.map { vm.rosterNames(for: $0) } ?? "Your team"
             ) {
                 scoreTarget = nil
                 Task { await reload() }

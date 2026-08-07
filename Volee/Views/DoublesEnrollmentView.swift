@@ -146,7 +146,7 @@ struct DoublesEnrollmentView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
 
-            Button("Choose your partner") { showPartnerPicker = true }
+            Button("Register for doubles") { showPartnerPicker = true }
                 .buttonStyle(.voleePrimary)
                 .padding(.top, 6)
         }

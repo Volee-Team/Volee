@@ -53,6 +53,10 @@ struct DoublesPartnerPickerView: View {
     @State private var query = ""
     @State private var searchHits: [Candidate] = []
     @State private var recommended: [Candidate] = []
+    /// All eligible friends, loaded once — search filters this rather than
+    /// hitting the global player directory, so registration can't surface a
+    /// name that isn't already a friend.
+    @State private var friends: [Candidate] = []
     @State private var loadingRecommended = true
     @State private var searching = false
 
@@ -78,7 +82,7 @@ struct DoublesPartnerPickerView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("Partners have to be within 0.5 NTRP of you, on the \(ladder.gender) ladder, and not already on a team this season.")
+                        Text("You can register with any of your friends who's within 0.5 NTRP of you, on the \(ladder.gender) ladder, and not already on a team this season.")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)
@@ -99,7 +103,7 @@ struct DoublesPartnerPickerView: View {
                     .padding(.top, 8)
                 }
             }
-            .navigationTitle("Pick a partner")
+            .navigationTitle("Register for doubles")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -121,17 +125,17 @@ struct DoublesPartnerPickerView: View {
 
     private var recommendedSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionLabel("Recommended for you")
+            sectionLabel("Your friends")
 
             if loadingRecommended {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
             } else if recommended.isEmpty {
                 emptyState(
-                    "No one available right now",
-                    detail: "Everyone in your rating band is already on a team, or hasn't joined yet. Try searching by name."
+                    "No friends available yet",
+                    detail: "Registration is limited to your friends, so add the people you play with first — then come back and pick one."
                 )
             } else {
-                Text("Closest rating first — everyone here is already a legal partner for you.")
+                Text("Closest rating first — everyone here is a friend and already a legal partner for you.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.sub)
 
@@ -148,6 +152,15 @@ struct DoublesPartnerPickerView: View {
         loadingRecommended = true
         defer { loadingRecommended = false }
         do {
+            if let f = try? await repo.fetchFriendCandidates(ladderId: ladder.id) {
+                friends = f.map {
+                    Candidate(id: $0.player_id,
+                              name: $0.display_name ?? "Player",
+                              ntrp: $0.ntrp,
+                              city: $0.city,
+                              gapLabel: nil)
+                }
+            }
             let rows = try await repo.fetchRecommendedPartners(ladderId: ladder.id)
             recommended = rows.map {
                 Candidate(id: $0.player_id,
@@ -168,7 +181,7 @@ struct DoublesPartnerPickerView: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Theme.sub)
-            TextField("Search by name or username", text: $query)
+            TextField("Search your friends", text: $query)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .onSubmit { Task { await runSearch() } }
@@ -197,7 +210,7 @@ struct DoublesPartnerPickerView: View {
 
     private var searchResultsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionLabel("Search results")
+            sectionLabel("Search your friends")
 
             if searching {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -215,23 +228,14 @@ struct DoublesPartnerPickerView: View {
         }
     }
 
+    /// Filters the already-loaded FRIENDS list rather than searching the whole
+    /// player directory. Registration should never surface someone you aren't
+    /// friends with — the recommended list is friends-only server-side, and
+    /// this keeps search consistent with it.
     private func runSearch() async {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard q.count >= 2 else { searchHits = []; return }
-        searching = true
-        defer { searching = false }
-        do {
-            let hits = try await profiles.searchPlayers(query: q)
-            searchHits = hits
-                .filter { $0.id != userId && $0.gender == ladder.gender }
-                .map { Candidate(id: $0.id,
-                                 name: $0.display_name ?? "Player",
-                                 ntrp: $0.ntrp,
-                                 city: $0.city,
-                                 gapLabel: nil) }
-        } catch {
-            searchHits = []
-        }
+        searchHits = friends.filter { $0.name.lowercased().contains(q) }
     }
 
     // MARK: - Rows

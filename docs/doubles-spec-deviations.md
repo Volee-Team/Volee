@@ -314,9 +314,63 @@ Straightforwardly missing, in the spec's own Phase 1 list.
 | **REQ-E11** — confirmation summary | ⚠️ | Shows ladder, dates, roster. No rules digest, no fee. |
 | **REQ-R5 / E8** — invites expire at close | ⚠️ | Enforced on read, not swept by a job. Expired invites are inert, not cleaned up. |
 | **REQ-S1** — three non-overlapping seasons/year | ⚠️ | Schema supports it; nothing enforces the count or non-overlap. |
-| **A team nobody joins is a dead end** | ❌ | If *every* invited partner declines, the team stays `pending` forever: the organiser's own membership is `accepted`, which occupies their REQ-T4 one-team-per-ladder slot, so they can't register again that season and there's no cancel. Verified against production. Pre-existing — a single decline did the same before rosters could hold four — and 2–4 rosters make it *less* likely, since now everyone has to decline. Fix is a few lines in `doubles_respond_to_invite`: when no invites remain outstanding and fewer than 2 accepted, dissolve the team and free the slot. Whether that's automatic or an explicit "cancel registration" button is a product call. |
+| **A team that never confirms strands everyone on it** | ❌ | See §5.1 below. Three ways in, all verified against production. Nothing sweeps them and there is no cancel. |
 | **REQ-R1** — registration opens one month prior | ⚠️ | Date fields exist; the one-month rule isn't enforced. |
 | **REQ-S3** — prior seasons viewable read-only | ⚠️ | Data is retained; there's no archive UI. |
+
+### 5.1 A team that never confirms strands everyone on it
+
+A team confirms only when **≥2 have accepted AND no invites are still
+outstanding**. Until then it's `pending` — and `pending` is a trap, because
+every `accepted` row already occupies its owner's REQ-T4 one-team-per-ladder
+slot (`doubles_team_members_one_team_per_ladder`, partial on
+`status in ('invited','accepted')`).
+
+A pending team **cannot play and cannot be escaped**: it's absent from
+`doubles_standings`, `doubles_send_challenge` refuses with *"You are not on a
+confirmed team in that ladder"*, there is no cancel RPC, and no UI affordance
+anywhere — `DoublesEnrollmentView`'s `.awaitingPartner` branch is a roster card
+with no actions.
+
+Three ways in, all verified against production, **least** likely first:
+
+| # | Path | Who's stuck |
+|---|---|---|
+| 1 | Every invited partner declines a 3–4 player team | Organiser |
+| 2 | **A pair's single partner declines** | Organiser |
+| 3 | **Anyone simply never answers** | Organiser **and everyone who accepted** |
+
+The decliner walks free — `declined` falls outside the partial index — so the
+cost lands entirely on the person who organised the team.
+
+**Path 3 is the one that matters**, and it's the default outcome rather than
+the edge case:
+
+* REQ-E8 expiry is enforced **on read**, inside `doubles_respond_to_invite`. It
+  needs the invitee to open the app and tap. Someone who never taps never
+  expires, so the row sits at `invited` past the close of registration and the
+  team stays `pending` forever.
+* Nothing sweeps it. `cron.job` holds exactly two entries —
+  `auto_accept_stale_scores` and `weekly_activity_decay`. Neither touches
+  doubles.
+* And the invitee may never have been told: notifications are enqueued to
+  `doubles_notifications` and surface **in-app only**, because `send-push` has
+  never been deployed (§4.2). So "never answers" is what happens when nobody
+  does anything wrong.
+
+Verified end to end: 3 of 4 accepted with one silent invite, season flipped to
+`active`, team still `pending`, invite row still `invited`, 0 rows in
+standings, and the challenge attempt refused. Three real players locked out of
+a season by one person not opening the app.
+
+**Fix** is a few lines at the end of `doubles_respond_to_invite` — when no
+invites remain outstanding and fewer than 2 accepted, dissolve the team and
+free the slots — **plus** the thing that actually covers path 3: a sweep that
+expires outstanding invites when late registration closes, and confirms or
+dissolves whatever is left. Two open calls: automatic dissolve vs. an explicit
+"cancel registration" button, and whether a team with 2+ accepted and a silent
+third should auto-confirm without them (it can — REQ-T1's minimum is 2) or
+dissolve.
 
 ---
 

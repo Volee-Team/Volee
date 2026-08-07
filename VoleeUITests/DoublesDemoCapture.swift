@@ -107,14 +107,14 @@ final class DoublesDemoCapture: XCTestCase {
         shot(app, 1, "signup-enrollment-card")
 
         // 2 — recommended partners, before typing anything
-        let choose = app.buttons["Choose your partner"].exists
-            ? app.buttons["Choose your partner"] : app.staticTexts["Choose your partner"]
+        let choose = app.buttons["Register for doubles"].exists
+            ? app.buttons["Register for doubles"] : app.staticTexts["Register for doubles"]
         if scrollTo(app, choose) { choose.tap() }
         Thread.sleep(forTimeInterval: 3.0)
         shot(app, 2, "signup-recommended-partners")
 
         // 3 — the ±0.5 guardrail, via search for the 5.0 account
-        let field = app.textFields["Search by name or username"]
+        let field = app.textFields["Search your friends"]
         if field.waitForExistence(timeout: 5) {
             field.tap()
             field.typeText("Dubs Delta")
@@ -124,6 +124,71 @@ final class DoublesDemoCapture: XCTestCase {
             Thread.sleep(forTimeInterval: 3.0)
         }
         shot(app, 3, "signup-rating-guardrail")
+    }
+
+    // MARK: - Capture 1b — building a 2-4 player team (REQ-T1)
+
+    /// Unlike the rest of this file this one DOES assert, because it's the
+    /// only automated check that the picker actually builds a four-player
+    /// roster rather than just rendering one.
+    ///
+    /// Runs as Juliet, who never joins a team in doubles_demo_stage.sql, so
+    /// the picker always has five free friends to choose from. It DOES send
+    /// the invites — that's the half worth proving — which leaves Juliet on a
+    /// pending team. Clear it afterwards, or Juliet stops being a fresh
+    /// registrant:
+    ///
+    ///   delete from public.doubles_teams t
+    ///    using public.doubles_team_members m, public.profiles p
+    ///    where m.team_id = t.id and p.id = m.player_id
+    ///      and p.display_name = 'Dubs Juliet' and t.state = 'pending';
+    ///
+    func testCaptureTeamBuilding() throws {
+        let app = XCUIApplication()
+        signIn(app, email: "dubs.juliet@volee.test", password: "VoleeDubs!Juliet26")
+        openDoubles(app)
+
+        shot(app, 20, "team-enrollment-card")
+
+        let open = app.buttons["Register for doubles"].exists
+            ? app.buttons["Register for doubles"] : app.staticTexts["Register for doubles"]
+        if scrollTo(app, open) { open.tap() }
+        Thread.sleep(forTimeInterval: 3.0)
+        shot(app, 21, "team-friends-list")
+
+        // Each tap probes the new pick against you AND everyone already on the
+        // roster, so give the round trips room.
+        for (i, name) in ["Dubs Bravo", "Dubs Echo", "Dubs Foxtrot"].enumerated() {
+            let row = app.staticTexts[name].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 8), "\(name) missing from the friends list")
+            _ = scrollTo(app, row)
+            row.tap()
+            Thread.sleep(forTimeInterval: 3.0)
+            shot(app, 22 + i, "team-roster-\(i + 2)-players")
+        }
+
+        // 4 of 4 — you plus three.
+        XCTAssertTrue(app.staticTexts["4 of 4"].exists,
+                      "Roster count didn't reach 4 of 4")
+        // First pick is the second primary (REQ-K4); the rest are alternates.
+        XCTAssertEqual(app.staticTexts.matching(identifier: "MAIN").count, 2,
+                       "Expected exactly two MAIN badges — you and your first pick")
+        XCTAssertEqual(app.staticTexts.matching(identifier: "ALT").count, 2,
+                       "Expected two ALT badges")
+
+        // By identifier, not label — the label counts invites. Guard the tap:
+        // scrolling the roster card can put the button under the keyboard-less
+        // safe area, and a miss here would otherwise read as a product bug.
+        let send = app.buttons["doubles_send_invites"]
+        XCTAssertTrue(send.exists, "Send button missing")
+        XCTAssertEqual(send.label, "Send 3 invites", "Send button didn't pluralise")
+        _ = scrollTo(app, send)
+        if send.exists && send.isHittable { send.tap() }
+        Thread.sleep(forTimeInterval: 5.0)
+        shot(app, 25, "team-awaiting-three-partners")
+
+        XCTAssertTrue(app.staticTexts["Waiting on 3 partners"].waitForExistence(timeout: 10),
+                      "Enrollment didn't land on the multi-invite waiting state")
     }
 
     // MARK: - Capture 2 — ladder, play, flex, notifications (shots 4–12)

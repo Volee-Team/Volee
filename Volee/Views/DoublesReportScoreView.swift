@@ -37,6 +37,11 @@ struct DoublesReportScoreView: View {
     /// who they mean — with four people on court, "us" is ambiguous the moment
     /// someone other than you is filling the form in.
     let myTeamNames: String
+    /// Abbreviated rosters ("A & B +2") for the two places that can't grow:
+    /// the score grid's column headers and the segmented default picker. A
+    /// REQ-T1 team runs up to four names, which neither can hold.
+    let opponentShortNames: String
+    let myTeamShortNames: String
     var onReported: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -194,10 +199,10 @@ struct DoublesReportScoreView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .bottom) {
                 Text("").frame(width: 62, alignment: .leading)
-                Text(myTeamNames)
+                Text(myTeamShortNames)
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
-                Text(opponentNames)
+                Text(opponentShortNames)
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
             }
@@ -256,8 +261,8 @@ struct DoublesReportScoreView: View {
     private var defaultSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Picker("Who defaulted", selection: $weDefaulted) {
-                Text(opponentNames).tag(false)
-                Text(myTeamNames).tag(true)
+                Text(opponentShortNames).tag(false)
+                Text(myTeamShortNames).tag(true)
             }
             .pickerStyle(.segmented)
 

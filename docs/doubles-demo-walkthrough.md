@@ -46,6 +46,7 @@ device ones** — the status bar reads a tidy 9:41 with full signal.
 | `dubs.foxtrot@volee.test` | `VoleeDubs!Foxtrot26` | Topspin Doctors |
 | `dubs.echo@volee.test` | `VoleeDubs!Echo26` | Topspin Doctors |
 | `dubs.delta@volee.test` | `VoleeDubs!Delta26` | 5.0 — the ineligible-partner example |
+| `dubs.juliet@volee.test` | `VoleeDubs!Juliet26` | **Never on a team, five friends** — the 2–4 team demo |
 | `test18489@volee.test` | *(yours)* | Net Prophets |
 
 ---
@@ -65,13 +66,15 @@ profile rather than asking.
 
 ## Shot 2 — Finding a partner
 
-Tap **Choose your partner**. Don't type anything.
+Tap **Register for doubles**. Don't type anything.
 
-📸 **The recommended list** — eligible partners, closest rating first, each
-tagged **Same rating** or **0.5 apart**.
+📸 **Your friends** — eligible partners, closest rating first, each tagged
+**Same rating** or **0.5 apart**.
 
 > *Talking point:* every name here is already a legal partner. It filters on
-> rating band, ladder, who's already taken, and blocks in both directions.
+> rating band, ladder, who's already taken, friendship, and blocks in both
+> directions. Registration is friends-only — it never hands a new signup a list
+> of strangers.
 
 ## Shot 3 — The guardrail
 
@@ -84,6 +87,34 @@ Search **"Dubs"**, select **Dubs Delta** (5.0).
 > *Talking point:* this is checked **before** the invite goes out, so you never
 > waste one — and the message names both ratings rather than just refusing.
 > Delta doesn't appear in the recommended list at all; you had to go looking.
+
+## Shot 3b — A team of four (REQ-T1)
+
+**Sign in as `dubs.juliet@volee.test`** → Doubles enrollment → **Register for
+doubles**. Juliet is never on a team and has five eligible friends, so the
+picker is always fresh.
+
+Tap three friends in turn.
+
+📸 **The roster at 4 of 4** — you badged **MAIN** with your first pick, the
+other two **ALT**, remaining friends dimmed, and the button reading **Send 3
+invites**.
+
+> *Talking point:* a season team is **2 to 4 players**, not a pair. All of them
+> can challenge, accept and report — the record belongs to the team. The two
+> **MAIN** players set the rating you're seeded and matched on; the alternates
+> are who you call when someone can't make a Saturday.
+>
+> *Second talking point:* each pick pauses for a beat because ±0.5 is checked
+> against **everyone already on the roster**, not just you. A 4.0 can partner a
+> 3.5 and a 4.5 — but those two can't play together, and you find that out on
+> the tap rather than after building the whole team.
+
+**Afterwards**, clear Juliet's pending team so the demo resets:
+
+```bash
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked "delete from public.doubles_teams t where t.state = 'pending' and exists (select 1 from public.doubles_team_members m join public.profiles p on p.id = m.player_id where m.team_id = t.id and p.display_name = 'Dubs Juliet');"
+```
 
 ## Shot 4 — The ladder
 

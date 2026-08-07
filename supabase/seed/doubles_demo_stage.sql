@@ -327,3 +327,60 @@ where a.email = 'dubs.alpha@volee.test'
   and not exists (select 1 from public.friendships f
                    where (f.user_id=a.id and f.friend_id=b.id)
                       or (f.user_id=b.id and f.friend_id=a.id));
+
+-- ---------------------------------------------------------------------------
+-- 8. A permanently unregistered account, for the team-building demo
+-- ---------------------------------------------------------------------------
+-- REQ-T1 teams are 2-4 players, so the registration demo needs someone with
+-- THREE eligible friends and no team of their own. Charlie used to be that
+-- account, but Charlie gets consumed the moment anyone registers him during a
+-- walkthrough. Juliet never joins a team in this script, so the picker always
+-- has a fresh 2-4 roster to build.
+--
+--   dubs.juliet@volee.test / VoleeDubs!Juliet26
+--
+do $$
+declare rec record; v_id uuid;
+begin
+  for rec in select * from (values
+      ('dubs.juliet@volee.test','VoleeDubs!Juliet26','Dubs Juliet','Mens',3.5)
+  ) as t(email,pw,name,gender,ntrp) loop
+    if exists (select 1 from auth.users where email=rec.email) then continue; end if;
+    v_id := gen_random_uuid();
+    insert into auth.users (
+      id, instance_id, aud, role, email, encrypted_password,
+      email_confirmed_at, created_at, updated_at,
+      raw_app_meta_data, raw_user_meta_data, is_sso_user, is_anonymous,
+      confirmation_token, recovery_token, email_change,
+      email_change_token_new, email_change_token_current,
+      phone_change, phone_change_token, reauthentication_token
+    ) values (
+      v_id,'00000000-0000-0000-0000-000000000000','authenticated','authenticated',
+      rec.email, extensions.crypt(rec.pw, extensions.gen_salt('bf')),
+      now(),now(),now(),
+      jsonb_build_object('provider','email','providers',jsonb_build_array('email')),
+      '{}'::jsonb,false,false,'','','','','','','','');
+    insert into auth.identities (id,user_id,provider_id,provider,identity_data,created_at,updated_at)
+    values (gen_random_uuid(), v_id, v_id::text, 'email',
+            jsonb_build_object('sub',v_id::text,'email',rec.email,
+                               'email_verified',true,'phone_verified',false),
+            now(),now());
+    insert into public.profiles
+      (id,display_name,sport,rating,tier,ntrp,ntrp_source,gender,city,date_of_birth,is_managing_parent)
+    values (v_id, rec.name,'tennis',350,null,rec.ntrp,'self_rated',rec.gender,
+            'Charlotte, NC','2002-01-01'::date,false);
+  end loop;
+end $$;
+
+-- Five friends, all 3.5 Mens, so a full four-player roster can be built and
+-- there are still spares left over to swap in.
+insert into public.friendships (user_id, friend_id, status)
+select a.id, b.id, 'accepted'
+from auth.users a, auth.users b
+where a.email = 'dubs.juliet@volee.test'
+  and b.email in ('dubs.bravo@volee.test','dubs.echo@volee.test',
+                  'dubs.foxtrot@volee.test','dubs.hotel@volee.test',
+                  'dubs.india@volee.test')
+  and not exists (select 1 from public.friendships f
+                   where (f.user_id=a.id and f.friend_id=b.id)
+                      or (f.user_id=b.id and f.friend_id=a.id));

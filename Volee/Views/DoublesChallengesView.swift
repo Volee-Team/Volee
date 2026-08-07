@@ -66,7 +66,9 @@ struct DoublesChallengesView: View {
                 challenge: challenge,
                 iAmChallenger: challenge.challenger_team_id == vm.myTeamId,
                 opponentNames: opponentNames(for: challenge),
-                myTeamNames: vm.myTeamId.map { vm.rosterNames(for: $0) } ?? "Your team"
+                myTeamNames: vm.myTeamId.map { vm.rosterNames(for: $0) } ?? "Your team",
+                opponentShortNames: opponentShortNames(for: challenge),
+                myTeamShortNames: vm.myTeamId.map { vm.rosterShortNames(for: $0) } ?? "Your team"
             ) {
                 scoreTarget = nil
                 Task { await reload() }
@@ -110,9 +112,18 @@ struct DoublesChallengesView: View {
     }
 
     private func opponentNames(for c: DoublesChallenge) -> String {
-        guard let mine = vm.myTeamId else { return "Opponent" }
-        let other = c.challenger_team_id == mine ? c.challenged_team_id : c.challenger_team_id
+        guard let other = opponentTeamId(for: c) else { return "Opponent" }
         return vm.rosterNames(for: other)
+    }
+
+    private func opponentShortNames(for c: DoublesChallenge) -> String {
+        guard let other = opponentTeamId(for: c) else { return "Opponent" }
+        return vm.rosterShortNames(for: other)
+    }
+
+    private func opponentTeamId(for c: DoublesChallenge) -> UUID? {
+        guard let mine = vm.myTeamId else { return nil }
+        return c.challenger_team_id == mine ? c.challenged_team_id : c.challenger_team_id
     }
 
     // MARK: - Card

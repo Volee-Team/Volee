@@ -45,8 +45,13 @@ struct DoublesEnrollmentView: View {
                         inviteCard(team: team, roster: roster, ladder: ladder)
 
                     case .awaitingPartner(let team, let roster, let ladder):
+                        // A REQ-T1 team can carry up to three invites, so the
+                        // title counts rather than assuming a single partner.
+                        let outstanding = roster.filter { $0.statusEnum == .invited }.count
                         rosterCard(team: team, roster: roster, ladder: ladder,
-                                   title: "Waiting on your partner",
+                                   title: outstanding == 1
+                                          ? "Waiting on your partner"
+                                          : "Waiting on \(outstanding) partners",
                                    note: "Your registration isn't complete until everyone accepts.")
 
                     case .enrolled(let team, let roster, let ladder):
@@ -140,7 +145,7 @@ struct DoublesEnrollmentView: View {
             labeled("Season", "\(season.starts_on) → \(season.ends_on)")
             labeled("Register by", season.late_registration_ends_on)
 
-            Text("You'll need a partner within 0.5 NTRP of you. We'll check before you send the invite.")
+            Text("Teams are 2–4 players, all within 0.5 NTRP of each other. We'll check before you send the invites.")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
@@ -167,7 +172,13 @@ struct DoublesEnrollmentView: View {
 
             rosterList(roster)
 
-            Text("Accepting locks your roster for the whole season — no swaps once the team is confirmed.")
+            // The roster locks when the team CONFIRMS, and on a 3-4 player
+            // team (REQ-T1) that only happens once every invite has been
+            // answered — so promising "accepting locks it" would be wrong for
+            // anyone who isn't the last to reply.
+            Text(roster.filter { $0.statusEnum == .invited }.count > 1
+                 ? "Once everyone has answered, the roster locks for the whole season — no swaps after that."
+                 : "Accepting locks your roster for the whole season — no swaps once the team is confirmed.")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
@@ -355,9 +366,24 @@ struct DoublesEnrollmentView: View {
 
     // MARK: - Pieces
 
+    /// Ordered you → main partner → alternates.
+    ///
+    /// `invited_at` alone doesn't work: every row of a registration is written
+    /// in one transaction, so `now()` is identical across all 2-4 of them and
+    /// the sort falls through to whatever order PostgREST happened to return.
+    /// On a four-player team that showed the alternates above the organiser.
     private func rosterList(_ roster: [DoublesTeamMember]) -> some View {
-        VStack(spacing: 8) {
-            ForEach(roster.sorted { $0.invited_at < $1.invited_at }) { member in
+        let ordered = roster.sorted { a, b in
+            let rank = { (m: DoublesTeamMember) -> Int in
+                if m.player_id == userId { return 0 }
+                return m.roleEnum == .primary ? 1 : 2
+            }
+            if rank(a) != rank(b) { return rank(a) < rank(b) }
+            if a.invited_at != b.invited_at { return a.invited_at < b.invited_at }
+            return vm.name(for: a.player_id) < vm.name(for: b.player_id)
+        }
+        return VStack(spacing: 8) {
+            ForEach(ordered) { member in
                 HStack(spacing: 10) {
                     Text(vm.name(for: member.player_id))
                         .font(.system(size: 14, weight: .medium))

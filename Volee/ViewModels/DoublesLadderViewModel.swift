@@ -96,13 +96,35 @@ final class DoublesLadderViewModel: ObservableObject {
 
     // MARK: - Derived
 
+    /// REQ-T1 rosters run 2-4 deep, so this is a list, not a pair. Ampersands
+    /// all the way ("A & B & C & D") stops reading as a team, hence the
+    /// comma-then-& form once there are more than two.
     func rosterNames(for teamId: UUID) -> String {
-        let members = rosters[teamId] ?? []
-        let sorted = members.sorted {
-            // Primaries first — REQ-K4 makes them the meaningful pair.
-            ($0.roleEnum == .primary ? 0 : 1) < ($1.roleEnum == .primary ? 0 : 1)
+        let sorted = sortedRoster(teamId)
+        let display = sorted.map { names[$0.player_id] ?? "Player" }
+        guard display.count > 2 else { return display.joined(separator: " & ") }
+        return display.dropLast().joined(separator: ", ") + " & " + (display.last ?? "")
+    }
+
+    /// The two primaries plus a count of everyone else. For places where the
+    /// full roster doesn't fit — a segmented control, a column header — and
+    /// where REQ-K4 already makes the primaries the identifying pair.
+    func rosterShortNames(for teamId: UUID) -> String {
+        let sorted = sortedRoster(teamId)
+        let display = sorted.map { names[$0.player_id] ?? "Player" }
+        guard display.count > 2 else { return display.joined(separator: " & ") }
+        return display.prefix(2).joined(separator: " & ") + " +\(display.count - 2)"
+    }
+
+    private func sortedRoster(_ teamId: UUID) -> [DoublesTeamMember] {
+        (rosters[teamId] ?? []).sorted {
+            // Primaries first — REQ-K4 makes them the meaningful pair. Ties
+            // break on invite order so a roster doesn't reshuffle between
+            // loads on whatever order PostgREST happened to return.
+            ($0.roleEnum == .primary ? 0 : 1) != ($1.roleEnum == .primary ? 0 : 1)
+                ? ($0.roleEnum == .primary ? 0 : 1) < ($1.roleEnum == .primary ? 0 : 1)
+                : $0.invited_at < $1.invited_at
         }
-        return sorted.map { names[$0.player_id] ?? "Player" }.joined(separator: " & ")
     }
 
     func isMyTeam(_ standing: DoublesStanding) -> Bool {

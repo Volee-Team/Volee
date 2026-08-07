@@ -173,6 +173,22 @@ other."* Whether that binds every pair or only the two primaries is unstated.
 **Chosen:** **every pair**, the strict reading. Fails closed. If alternates are
 meant to be exempt, it's one loop in `doubles_register_team`.
 
+**Consequence worth knowing:** ±0.5 is not transitive, so under the strict
+reading a whole roster is capped at a 0.5 spread — a 4.0 can partner a 3.5 and
+a 4.5, but those two can't be on the same team. The registration screen probes
+each pick against you *and* against everyone already on the roster
+(`doubles_partner_eligible`, the server's own function) so the refusal lands on
+the tap that caused it rather than after a four-player roster is built. Under
+the looser reading that cap disappears and the client loop goes with it.
+
+**Order is meaningful and now visible.** `doubles_register_team` makes the
+first partner a primary and any beyond that alternates, because REQ-K4 anchors
+the display rating on the two primaries. Nothing surfaced that until the picker
+labelled it; it now shows MAIN/ALT and offers a promote. Alternates are full
+members either way — `doubles_is_team_member` gates on `status = 'accepted'`,
+not on role, so any of the 2–4 can challenge, accept, and report (REQ-T1,
+REQ-T3).
+
 ### 3.4 REQ-NF4 — mixed-doubles label when gender is unknown
 
 PRD F9 flags this. `profiles.gender` is nullable with no non-binary value.
@@ -298,6 +314,7 @@ Straightforwardly missing, in the spec's own Phase 1 list.
 | **REQ-E11** — confirmation summary | ⚠️ | Shows ladder, dates, roster. No rules digest, no fee. |
 | **REQ-R5 / E8** — invites expire at close | ⚠️ | Enforced on read, not swept by a job. Expired invites are inert, not cleaned up. |
 | **REQ-S1** — three non-overlapping seasons/year | ⚠️ | Schema supports it; nothing enforces the count or non-overlap. |
+| **A team nobody joins is a dead end** | ❌ | If *every* invited partner declines, the team stays `pending` forever: the organiser's own membership is `accepted`, which occupies their REQ-T4 one-team-per-ladder slot, so they can't register again that season and there's no cancel. Verified against production. Pre-existing — a single decline did the same before rosters could hold four — and 2–4 rosters make it *less* likely, since now everyone has to decline. Fix is a few lines in `doubles_respond_to_invite`: when no invites remain outstanding and fewer than 2 accepted, dissolve the team and free the slot. Whether that's automatic or an explicit "cancel registration" button is a product call. |
 | **REQ-R1** — registration opens one month prior | ⚠️ | Date fields exist; the one-month rule isn't enforced. |
 | **REQ-S3** — prior seasons viewable read-only | ⚠️ | Data is retained; there's no archive UI. |
 

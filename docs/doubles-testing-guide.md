@@ -27,11 +27,13 @@ Then run on a simulator or device from Xcode (Debug configuration).
 | `dubs.delta@volee.test` | `VoleeDubs!Delta26` | **5.0** | The **rejection** case — 1.5 outside the band |
 | `dubs.alpha@volee.test` | `VoleeDubs!Alpha26` | 3.5 | On a confirmed team — ladder, matches |
 | `dubs.bravo@volee.test` | `VoleeDubs!Bravo26` | 3.5 | Alpha's partner |
+| `dubs.juliet@volee.test` | `VoleeDubs!Juliet26` | 3.5 | **On no team, five friends** — for building a 2–4 player team |
 | `test18489@volee.test` | *(yours)* | 3.5 | On the opposing team |
 
 All adults, Mens, Honolulu. Sign in with the **email** — none have usernames.
 
-Searching **"Dubs"** in the partner picker returns all five.
+Registration is **friends-only**, so the picker shows only accounts you've
+added as friends — searching filters that same list rather than the directory.
 
 > ⚠️ **Invite `Dubs Echo`, not whoever is at the top of the list.**
 >
@@ -80,12 +82,14 @@ Go to Doubles enrollment.
 - ✅ Season dates and a register-by date (REQ-X9)
 - ❌ It should **not** say "registration closed"
 
-### 1.2 Recommended partners
-Tap **Choose your partner**. Don't type anything.
+### 1.2 Your friends
+Tap **Register for doubles**. Don't type anything.
 
-- ✅ A **"Recommended for you"** list appears immediately
+- ✅ A **"Your friends"** list appears immediately
 - ✅ Everyone tagged **"Same rating"** or **"0.5 apart"**, closest first
 - ✅ Nobody already on a team in this ladder appears (REQ-T4)
+- ✅ **Only friends.** Registration doesn't surface the player directory, so
+  someone you haven't added won't be here even if their rating fits.
 
 ### 1.3 Eligibility check (REQ-E9/K3)
 Search **"Dubs"** and select **Dubs Delta** (5.0).
@@ -99,22 +103,45 @@ distinction the two lists are meant to draw.
   5.0 (a 1.5 spread)."*
 - ✅ **No Send invite button** — you're blocked before the invite is spent
 
-Tap **Change**, then select **Dubs Echo** (3.5).
+Select **Dubs Echo** (3.5).
 
-- ✅ Green check, team-name field, and **Send invite** appears
+- ✅ Echo moves into a **"Your team"** card, team-name field, **Send invite**
 
 > Dubs Alpha and Bravo *do* appear in this list even though they're on a team.
 > That's correct: REQ-T4 is one team **per ladder per season**, and their team
 > is on the other test season's ladder. Inviting them here would legitimately
 > succeed — use Echo so the two seasons stay independent.
 
-### 1.4 Send the invite
+### 1.4 Build a 2–4 player team (REQ-T1)
+Teams aren't limited to two. With Echo already picked, add **two more** from
+the list.
+
+- ✅ The counter climbs **2 of 4 → 3 of 4 → 4 of 4**
+- ✅ Your first pick is badged **MAIN**, the rest **ALT** — that's REQ-K4, the
+  team's public rating is the higher of the two mains. Alternates play matches
+  and win points for the team exactly the same.
+- ✅ **Make main** on an ALT row swaps it into the main slot
+- ✅ At 4 of 4 the remaining rows dim and the list says *"Your team is full at
+  four. Remove someone above to swap one of these in."*
+- ✅ The button pluralises: **Send 3 invites**
+
+> **Why each pick takes a moment.** ±0.5 is **not transitive** — a 4.0 can
+> partner a 3.5 and a 4.5, but those two can't be on the same team. So every
+> pick is checked against you *and* against everyone already on the roster,
+> through the same server function that guards registration. A refusal lands on
+> the row you tapped, naming both players.
+
+### 1.5 Send the invites
 Give the team a name and send.
 
-- ✅ Screen becomes **"Waiting on your partner"**
-- ✅ Roster shows you **In** and them **Pending**
+- ✅ Screen becomes **"Waiting on 3 partners"** (or *"your partner"* for two)
+- ✅ Roster reads **you → main partner → alternates**, you **In** and the rest
+  **Pending**
+- ⚠️ The team stays **pending** until *every* invite is answered — with four
+  players, one accept doesn't confirm it. Only when the last person answers
+  (and at least two accepted) does the roster lock (REQ-T2).
 
-### 1.5 The other side (REQ-E7)
+### 1.6 The other side (REQ-E7)
 Sign in as `dubs.echo@volee.test`.
 
 - ✅ Their Doubles screen shows the **invitation** with Accept / Decline

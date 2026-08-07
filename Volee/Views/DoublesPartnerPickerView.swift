@@ -2,23 +2,45 @@
 //  DoublesPartnerPickerView.swift
 //  Volee
 //
-//  Partner selection for competitive doubles (REQ-E6a, REQ-E9).
+//  Team building for competitive doubles (REQ-T1, REQ-E6a, REQ-E9).
+//
+//  REQ-T1 teams are 2-4 players: you plus one, two or three partners. The
+//  server has always accepted an array (doubles_register_team takes uuid[] and
+//  caps it at three), so this screen picks a ROSTER, not a partner.
 //
 //  Two ways in, one selection path:
 //
-//    * RECOMMENDED — shown before you type anything. Comes from
+//    * YOUR FRIENDS — shown before you type anything. Comes from
 //      doubles_recommended_partners, which has already applied bracket,
-//      gender, ±0.5 NTRP, already-on-a-team and two-way blocks. Everything in
-//      this list is known-legal, so picking one should never be rejected.
-//    * SEARCH — for when you know who you're looking for. This can surface
-//      people you CAN'T partner with (wrong rating, already on a team), so
-//      selecting one runs the eligibility probe and may come back refused.
+//      gender, ±0.5 NTRP, already-on-a-team, friendship and two-way blocks.
+//      Everything there is legal FOR YOU.
+//    * SEARCH — filters the same friends list, for when you know who you want.
 //
-//  Either way, eligibility is confirmed against the server's own
-//  doubles_partner_eligible BEFORE the invite is sent. REQ-E9 asks for exactly
-//  that — "so the user is blocked before wasting an invite" — and it means the
-//  refusal text shown is the server's, not a second implementation that can
-//  drift from it.
+//  ── The pairwise rule, and why this screen can't shortcut it ───────────────
+//
+//  ±0.5 NTRP is NOT transitive. A 4.0 can partner a 3.5 and a 4.5, but those
+//  two cannot partner each other. So a list vetted against YOU says nothing
+//  about whether two of its members can be on the same team, and the server
+//  checks EVERY pair in doubles_register_team (see deviations doc §3.3 — the
+//  strict reading of REQ-K2, chosen because it fails closed).
+//
+//  Each pick is therefore probed against you AND against everyone already on
+//  the roster, through the server's own doubles_partner_eligible. REQ-E9 asks
+//  for exactly that — blocked "before wasting an invite" — and it means a
+//  rejection arrives on the tap that caused it rather than after you've built
+//  a four-player roster and hit send.
+//
+//  ── Order is meaningful ────────────────────────────────────────────────────
+//
+//  doubles_register_team makes the FIRST partner a primary and any beyond that
+//  alternates, because REQ-K4 anchors the team's display rating on the two
+//  primaries. That's invisible unless the screen says so, so the roster card
+//  labels it and lets you promote an alternate.
+//
+//  Alternates are full members: doubles_is_team_member gates on status
+//  'accepted', not on role, so anyone on the roster can send challenges,
+//  accept them and report scores, and every result counts for the team
+//  (REQ-T3).
 //
 //  Not implemented here, deliberately:
 //    * REQ-E6b (invite a non-member by email/SMS). That adds an outbound
@@ -38,6 +60,9 @@ struct DoublesPartnerPickerView: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    /// REQ-T1: 2-4 players total, so at most three partners alongside you.
+    private static let maxPartners = 3
+
     /// One row in either list. Search returns Profiles and recommendations
     /// return a different shape; collapsing them here keeps a single
     /// selection + eligibility path rather than two near-identical ones.
@@ -50,6 +75,14 @@ struct DoublesPartnerPickerView: View {
         let gapLabel: String?
     }
 
+    /// A pick the server refused, held against the candidate that caused it so
+    /// the message can sit on that row instead of in a modal the user has to
+    /// dismiss before trying someone else.
+    private struct Rejection: Equatable {
+        let candidateId: UUID
+        let text: String
+    }
+
     @State private var query = ""
     @State private var searchHits: [Candidate] = []
     @State private var recommended: [Candidate] = []
@@ -58,22 +91,28 @@ struct DoublesPartnerPickerView: View {
     /// name that isn't already a friend.
     @State private var friends: [Candidate] = []
     @State private var loadingRecommended = true
-    @State private var searching = false
 
-    @State private var selected: Candidate?
-    @State private var eligibility: (ok: Bool, reason: String?)?
-    @State private var checking = false
+    /// The roster being built, in pick order. Order is load-bearing: index 0
+    /// becomes the second primary server-side (REQ-K4).
+    @State private var selected: [Candidate] = []
+    /// Candidate currently being probed, so its row can show a spinner.
+    @State private var checking: UUID?
+    @State private var rejection: Rejection?
 
     @State private var teamName = ""
     @State private var submitting = false
     @State private var errorText: String?
 
     private let repo = DoublesRepository()
-    private let profiles = ProfileRepository()
 
     private var isSearching: Bool {
         query.trimmingCharacters(in: .whitespaces).count >= 2
     }
+
+    private var isFull: Bool { selected.count >= Self.maxPartners }
+
+    /// Including you.
+    private var teamSize: Int { selected.count + 1 }
 
     var body: some View {
         NavigationStack {
@@ -82,16 +121,18 @@ struct DoublesPartnerPickerView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text("You can register with any of your friends who's within 0.5 NTRP of you, on the \(ladder.gender) ladder, and not already on a team this season.")
+                        Text("Teams are 2–4 players. Everyone has to be within 0.5 NTRP of each other, on the \(ladder.gender) ladder, and not already on a team this season.")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)
 
+                        if !selected.isEmpty {
+                            rosterCard
+                        }
+
                         searchField
 
-                        if let selected {
-                            selectedPartnerCard(selected)
-                        } else if isSearching {
+                        if isSearching {
                             searchResultsSection
                         } else {
                             recommendedSection
@@ -121,6 +162,116 @@ struct DoublesPartnerPickerView: View {
         }
     }
 
+    // MARK: - Roster being built
+
+    private var rosterCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("YOUR TEAM")
+                    .font(.system(size: 11, weight: .heavy))
+                    .tracking(0.6)
+                    .foregroundStyle(Theme.sub)
+                Spacer()
+                Text("\(teamSize) of 4")
+                    .font(.system(size: 11, weight: .heavy))
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Theme.sage.opacity(0.18), in: Capsule())
+                    .foregroundStyle(Theme.sage)
+            }
+
+            VStack(spacing: 8) {
+                rosterRow(name: "You", role: "MAIN", trailing: nil)
+                ForEach(Array(selected.enumerated()), id: \.element.id) { index, c in
+                    rosterRow(
+                        name: c.name,
+                        role: index == 0 ? "MAIN" : "ALT",
+                        trailing: index
+                    )
+                }
+            }
+
+            // REQ-K4 is invisible from the outside: the team's public rating
+            // comes off the two primaries, so which pick is "main" matters
+            // even though every member can play.
+            Text(selected.count > 1
+                 ? "Your main partner sets the team's rating — it shows as the higher of your two. Alternates play matches and win points for the team exactly the same."
+                 : "Add up to two more players if you want a bigger squad. They can all play matches for the team.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+
+            TextField("Team name (optional)", text: $teamName)
+                .padding(12)
+                .background(Theme.bg.opacity(0.7),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            Text(selected.count == 1
+                 ? "They'll get an invite. Your registration isn't complete until they accept, and once everyone has answered your roster locks for the season."
+                 : "They'll all get an invite. Your registration isn't complete until they've answered, and once they have your roster locks for the season.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button(submitting
+                   ? "Sending…"
+                   : (selected.count == 1 ? "Send invite" : "Send \(selected.count) invites")) {
+                Task { await register() }
+            }
+            .buttonStyle(.voleePrimary)
+            .disabled(submitting)
+            .opacity(submitting ? 0.6 : 1)
+            // The label counts invites, so a test can't match on text.
+            .accessibilityIdentifier("doubles_send_invites")
+        }
+        .padding(16)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+        )
+    }
+
+    /// `trailing` is the index into `selected`, or nil for the "You" row which
+    /// can't be removed or demoted.
+    private func rosterRow(name: String, role: String, trailing: Int?) -> some View {
+        HStack(spacing: 8) {
+            Text(name)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.text)
+
+            Text(role)
+                .font(.system(size: 9, weight: .heavy))
+                .padding(.horizontal, 5).padding(.vertical, 2)
+                .background((role == "MAIN" ? Theme.sage : Theme.sageMute).opacity(0.22),
+                            in: Capsule())
+                .foregroundStyle(role == "MAIN" ? Theme.sage : Theme.sub)
+
+            Spacer()
+
+            if let index = trailing {
+                if index > 0 {
+                    Button("Make main") { promote(index) }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.purple)
+                        .buttonStyle(.haptic)
+                }
+                Button {
+                    remove(index)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.sub)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(name)")
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .background(Theme.bg.opacity(0.6),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
     // MARK: - Recommended
 
     private var recommendedSection: some View {
@@ -129,23 +280,38 @@ struct DoublesPartnerPickerView: View {
 
             if loadingRecommended {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
-            } else if recommended.isEmpty {
+            } else if availableRecommended.isEmpty && selected.isEmpty {
                 emptyState(
                     "No friends available yet",
-                    detail: "Registration is limited to your friends, so add the people you play with first — then come back and pick one."
+                    detail: "Registration is limited to your friends, so add the people you play with first — then come back and pick your team."
+                )
+            } else if availableRecommended.isEmpty {
+                emptyState(
+                    "That's everyone",
+                    detail: "No other friends are available for this ladder right now."
                 )
             } else {
-                Text("Closest rating first — everyone here is a friend and already a legal partner for you.")
+                Text(isFull
+                     ? "Your team is full at four. Remove someone above to swap one of these in."
+                     : "Closest rating first — everyone here is a friend and a legal partner for you.")
                     .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
+                    .foregroundStyle(isFull ? Theme.ochre : Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 VStack(spacing: 8) {
-                    ForEach(recommended) { candidate in
+                    ForEach(availableRecommended) { candidate in
                         candidateRow(candidate, showsGap: true)
                     }
                 }
             }
         }
+    }
+
+    /// Recommendations minus anyone already on the roster — a picked player
+    /// staying in the list below their own roster row reads like they weren't
+    /// added.
+    private var availableRecommended: [Candidate] {
+        recommended.filter { c in !selected.contains(where: { $0.id == c.id }) }
     }
 
     private func loadRecommended() async {
@@ -187,7 +353,7 @@ struct DoublesPartnerPickerView: View {
                 .onSubmit { Task { await runSearch() } }
             if !query.isEmpty {
                 Button {
-                    query = ""; searchHits = []; selected = nil; eligibility = nil
+                    query = ""; searchHits = []
                 } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.sub)
                 }
@@ -212,13 +378,21 @@ struct DoublesPartnerPickerView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionLabel("Search your friends")
 
-            if searching {
-                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
-            } else if searchHits.isEmpty {
+            if searchHits.isEmpty {
                 emptyState("No players found", detail: nil)
+            } else if isFull {
+                Text("Your team is full at four. Remove someone above to swap one of these in.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.ochre)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 8) {
+                    ForEach(searchHits) { candidate in
+                        candidateRow(candidate, showsGap: false)
+                    }
+                }
             } else {
-                // Unlike recommendations, these are NOT pre-vetted — the
-                // eligibility probe runs on selection and can refuse.
+                // Unlike recommendations, these are NOT pre-vetted against your
+                // rating — the eligibility probe runs on selection and can refuse.
                 VStack(spacing: 8) {
                     ForEach(searchHits) { candidate in
                         candidateRow(candidate, showsGap: false)
@@ -235,124 +409,79 @@ struct DoublesPartnerPickerView: View {
     private func runSearch() async {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard q.count >= 2 else { searchHits = []; return }
-        searchHits = friends.filter { $0.name.lowercased().contains(q) }
+        searchHits = friends
+            .filter { $0.name.lowercased().contains(q) }
+            .filter { c in !selected.contains(where: { $0.id == c.id }) }
     }
 
     // MARK: - Rows
 
     private func candidateRow(_ c: Candidate, showsGap: Bool) -> some View {
-        Button {
-            selected = c
-            Task { await checkEligibility(c) }
-        } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(c.name)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.text)
-                    if let city = c.city {
-                        Text(city)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.sub)
-                    }
-                }
-                Spacer()
-                if showsGap, let gap = c.gapLabel {
-                    Text(gap)
-                        .font(.system(size: 10, weight: .heavy))
-                        .padding(.horizontal, 6).padding(.vertical, 3)
-                        .background(Theme.sage.opacity(0.18), in: Capsule())
-                        .foregroundStyle(Theme.sage)
-                }
-                if let n = c.ntrp {
-                    Text(String(format: "%.1f", n))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.sub)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
-            }
-            .padding(12)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.haptic)
-    }
+        // A full roster doesn't hide the rest of the list — you may well want
+        // to swap someone out — but it does stop the tap, with the reason
+        // visible rather than the row just not responding.
+        let blocked = isFull
+        let busy = checking == c.id
 
-    // MARK: - Selected partner
-
-    private func selectedPartnerCard(_ c: Candidate) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(c.name)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(Theme.text)
-                    if let n = c.ntrp {
-                        Text("NTRP \(String(format: "%.1f", n))")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
-                    }
-                }
-                Spacer()
-                Button("Change") { selected = nil; eligibility = nil }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.purple)
-                    .buttonStyle(.haptic)
-            }
-
-            if checking {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Checking eligibility…")
-                        .font(.system(size: 13)).foregroundStyle(Theme.sub)
-                }
-            } else if let eligibility {
-                if eligibility.ok {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.sage)
-                        Text("You can partner with \(c.name).")
-                            .font(.system(size: 13)).foregroundStyle(Theme.text)
-                    }
-                } else {
-                    HStack(alignment: .top, spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Theme.terracotta)
-                        // Server's wording, verbatim — REQ-K3 requires the
-                        // message to name the violation and both ratings.
-                        Text(eligibility.reason ?? "You can't partner with this player.")
-                            .font(.system(size: 13))
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                Task { await add(c) }
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c.name)
+                            .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if let city = c.city {
+                            Text(city)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.sub)
+                        }
+                    }
+                    Spacer()
+                    if showsGap, let gap = c.gapLabel {
+                        Text(gap)
+                            .font(.system(size: 10, weight: .heavy))
+                            .padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(Theme.sage.opacity(0.18), in: Capsule())
+                            .foregroundStyle(Theme.sage)
+                    }
+                    if let n = c.ntrp {
+                        Text(String(format: "%.1f", n))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.sub)
+                    }
+                    if busy {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: 16))
+                            .foregroundStyle(blocked ? Theme.sub : Theme.purple)
                     }
                 }
+                .padding(12)
             }
+            .buttonStyle(.haptic)
+            .disabled(blocked || busy)
+            .opacity(blocked ? 0.45 : 1)
 
-            if eligibility?.ok == true {
-                TextField("Team name (optional)", text: $teamName)
-                    .padding(12)
-                    .background(Theme.bg.opacity(0.7),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                Text("They'll get an invite. Your registration isn't complete until they accept, and once it is your roster is locked for the season.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button(submitting ? "Sending…" : "Send invite") {
-                    Task { await register(partner: c) }
+            if rejection?.candidateId == c.id, let text = rejection?.text {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.terracotta)
+                    // Server's wording — REQ-K3 requires the message to name
+                    // the violation and both ratings.
+                    Text(text)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .buttonStyle(.voleePrimary)
-                .disabled(submitting)
-                .opacity(submitting ? 0.6 : 1)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
             }
         }
-        .padding(16)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
-        )
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     // MARK: - Pieces
@@ -382,27 +511,82 @@ struct DoublesPartnerPickerView: View {
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    // MARK: - Actions
+    // MARK: - Selection
 
-    private func checkEligibility(_ c: Candidate) async {
-        checking = true
-        eligibility = nil
-        defer { checking = false }
+    /// Probes the candidate against you AND everyone already picked, because
+    /// ±0.5 is not transitive (see the file header). Sequential, not
+    /// concurrent: at most three calls, and first-failure order means the
+    /// message is deterministic rather than whichever probe lost the race.
+    private func add(_ c: Candidate) async {
+        guard !isFull else { return }
+        checking = c.id
+        defer { checking = nil }
+
+        // (you, them) first so the common rejection names no one else.
+        var pairs: [(id: UUID, name: String?)] = [(userId, nil)]
+        pairs += selected.map { (id: $0.id, name: $0.name) }
+
         do {
-            let r = try await repo.checkPartnerEligibility(playerA: userId, playerB: c.id)
-            eligibility = (r.eligible, r.reason)
+            for pair in pairs {
+                let r = try await repo.checkPartnerEligibility(playerA: pair.id, playerB: c.id)
+                guard r.eligible else {
+                    let reason = r.reason ?? "You can't have both of these players on one team."
+                    // The server's reason is player-agnostic ("These ratings
+                    // are 4.0 and 3.0"), which is fine for a pair involving
+                    // you but ambiguous between two partners — so name them.
+                    rejection = Rejection(
+                        candidateId: c.id,
+                        text: pair.name.map { "\(c.name) can't be on a team with \($0). \(reason)" } ?? reason
+                    )
+                    return
+                }
+            }
+            rejection = nil
+            withAnimation(.spring(duration: 0.25)) {
+                selected.append(c)
+            }
+            // Keep the lists honest about who's still addable.
+            if isSearching { await runSearch() }
         } catch {
-            eligibility = (false, DoublesEnrollmentViewModel.message(from: error))
+            rejection = Rejection(candidateId: c.id,
+                                  text: DoublesEnrollmentViewModel.message(from: error))
         }
     }
 
-    private func register(partner: Candidate) async {
+    private func remove(_ index: Int) {
+        guard selected.indices.contains(index) else { return }
+        withAnimation(.spring(duration: 0.25)) {
+            _ = selected.remove(at: index)
+        }
+        rejection = nil
+        // Removing frees a slot AND relaxes the pairwise constraint, so anyone
+        // previously refused may now be legal. The lists re-derive from
+        // `selected`, and the next tap re-probes.
+        if isSearching { Task { await runSearch() } }
+    }
+
+    /// Makes an alternate the main partner. Order is the only thing that
+    /// decides this server-side, so a swap is a move within the array — and
+    /// it can't create an illegal pairing, since every pair was already
+    /// checked on the way in.
+    private func promote(_ index: Int) {
+        guard selected.indices.contains(index), index > 0 else { return }
+        withAnimation(.spring(duration: 0.25)) {
+            let c = selected.remove(at: index)
+            selected.insert(c, at: 0)
+        }
+    }
+
+    // MARK: - Submit
+
+    private func register() async {
+        guard !selected.isEmpty else { return }
         submitting = true
         defer { submitting = false }
         do {
             try await repo.registerTeam(
                 ladderId: ladder.id,
-                partnerIds: [partner.id],
+                partnerIds: selected.map(\.id),
                 teamName: teamName
             )
             onRegistered()

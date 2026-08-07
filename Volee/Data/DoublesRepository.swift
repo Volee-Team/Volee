@@ -299,6 +299,59 @@ struct DoublesRepository {
         return (row.eligible, row.reason)
     }
 
+    // MARK: - Rate My Match (REQ-F1)
+
+    /// Occasions the caller played and hasn't rated — competitive matches once
+    /// both teams confirmed, and Flex requests once filled and started. One
+    /// list, so the prompt doesn't have to reimplement eligibility per shape.
+    func fetchPendingRatings() async throws -> [DoublesPendingRating] {
+        struct Empty: Encodable, Sendable {}
+        return try await supabase
+            .rpc("doubles_pending_ratings", params: Empty())
+            .execute()
+            .value
+    }
+
+    /// The caller's own ratings. RLS returns nothing else — ratings are
+    /// private to the rater and there is no player-visible aggregate in v1,
+    /// deliberately: REQ-F2 is out of scope and a per-match average is one
+    /// join from being a per-player one.
+    func fetchMyRatings() async throws -> [DoublesMatchRating] {
+        try await supabase
+            .from("doubles_match_ratings")
+            .select("id,match_id,flex_request_id,stars,tags,comment")
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    /// REQ-F1. Pass exactly one of `matchId` / `flexRequestId`. Upserts, so
+    /// submitting again replaces rather than erroring — a second tap is far
+    /// more likely a retry than an attack.
+    @discardableResult
+    func rateMatch(matchId: UUID? = nil,
+                   flexRequestId: UUID? = nil,
+                   stars: Int,
+                   tags: [DoublesRatingTag] = [],
+                   comment: String? = nil) async throws -> UUID {
+        struct Params: Encodable, Sendable {
+            let p_stars: Int
+            let p_match_id: String?
+            let p_flex_request_id: String?
+            let p_tags: [String]
+            let p_comment: String?
+        }
+        return try await supabase
+            .rpc("doubles_rate_match",
+                 params: Params(p_stars: stars,
+                                p_match_id: matchId?.uuidString,
+                                p_flex_request_id: flexRequestId?.uuidString,
+                                p_tags: tags.map(\.rawValue),
+                                p_comment: comment?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty))
+            .execute()
+            .value
+    }
+
     // MARK: - Direct Flex challenges (REQ-FC1 / REQ-FC2)
 
     /// Live player-to-player Flex challenges involving this player.

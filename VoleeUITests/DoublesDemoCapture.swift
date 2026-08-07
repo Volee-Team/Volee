@@ -214,6 +214,79 @@ final class DoublesDemoCapture: XCTestCase {
                       "Enrollment didn't land on the multi-invite waiting state")
     }
 
+    // MARK: - Capture 1c — Rate My Match (REQ-F1)
+
+    /// Alpha's team has played and confirmed matches, so the hub prompt should
+    /// be waiting. Asserts, because this is the only automated check that the
+    /// prompt appears, submits, and then stops asking.
+    ///
+    /// Writes real ratings. They're private to the rater and invisible to
+    /// every other player, so this doesn't disturb the demo — and re-running
+    /// upserts rather than duplicating.
+    func testCaptureRateMyMatch() throws {
+        let app = XCUIApplication()
+        signIn(app, email: "dubs.alpha@volee.test", password: "VoleeDubs!Alpha26")
+        openDoubles(app)
+
+        // Assert on the card's own header rather than an identifier: the
+        // prompt is a plain VStack, and SwiftUI doesn't expose a container as
+        // an accessibility element unless it's told to, so `otherElements`
+        // never matches it however the identifier is spelled.
+        let header = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'How w'")).firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 20),
+                      "No rating prompt, but Alpha has confirmed matches")
+        _ = scrollTo(app, header)
+        shot(app, 30, "rate-hub-prompt")
+
+        let rate = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Rate'")).firstMatch
+        XCTAssertTrue(rate.waitForExistence(timeout: 5), "No rateable match listed")
+        // Count from the header, not from the rows. Two matches against the
+        // same opponents produce IDENTICAL row labels — Alpha has exactly
+        // that — so "is this row gone?" gives a false failure. The card also
+        // only ever lists three, so the visible row count doesn't move either.
+        let before = pendingCount(app)
+        XCTAssertGreaterThan(before, 0, "Header didn't report anything to rate")
+        rate.tap()
+        Thread.sleep(forTimeInterval: 2.5)
+        shot(app, 31, "rate-sheet-empty")
+
+        // Stars are required; everything else is optional.
+        let submit = app.buttons["doubles_submit_rating"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5), "Rating sheet didn't open")
+        XCTAssertFalse(submit.isEnabled, "Submit should be disabled until a star is picked")
+
+        app.buttons["doubles_star_4"].tap()
+        Thread.sleep(forTimeInterval: 1.0)
+        // Chips are Buttons whose label is the tag text, not StaticTexts.
+        app.buttons["Close match"].firstMatch.tap()
+        app.buttons["Well matched"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1.0)
+        shot(app, 32, "rate-sheet-filled")
+
+        XCTAssertTrue(submit.isEnabled, "Submit still disabled after picking a rating")
+        submit.tap()
+        Thread.sleep(forTimeInterval: 5.0)
+        shot(app, 33, "rate-after-submit")
+
+        XCTAssertEqual(pendingCount(app), before - 1,
+                       "Rating didn't remove that match from the prompt")
+    }
+
+    /// How many occasions the hub says are still unrated, read off the card's
+    /// own header. 0 when the prompt is gone entirely, which is the correct
+    /// answer once everything has been rated.
+    private func pendingCount(_ app: XCUIApplication) -> Int {
+        let one = app.staticTexts["How was your match?"]
+        if one.exists { return 1 }
+        let many = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'How were your last '")).firstMatch
+        guard many.exists,
+              let n = many.label.split(separator: " ").compactMap({ Int($0) }).first
+        else { return 0 }
+        return n
+    }
+
     // MARK: - Capture 2 — ladder, play, flex, notifications (shots 4–12)
 
     func testCaptureLadderAndPlay() throws {

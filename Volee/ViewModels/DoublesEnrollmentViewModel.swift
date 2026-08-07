@@ -50,6 +50,14 @@ final class DoublesEnrollmentViewModel: ObservableObject {
     /// roster so the UI never has to fetch per-row.
     @Published private(set) var playerNames: [UUID: String] = [:]
 
+    /// REQ-F1: matches this player was part of and hasn't rated. Deliberately
+    /// NOT loaded inside `load()` — that path returns early in half a dozen
+    /// places, and REQ-FP4 means someone with no ladder at all can still have
+    /// Flex matches to rate. Loading it separately means the prompt appears
+    /// regardless of enrollment stage, and a failure in one doesn't block the
+    /// other.
+    @Published private(set) var pendingRatings: [DoublesPendingRating] = []
+
     private let repo = DoublesRepository()
     private let profiles = ProfileRepository()
 
@@ -256,6 +264,12 @@ final class DoublesEnrollmentViewModel: ObservableObject {
     }
 
     func reload(userId: UUID) async { await load(userId: userId) }
+
+    /// REQ-F1. A failed load just means no prompt — never an error banner, as
+    /// nothing the player was trying to do has failed.
+    func loadPendingRatings() async {
+        pendingRatings = (try? await repo.fetchPendingRatings()) ?? []
+    }
 
     // MARK: - Helpers
 

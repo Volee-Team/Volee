@@ -25,6 +25,11 @@ final class DoublesLadderViewModel: ObservableObject {
     /// Match row per challenge id, for challenges that have been scored.
     @Published private(set) var matches: [UUID: DoublesMatch] = [:]
 
+    /// REQ-F1: match ids the player still owes feedback on, so a confirmed
+    /// match can offer the prompt where it happened rather than only on the
+    /// hub. Read-only convenience — the server decides eligibility.
+    @Published private(set) var unratedMatchIds: Set<UUID> = []
+
     /// The signed-in player's team on this ladder, if any. Drives "you"
     /// highlighting and decides which teams are challengeable.
     @Published private(set) var myTeamId: UUID?
@@ -53,9 +58,13 @@ final class DoublesLadderViewModel: ObservableObject {
                 seasonState = season.stateEnum
             }
             async let standingsTask = repo.fetchStandings(ladderId: ladderId)
+            async let ratingsTask   = repo.fetchPendingRatings()
             async let membersTask   = repo.fetchRostersForLadder(ladderId: ladderId)
 
             let (rows, members) = try await (standingsTask, membersTask)
+            // A failed ratings load just means no prompt here — it must never
+            // take down the standings the player actually came for.
+            unratedMatchIds = Set(((try? await ratingsTask) ?? []).compactMap(\.match_id))
             standings = rows
 
             var byTeam: [UUID: [DoublesTeamMember]] = [:]

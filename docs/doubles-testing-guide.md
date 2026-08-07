@@ -372,3 +372,58 @@ cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked "d
 
 The `test18489` profile I created for you stays — strip it separately if you
 want.
+
+---
+
+## Part 7 — Rate My Match (REQ-F1, ~4 min)
+
+Sign in as `dubs.alpha@volee.test`, whose team has played and confirmed
+matches, and open **Doubles enrollment**.
+
+### 7.1 The prompt
+- ✅ A **"How were your last N matches?"** card on the hub
+- ✅ It says *"Only the Volee team sees this — it isn't shown to the other
+  players"*
+- ✅ Competitive matches are listed by opponent; Flex ones by venue, badged
+  **Flex**
+- ✅ At most three at a time — the rest surface as you answer
+
+> The card sits **outside** the enrollment switch, so a player with no ladder
+> at all still gets asked about the Flex matches they played (REQ-FP4).
+
+### 7.2 Rating one
+Tap **Rate**.
+
+- ✅ **Send feedback is disabled** until you pick a star — stars are the only
+  required field
+- ✅ The tags are all about the **match**, never a player. That's the REQ-F1 /
+  REQ-F2 line, and the server rejects any tag outside the list.
+- ✅ Positive tags go green, negative ones terracotta
+- ✅ The note is optional and caps at 500 characters
+
+Pick 4 stars, two tags, and send.
+
+- ✅ The sheet closes and that match **drops off the prompt**
+- ✅ The header count goes down by one
+
+### 7.3 It doesn't ask twice
+Pull to refresh.
+
+- ✅ The rated match doesn't come back
+- ✅ Rating it again (via **Matches** → a confirmed match → **How was it?**)
+  **replaces** your answer rather than erroring
+
+### 7.4 What you can't do
+- ✅ Only players who were in the match can rate it — the server refuses anyone
+  else, and there's no path to a match you didn't play
+- ✅ A match that's **reported but not confirmed** isn't rateable: REQ-C5 means
+  it officially didn't happen until the other team agreed
+- ✅ Your rating is invisible to everyone else. Sign in as an opponent — there
+  is nowhere it appears.
+
+> **Reading the results.** Ratings are private by design, so there's no screen
+> for them. The operator query is:
+>
+> ```
+> select * from public.doubles_match_rating_summary;
+> ```

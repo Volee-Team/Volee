@@ -130,12 +130,55 @@ says the escalation ladder and appeal path *"need to be written before
 launch"*, and notes you *"cannot ship the flag button without the policy behind
 it."* Agreed.
 
-### 2.4 REQ-F1 — "Rate My Match": NOT BUILT
+### 2.4 REQ-F1 — "Rate My Match": BUILT
 
-The spec says this ships in v1. It doesn't exist. No blocker — just not done.
+*Migration `2026_07_30_doubles_rate_my_match.sql` (20260730230000), applied
+2026-08-07.*
 
-**REQ-F2** asks that the data model *anticipate* "Rate My Opponent". It
-currently doesn't.
+The spec is one sentence — *"post-match feedback on the match experience"* —
+so most of this is decisions:
+
+**It rates the occasion, never a person.** REQ-F2 puts Rate My Opponent
+explicitly out of v1, so the tag vocabulary is about the match: *Well matched ·
+Close match · Easy to arrange · Great court · Started late · Mismatched level ·
+Court problem*. None names or characterises another player. A tag that did
+would ship REQ-F2 by accident, without the moderation and appeal policy a
+player-visible reputation signal needs. The vocabulary is a CHECK constraint,
+so a stale build can't write one either.
+
+**Two occasions, because "post-match" needs a match.** A competitive match once
+**both teams confirmed** (REQ-C5 — until then it officially didn't happen), and
+a Flex request once **filled and past its start time**. Direct player-to-player
+Flex challenges are left out: they have no fill or completion record, so *"did
+this happen?"* is unanswerable and prompting would collect feedback on matches
+that never took place. The occasion is modelled as exactly-one-of nullable FKs,
+so adding them later is a column plus a widened check.
+
+**Ratings are private to the rater.** RLS grants SELECT on your own rows and
+nothing else; no aggregate is exposed to players. F2 being out of scope is one
+reason, but the load-bearing one is that Volee has 12U users and a free-text
+box other players can read is a harassment surface needing a moderation and
+reporting policy behind it. Feedback only the operator reads needs none. The
+operator reads `doubles_match_rating_summary`, granted to nobody.
+
+**REQ-F2 is anticipated by one nullable column.** `about_player_id`: NULL means
+the rating is about the match, set means it's about that player. Uniqueness
+already reads "one rating per occasion per rater per subject", so Rate My
+Opponent is a write path and a UI with no migration of existing rows.
+
+**Also fixed in passing:** `team_confirmed` was an allowed notification kind
+that nothing ever sent.
+
+Surfaced twice — a prompt card on the doubles hub covering both shapes, and a
+"How was it?" on a confirmed match in Matches. The hub card sits outside the
+enrollment switch, so a player with no ladder still gets asked about the Flex
+matches they played (REQ-FP4).
+
+**Still open:** ratings can be changed but not withdrawn, and there is no
+operator UI — `doubles_match_rating_summary` is a query, not a screen, because
+no admin console exists anywhere in Volee (see REQ-C5).
+
+**REQ-F2** — Rate My Opponent remains correctly out of scope.
 
 ---
 

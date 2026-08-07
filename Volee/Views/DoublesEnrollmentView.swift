@@ -18,6 +18,8 @@ struct DoublesEnrollmentView: View {
 
     @StateObject private var vm = DoublesEnrollmentViewModel()
     @State private var showPartnerPicker = false
+    /// REQ-F1: the occasion being rated, if the sheet is up.
+    @State private var ratingTarget: DoublesPendingRating?
     @State private var banner: String?
 
     var body: some View {
@@ -64,10 +66,13 @@ struct DoublesEnrollmentView: View {
                         errorCard(message)
                     }
 
-                    // REQ-FP4: Flex Play is open to EVERY player, including
-                    // anyone not on a ladder and anyone who can't register at
-                    // all. So it sits outside the switch — an unrated player
-                    // or one who missed registration still gets here.
+                    // Everything below sits OUTSIDE the enrollment switch, for
+                    // the same reason: REQ-FP4 opens Flex Play to every player,
+                    // including anyone not on a ladder and anyone who can't
+                    // register at all. So an unrated player still reaches Flex,
+                    // still gets notifications, and still gets asked to rate
+                    // the Flex matches they played (REQ-F1).
+                    ratingPrompt
                     flexRow
                     notificationsRow
 
@@ -85,7 +90,18 @@ struct DoublesEnrollmentView: View {
             }
         }
         .task { await vm.load(userId: userId) }
-        .refreshable { await vm.reload(userId: userId) }
+        // Separate task, so the prompt doesn't wait on enrollment resolving
+        // and still appears for a player with no ladder (REQ-FP4).
+        .task { await vm.loadPendingRatings() }
+        .refreshable {
+            await vm.reload(userId: userId)
+            await vm.loadPendingRatings()
+        }
+        .sheet(item: $ratingTarget) { pending in
+            DoublesRateMatchView(pending: pending) {
+                Task { await vm.loadPendingRatings() }
+            }
+        }
         .sheet(isPresented: $showPartnerPicker) {
             if case .ready(_, let ladder) = vm.stage {
                 DoublesPartnerPickerView(userId: userId, ladder: ladder) {
@@ -292,6 +308,75 @@ struct DoublesEnrollmentView: View {
         }
         .buttonStyle(.haptic)
         .accessibilityIdentifier("doubles_hub_notifications")
+    }
+
+    /// REQ-F1 — "post-match feedback on the match experience."
+    ///
+    /// Sits outside the enrollment switch, next to Flex: a player with no
+    /// ladder can still have played Flex matches, and the prompt has to reach
+    /// them too. Hidden entirely when there's nothing to rate, so it never
+    /// becomes a permanent empty row.
+    @ViewBuilder
+    private var ratingPrompt: some View {
+        if !vm.pendingRatings.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Image(systemName: "star.bubble.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.gold)
+                    Text(vm.pendingRatings.count == 1
+                         ? "How was your match?"
+                         : "How were your last \(vm.pendingRatings.count) matches?")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                }
+
+                Text("Only the Volee team sees this — it isn't shown to the other players.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                // Three at a time. The rest reappear as these are answered,
+                // which is a gentler ask than a list of twelve.
+                ForEach(vm.pendingRatings.prefix(3)) { pending in
+                    Button { ratingTarget = pending } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pending.title ?? (pending.isFlex ? "Flex match" : "Your match"))
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(Theme.text)
+                                    .multilineTextAlignment(.leading)
+                                if pending.isFlex {
+                                    Text("Flex")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(Theme.teal)
+                                }
+                            }
+                            Spacer()
+                            Text("Rate")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.purple)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.sub.opacity(0.6))
+                        }
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 12)
+                        .background(Theme.bg.opacity(0.6),
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.haptic)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Theme.gold.opacity(0.45), lineWidth: 1)
+            )
+            .accessibilityIdentifier("doubles_rating_prompt")
+        }
     }
 
     private func hubRow(icon: String, title: String, subtitle: String) -> some View {

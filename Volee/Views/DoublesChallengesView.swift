@@ -28,6 +28,8 @@ struct DoublesChallengesView: View {
     @State private var working: UUID?
     @State private var errorText: String?
     @State private var scoreTarget: DoublesChallenge?
+    /// REQ-F1: the occasion being rated, if the sheet is up.
+    @State private var ratingTarget: DoublesPendingRating?
     /// Set rows per challenge id, so a confirming player can see the score
     /// they're being asked to agree to rather than confirming blind.
     @State private var reportedSets: [UUID: [DoublesMatchSet]] = [:]
@@ -71,6 +73,11 @@ struct DoublesChallengesView: View {
                 myTeamShortNames: vm.myTeamId.map { vm.rosterShortNames(for: $0) } ?? "Your team"
             ) {
                 scoreTarget = nil
+                Task { await reload() }
+            }
+        }
+        .sheet(item: $ratingTarget) { pending in
+            DoublesRateMatchView(pending: pending) {
                 Task { await reload() }
             }
         }
@@ -266,9 +273,31 @@ struct DoublesChallengesView: View {
             }
 
         case .confirmed:
-            Text("Result confirmed and counted.")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.sage)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Result confirmed and counted.")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.sage)
+
+                // REQ-F1. Offered where the match lives as well as on the hub,
+                // and only while it's actually unrated — the server is the
+                // authority, this just avoids showing a button it would
+                // refuse.
+                if let match = vm.matches[c.id], vm.unratedMatchIds.contains(match.id) {
+                    Button("How was it?") {
+                        ratingTarget = DoublesPendingRating(
+                            kind: "competitive",
+                            match_id: match.id,
+                            flex_request_id: nil,
+                            played_at: nil,
+                            title: opponentNames(for: c)
+                        )
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.purple)
+                    .buttonStyle(.haptic)
+                    .accessibilityIdentifier("doubles_rate_match")
+                }
+            }
 
         case .declined, .expired, .cancelled:
             EmptyView()

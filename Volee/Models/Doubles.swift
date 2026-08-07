@@ -524,6 +524,80 @@ struct DoublesNotification: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
+// MARK: - Rate My Match (REQ-F1)
+
+/// The fixed tag vocabulary from `doubles_match_ratings_tags_known`.
+///
+/// Every one of these describes the OCCASION — level fit, closeness, how easy
+/// it was to arrange, the court, punctuality. None describes a person, which
+/// is the REQ-F1 / REQ-F2 line: the experience now, the opponent later. Adding
+/// a tag that characterises another player would ship REQ-F2 by accident,
+/// without the moderation and appeal thinking a player-visible signal needs.
+enum DoublesRatingTag: String, CaseIterable, Identifiable, Sendable {
+    case goodLevel        = "good_level"
+    case closeMatch       = "close_match"
+    case easyToArrange    = "easy_to_arrange"
+    case greatCourt       = "great_court"
+    case startedLate      = "started_late"
+    case mismatchedLevel  = "mismatched_level"
+    case courtProblem     = "court_problem"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .goodLevel:       "Well matched"
+        case .closeMatch:      "Close match"
+        case .easyToArrange:   "Easy to arrange"
+        case .greatCourt:      "Great court"
+        case .startedLate:     "Started late"
+        case .mismatchedLevel: "Mismatched level"
+        case .courtProblem:    "Court problem"
+        }
+    }
+
+    /// Positive tags read as praise and negative ones as a complaint, so they
+    /// shouldn't look identical.
+    var isPositive: Bool {
+        switch self {
+        case .goodLevel, .closeMatch, .easyToArrange, .greatCourt: true
+        case .startedLate, .mismatchedLevel, .courtProblem:        false
+        }
+    }
+}
+
+/// One occasion the player was part of and hasn't rated yet
+/// (rpc: doubles_pending_ratings).
+struct DoublesPendingRating: Decodable, Identifiable, Hashable, Sendable {
+    let kind: String                 // "competitive" | "flex"
+    let match_id: UUID?
+    let flex_request_id: UUID?
+    /// DATE/TIMESTAMP columns decode as String throughout this file — see the
+    /// decode rules at the top.
+    let played_at: String?
+    /// Opponent names for a competitive match, or the venue for a Flex one.
+    let title: String?
+
+    /// Deterministic — `.sheet(item:)` and `ForEach` re-read this, so a
+    /// freshly-generated fallback would make the row identity change on every
+    /// evaluation. The server guarantees exactly one of the two ids is set.
+    var id: String {
+        "\(kind):\(match_id?.uuidString ?? flex_request_id?.uuidString ?? "none")"
+    }
+    var isFlex: Bool { kind == "flex" }
+}
+
+/// A rating the caller wrote. RLS only ever returns your own — ratings are
+/// private to the rater, and no player-visible aggregate exists in v1.
+struct DoublesMatchRating: Decodable, Identifiable, Hashable, Sendable {
+    let id: UUID
+    let match_id: UUID?
+    let flex_request_id: UUID?
+    let stars: Int
+    let tags: [String]
+    let comment: String?
+}
+
 // MARK: - Standings row (view: public.doubles_standings)
 
 struct DoublesStanding: Decodable, Identifiable, Hashable, Sendable {

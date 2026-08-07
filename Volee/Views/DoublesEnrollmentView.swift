@@ -185,7 +185,15 @@ struct DoublesEnrollmentView: View {
 
             HStack(spacing: 10) {
                 Button("Decline") {
-                    Task { _ = await vm.respondToInvite(teamId: team.id, accept: false, userId: userId) }
+                    Task {
+                        // Declining can be the answer that leaves the team
+                        // below two players, in which case the server
+                        // dissolves it and says so — worth showing rather
+                        // than discarding.
+                        if let msg = await vm.respondToInvite(teamId: team.id, accept: false, userId: userId) {
+                            showBanner(msg)
+                        }
+                    }
                 }
                 .buttonStyle(.haptic)
                 .foregroundStyle(Theme.terracotta)

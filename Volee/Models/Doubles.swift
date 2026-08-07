@@ -56,6 +56,11 @@ enum DoublesTeamState: String {
     case confirmed        // roster locked, playing (REQ-T2)
     case withdrawn        // hardship withdrawal (PRD F1)
     case disqualified     // admin action (REQ-SB3)
+    /// Never reached two accepted members — either everyone declined, or
+    /// registration closed with invites still unanswered. The members' rows
+    /// are expired with it, which is what frees their REQ-T4 slot, so a
+    /// dissolved team never resolves as anyone's current enrollment.
+    case dissolved
 }
 
 enum DoublesMemberStatus: String {
@@ -502,6 +507,7 @@ struct DoublesNotification: Decodable, Identifiable, Hashable, Sendable {
         switch kind {
         case "partner_invite", "partner_accepted", "partner_declined": return "person.2.fill"
         case "team_confirmed":                                         return "checkmark.seal.fill"
+        case "team_dissolved", "invite_expired":                       return "person.2.slash.fill"
         case "challenge_received", "challenge_accepted",
              "challenge_declined":                                     return "figure.tennis"
         case "score_reported", "score_confirmed", "score_disputed":    return "list.clipboard.fill"

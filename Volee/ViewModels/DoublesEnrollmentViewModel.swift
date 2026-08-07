@@ -238,6 +238,14 @@ final class DoublesEnrollmentViewModel: ObservableObject {
                 return "You're in — your team is locked in for the season."
             case "accepted":
                 return "Accepted. Waiting on the rest of your team."
+            case "declined_team_dissolved":
+                // Declining can be the answer that leaves the team below
+                // REQ-T1's minimum of two, in which case the server dissolves
+                // it and frees everyone's slot. Say so, because the organiser
+                // is the one who needs to know they can start over.
+                return "Declined. That team didn't have enough players, so it wasn't entered."
+            case "declined":
+                return "Declined."
             default:
                 return nil
             }

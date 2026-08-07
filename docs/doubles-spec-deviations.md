@@ -312,65 +312,82 @@ Straightforwardly missing, in the spec's own Phase 1 list.
 | **REQ-X2** — "Add Doubles" entry point | ❌ | Currently a `#if DEBUG` row in Settings. **Cannot ship to users as-is.** |
 | **REQ-X6** — Singles → Flex one-tap opt-in | ❌ | No opt-in because no notification pool. |
 | **REQ-E11** — confirmation summary | ⚠️ | Shows ladder, dates, roster. No rules digest, no fee. |
-| **REQ-R5 / E8** — invites expire at close | ⚠️ | Enforced on read, not swept by a job. Expired invites are inert, not cleaned up. |
+| **REQ-R5 / E8** — invites expire at close | ✅ | Swept hourly by `doubles_settle_stale_registrations` as well as enforced on read. See §5.1. |
 | **REQ-S1** — three non-overlapping seasons/year | ⚠️ | Schema supports it; nothing enforces the count or non-overlap. |
-| **A team that never confirms strands everyone on it** | ❌ | See §5.1 below. Three ways in, all verified against production. Nothing sweeps them and there is no cancel. |
+| **A team that never confirms strands everyone on it** | ✅ **fixed** | Was: `pending` locked every member out of the season with no way out. Now settled by `doubles_settle_team` — see §5.1. |
 | **REQ-R1** — registration opens one month prior | ⚠️ | Date fields exist; the one-month rule isn't enforced. |
 | **REQ-S3** — prior seasons viewable read-only | ⚠️ | Data is retained; there's no archive UI. |
 
-### 5.1 A team that never confirms strands everyone on it
+### 5.1 A team that never confirms strands everyone on it — FIXED
 
-A team confirms only when **≥2 have accepted AND no invites are still
-outstanding**. Until then it's `pending` — and `pending` is a trap, because
-every `accepted` row already occupies its owner's REQ-T4 one-team-per-ladder
-slot (`doubles_team_members_one_team_per_ladder`, partial on
-`status in ('invited','accepted')`).
+*Migration `2026_07_30_doubles_registration_settlement.sql` (20260730210000),
+applied 2026-08-07.*
 
-A pending team **cannot play and cannot be escaped**: it's absent from
-`doubles_standings`, `doubles_send_challenge` refuses with *"You are not on a
-confirmed team in that ladder"*, there is no cancel RPC, and no UI affordance
-anywhere — `DoublesEnrollmentView`'s `.awaitingPartner` branch is a roster card
-with no actions.
+**The bug.** A team confirms only when **≥2 have accepted AND no invites are
+still outstanding**. Until then it's `pending` — and `pending` was a trap,
+because every `accepted` row already occupies its owner's REQ-T4
+one-team-per-ladder slot (`doubles_team_members_one_team_per_ladder`, partial
+on `status in ('invited','accepted')`). A pending team could not play and could
+not be escaped: absent from `doubles_standings`, refused by
+`doubles_send_challenge`, no cancel RPC, and no UI affordance anywhere.
 
 Three ways in, all verified against production, **least** likely first:
 
-| # | Path | Who's stuck |
+| # | Path | Who was stuck |
 |---|---|---|
 | 1 | Every invited partner declines a 3–4 player team | Organiser |
-| 2 | **A pair's single partner declines** | Organiser |
+| 2 | A pair's single partner declines | Organiser |
 | 3 | **Anyone simply never answers** | Organiser **and everyone who accepted** |
 
-The decliner walks free — `declined` falls outside the partial index — so the
-cost lands entirely on the person who organised the team.
+Path 3 was the one that mattered, and it needed nobody to do anything wrong:
+REQ-E8 expiry ran **on read** inside `doubles_respond_to_invite`, so an invitee
+who never opened the app never expired; nothing swept it (`cron.job` held only
+`auto_accept_stale_scores` and `weekly_activity_decay`); and the invitee may
+never have been told at all, since notifications surface in-app only until
+`send-push` is deployed (§4.2).
 
-**Path 3 is the one that matters**, and it's the default outcome rather than
-the edge case:
+**The fix.** One decision point, `doubles_settle_team`, taking a pending team to
+`confirmed` or `dissolved`. Two callers: `doubles_respond_to_invite` (paths 1
+and 2 resolve the instant the last person answers) and
+`doubles_settle_stale_registrations`, scheduled hourly at `:07` (path 3
+resolves when registration closes). Both idempotent; the sweep is
+exception-safe per team, mirroring `auto_accept_stale_scores`.
 
-* REQ-E8 expiry is enforced **on read**, inside `doubles_respond_to_invite`. It
-  needs the invitee to open the app and tap. Someone who never taps never
-  expires, so the row sits at `invited` past the close of registration and the
-  team stays `pending` forever.
-* Nothing sweeps it. `cron.job` holds exactly two entries —
-  `auto_accept_stale_scores` and `weekly_activity_decay`. Neither touches
-  doubles.
-* And the invitee may never have been told: notifications are enqueued to
-  `doubles_notifications` and surface **in-app only**, because `send-push` has
-  never been deployed (§4.2). So "never answers" is what happens when nobody
-  does anything wrong.
+Five decisions inside it:
 
-Verified end to end: 3 of 4 accepted with one silent invite, season flipped to
-`active`, team still `pending`, invite row still `invited`, 0 rows in
-standings, and the challenge attempt refused. Three real players locked out of
-a season by one person not opening the app.
+1. **A team with ≥2 accepted confirms without the silent member.** (John,
+   2026-08-07.) REQ-T1's minimum is 2, so it's a legal team; dissolving would
+   punish the people who answered for the one who didn't.
+2. **Confirming promotes an alternate if expiry left fewer than two
+   primaries.** If the silent member *was* the primary partner, REQ-K4's team
+   rating would otherwise collapse to one player's.
+3. **`dissolved` is a state, not a delete.** Deleting a pending team is
+   permitted and leaves no debris, but also no trace for a player asking why
+   they aren't on a team. The reader surface is small — `doubles_standings`
+   already filters to `state in ('confirmed','withdrawn')` and every play path
+   requires `confirmed`.
+4. **Registration now actually closes on its stated date.** The sweep needs a
+   trigger point, and season *state* alone isn't one — a season left in
+   `registration_open` past `late_registration_ends_on` would strand teams
+   indefinitely. Keying the sweep on the date while the RPCs keyed on state
+   would race, so both now call `doubles_season_accepts_registrations`, which
+   requires **state AND date**. This is a real behaviour change.
+5. **`team_confirmed` was an allowed notification kind that nothing ever
+   sent** — the client even has an icon for it. Only whoever answered last
+   learned the team was set. Settlement now notifies the whole roster.
 
-**Fix** is a few lines at the end of `doubles_respond_to_invite` — when no
-invites remain outstanding and fewer than 2 accepted, dissolve the team and
-free the slots — **plus** the thing that actually covers path 3: a sweep that
-expires outstanding invites when late registration closes, and confirms or
-dissolves whatever is left. Two open calls: automatic dissolve vs. an explicit
-"cancel registration" button, and whether a team with 2+ accepted and a silent
-third should auto-confirm without them (it can — REQ-T1's minimum is 2) or
-dissolve.
+New kinds: `team_dissolved`, `invite_expired`.
+
+**Verified against production**, all rolled back before applying: pair-decline
+dissolves and frees the organiser immediately; all-decline dissolves; all-accept
+still confirms and now notifies all four; 2-accepted-plus-one-silent confirms
+through the sweep with the alternate promoted and the rating intact; the second
+sweep is a total no-op; registering past the close date is refused while state
+still reads `registration_open`; existing confirmed teams untouched.
+
+**Still open:** nothing dissolves a team *mid-registration* on request — there's
+no "cancel my registration" button. Settlement only fires on the last answer or
+at close. Worth adding if organisers ask for it.
 
 ---
 

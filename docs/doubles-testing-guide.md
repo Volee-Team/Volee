@@ -22,20 +22,25 @@ Then run on a simulator or device from Xcode (Debug configuration).
 
 | Email | Password | NTRP | Purpose |
 |---|---|---|---|
-| `dubs.charlie@volee.test` | `VoleeDubs!Charlie26` | 3.5 | **On no team** — use for enrollment |
-| `dubs.echo@volee.test` | `VoleeDubs!Echo26` | 3.5 | **Charlie's partner** — invite this one |
-| `dubs.delta@volee.test` | `VoleeDubs!Delta26` | **5.0** | The **rejection** case — 1.5 outside the band |
-| `dubs.alpha@volee.test` | `VoleeDubs!Alpha26` | 3.5 | On a confirmed team — ladder, matches |
-| `dubs.bravo@volee.test` | `VoleeDubs!Bravo26` | 3.5 | Alpha's partner |
-| `dubs.juliet@volee.test` | `VoleeDubs!Juliet26` | 3.5 | **On no team, five friends** — for building a 2–4 player team |
-| `test18489@volee.test` | *(yours)* | 3.5 | On the opposing team |
+| `jonah.frye@volee.test` | `VoleeTest2026!` | 3.5 | **On no team, 7 friends** — the registration and team-building account |
+| `marcus.reed@volee.test` | `VoleeTest2026!` | 3.5 | **Main account** — on a **four-player** team, top of the ladder |
+| `danny.cole@volee.test` | `VoleeTest2026!` | 3.5 | Marcus's main partner (Court Reporters) |
+| `theo.vance@volee.test` | `VoleeTest2026!` | 3.5 | **Alternate** on Court Reporters |
+| `owen.pike@volee.test` | `VoleeTest2026!` | 3.5 | **Alternate** on Court Reporters |
+| `sam.ellis@volee.test` | `VoleeTest2026!` | 3.5 | Ad Court Kings — the opposing team |
+| `luca.moretti@volee.test` | `VoleeTest2026!` | 3.5 | Ad Court Kings |
+| `noah.brandt@volee.test` | `VoleeTest2026!` | 3.5 | Deuce Dealers |
+| `ravi.shah@volee.test` | `VoleeTest2026!` | 3.5 | Deuce Dealers **and a Winter team** — the "ON A TEAM" case |
+| `chris.nolan@volee.test` | `VoleeTest2026!` | **5.0** | The **±0.5 rejection** |
+| `elena.ruiz@volee.test` | `VoleeTest2026!` | 3.5 W | Womens — mixed Flex |
 
-All adults, Mens, Honolulu. Sign in with the **email** — none have usernames.
+All adults, Charlotte NC. Sign in with the **email** — none have usernames.
+**Every password is the same.**
 
 Registration is **friends-only**, so the picker shows only accounts you've
 added as friends — searching filters that same list rather than the directory.
 
-> ⚠️ **Invite `Dubs Echo`, not whoever is at the top of the list.**
+> ⚠️ **Invite `Theo Vance`, not whoever is at the top of the list.**
 >
 > The recommended list contains **real users** — anyone in your rating band who
 > isn't already on a team in that ladder. Inviting one creates a real pending
@@ -60,7 +65,7 @@ so one season can't exercise both halves.
 > appear in the other's ladder — that's the rule, not a bug. The ladder header
 > now names the season so you can tell which one you're on.
 >
-> All four `dubs.*` accounts are on the **Preview** ladder, so Parts 2 and 3
+> All the `@volee.test` accounts are on the **Preview** ladder, so Parts 2 and 3
 > show everyone together. Charlie & Echo also hold a team on the Open
 > Registration ladder from Part 1 — REQ-T4 is one team per *ladder* per season,
 > so both are valid.
@@ -72,7 +77,7 @@ the bottom → **Doubles (in development)** → **Doubles enrollment**.
 
 ## Part 1 — Enrollment & partner picker (~8 min)
 
-**Sign in as `dubs.charlie@volee.test`.**
+**Sign in as `jonah.frye@volee.test`.**
 
 ### 1.1 Enrollment screen
 Go to Doubles enrollment.
@@ -95,15 +100,15 @@ Tap **Register for doubles**. Don't type anything.
 Two ways a friend can be un-pickable, and both explain themselves on the row
 rather than at submit.
 
-**Already on a team (REQ-T4).** Search **"Dubs Char"**.
+**Already on a team (REQ-T4).** Search **"Ravi"**.
 
 - ✅ Charlie is **still in the results** — a friend who silently vanishes from
   search reads as a broken search
-- ✅ Badged **ON A TEAM**, no **+** control, and the row reads *"Dubs Charlie is
+- ✅ Badged **ON A TEAM**, no **+** control, and the row reads *"Ravi Shah is
   already on a team in this ladder this season."*
 - ✅ Tapping does nothing — he never enters your roster
 
-**Wrong rating (REQ-K3).** Search **"Dubs"** and select **Dubs Delta** (5.0).
+**Wrong rating (REQ-K3).** Search **"Dubs"** and select **Chris Nolan** (5.0).
 
 Note he is **not** in the recommended list — recommendations only ever contain
 legal partners, so the ineligible case has to be reached by search. That's the
@@ -114,11 +119,11 @@ distinction the two lists are meant to draw.
   5.0 (a 1.5 spread)."*
 - ✅ **No Send invite button** — you're blocked before the invite is spent
 
-Select **Dubs Echo** (3.5).
+Select **Theo Vance** (3.5).
 
 - ✅ Echo moves into a **"Your team"** card, team-name field, **Send invite**
 
-> Dubs Alpha and Bravo *do* appear in this list even though they're on a team.
+> Marcus Reed and Bravo *do* appear in this list even though they're on a team.
 > That's correct: REQ-T4 is one team **per ladder per season**, and their team
 > is on the other test season's ladder. Inviting them here would legitimately
 > succeed — use Echo so the two seasons stay independent.
@@ -153,7 +158,7 @@ Give the team a name and send.
   (and at least two accepted) does the roster lock (REQ-T2).
 
 ### 1.6 The other side (REQ-E7)
-Sign in as `dubs.echo@volee.test`.
+Sign in as `theo.vance@volee.test`.
 
 - ✅ Their Doubles screen shows the **invitation** with Accept / Decline
 - ✅ Copy warns the roster locks for the season (REQ-T2)
@@ -167,9 +172,9 @@ Accept.
 
 ## Part 2 — Ladder & standings (~4 min)
 
-**Sign in as `dubs.alpha@volee.test`** → Doubles enrollment.
+**Sign in as `marcus.reed@volee.test`** → Doubles enrollment.
 
-- ✅ **"You're enrolled"**, roster shows Dubs Alpha + Dubs Bravo, both **In**
+- ✅ **"You're enrolled"**, roster shows Marcus Reed + Danny Cole, both **In**
 - ✅ *"Your roster is locked for the season."*
 
 Tap **Ladder**.
@@ -179,8 +184,8 @@ Tap **Ladder**.
 - ✅ Real records from the match already played:
 
 ```
-1  Dubs Alpha & Dubs Bravo      1-0   2-0
-2  Dubs Charlie & Dubs Echo     0-0   0-0   "The goats"
+1  Marcus Reed & Danny Cole      1-0   2-0
+2  Ravi Shah & Theo Vance     0-0   0-0   "The goats"
 3  Doubles Tester & Test Acct   0-1   0-2
 ```
 
@@ -237,7 +242,7 @@ First, still as the reporter, go back to Matches.
 - ✅ *"Score reported — waiting on them to confirm."*
 - ✅ **No Confirm button** — you can't confirm your own report
 
-**Sign in as `dubs.alpha@volee.test`** → Matches.
+**Sign in as `marcus.reed@volee.test`** → Matches.
 
 - ✅ *"They reported a result. Does it look right?"* **with the set scores shown**
 - ✅ **Confirm** and **Dispute**
@@ -362,12 +367,13 @@ cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && xcodebuild -project Volee.xco
 
 ## Teardown
 
-Removes both test seasons, all three `dubs.*` accounts, and everything
+Re-running the staging script tears down every `@volee.test` doubles
+account and rebuilds the world from scratch. It removes both test seasons and everything
 cascading from them. **Do this when you're done** — those are real loginable
 credentials.
 
 ```bash
-cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked "delete from public.doubles_seasons where id in ('7e572000-0000-4000-8000-000000000001','7e572000-0000-4000-8000-000000000002'); delete from public.doubles_flex_requests where created_by in (select id from auth.users where email like 'dubs.%@volee.test'); delete from public.profiles where id in (select id from auth.users where email like 'dubs.%@volee.test'); delete from auth.users where email like 'dubs.%@volee.test';"
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked -f supabase/seed/doubles_demo_stage.sql
 ```
 
 The `test18489` profile I created for you stays — strip it separately if you
@@ -377,7 +383,7 @@ want.
 
 ## Part 7 — Rate My Match (REQ-F1, ~4 min)
 
-Sign in as `dubs.alpha@volee.test`, whose team has played and confirmed
+Sign in as `marcus.reed@volee.test`, whose team has played and confirmed
 matches, and open **Doubles enrollment**.
 
 ### 7.1 The prompt

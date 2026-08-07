@@ -360,7 +360,7 @@ struct DoublesFlexRequest: Decodable, Identifiable, Hashable, Sendable {
 
     var isFirstToFill: Bool { approval_mode == "first_to_fill" }
 
-    /// "Dubs Alpha & Dubs Bravo", or just the creator when posting solo.
+    /// "Marcus Reed & Danny Cole", or just the creator when posting solo.
     var hostNames: String {
         let a = creator_name ?? "Player"
         guard let b = partner_name else { return a }

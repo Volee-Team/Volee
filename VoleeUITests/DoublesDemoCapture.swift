@@ -100,7 +100,7 @@ final class DoublesDemoCapture: XCTestCase {
 
     func testCaptureSignupFlow() throws {
         let app = XCUIApplication()
-        signIn(app, email: "dubs.charlie@volee.test", password: "VoleeDubs!Charlie26")
+        signIn(app, email: "jonah.frye@volee.test", password: "VoleeTest2026!")
         openDoubles(app)
 
         // 1 — enrollment card: Winter 2027, ladder already selected
@@ -117,9 +117,9 @@ final class DoublesDemoCapture: XCTestCase {
         let field = app.textFields["Search your friends"]
         if field.waitForExistence(timeout: 5) {
             field.tap()
-            field.typeText("Dubs Delta")
+            field.typeText("Chris Nolan")
             Thread.sleep(forTimeInterval: 3.0)
-            let delta = app.staticTexts["Dubs Delta"]
+            let delta = app.staticTexts["Chris Nolan"]
             if delta.waitForExistence(timeout: 5), delta.isHittable { delta.tap() }
             Thread.sleep(forTimeInterval: 3.0)
         }
@@ -141,11 +141,11 @@ final class DoublesDemoCapture: XCTestCase {
     ///   delete from public.doubles_teams t
     ///    using public.doubles_team_members m, public.profiles p
     ///    where m.team_id = t.id and p.id = m.player_id
-    ///      and p.display_name = 'Dubs Juliet' and t.state = 'pending';
+    ///      and p.display_name = 'Jonah Frye' and t.state = 'pending';
     ///
     func testCaptureTeamBuilding() throws {
         let app = XCUIApplication()
-        signIn(app, email: "dubs.juliet@volee.test", password: "VoleeDubs!Juliet26")
+        signIn(app, email: "jonah.frye@volee.test", password: "VoleeTest2026!")
         openDoubles(app)
 
         shot(app, 20, "team-enrollment-card")
@@ -161,13 +161,13 @@ final class DoublesDemoCapture: XCTestCase {
         let field = app.textFields["Search your friends"]
         if field.waitForExistence(timeout: 5) {
             field.tap()
-            field.typeText("Dubs Char")
+            field.typeText("Ravi")
             Thread.sleep(forTimeInterval: 2.5)
-            XCTAssertTrue(app.staticTexts["Dubs Charlie"].waitForExistence(timeout: 6),
+            XCTAssertTrue(app.staticTexts["Ravi Shah"].waitForExistence(timeout: 6),
                           "A taken friend should still be findable by search")
             XCTAssertTrue(app.staticTexts["ON A TEAM"].exists,
                           "Taken friend isn't flagged")
-            app.staticTexts["Dubs Charlie"].firstMatch.tap()
+            app.staticTexts["Ravi Shah"].firstMatch.tap()
             Thread.sleep(forTimeInterval: 2.5)
             XCTAssertFalse(app.staticTexts["2 of 4"].exists,
                            "Tapping a player already on a team added them anyway")
@@ -181,7 +181,7 @@ final class DoublesDemoCapture: XCTestCase {
 
         // Each tap probes the new pick against you AND everyone already on the
         // roster, so give the round trips room.
-        for (i, name) in ["Dubs Bravo", "Dubs Echo", "Dubs Foxtrot"].enumerated() {
+        for (i, name) in ["Danny Cole", "Theo Vance", "Owen Pike"].enumerated() {
             let row = app.staticTexts[name].firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 8), "\(name) missing from the friends list")
             _ = scrollTo(app, row)
@@ -225,7 +225,7 @@ final class DoublesDemoCapture: XCTestCase {
     /// upserts rather than duplicating.
     func testCaptureRateMyMatch() throws {
         let app = XCUIApplication()
-        signIn(app, email: "dubs.alpha@volee.test", password: "VoleeDubs!Alpha26")
+        signIn(app, email: "marcus.reed@volee.test", password: "VoleeTest2026!")
         openDoubles(app)
 
         // Assert on the card's own header rather than an identifier: the
@@ -291,7 +291,7 @@ final class DoublesDemoCapture: XCTestCase {
 
     func testCaptureLadderAndPlay() throws {
         let app = XCUIApplication()
-        signIn(app, email: "dubs.alpha@volee.test", password: "VoleeDubs!Alpha26")
+        signIn(app, email: "marcus.reed@volee.test", password: "VoleeTest2026!")
         openDoubles(app)
 
         shot(app, 40, "enrolled-hub")

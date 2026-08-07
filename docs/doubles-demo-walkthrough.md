@@ -30,10 +30,10 @@ device ones** — the status bar reads a tidy 9:41 with full signal.
 
 | # | Team | Players | W-L | Sets |
 |---|---|---|---|---|
-| 1 | **Baseline Bandits** | Dubs Alpha & Dubs Bravo | 2-0 | 4-1 |
-| 2 | **Net Prophets** | Test Acct & Doubles Tester | 1-1 | 2-2 |
-| 3 | **Topspin Doctors** | Dubs Echo & Dubs Foxtrot | 0-2 | 1-4 |
-| 4 | **Court Jesters** | Dubs Hotel & Dubs India | 0-0 | 0-0 |
+| 1 | **Court Reporters** | Marcus Reed & Danny Cole | 2-0 | 4-1 |
+| 2 | **Ad Court Kings** | Test Acct & Doubles Tester | 1-1 | 2-2 |
+| 3 | **Deuce Dealers** | Theo Vance & Owen Pike | 0-2 | 1-4 |
+| 4 | **Court Jesters** | Sam Ellis & Luca Moretti | 0-0 | 0-0 |
 
 **Winter 2027** — open for registration, for the signup demo.
 
@@ -41,13 +41,13 @@ device ones** — the status bar reads a tidy 9:41 with full signal.
 
 | Login | Password | Who |
 |---|---|---|
-| `dubs.alpha@volee.test` | `VoleeDubs!Alpha26` | **Main account** — Baseline Bandits, top of the ladder |
-| `dubs.charlie@volee.test` | `VoleeDubs!Charlie26` | **Unenrolled** — for the signup demo |
-| `dubs.foxtrot@volee.test` | `VoleeDubs!Foxtrot26` | Topspin Doctors |
-| `dubs.echo@volee.test` | `VoleeDubs!Echo26` | Topspin Doctors |
-| `dubs.delta@volee.test` | `VoleeDubs!Delta26` | 5.0 — the ineligible-partner example |
-| `dubs.juliet@volee.test` | `VoleeDubs!Juliet26` | **Never on a team, five friends** — the 2–4 team demo |
-| `test18489@volee.test` | *(yours)* | Net Prophets |
+| `marcus.reed@volee.test` | `VoleeTest2026!` | **Main account** — Court Reporters, top of the ladder |
+| `jonah.frye@volee.test` | `VoleeTest2026!` | **Unenrolled** — for the signup demo |
+| `owen.pike@volee.test` | `VoleeTest2026!` | Deuce Dealers |
+| `theo.vance@volee.test` | `VoleeTest2026!` | Deuce Dealers |
+| `chris.nolan@volee.test` | `VoleeTest2026!` | 5.0 — the ineligible-partner example |
+| `jonah.frye@volee.test` | `VoleeTest2026!` | **Never on a team, five friends** — the 2–4 team demo |
+| `test18489@volee.test` | *(yours)* | Ad Court Kings |
 
 ---
 
@@ -55,7 +55,7 @@ device ones** — the status bar reads a tidy 9:41 with full signal.
 
 ## Shot 1 — Signing up
 
-**Sign in as `dubs.charlie@volee.test`** → Doubles enrollment.
+**Sign in as `jonah.frye@volee.test`** → Doubles enrollment.
 
 📸 **The enrollment card.** Shows **Winter 2027**, registration open, with
 **Mens · Charlotte** already selected — the app picks your ladder from your
@@ -78,7 +78,7 @@ Tap **Register for doubles**. Don't type anything.
 
 ## Shot 3 — The guardrail
 
-Search **"Dubs"**, select **Dubs Delta** (5.0).
+Search **"Dubs"**, select **Chris Nolan** (5.0).
 
 📸 **The rejection**, in the app's own words:
 > *"Partners must be within 0.5 NTRP of each other. These ratings are 3.5 and
@@ -90,7 +90,7 @@ Search **"Dubs"**, select **Dubs Delta** (5.0).
 
 ## Shot 3b — A team of four (REQ-T1)
 
-**Sign in as `dubs.juliet@volee.test`** → Doubles enrollment → **Register for
+**Sign in as `jonah.frye@volee.test`** → Doubles enrollment → **Register for
 doubles**. Juliet is never on a team and has five eligible friends, so the
 picker is always fresh.
 
@@ -113,12 +113,12 @@ invites**.
 **Afterwards**, clear Juliet's pending team so the demo resets:
 
 ```bash
-cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked "delete from public.doubles_teams t where t.state = 'pending' and exists (select 1 from public.doubles_team_members m join public.profiles p on p.id = m.player_id where m.team_id = t.id and p.display_name = 'Dubs Juliet');"
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked "delete from public.doubles_teams t where t.state = 'pending' and exists (select 1 from public.doubles_team_members m join public.profiles p on p.id = m.player_id where m.team_id = t.id and p.display_name = 'Jonah Frye');"
 ```
 
 ## Shot 4 — The ladder
 
-**Sign in as `dubs.alpha@volee.test`** → Doubles enrollment → **Ladder**.
+**Sign in as `marcus.reed@volee.test`** → Doubles enrollment → **Ladder**.
 
 📸 **Standings.** Four teams, season named at the top, your row highlighted
 with a **YOU** badge, and *"1 challenge waiting on you"*.
@@ -141,12 +141,12 @@ Tap **Challenge** on **Court Jesters**.
 Back out → **Matches**.
 
 📸 **The list.** Two things are live at once: a challenge from **Topspin
-Doctors** waiting on you to accept, and a score from **Net Prophets** waiting
+Doctors** waiting on you to accept, and a score from **Ad Court Kings** waiting
 on you to confirm.
 
 ## Shot 7 — Confirming a score
 
-On the Net Prophets card:
+On the Ad Court Kings card:
 
 📸 **The confirmation prompt** — *"They reported a result. Does it look right?"*
 with the set scores and **Confirm / Dispute**.
@@ -156,7 +156,7 @@ with the set scores and **Confirm / Dispute**.
 
 ## Shot 8 — Entering a score
 
-Accept the **Topspin Doctors** challenge, then tap **Report score**.
+Accept the **Deuce Dealers** challenge, then tap **Report score**.
 
 Type **6-4** in set 1 and **3-6** in set 2.
 
@@ -225,7 +225,7 @@ entry point in the app. Everything else is built and tested.
 
 **"Why is Court Jesters below a team that lost twice?"**
 Good catch, and worth raising with product. The league's tiebreaker order is
-record, then **sets won** — Topspin Doctors have won a set, Court Jesters
+record, then **sets won** — Deuce Dealers have won a set, Court Jesters
 haven't played. It follows the rules as written; whether that's *intended* for
 an unplayed team is a genuine question.
 
@@ -237,7 +237,7 @@ Accepting a challenge or confirming a score consumes it. To put everything
 back:
 
 ```bash
-cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked -f supabase/seed/doubles_demo_reset.sql
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked -f supabase/seed/doubles_demo_stage.sql
 ```
 
 That wipes and rebuilds. Ask me to re-run the full stage after it.
@@ -247,5 +247,5 @@ That wipes and rebuilds. Ask me to re-run the full stage after it.
 When you're done demoing — these are real accounts with passwords written down:
 
 ```bash
-cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked "delete from public.doubles_seasons where id in ('da11a000-0000-4000-8000-000000000001','da11a000-0000-4000-8000-000000000002'); delete from public.doubles_flex_requests where created_by in (select id from auth.users where email like 'dubs.%@volee.test'); delete from public.doubles_notifications; delete from public.profiles where id in (select id from auth.users where email like 'dubs.%@volee.test'); delete from auth.users where email like 'dubs.%@volee.test';"
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked -f supabase/seed/doubles_demo_stage.sql
 ```

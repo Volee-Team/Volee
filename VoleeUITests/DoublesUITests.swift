@@ -6,8 +6,8 @@
 //
 //  Uses the throwaway accounts seeded for doubles development:
 //
-//      dubs.alpha@volee.test / VoleeDubs!Alpha26   ("Dubs Alpha")
-//      dubs.bravo@volee.test / VoleeDubs!Bravo26   ("Dubs Bravo")
+//      marcus.reed@volee.test / VoleeTest2026!   ("Marcus Reed")
+//      danny.cole@volee.test / VoleeTest2026!   ("Danny Cole")
 //
 //  Both are adults, Mens, NTRP 3.5, Honolulu — a legal pair — and are
 //  registered as a confirmed team on the "TEST — Doubles Preview" season.
@@ -34,9 +34,9 @@ extension XCUIApplication {
     /// Launch signed in as one of the doubles test accounts.
     func launchAsDoublesTester(bravo: Bool = false) {
         launchEnvironment["VOLEE_UI_TEST_EMAIL"] =
-            bravo ? "dubs.bravo@volee.test" : "dubs.alpha@volee.test"
+            bravo ? "danny.cole@volee.test" : "marcus.reed@volee.test"
         launchEnvironment["VOLEE_UI_TEST_PWD"] =
-            bravo ? "VoleeDubs!Bravo26" : "VoleeDubs!Alpha26"
+            bravo ? "VoleeTest2026!" : "VoleeTest2026!"
         launch()
     }
 }
@@ -191,7 +191,7 @@ final class DoublesUITests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["You're enrolled"].waitForExistence(timeout: 20),
                       "Expected the enrolled state for a confirmed team")
-        XCTAssertTrue(app.staticTexts["Dubs Bravo"].exists, "Partner missing from the roster")
+        XCTAssertTrue(app.staticTexts["Danny Cole"].exists, "Partner missing from the roster")
         snap(app, "doubles-enrolled")
 
         // REQ-ST1..ST6

@@ -1,34 +1,41 @@
 # Doubles — Testing Guide
 
-Everything on branch `37-doubles`, in the order it makes sense to check it.
-About **45 minutes** end to end. Each part stands alone, so you can do one and
-come back.
+Everything on branch `37-doubles`, built from an **empty world** in the order
+that makes each step possible. About **50 minutes** end to end.
 
 Every ✅ is something that should be true. If one isn't, that's a bug — the
 part number is enough to report it.
+
+> **Do the parts in order.** Unlike a demo script, this starts with nothing:
+> Part 3 needs the teams from Part 1, Part 6 needs the match from Part 4.
+> Skipping ahead leaves you on an empty screen wondering if it's broken.
 
 ---
 
 ## Setup
 
-### 1. Reset the world
-
-Do this first, and again any time a run consumes state (accepting a challenge,
-rating a match, registering Jonah). It tears down and rebuilds through the real
-RPCs, so what you see is what the app would genuinely have produced.
+### 1. Wipe and create fresh accounts
 
 ```bash
-cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked -f supabase/seed/doubles_demo_stage.sql
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked -f supabase/seed/doubles_fresh_start.sql
 ```
 
-It prints what it built. Expect: **14 test accounts · 4 teams · 4 players on
-the biggest · 3 confirmed matches · 1 awaiting confirm · 1 open challenge · 3
-Flex requests · 0 real accounts touched.**
+This deletes every doubles test account and all doubles data, then creates
+twelve brand-new accounts, their friendships, one season and its ladders — and
+**nothing else**. No teams, no matches, no Flex, no notifications, no ratings.
+You build all of it.
+
+Expect: **15 accounts · 16 friendships · 1 season · 2 ladders · 0 teams · 0
+matches · 0 flex · 0 ratings · 0 real accounts touched.**
 
 > 🚨 That last number matters. This runs against **production**, which has real
 > users on it. Everything destructive is scoped to `@volee.test`, a reserved
-> non-routable TLD no real signup can hold. If "real accounts touched" is ever
-> anything but 0, stop.
+> non-routable TLD no real signup can hold. If it's ever anything but 0, stop.
+
+> **The other script.** `doubles_demo_stage.sql` does the opposite — it
+> pre-builds a populated world with standings, mid-flow states and rateable
+> matches. Use that one when you want to *look* at the feature (screenshots,
+> showing someone), this one when you want to *drive* it.
 
 ### 2. Build and run
 
@@ -43,48 +50,40 @@ Then run from Xcode.
 **Settings (gear, top right) → Doubles enrollment.**
 
 > ⚠️ That row is behind `#if DEBUG` and is the **only** way in. No real user
-> can reach doubles at all — REQ-X2, still open. Anything you test here, a
-> shipped user cannot currently get to.
+> can reach doubles at all — REQ-X2, still open. Everything below, a shipped
+> user currently cannot get to.
 
-### Accounts
+### The accounts
 
 **Every password is `VoleeTest2026!`**
 
-| Email | NTRP | Who they are |
+| Email | NTRP | Their friends |
 |---|---|---|
-| `marcus.reed@volee.test` | 3.5 | **Main account** — Court Reporters, a **four-player** team, top of the ladder |
-| `jonah.frye@volee.test` | 3.5 | **On no team, 7 friends** — the registration account |
-| `danny.cole@volee.test` | 3.5 | Marcus's **main** partner |
-| `theo.vance@volee.test` | 3.5 | **Alternate** on Court Reporters |
-| `owen.pike@volee.test` | 3.5 | **Alternate** on Court Reporters |
-| `sam.ellis@volee.test` | 3.5 | Ad Court Kings |
-| `luca.moretti@volee.test` | 3.5 | Ad Court Kings |
-| `noah.brandt@volee.test` | 3.5 | Deuce Dealers |
-| `ravi.shah@volee.test` | 3.5 | Deuce Dealers **and a Winter team** — the "ON A TEAM" case |
+| `jonah.frye@volee.test` | 3.5 | **Captain 1** — Ravi, Sam, Luca, Noah, Chris |
+| `marcus.reed@volee.test` | 3.5 | **Captain 2** — Danny, Theo, Owen, **Ravi**, Chris, Elena |
+| `ravi.shah@volee.test` | 3.5 | Friends with **both captains** — Jonah takes him first |
+| `sam.ellis@volee.test` | 3.5 | Jonah's team |
+| `luca.moretti@volee.test` | 3.5 | Jonah's team |
+| `danny.cole@volee.test` | 3.5 | Marcus's team |
+| `theo.vance@volee.test` | 3.5 | Marcus's team |
+| `owen.pike@volee.test` | 3.5 | Marcus's team |
+| `noah.brandt@volee.test` | 3.5 | Spare — stays free |
+| `alex.doyle@volee.test` | 3.5 | Spare — stays free |
 | `chris.nolan@volee.test` | **5.0** | The ±0.5 rejection |
 | `elena.ruiz@volee.test` | 3.5 W | Womens — mixed Flex |
 
-All adults, Charlotte NC. Sign in with the **email** — none have usernames.
-
-### The two seasons
-
-| Season | State | What it's for |
-|---|---|---|
-| **Fall 2026** | active | Ladder, standings, matches, ratings |
-| **Winter 2027** | registration open | Registration and team building |
-
-A player on an **active** season resolves there, so Marcus can't reach Winter
-registration and Jonah can't reach the Fall ladder. That's expected — it's the
-enrollment ranking (active beats registration-open), not a bug.
+One season, **Fall 2026**, open for registration. One season on purpose: with
+two open at once the enrollment screen resolves to whichever starts later and
+you can't tell which ladder you just joined.
 
 ---
 
-## Part 1 — Building a 2–4 player team (~10 min)
+## Part 1 — Jonah builds a four-player team (~12 min)
 
 **Sign in as `jonah.frye@volee.test`** → Settings → Doubles enrollment.
 
 ### 1.1 The enrollment screen
-- ✅ **Winter 2027**, registration open
+- ✅ **Fall 2026**, registration open
 - ✅ **Mens · Charlotte** already chosen — the app picks your ladder from your
   profile rather than asking (REQ-E5/X3)
 - ✅ Says *"Teams are 2–4 players, all within 0.5 NTRP of each other"*
@@ -93,40 +92,34 @@ enrollment ranking (active beats registration-open), not a bug.
 ### 1.2 Your friends
 Tap **Register for doubles**. Don't type anything.
 
-- ✅ A **"Your friends"** list appears immediately, closest rating first
-- ✅ Everyone tagged **Same rating** or **0.5 apart**
-- ✅ **Only friends.** Registration never shows the player directory, so
-  someone you haven't added isn't here even if their rating fits.
-- ✅ Nobody already on a Winter team appears — Ravi is missing from this list
+- ✅ **Ravi, Sam, Luca, Noah** — closest rating first, each tagged **Same
+  rating**
+- ✅ **Chris is not here.** He's a friend, but at 5.0 he isn't a legal partner,
+  and this list only ever contains people you can actually pick.
+- ✅ **Only friends.** Registration never shows the player directory — there
+  are 3.5 Mens accounts on this ladder you aren't friends with, and none of
+  them appear.
 
-### 1.3 The two ways a friend can be un-pickable
-Both explain themselves **on the row**, not at submit.
+### 1.3 The ±0.5 refusal (REQ-K3)
+Search **"Chris"** and tap **Chris Nolan**.
 
-**Already on a team (REQ-T4).** Search **"Ravi"**.
-
-- ✅ Ravi is **still in the results** — a friend who silently vanishes from
-  search reads as a broken search
-- ✅ Badged **ON A TEAM**, with **no + control**, and the row reads *"Ravi Shah
-  is already on a team in this ladder this season."*
-- ✅ Tapping does nothing — he never enters your roster
-
-**Wrong rating (REQ-K3).** Search **"Chris"** and tap **Chris Nolan** (5.0).
-
+- ✅ He's findable by search even though he's not recommended — that's the
+  difference between the two lists
 - ✅ Refused in the server's own words: *"Partners must be within 0.5 NTRP of
   each other. These ratings are 3.5 and 5.0 (a 1.5 spread)."*
 - ✅ He doesn't join your roster
 
 Clear the search.
 
-### 1.4 Build a four-player team (REQ-T1)
-Tap **Danny Cole**, then **Theo Vance**, then **Owen Pike**.
+### 1.4 Build the team (REQ-T1)
+Tap **Ravi Shah**, then **Sam Ellis**, then **Luca Moretti**.
 
 - ✅ The counter climbs **2 of 4 → 3 of 4 → 4 of 4**
-- ✅ Your **first** pick is badged **MAIN**, the rest **ALT**
+- ✅ Your **first** pick (Ravi) is badged **MAIN**, the rest **ALT**
 - ✅ **Make main** on an ALT row swaps it into the main slot
-- ✅ The **×** removes someone, and the counter drops
-- ✅ At 4 of 4 the remaining friends dim and the list says *"Your team is full
-  at four. Remove someone above to swap one of these in."*
+- ✅ The **×** removes someone and the counter drops
+- ✅ At 4 of 4, Noah dims and the list says *"Your team is full at four. Remove
+  someone above to swap one of these in."*
 - ✅ The button pluralises: **Send 3 invites**
 
 > **Why each pick pauses.** ±0.5 is **not transitive** — a 4.0 can partner a
@@ -134,110 +127,143 @@ Tap **Danny Cole**, then **Theo Vance**, then **Owen Pike**.
 > checked against you *and* against everyone already on your roster. Everyone
 > here is 3.5, so nothing is refused; the pause is the check happening.
 >
-> MAIN vs ALT is REQ-K4 — the team's **public rating** is the higher of the two
+> **MAIN vs ALT** is REQ-K4 — the team's public rating is the higher of the two
 > MAINs. Alternates play matches and win points for the team exactly the same.
 
-### 1.5 Send
-Name the team and send.
+Name it **Ad Court Kings** and send.
 
 - ✅ Screen becomes **"Waiting on 3 partners"**
 - ✅ Roster reads **you → main partner → alternates**, you **In**, the rest
   **Pending**
 
-### 1.6 Answering (REQ-E7/E8)
-Sign in as `danny.cole@volee.test`.
+### 1.5 Answering (REQ-E7/E8)
+Sign in as `ravi.shah@volee.test`.
 
 - ✅ An **invitation** with Accept / Decline, and the whole roster
 - ✅ It says the roster locks *once everyone has answered* — **not** that
   accepting locks it. On a 3–4 player team it doesn't.
 
-Accept. Then sign in as `theo.vance@volee.test` and accept.
+Accept. Then sign in as `sam.ellis@volee.test` and accept.
 
-- ✅ Back on Jonah: still **pending**, still waiting on Owen. Two accepts don't
-  confirm a team that has an outstanding invite.
+- ✅ Sign back in as Jonah: still **pending**, still waiting on Luca. Two
+  accepts don't confirm a team that has an outstanding invite.
 
-Sign in as `owen.pike@volee.test` and accept.
+Sign in as `luca.moretti@volee.test` and accept.
 
 - ✅ *"You're in — your team is locked in for the season."*
-- ✅ Jonah now shows **You're enrolled**, roster locked
-
-### 1.7 The dead-end that isn't one any more
-Reset, then have Jonah invite **just Danny**, and have Danny **decline**.
-
-- ✅ Danny sees *"Declined. That team didn't have enough players, so it wasn't
-  entered."*
-- ✅ Jonah is back to **Register for doubles** and can register with someone
-  else immediately
-
-> Before this branch that stranded Jonah for the whole season with no cancel.
-
-**Reset before Part 2.**
+- ✅ Jonah shows **You're enrolled**, roster locked, four names
 
 ---
 
-## Part 2 — Ladder & standings (~5 min)
+## Part 2 — Marcus builds the second team (~8 min)
 
-**Sign in as `marcus.reed@volee.test`** → Doubles enrollment.
+**Sign in as `marcus.reed@volee.test`** → Doubles enrollment → **Register for
+doubles**.
 
-- ✅ **You're enrolled**, Court Reporters, **four** names with ALT badges on
-  Theo and Owen
+### 2.1 A friend who's already taken (REQ-T4)
+- ✅ Your friends list shows **Danny, Theo, Owen** — but **not Ravi**. He
+  joined Jonah's team in Part 1, and this list only holds people you can pick.
 
-Tap **Ladder**.
+Search **"Ravi"**.
+
+- ✅ He's **still in the results** — a friend who silently vanishes from search
+  reads as a broken search
+- ✅ Badged **ON A TEAM**, with **no + control**, and the row reads *"Ravi Shah
+  is already on a team in this ladder this season."*
+- ✅ Tapping does nothing — he never enters your roster
+
+Clear the search.
+
+### 2.2 Build and confirm
+Pick **Danny, Theo, Owen**. Name it **Court Reporters** and send.
+
+Accept as each of `danny.cole@`, `theo.vance@`, `owen.pike@`.
+
+- ✅ Two confirmed four-player teams on the ladder
+
+### 2.3 The dead end that isn't one any more (optional, ~3 min)
+Sign in as `noah.brandt@volee.test` — the spare — and register with **Ravi**.
+
+- ✅ Refused: Ravi is already on a team this season
+
+Instead, have Noah invite **just Alex Doyle**, then sign in as
+`alex.doyle@volee.test` and **decline**.
+
+- ✅ Alex sees *"Declined. That team didn't have enough players, so it wasn't
+  entered."*
+- ✅ Noah is back to **Register for doubles** and can try someone else
+  immediately
+
+> Before this branch, that stranded Noah for the whole season with no cancel
+> and no way out.
+
+---
+
+## Part 3 — Start the season
+
+Challenges require a **running** season — `doubles_send_challenge` refuses
+otherwise, by design: you shouldn't be playing ladder matches before the season
+starts. Registration is done, so start it:
+
+```bash
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked "update public.doubles_seasons set state='active' where name='Fall 2026'; update public.doubles_ladders set state='active' where state='open';"
+```
+
+Back in the app as Marcus → **Ladder**.
 
 - ✅ The header names the **season** — *Fall 2026* — and its state. Two seasons
   produce two identically-labelled "Mens · Charlotte" ladders, so without this
   you can't tell which one you're on.
-- ✅ Standings, your team highlighted:
-
-| # | Team | W–L |
-|---|---|---|
-| 1 | Court Reporters | 2–0 |
-| 2 | Ad Court Kings | 1–1 |
-| 3 | Deuce Dealers | 0–2 |
-
-- ✅ Rosters read **"Marcus Reed, Danny Cole, Theo Vance & Owen Pike"** — commas
-  then a final "&", because ampersands all the way stops reading as a team
+- ✅ Both teams listed, **0–0**, yours highlighted
+- ✅ Rosters read **"Marcus Reed, Danny Cole, Theo Vance & Owen Pike"** —
+  commas then a final "&", because ampersands all the way stops reading as a
+  team
 - ✅ Any team can be challenged regardless of position (REQ-C1)
-- ✅ A team you already have a live challenge with isn't offerable
 
 ---
 
-## Part 3 — Challenge → score → confirm (~10 min)
+## Part 4 — Challenge → score → confirm (~10 min)
 
-### 3.1 Accept a challenge (REQ-C4)
-Still Marcus → **Matches**.
+### 4.1 Send (REQ-C1/C2)
+Still Marcus → Ladder → **Ad Court Kings** → **Challenge**.
 
-- ✅ One **Pending** challenge from Deuce Dealers, *"Rematch? Same courts as
-  last time."*, with **Accept / Decline**
-- ✅ Also one **Awaiting confirm** from Ad Court Kings
+- ✅ Date, place and a message
+- ✅ Competitive vs Flex — Flex between two ladder teams is never scored
 
-Accept the Deuce Dealers one.
+Send a competitive one.
 
-- ✅ It flips to **Accepted** with a **Report score** button
+- ✅ It appears under **Matches** as **Pending**, with **Cancel** and no
+  Accept — only the challenged team can answer
 
-### 3.2 Report a score (REQ-M1/M3)
-Tap **Report score**.
+### 4.2 Accept (REQ-C4)
+Sign in as `jonah.frye@volee.test` → **Matches**.
 
-- ✅ Columns are named **"Marcus Reed & Danny Cole +2"** and the opponents —
-  not "US" and "THEM". With four people on court, "us" is ambiguous the moment
-  someone else fills the form in.
-- ✅ Two set fields. Enter **6-4** and **3-6**.
-- ✅ A **third row appears** labelled **Tiebreak**, with *"Sets are split, so
-  the third is a 10-point match tiebreak"*
+- ✅ **Accept / Decline**, and the message you sent
+
+Accept.
+
+### 4.3 Report the score (REQ-M1/M3)
+Still Jonah → **Report score**.
+
+- ✅ Columns are named **"Jonah Frye & Ravi Shah +2"** and the opponents — not
+  "US" and "THEM". With four people on court, "us" is ambiguous the moment
+  someone other than you fills the form in.
+- ✅ Enter **6-4** and **3-6** → a **third row appears** labelled **Tiebreak**,
+  with *"Sets are split, so the third is a 10-point match tiebreak"*
 - ✅ Enter **10-8** — the result line names your team, not "you"
 - ✅ Try **6-6** in a set → *"A set can't end level."*
-- ✅ Win the first two sets and enter a third → *"Someone already won in two
-  sets, so there's no third set."*
-- ✅ Toggle **No-show or withdrawal** → the picker names both teams, and it
-  says a default adds no sets or games
+- ✅ Win both sets and enter a third → *"Someone already won in two sets, so
+  there's no third set."*
+- ✅ Toggle **No-show or withdrawal** → the picker names both teams, and says a
+  default adds no sets or games
 
 Submit a real score.
 
-- ✅ *"The other team confirms this before it counts."* — and you get **no**
-  Confirm button on your own report
+- ✅ *"The other team confirms this before it counts."* — and **no** Confirm
+  button on your own report
 
-### 3.3 Confirm (REQ-C5)
-Sign in as `noah.brandt@volee.test` → Matches.
+### 4.4 Confirm (REQ-C5)
+Sign in as `marcus.reed@volee.test` → Matches.
 
 - ✅ *"They reported a result. Does it look right?"* with **the actual score**,
   not a blind yes
@@ -246,87 +272,65 @@ Sign in as `noah.brandt@volee.test` → Matches.
 Confirm.
 
 - ✅ *"Result confirmed and counted"*
-- ✅ Back on the Ladder, standings have moved
+- ✅ Ladder standings have moved
 
 > **Dispute works but goes nowhere** — there's no admin console anywhere in
 > Volee (REQ-C5, still open). Don't tap it unless you want a stuck match.
 
-### 3.4 An alternate can act (REQ-T1/T3)
+### 4.5 An alternate can act (REQ-T1/T3)
 Sign in as `owen.pike@volee.test` — an **alternate** on Marcus's team.
 
 - ✅ Same ladder, same team, same Matches list
 - ✅ He can **send a challenge**, **accept** one and **report a score**
 
-> Membership is what grants this, not role. The record belongs to the team.
-
-**Reset before Part 4.**
+> Membership grants this, not role. The record belongs to the team.
 
 ---
 
-## Part 4 — Flex Play (~6 min)
+## Part 5 — Flex Play (~6 min)
 
 Flex is casual: no scores, no standings, no points (REQ-FP1), and open to
-**everyone** — including players with no ladder at all (REQ-FP4).
+**everyone**, including players with no ladder at all (REQ-FP4).
 
-### 4.1 The feed
-Marcus → **Flex Play**.
+### 5.1 Post one (REQ-OM1, NF1–NF4)
+Marcus → **Flex Play** → post.
 
-- ✅ Open requests near you, with date, place and level
-- ✅ One badged **Mixed** (Marcus + Elena — REQ-NF4 derives that from the pair)
-
-### 4.2 Post one (REQ-OM1, NF1–NF4)
-- ✅ Date, duration, place, level filter, gender filter, and first-to-fill vs
+- ✅ Date, duration, place, level filter, gender filter, first-to-fill vs
   manual approval
-- ✅ Adding a partner of the opposite gender flips it to **Mixed** live
+- ✅ Add **Elena Ruiz** as your partner → it flips to **Mixed** live, because
+  REQ-NF4 derives that from the pair's genders
 
-### 4.3 Join one
-Sign in as `luca.moretti@volee.test` and tap **I'm in** on an open request.
+### 5.2 Join one
+Sign in as `sam.ellis@volee.test` and tap **I'm in**.
 
 - ✅ You're asked to **pick a partner** — Flex is doubles, so joining alone
   wouldn't fill it
-- ✅ Unlike a ladder team, this partner is **per match** and never locked
+- ✅ Unlike a ladder roster, this partner is **per match** and never locked
   (REQ-FP2)
-- ✅ After joining, the match **still appears** under your matches — it leaves
-  the open feed, which is correct, but it doesn't vanish
+- ✅ After joining, the match **still appears** under your matches. It leaves
+  the open feed, which is correct, but it doesn't vanish.
 
-### 4.4 Rate limit
+### 5.3 Rate limit
 Post several in a row.
 
-- ✅ Eventually refused with the server's own wording
-
----
-
-## Part 5 — Notifications (~3 min)
-
-Marcus → **Notifications**.
-
-- ✅ Entries for everything above — partner invites and responses, challenges,
-  scores reported and confirmed, Flex activity
-- ✅ **Team confirmed** appears for everyone on the roster, not just whoever
-  answered last
-- ✅ The list scrolls clear of the tab bar and the last row is tappable
-
-> ⚠️ **In-app only.** No push is delivered — `send-push` has never been
-> deployed and APNs secrets are unset. Notifications are enqueued correctly;
-> nothing sends them. Don't test by waiting for your phone to buzz.
+- ✅ Eventually refused in the server's own words
 
 ---
 
 ## Part 6 — Rate My Match (REQ-F1, ~5 min)
 
+Needs the confirmed match from Part 4.
+
 **Sign in as `marcus.reed@volee.test`.**
 
 ### 6.1 The prompt
-- ✅ On the hub: **"How were your last 3 matches?"**
-- ✅ Two competitive (by opponent) and one **Flex** (by venue — *Veterans
-  Park*), badged
+- ✅ On the hub: **"How was your match?"**, naming your opponents
 - ✅ *"Only the Volee team sees this — it isn't shown to the other players."*
-- ✅ At most three listed at a time
 
 > The card sits outside the enrollment switch on purpose: a player with **no
 > ladder** still gets asked about the Flex matches they played.
 
-### 6.2 Rate one
+### 6.2 Rate it
 Tap **Rate**.
 
 - ✅ **Send feedback is disabled** until you pick a star — stars are the only
@@ -339,20 +343,29 @@ Tap **Rate**.
 
 Pick 4 stars, two tags, send.
 
-- ✅ The sheet closes and the header count **drops by one**
+- ✅ The sheet closes and the prompt disappears
 - ✅ Pull to refresh — it doesn't come back
 
 ### 6.3 Also on the match itself
-**Matches** → a **Final** match → **How was it?**
+**Matches** → the **Final** match → **How was it?**
 
 - ✅ Same sheet
 - ✅ Rating again **replaces** your answer rather than erroring
 
 ### 6.4 What you can't do
 - ✅ A match that's **reported but not confirmed** can't be rated — REQ-C5
-  means it officially didn't happen until the other team agreed
-- ✅ Your rating is invisible to everyone else. Sign in as an opponent — there
-  is nowhere it appears.
+  means it officially didn't happen until the other team agreed. Report a
+  second score and check the prompt doesn't offer it.
+- ✅ Your rating is invisible to everyone else. Sign in as Jonah — there is
+  nowhere it appears.
+
+> **Rating a Flex match** can't be reached by hand: a Flex request is only
+> rateable once it's filled *and* its start time has passed, and you can't
+> create one in the past. To test it, fill one in Part 5 then age it:
+>
+> ```
+> update public.doubles_flex_requests set scheduled_for = now() - interval '2 hours' where state = 'filled';
+> ```
 
 > **Reading results.** Ratings are private by design, so there's no screen.
 > ```
@@ -361,7 +374,23 @@ Pick 4 stars, two tags, send.
 
 ---
 
-## Part 7 — Gender is required at signup (~2 min)
+## Part 7 — Notifications (~3 min)
+
+Marcus → **Notifications**.
+
+- ✅ Entries for everything you did — partner invites and responses,
+  challenges, scores reported and confirmed, Flex activity
+- ✅ **Team confirmed** appears for everyone on the roster, not just whoever
+  answered last
+- ✅ The list scrolls clear of the tab bar and the last row is tappable
+
+> ⚠️ **In-app only.** No push is delivered — `send-push` has never been
+> deployed and APNs secrets are unset. Notifications are enqueued correctly;
+> nothing sends them. Don't test by waiting for your phone to buzz.
+
+---
+
+## Part 8 — Gender is required at signup (~2 min)
 
 Sign out and start a **new** account.
 
@@ -377,7 +406,8 @@ Sign out and start a **new** account.
 
 ## Automated tests
 
-Three UI tests drive the real app against real Supabase.
+Three UI tests drive the real app against real Supabase. They expect the
+**staged** world, not this empty one — run `doubles_demo_stage.sql` first.
 
 ```bash
 cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && xcodebuild test -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:VoleeUITests/DoublesUITests/testCompetitiveDoublesJourney
@@ -393,8 +423,7 @@ cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && xcodebuild test -project Vole
 > back-to-back sign-ins get rate limited — the app then never signs in and
 > every assertion fails for a reason that has nothing to do with the code.
 >
-> ⚠️ They **consume state**: the last two register Jonah and write ratings.
-> Re-run the staging script afterwards.
+> ⚠️ They **consume state**. Re-run the staging script afterwards.
 
 ---
 
@@ -402,7 +431,7 @@ cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && xcodebuild test -project Vole
 
 | Thing | Why | How to check it instead |
 |---|---|---|
-| **The registration sweep** | Only fires when a season closes | Set a season past its close date in SQL, then `select * from public.doubles_settle_stale_registrations();` |
+| **The registration sweep** | Only fires when a season closes | `update public.doubles_seasons set state='active' where name='Fall 2026';` then `select * from public.doubles_settle_stale_registrations();` |
 | **Push delivery** | `send-push` isn't deployed | Read `doubles_notifications` directly |
 | **The drip campaign** | Written and idempotent, but never scheduled | `select public.doubles_run_season_drip();` |
 | **Disputes** | Reachable, but no admin console exists | — |
@@ -410,14 +439,11 @@ cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && xcodebuild test -project Vole
 
 ---
 
-## Teardown
+## Starting over
 
-There isn't a separate one — the staging script tears down before it builds, so
-re-running it is the reset:
+Re-run the fresh-start script. It tears down before it builds, so it's the
+reset as well as the setup:
 
 ```bash
-cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked -f supabase/seed/doubles_demo_stage.sql
+cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked -f supabase/seed/doubles_fresh_start.sql
 ```
-
-To remove the test accounts entirely without rebuilding, delete the build steps
-from the script and run only section 0.

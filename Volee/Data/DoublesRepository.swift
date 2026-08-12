@@ -302,6 +302,36 @@ struct DoublesRepository {
         return (row.eligible, row.reason)
     }
 
+    // MARK: - Editing a team during late registration (REQ-R2)
+
+    /// Invite another player onto a confirmed team. Server re-checks REQ-T1's
+    /// ceiling of four, REQ-K2's ±0.5 against every current member, and
+    /// REQ-T4 — so a refusal here is the real rule, not a guess.
+    func addTeamMember(teamId: UUID, playerId: UUID) async throws {
+        struct Params: Encodable, Sendable { let p_team_id: String; let p_player_id: String }
+        try await supabase
+            .rpc("doubles_add_team_member",
+                 params: Params(p_team_id: teamId.uuidString, p_player_id: playerId.uuidString))
+            .execute()
+    }
+
+    /// Drop someone, or leave yourself. Refuses below REQ-T1's minimum of two.
+    func removeTeamMember(teamId: UUID, playerId: UUID) async throws {
+        struct Params: Encodable, Sendable { let p_team_id: String; let p_player_id: String }
+        try await supabase
+            .rpc("doubles_remove_team_member",
+                 params: Params(p_team_id: teamId.uuidString, p_player_id: playerId.uuidString))
+            .execute()
+    }
+
+    func renameTeam(teamId: UUID, name: String) async throws {
+        struct Params: Encodable, Sendable { let p_team_id: String; let p_name: String }
+        try await supabase
+            .rpc("doubles_rename_team",
+                 params: Params(p_team_id: teamId.uuidString, p_name: name))
+            .execute()
+    }
+
     // MARK: - Rate My Match (REQ-F1)
 
     /// Occasions the caller played and hasn't rated — competitive matches once

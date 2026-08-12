@@ -214,6 +214,39 @@ final class DoublesDemoCapture: XCTestCase {
                       "Enrollment didn't land on the multi-invite waiting state")
     }
 
+    // MARK: - Capture 1d — editing a team during late registration (REQ-R2)
+
+    /// Lives here rather than in its own class because `openDoubles` is the
+    /// only navigation into this feature that reliably works — a fresh copy of
+    /// the gear tap sat on the Home screen every time.
+    ///
+    /// Marcus is on a confirmed team in a season whose late window is still
+    /// open, so the roster is NOT locked yet and Edit team should be offered.
+    func testCaptureEditTeam() throws {
+        let app = XCUIApplication()
+        signIn(app, email: "marcus.reed@volee.test", password: "VoleeTest2026!")
+        openDoubles(app)
+
+        let edit = app.buttons["doubles_edit_team"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 15),
+                      "No Edit team button — late registration should still be open")
+        _ = scrollTo(app, edit)
+        shot(app, 40, "edit-entry-point")
+
+        edit.tap()
+        Thread.sleep(forTimeInterval: 4.0)
+        shot(app, 41, "edit-team-sheet")
+
+        XCTAssertTrue(app.staticTexts["TEAM NAME"].waitForExistence(timeout: 10),
+                      "Edit sheet didn't open")
+        XCTAssertTrue(app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH 'ROSTER'")).firstMatch.exists,
+                      "No roster section")
+        XCTAssertTrue(app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS 'until'")).firstMatch.exists,
+                      "The edit window deadline isn't shown")
+    }
+
     // MARK: - Capture 1c — Rate My Match (REQ-F1)
 
     /// Alpha's team has played and confirmed matches, so the hub prompt should

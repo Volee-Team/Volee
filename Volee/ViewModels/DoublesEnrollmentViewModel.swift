@@ -58,6 +58,10 @@ final class DoublesEnrollmentViewModel: ObservableObject {
     /// other.
     @Published private(set) var pendingRatings: [DoublesPendingRating] = []
 
+    /// The season behind the resolved enrollment. Drives the REQ-R2 edit
+    /// window — a confirmed team stays editable until late registration ends.
+    @Published private(set) var currentSeason: DoublesSeason?
+
     private let repo = DoublesRepository()
     private let profiles = ProfileRepository()
 
@@ -94,6 +98,7 @@ final class DoublesEnrollmentViewModel: ObservableObject {
             }
 
             guard let season = try await repo.fetchOpenSeason() else {
+                currentSeason = nil
                 // Distinguish "a season exists but its window closed" from
                 // "no season at all" — the copy differs and REQ-R4 wants the
                 // remind-me capture in the first case.
@@ -120,6 +125,8 @@ final class DoublesEnrollmentViewModel: ObservableObject {
                 )
                 return
             }
+
+            currentSeason = season
 
             // Already involved in a team on this ladder?
             let memberships = try await repo.fetchMyMemberships(userId: userId)
@@ -201,6 +208,10 @@ final class DoublesEnrollmentViewModel: ObservableObject {
 
         guard let team = try await repo.fetchTeam(id: chosen.team_id) else { return nil }
         guard let ladder = ladders[chosen.ladder_id] else { return nil }
+
+        // The screen needs the season, not just the ladder: whether the roster
+        // can still be edited is a date on the SEASON (REQ-R2).
+        currentSeason = seasonById[ladder.season_id]
 
         let roster = try await repo.fetchRoster(teamId: team.id)
         await loadNames(for: roster.map(\.player_id))

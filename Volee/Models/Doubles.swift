@@ -134,8 +134,27 @@ struct DoublesSeason: Decodable, Identifiable, Hashable, Sendable {
 
     var stateEnum: DoublesSeasonState? { DoublesSeasonState(rawValue: state) }
 
-    /// REQ-R1/R2 — can a team still be registered right now?
-    var acceptsRegistrations: Bool { stateEnum?.acceptsRegistrations ?? false }
+    /// REQ-R1/R2 — can a team still be registered or edited right now?
+    ///
+    /// Mirrors doubles_season_accepts_registrations, which is DATE-driven:
+    /// REQ-R2's late window is the first seven days of the season, by which
+    /// point the season is `active`. A state-only test here would tell the
+    /// player registration had closed while the server was still accepting it.
+    var acceptsRegistrations: Bool {
+        guard let state = stateEnum, state != .closed, state != .archived else { return false }
+        guard let deadline = Self.day(late_registration_ends_on) else { return false }
+        return Calendar.current.startOfDay(for: Date()) <= deadline
+    }
+
+    /// DATE columns arrive as plain "yyyy-MM-dd" — see rule 1 in the header.
+    static func day(_ s: String) -> Date? {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f.date(from: s)
+    }
 }
 
 // MARK: - Ladder
@@ -178,8 +197,12 @@ struct DoublesTeam: Decodable, Identifiable, Hashable, Sendable {
 
     var stateEnum: DoublesTeamState? { DoublesTeamState(rawValue: state) }
 
-    /// Roster is locked once confirmed (REQ-T2) — the UI should stop
-    /// offering invite/remove actions at this point.
+    /// Confirmed means "in the ladder", which is what the pill on the
+    /// enrollment card reports.
+    ///
+    /// It no longer means the roster is frozen: REQ-R2's late window keeps a
+    /// confirmed team editable until late registration ends, so whether edits
+    /// are allowed is a date on the SEASON (`acceptsRegistrations`), not this.
     var rosterIsLocked: Bool { stateEnum == .confirmed }
 }
 

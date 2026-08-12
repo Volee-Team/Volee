@@ -20,6 +20,9 @@ struct DoublesEnrollmentView: View {
     @State private var showPartnerPicker = false
     /// REQ-F1: the occasion being rated, if the sheet is up.
     @State private var ratingTarget: DoublesPendingRating?
+    /// REQ-R2: editing is only offered while the season still takes
+    /// registrations, so this is nil for most of the season.
+    @State private var editingTeam: DoublesTeam?
     @State private var banner: String?
 
     var body: some View {
@@ -57,9 +60,22 @@ struct DoublesEnrollmentView: View {
                                    note: "Your registration isn't complete until everyone accepts.")
 
                     case .enrolled(let team, let roster, let ladder):
+                        // REQ-R2: while late registration is still open the
+                        // roster ISN'T locked yet, and saying it is would be a
+                        // straight lie — teams are still forming around you.
+                        let editable = vm.currentSeason?.acceptsRegistrations ?? false
                         rosterCard(team: team, roster: roster, ladder: ladder,
                                    title: "You're enrolled",
-                                   note: "Your roster is locked for the season.")
+                                   note: editable
+                                         ? "You can still change your team until \(vm.currentSeason?.late_registration_ends_on ?? "registration closes")."
+                                         : "Your roster is locked for the season.")
+                        if editable {
+                            Button("Edit team") { editingTeam = team }
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.purple)
+                                .buttonStyle(.haptic)
+                                .accessibilityIdentifier("doubles_edit_team")
+                        }
                         enrolledActions(ladder: ladder)
 
                     case .failed(let message):
@@ -96,6 +112,18 @@ struct DoublesEnrollmentView: View {
         .refreshable {
             await vm.reload(userId: userId)
             await vm.loadPendingRatings()
+        }
+        .sheet(item: $editingTeam) { team in
+            if case .enrolled(_, _, let ladder) = vm.stage {
+                DoublesEditTeamView(
+                    team: team,
+                    ladder: ladder,
+                    userId: userId,
+                    editsCloseOn: vm.currentSeason?.late_registration_ends_on ?? "registration closes"
+                ) {
+                    Task { await vm.reload(userId: userId) }
+                }
+            }
         }
         .sheet(item: $ratingTarget) { pending in
             DoublesRateMatchView(pending: pending) {

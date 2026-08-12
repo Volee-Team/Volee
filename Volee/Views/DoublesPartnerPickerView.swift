@@ -104,6 +104,9 @@ struct DoublesPartnerPickerView: View {
     @State private var rejection: Rejection?
 
     @State private var teamName = ""
+    /// REQ-T2 makes registration a season-long commitment, so it gets a
+    /// confirmation. Everything else on this screen is reversible; this isn't.
+    @State private var confirmingSend = false
     @State private var submitting = false
     @State private var errorText: String?
 
@@ -114,6 +117,14 @@ struct DoublesPartnerPickerView: View {
     }
 
     private var isFull: Bool { selected.count >= Self.maxPartners }
+
+    /// Names the people being committed to, so the confirmation isn't a
+    /// generic "are you sure?" that everyone taps through without reading.
+    private var rosterSummary: String {
+        let names = selected.map(\.name)
+        guard names.count > 1 else { return "You and \(names.first ?? "your partner")." }
+        return "You, " + names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "") + "."
+    }
 
     /// Including you.
     private var teamSize: Int { selected.count + 1 }
@@ -219,13 +230,25 @@ struct DoublesPartnerPickerView: View {
             Button(submitting
                    ? "Sending…"
                    : (selected.count == 1 ? "Send invite" : "Send \(selected.count) invites")) {
-                Task { await register() }
+                confirmingSend = true
             }
             .buttonStyle(.voleePrimary)
             .disabled(submitting)
             .opacity(submitting ? 0.6 : 1)
             // The label counts invites, so a test can't match on text.
             .accessibilityIdentifier("doubles_send_invites")
+            .confirmationDialog(
+                "Register for the season?",
+                isPresented: $confirmingSend,
+                titleVisibility: .visible
+            ) {
+                Button(selected.count == 1 ? "Send invite" : "Send \(selected.count) invites") {
+                    Task { await register() }
+                }
+                Button("Not yet", role: .cancel) { }
+            } message: {
+                Text(rosterSummary + " Once everyone accepts, your roster is locked for the whole season — no swaps, and you can't join another team.")
+            }
         }
         .padding(16)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))

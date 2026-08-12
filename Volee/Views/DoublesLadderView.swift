@@ -170,12 +170,16 @@ struct DoublesLadderView: View {
                     .foregroundStyle(mine ? .white : Theme.purple)
                     .frame(width: 30, alignment: .leading)
 
+                // The TEAM is the competitor, so it leads. A four-player
+                // roster as the headline pushed the record off the row and
+                // made two teams hard to tell apart at a glance; the names
+                // are the detail, and tapping the row opens them in full.
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .top, spacing: 6) {
-                        // Two full names rarely fit on one line; truncating
-                        // hid half the opponent. Wrap instead.
-                        Text(vm.rosterNames(for: s.team_id))
-                            .font(.system(size: 14, weight: .semibold))
+                        Text(s.team_name?.isEmpty == false
+                             ? (s.team_name ?? "")
+                             : vm.rosterNames(for: s.team_id))
+                            .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(mine ? .white : Theme.text)
                             .fixedSize(horizontal: false, vertical: true)
                         if mine {
@@ -186,10 +190,13 @@ struct DoublesLadderView: View {
                                 .foregroundStyle(.white)
                         }
                     }
-                    if let name = s.team_name, !name.isEmpty {
-                        Text(name)
+                    // Only when the team is actually named — otherwise the
+                    // headline already IS the roster and this repeats it.
+                    if s.team_name?.isEmpty == false {
+                        Text(vm.rosterShortNames(for: s.team_id))
                             .font(.system(size: 11))
                             .foregroundStyle(mine ? .white.opacity(0.85) : Theme.sub)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 

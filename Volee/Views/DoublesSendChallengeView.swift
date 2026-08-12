@@ -20,7 +20,11 @@ struct DoublesSendChallengeView: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    @State private var kind: DoublesMatchKind = .competitive
+    /// Ladder challenges are always competitive. Flex between two ladder teams
+    /// existed as a REQ-C2 option, but it muddied the one screen where the
+    /// stakes should be unambiguous — you're on a ladder, this counts. Casual
+    /// play has its own surface in Flex Play.
+    private let kind: DoublesMatchKind = .competitive
     @State private var includeSchedule = true
     @State private var scheduledFor = Date().addingTimeInterval(60 * 60 * 48)
     @State private var locationName = ""
@@ -39,7 +43,6 @@ struct DoublesSendChallengeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         opponentCard
-                        matchKindPicker
                         schedulingSection
 
                         VStack(alignment: .leading, spacing: 6) {
@@ -100,42 +103,6 @@ struct DoublesSendChallengeView: View {
     }
 
     // REQ-C2 — an explicit choice every time.
-    private var matchKindPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            label("Match type")
-
-            ForEach([DoublesMatchKind.competitive, .flex], id: \.self) { option in
-                Button {
-                    withAnimation(.spring(duration: 0.2)) { kind = option }
-                } label: {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: kind == option ? "largecircle.fill.circle" : "circle")
-                            .foregroundStyle(kind == option ? Theme.purple : Theme.sub)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(option == .competitive ? "Competitive" : "Flex")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.text)
-                            Text(option == .competitive
-                                 ? "Counts toward the ladder. Both teams report and confirm the score."
-                                 : "Just for fun. No score, no effect on standings.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.sub)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer()
-                    }
-                    .padding(12)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(kind == option ? Theme.purple : Theme.gold.opacity(0.3),
-                                    lineWidth: kind == option ? 2 : 1)
-                    )
-                }
-                .buttonStyle(.haptic)
-            }
-        }
-    }
 
     private var schedulingSection: some View {
         VStack(alignment: .leading, spacing: 8) {

@@ -459,7 +459,12 @@ struct DoublesEnrollmentView: View {
 
     // MARK: - Pieces
 
-    /// Ordered you → main partner → alternates.
+    /// Ordered you → main partner → the rest.
+    ///
+    /// No MAIN/ALT badges here on purpose: once the team exists the roles are
+    /// bookkeeping (REQ-K4 rating anchor), not something a member needs to see
+    /// every time they open the screen. The picker still shows them, because
+    /// that's where the choice is actually made.
     ///
     /// `invited_at` alone doesn't work: every row of a registration is written
     /// in one transaction, so `now()` is identical across all 2-4 of them and
@@ -481,13 +486,6 @@ struct DoublesEnrollmentView: View {
                     Text(vm.name(for: member.player_id))
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(Theme.text)
-                    if member.roleEnum == .alternate {
-                        Text("ALT")
-                            .font(.system(size: 9, weight: .heavy))
-                            .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(Theme.sageMute.opacity(0.25), in: Capsule())
-                            .foregroundStyle(Theme.sub)
-                    }
                     Spacer()
                     Text(String(format: "%.1f", member.skill_value))
                         .font(.system(size: 13, weight: .semibold))

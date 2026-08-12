@@ -136,6 +136,14 @@ final class DoublesLadderViewModel: ObservableObject {
         }
     }
 
+    /// Accepted members only — REQ-C3 lineups can only field people who are
+    /// actually on the team.
+    func acceptedRoster(for teamId: UUID) -> [DoublesTeamMember] {
+        sortedRoster(teamId).filter { $0.statusEnum == .accepted }
+    }
+
+    func rosterCount(for teamId: UUID) -> Int { acceptedRoster(for: teamId).count }
+
     func isMyTeam(_ standing: DoublesStanding) -> Bool {
         standing.team_id == myTeamId
     }

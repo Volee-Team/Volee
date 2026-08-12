@@ -30,6 +30,10 @@ struct DoublesChallengesView: View {
     @State private var scoreTarget: DoublesChallenge?
     /// REQ-F1: the occasion being rated, if the sheet is up.
     @State private var ratingTarget: DoublesPendingRating?
+    /// REQ-C3: the challenge being accepted, when the roster is big enough
+    /// that two of them have to be chosen.
+    @State private var lineupTarget: DoublesChallenge?
+    @State private var lineup: Set<UUID> = []
     /// Set rows per challenge id, so a confirming player can see the score
     /// they're being asked to agree to rather than confirming blind.
     @State private var reportedSets: [UUID: [DoublesMatchSet]] = [:]
@@ -75,6 +79,9 @@ struct DoublesChallengesView: View {
                 scoreTarget = nil
                 Task { await reload() }
             }
+        }
+        .sheet(item: $lineupTarget) { challenge in
+            lineupSheet(challenge)
         }
         .sheet(item: $ratingTarget) { pending in
             DoublesRateMatchView(pending: pending) {
@@ -200,7 +207,15 @@ struct DoublesChallengesView: View {
                     .foregroundStyle(Theme.terracotta)
                     .buttonStyle(.haptic)
                 Spacer()
-                Button("Accept") { act(c, .accept) }
+                Button("Accept") {
+                    // A pair has no lineup to pick. Anything bigger does.
+                    if (vm.myTeamId.map { vm.rosterCount(for: $0) } ?? 2) > 2 {
+                        lineup = []
+                        lineupTarget = c
+                    } else {
+                        act(c, .accept)
+                    }
+                }
                     .buttonStyle(.voleePrimary)
                     .frame(maxWidth: 150)
             }
@@ -304,12 +319,80 @@ struct DoublesChallengesView: View {
         }
     }
 
-    private func act(_ c: DoublesChallenge, _ action: DoublesRepository.ChallengeAction) {
+    /// REQ-C3 — who's actually playing. Only reachable from a 3-4 player
+    /// roster, so it never asks a pair a question with one answer.
+    private func lineupSheet(_ challenge: DoublesChallenge) -> some View {
+        let roster = vm.myTeamId.map { vm.acceptedRoster(for: $0) } ?? []
+        return NavigationStack {
+            ZStack {
+                Theme.bgGradient.ignoresSafeArea()
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Your team has \(roster.count) players. Pick the two playing this match.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.sub)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    ForEach(roster, id: \.player_id) { m in
+                        let on = lineup.contains(m.player_id)
+                        Button {
+                            withAnimation(.spring(duration: 0.2)) {
+                                if on { lineup.remove(m.player_id) }
+                                // Two and only two — silently ignoring the
+                                // third tap is confusing, so the rows go
+                                // inert instead and the count says why.
+                                else if lineup.count < 2 { lineup.insert(m.player_id) }
+                            }
+                        } label: {
+                            HStack {
+                                Text(vm.names[m.player_id] ?? "Player")
+                                    .font(.system(size: 15, weight: on ? .semibold : .regular))
+                                    .foregroundStyle(Theme.text)
+                                Spacer()
+                                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(on ? Theme.purple : Theme.sub)
+                            }
+                            .padding(14)
+                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.haptic)
+                        .opacity(!on && lineup.count >= 2 ? 0.45 : 1)
+                    }
+
+                    Text("\(lineup.count) of 2 chosen")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+
+                    Button("Accept challenge") {
+                        let picked = Array(lineup)
+                        lineupTarget = nil
+                        act(challenge, .accept, players: picked)
+                    }
+                    .buttonStyle(.voleePrimary)
+                    .disabled(lineup.count != 2)
+                    .opacity(lineup.count == 2 ? 1 : 0.5)
+
+                    Spacer()
+                }
+                .padding(18)
+            }
+            .navigationTitle("Who's playing?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { lineupTarget = nil }
+                }
+            }
+        }
+    }
+
+    private func act(_ c: DoublesChallenge,
+                     _ action: DoublesRepository.ChallengeAction,
+                     players: [UUID]? = nil) {
         working = c.id
         Task {
             defer { working = nil }
             do {
-                try await repo.respondToChallenge(challengeId: c.id, action: action)
+                try await repo.respondToChallenge(challengeId: c.id, action: action, players: players)
                 await reload()
             } catch {
                 errorText = DoublesEnrollmentViewModel.message(from: error)

@@ -25,12 +25,16 @@ struct DoublesFlexPostView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var when = Date().addingTimeInterval(60 * 60 * 24)
-    @State private var duration = 90
+    /// Not asked for any more — a Flex match runs as long as the court's
+    /// booked for, and picking 60/90/120 up front was a decision with no
+    /// consequence. duration_minutes is nullable, so this is a form change
+    /// rather than a data one, and existing rows keep whatever they had.
+    private let duration: Int? = nil
     @State private var locationName = ""
 
     @State private var anyLevel = true
     @State private var levels: Set<Double> = []
-    @State private var gender = "Both"
+    @State private var gender = "Mixed"
     @State private var manualApproval = false
 
     @State private var partner: Profile?
@@ -97,12 +101,6 @@ struct DoublesFlexPostView: View {
                 .padding(12)
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            Picker("Length", selection: $duration) {
-                Text("1 hr").tag(60)
-                Text("1½ hr").tag(90)
-                Text("2 hr").tag(120)
-            }
-            .pickerStyle(.segmented)
 
             TextField("Court or location", text: $locationName)
                 .padding(12)
@@ -228,12 +226,12 @@ struct DoublesFlexPostView: View {
 
     private var genderSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            label("Who should hear about it — gender")
+            label("What kind of match")
             // REQ-NF3.
             Picker("Gender", selection: $gender) {
-                Text("Everyone").tag("Both")
                 Text("Men").tag("Mens")
                 Text("Women").tag("Womens")
+                Text("Mixed").tag("Mixed")
             }
             .pickerStyle(.segmented)
         }

@@ -90,6 +90,9 @@ struct DoublesRepository {
     private struct RespondToChallengeParams: Encodable, Sendable {
         let p_challenge_id: String
         let p_action: String
+        /// REQ-C3: the two players this side is fielding. Required by the
+        /// server only when the roster is bigger than two.
+        let p_players: [String]?
     }
 
     private struct ReportScoreParams: Encodable, Sendable {
@@ -517,19 +520,19 @@ struct DoublesRepository {
     func createFlexRequest(
         scheduledFor: Date,
         partnerId: UUID? = nil,
-        durationMinutes: Int = 90,
+        durationMinutes: Int? = nil,
         locationName: String? = nil,
         latitude: Double? = nil,
         longitude: Double? = nil,
         anyLevel: Bool = false,
         levels: [Double] = [],
-        gender: String = "Both",
+        gender: String = "Mixed",
         manualApproval: Bool = false
     ) async throws -> UUID {
         struct Params: Encodable, Sendable {
             let p_scheduled_for: Date
             let p_partner_id: String?
-            let p_duration_minutes: Int
+            let p_duration_minutes: Int?
             let p_location_name: String?
             let p_location_lat: Double?
             let p_location_lng: Double?
@@ -662,12 +665,18 @@ struct DoublesRepository {
         case accept, decline, schedule, cancel
     }
 
+    /// REQ-C3: pass the two players being fielded when accepting. The server
+    /// requires it only for a roster bigger than two — a pair has no choice to
+    /// make and isn't asked.
     @discardableResult
-    func respondToChallenge(challengeId: UUID, action: ChallengeAction) async throws -> String {
+    func respondToChallenge(challengeId: UUID,
+                            action: ChallengeAction,
+                            players: [UUID]? = nil) async throws -> String {
         try await supabase
             .rpc("doubles_respond_to_challenge",
                  params: RespondToChallengeParams(p_challenge_id: challengeId.uuidString,
-                                                  p_action: action.rawValue))
+                                                  p_action: action.rawValue,
+                                                  p_players: players?.map(\.uuidString)))
             .execute()
             .value
     }

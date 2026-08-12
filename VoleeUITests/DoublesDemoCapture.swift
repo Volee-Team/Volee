@@ -76,7 +76,9 @@ final class DoublesDemoCapture: XCTestCase {
         }
         Thread.sleep(forTimeInterval: 2.0)
 
-        let entry = app.staticTexts["Doubles enrollment"]
+        let entry = app.staticTexts["Doubles"].exists
+            ? app.staticTexts["Doubles"]
+            : app.staticTexts["Doubles enrollment"]
         _ = scrollTo(app, entry)
         if entry.isHittable { entry.tap() }
         Thread.sleep(forTimeInterval: 2.5)

@@ -108,15 +108,17 @@ final class DoublesUITests: XCTestCase {
         }
     }
 
-    /// Home → Settings → Doubles enrollment. Every test below starts here, so
+    /// Home → Settings → Doubles. Every test below starts here, so
     /// it lives in one place rather than being copy-pasted six times.
     private func openDoublesEnrollment(_ app: XCUIApplication) throws {
         try openSettings(app)
-        let entry = app.staticTexts["Doubles enrollment"]
+        let entry = app.staticTexts["Doubles"].exists
+            ? app.staticTexts["Doubles"]
+            : app.staticTexts["Doubles enrollment"]
         // Scroll FIRST — the row doesn't exist in the hierarchy until it's
         // been rendered, so asserting existence before scrolling always fails.
         XCTAssertTrue(scrollTo(app, entry),
-                      "'Doubles enrollment' never became reachable in Settings")
+                      "The Doubles row never became reachable in Settings")
         entry.tap()
     }
 
@@ -165,7 +167,7 @@ final class DoublesUITests: XCTestCase {
     // auth. Back-to-back sign-ins get rate limited, and when that happens
     // `auth.userId` is nil — so the DEBUG doubles row, gated on
     // `if let uid = auth.userId`, never renders and the test fails with
-    // "'Doubles enrollment' never became reachable in Settings", which points
+    // "The Doubles row never became reachable in Settings", which points
     // at the wrong thing entirely.
     //
     // Both tests below pass in isolation. Running them together is what fails.
@@ -183,9 +185,11 @@ final class DoublesUITests: XCTestCase {
         // If this fails in a Release build that is CORRECT — the section is
         // behind #if DEBUG precisely so it cannot ship.
         try openSettings(app)
-        let entry = app.staticTexts["Doubles enrollment"]
+        let entry = app.staticTexts["Doubles"].exists
+            ? app.staticTexts["Doubles"]
+            : app.staticTexts["Doubles enrollment"]
         XCTAssertTrue(scrollTo(app, entry),
-                      "'Doubles enrollment' row missing from Settings (DEBUG build)")
+                      "Doubles row missing from Settings — it is no longer DEBUG-gated, so it should be there in every build")
         snap(app, "settings-doubles-section")
         entry.tap()
 

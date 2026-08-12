@@ -47,11 +47,12 @@ Then run from Xcode.
 
 ### 3. Getting to doubles
 
-**Settings (gear, top right) → Doubles enrollment.**
+**Settings (gear, top right) → Doubles.**
 
-> ⚠️ That row is behind `#if DEBUG` and is the **only** way in. No real user
-> can reach doubles at all — REQ-X2, still open. Everything below, a shipped
-> user currently cannot get to.
+> That row used to be `#if DEBUG`, which compiled doubles out of every
+> TestFlight and App Store build. It's open now, so testers on the
+> `37-doubles` branch can reach it. Settings is a holding place rather than
+> the final home — REQ-X2 still wants a real entry point in the navigation.
 
 ### The accounts
 
@@ -80,7 +81,7 @@ you can't tell which ladder you just joined.
 
 ## Part 1 — Jonah builds a four-player team (~12 min)
 
-**Sign in as `jonah.frye@volee.test`** → Settings → Doubles enrollment.
+**Sign in as `jonah.frye@volee.test`** → Settings → Doubles.
 
 ### 1.1 The enrollment screen
 - ✅ **Fall 2026**, registration open
@@ -157,7 +158,7 @@ Sign in as `luca.moretti@volee.test` and accept.
 
 ## Part 2 — Marcus builds the second team (~8 min)
 
-**Sign in as `marcus.reed@volee.test`** → Doubles enrollment → **Register for
+**Sign in as `marcus.reed@volee.test`** → Doubles → **Register for
 doubles**.
 
 ### 2.1 A friend who's already taken (REQ-T4)

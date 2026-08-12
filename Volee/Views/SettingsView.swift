@@ -86,9 +86,7 @@ struct SettingsView: View {
                     familyPlanSection
                     notificationsSection
                     privacyAndSafetySection
-                    #if DEBUG
-                    doublesPreviewSection
-                    #endif
+                    doublesSection
                     signOutSection
                     Spacer(minLength: 100)
                 }
@@ -759,38 +757,43 @@ struct SettingsView: View {
         .buttonStyle(.haptic)
     }
 
-    // MARK: - Doubles (DEBUG only)
+    // MARK: - Doubles  (REQ-X2)
     //
-    // Temporary entry point so the doubles enrollment flow can be driven on a
-    // dev build while it is built out. Doubles is NOT ready for users: there
-    // is no Flex Play, no challenge or scoring UI, and no real season data.
-    // Wrapped in #if DEBUG so it cannot reach a TestFlight or App Store build.
+    // Was `#if DEBUG`, which meant the whole feature was compiled out of every
+    // TestFlight and App Store build — testers saw nothing at all. Opened up
+    // deliberately (John, 2026-08-11) so it can go to testers on the
+    // 37-doubles branch, which is NOT merged to main.
     //
-    // Replace this with the real navigation entry once the feature ships —
-    // do not just delete the #if.
-    #if DEBUG
+    // Settings is a holding place, not the final home. REQ-X2 wants a real
+    // entry point in the app's navigation; this at least makes the feature
+    // reachable while that's decided.
+    //
+    // ⚠️ Two things a tester will hit that aren't bugs:
+    //   * it needs a season in doubles_seasons to show anything, and seasons
+    //     are created by hand — there's no admin console (REQ-C5);
+    //   * notifications are in-app only. `send-push` has never been deployed,
+    //     so nothing arrives on the lock screen.
     @ViewBuilder
-    private var doublesPreviewSection: some View {
+    private var doublesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(icon: "hammer.fill", title: "Doubles (in development)")
+            sectionHeader(icon: "person.2.fill", title: "Doubles (beta)")
 
             if let uid = auth.userId {
                 settingsLink(
                     icon: "person.2.fill",
                     iconColor: Theme.teal,
-                    label: "Doubles enrollment"
+                    label: "Doubles"
                 ) {
                     DoublesEnrollmentView(userId: uid)
                 }
             }
 
-            Text("Debug build only. Needs an open season in doubles_seasons to show anything.")
+            Text("Team up for the doubles ladder, or find a casual match with Flex Play. Still in testing — tell us what breaks.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
-    #endif
 
     private var privacyAndSafetySection: some View {
         VStack(alignment: .leading, spacing: 10) {

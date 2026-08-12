@@ -22,7 +22,7 @@ Build and run from Xcode (Debug). **Simulator screenshots look cleaner than
 device ones** — the status bar reads a tidy 9:41 with full signal.
 
 **Getting to doubles:** Settings (gear, top-right of Home) → scroll down →
-**Doubles (in development)** → **Doubles enrollment**.
+**Doubles (beta)** → **Doubles**.
 
 ### The staged world
 
@@ -55,7 +55,7 @@ device ones** — the status bar reads a tidy 9:41 with full signal.
 
 ## Shot 1 — Signing up
 
-**Sign in as `jonah.frye@volee.test`** → Doubles enrollment.
+**Sign in as `jonah.frye@volee.test`** → Doubles.
 
 📸 **The enrollment card.** Shows **Winter 2027**, registration open, with
 **Mens · Charlotte** already selected — the app picks your ladder from your
@@ -90,7 +90,7 @@ Search **"Dubs"**, select **Chris Nolan** (5.0).
 
 ## Shot 3b — A team of four (REQ-T1)
 
-**Sign in as `jonah.frye@volee.test`** → Doubles enrollment → **Register for
+**Sign in as `jonah.frye@volee.test`** → Doubles → **Register for
 doubles**. Juliet is never on a team and has five eligible friends, so the
 picker is always fresh.
 
@@ -118,7 +118,7 @@ cd "/Users/johndsouza/Desktop/Code/XCode/Volee" && supabase db query --linked "d
 
 ## Shot 4 — The ladder
 
-**Sign in as `marcus.reed@volee.test`** → Doubles enrollment → **Ladder**.
+**Sign in as `marcus.reed@volee.test`** → Doubles → **Ladder**.
 
 📸 **Standings.** Four teams, season named at the top, your row highlighted
 with a **YOU** badge, and *"1 challenge waiting on you"*.

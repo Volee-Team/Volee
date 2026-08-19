@@ -627,7 +627,10 @@ struct ContentView: View {
     /// updates the existing profile row instead of inserting a new one.
     @ViewBuilder
     private var kidOnboardingFlow: some View {
-        OnboardingView(auth: auth) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
+        // requireMinor here too, not just in the signup carousel. A kid added
+        // later through Family Management sets their DOB on THIS screen, so
+        // without it an adult could still take a family seat by the back door.
+        OnboardingView(auth: auth, requireMinor: true) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
             pendingTier = tier
             pendingVRating = vRating
             pendingGender = gender
@@ -1122,7 +1125,12 @@ private struct KidSetupCarousel: View {
             OnboardingView(
                 auth: auth,
                 subjectName: kidLabel,
-                memberLabel: "MEMBER \(kidIndex + 2) OF \(kidCount + 1)"
+                memberLabel: "MEMBER \(kidIndex + 2) OF \(kidCount + 1)",
+                // A family seat is for a minor. Someone who's already 18 can
+                // agree to the terms themselves and shouldn't have their
+                // account under a parent's control, so the DOB step blocks it
+                // and names them.
+                requireMinor: true
             ) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
                 pendingTier = tier
                 pendingVRating = vRating

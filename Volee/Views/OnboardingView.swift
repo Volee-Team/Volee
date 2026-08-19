@@ -218,6 +218,17 @@ struct OnboardingView: View {
     /// this false so juniors can still go through.
     var requireAdult: Bool = false
 
+    /// The mirror of `requireAdult`, for anyone being added AS a family
+    /// member. A subordinate seat is for a minor: an 18-year-old needs their
+    /// own account, not a seat under someone else's. When true and the picked
+    /// DOB puts the subject at 18+, Continue stays disabled and the step says
+    /// so by name.
+    ///
+    /// Only the kid-setup call site sets this. The family owner's own
+    /// onboarding uses `requireAdult`, and a solo signup uses neither, so
+    /// juniors can still sign up alone.
+    var requireMinor: Bool = false
+
     /// Called when onboarding is complete with the answers we need to seed
     /// the profile.
     ///
@@ -350,6 +361,7 @@ struct OnboardingView: View {
             // BEFORE asking ball type so adults can skip the junior funnel.
             case 1: DOBStep(total: juniorTotal, subjectName: subjectName,
                             requireAdult: requireAdult,
+                            requireMinor: requireMinor,
                             dob: $dateOfBirth, confirmed: $dobConfirmed,
                             onNext: {
                                 dobConfirmed = true
@@ -966,6 +978,9 @@ private struct DOBStep: View {
     /// puts the subject under 18, Continue stays disabled and a small
     /// "must be 18+" callout appears under the picker.
     let requireAdult: Bool
+    /// True when the subject must be UNDER 18 — they're being added as a
+    /// member of someone else's family. See OnboardingView.requireMinor.
+    let requireMinor: Bool
     @Binding var dob: Date
     @Binding var confirmed: Bool
     var onNext: () -> Void
@@ -983,6 +998,29 @@ private struct DOBStep: View {
     /// callout (the parent of a family plan must be an adult).
     private var subjectIsTooYoung: Bool {
         requireAdult && ageInYears(from: dob) < 18
+    }
+
+    /// The other end of the same rule: a family MEMBER can't be an adult.
+    /// Someone who's 18 gets their own account rather than a seat under a
+    /// parent — they're legally able to agree to the terms themselves, and a
+    /// subordinate seat would leave an adult's data under someone else's
+    /// control.
+    private var subjectIsTooOld: Bool {
+        requireMinor && ageInYears(from: dob) >= 18
+    }
+
+    /// The too-old message, in the right person.
+    ///
+    /// Two call sites reach this and they're addressing different people: a
+    /// parent setting up a named kid ("Looks like Alex is 18…"), and a kid
+    /// added earlier now onboarding on their own device, where there IS no
+    /// name and "they" would be talking about the reader in the third person.
+    private var tooOldMessage: String {
+        let n = (subjectName ?? "").trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else {
+            return "Looks like you're 18 — you'll need your own account rather than a spot on a family plan. Ask the account owner to remove you and sign up separately."
+        }
+        return "Looks like \(n) is 18 — they'll need to create their own account. Family members have to be under 18."
     }
 
     private var title: String {
@@ -1061,14 +1099,38 @@ private struct DOBStep: View {
                     )
                     .padding(.horizontal, 8)
                 }
+
+                // The mirror case: someone being added to a family who turns
+                // out to be an adult.
+                if subjectIsTooOld {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.terracotta)
+                        Text(tooOldMessage)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.terracotta.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.terracotta.opacity(0.4), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 8)
+                    .accessibilityIdentifier("onboarding_member_too_old")
+                }
             }
             .padding(.horizontal)
 
             Spacer()
 
-            // Disable Continue when not confirmed OR when this is the
-            // family-plan parent and they entered a junior DOB.
-            let canContinue = confirmed && !subjectIsTooYoung
+            // Disable Continue when not confirmed, when this is the family-plan
+            // parent and they entered a junior DOB, or when a family MEMBER
+            // turns out to be an adult.
+            let canContinue = confirmed && !subjectIsTooYoung && !subjectIsTooOld
             NextButton(action: onNext)
                 .padding(.horizontal)
                 .padding(.bottom, 40)

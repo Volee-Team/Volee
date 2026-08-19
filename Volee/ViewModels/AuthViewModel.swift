@@ -85,7 +85,12 @@ final class AuthViewModel: ObservableObject {
             if let uid = userId {
                 // User already consented in SignUpConsentSheet - mark agreed so
                 // ContentView won't show PrivacyConsentView again for this account.
+                //
+                // Both, deliberately: UserDefaults makes the next launch
+                // instant, and the server makes it survive deleting the app or
+                // signing in on a second device.
                 UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
+                Task { try? await ProfileRepository().acceptTerms() }
                 InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
                 // Persist username to profiles so this account can sign in by it.
                 let trimmed = username.trimmingCharacters(in: .whitespaces)

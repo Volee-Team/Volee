@@ -328,9 +328,12 @@ struct AuthView: View {
                 Task {
                     await auth.signUp()
                     // Save per-user agreement immediately after account creation
-                    // so ContentView won't show PrivacyConsentView again for this user
+                    // so ContentView won't show PrivacyConsentView again for this
+                    // user — locally for speed, and on the profile so it isn't
+                    // lost when the app is deleted.
                     if let uid = auth.userId {
                         UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
+                        try? await ProfileRepository().acceptTerms()
                     }
                 }
             } onCancel: {

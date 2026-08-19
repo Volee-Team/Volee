@@ -251,6 +251,39 @@ struct ProfileRepository {
             .execute()
     }
 
+    // MARK: - "Before You Play" disclosures
+
+    /// Records acceptance for the signed-in account, or for a child in the
+    /// caller's own family — which is what the family signup flow does, since
+    /// the parent accepts on the kid's behalf and the kid is never the one
+    /// signed in. The server refuses any other target.
+    ///
+    /// Idempotent: the FIRST acceptance is the one kept, so calling again
+    /// never rewrites when they actually agreed.
+    func acceptTerms(for userId: UUID? = nil) async throws {
+        struct Params: Encodable, Sendable { let p_for_user: String? }
+        _ = try await supabase
+            .rpc("accept_terms", params: Params(p_for_user: userId?.uuidString))
+            .execute()
+    }
+
+    /// Whether this account has accepted, straight from the server.
+    ///
+    /// Used only when the local cache says "no" — a reinstall wipes
+    /// UserDefaults, and without asking the server we'd show the disclosures
+    /// to someone who accepted months ago.
+    func hasAcceptedTerms(userId: UUID) async throws -> Bool {
+        struct Row: Decodable { let terms_accepted_at: Date? }
+        let rows: [Row] = try await supabase
+            .from("profiles")
+            .select("terms_accepted_at")
+            .eq("id", value: userId.uuidString)
+            .limit(1)
+            .execute()
+            .value
+        return rows.first?.terms_accepted_at != nil
+    }
+
     func searchPlayers(query: String) async throws -> [Profile] {
         // Match display_name OR username (Tara 2026-05-17 bug report:
         // usernames weren't searchable, so picking a username and then

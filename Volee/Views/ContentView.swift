@@ -28,6 +28,11 @@ struct ContentView: View {
     @State private var checking = false
     @State private var checkError: String? = nil
     @State private var hasAgreedToTerms = false
+    /// False until we KNOW whether this account accepted — the local cache
+    /// says nothing after a reinstall, and showing the disclosures while the
+    /// server is still answering would flash them at someone who accepted
+    /// long ago.
+    @State private var termsResolved = false
 
     // Passed from onboarding → profile setup. Either the junior fields
     // (tier, vRating, ageGroup, utr) are set, or the adult fields (ntrp,
@@ -162,13 +167,20 @@ struct ContentView: View {
             } else if auth.session == nil {
                 // Not logged in - show auth screen
                 AuthView(auth: auth)
+            } else if !termsResolved {
+                // Still asking the server. Deliberately NOT the consent screen:
+                // see `termsResolved`.
+                ProgressView()
             } else if !hasAgreedToTerms {
                 // Require privacy/safety consent before anything else
                 PrivacyConsentView {
-                    if let uid = auth.userId {
-                        UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
-                    }
                     hasAgreedToTerms = true
+                    if let uid = auth.userId {
+                        // Local cache first so the next launch is instant, then
+                        // the server so it survives deleting the app.
+                        UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
+                        Task { try? await ProfileRepository().acceptTerms() }
+                    }
                 }
             } else {
                 // Proceed with profile flow
@@ -283,9 +295,7 @@ struct ContentView: View {
         }
         .task {
             await auth.loadSession()
-            if let uid = auth.userId {
-                hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
-            }
+            await resolveTerms(for: auth.userId)
             await refreshHasProfile()
             await refreshHasFamily()
         }
@@ -299,11 +309,9 @@ struct ContentView: View {
             // that's about to flip back.
             hasFamily = nil
             checkError = nil
-            if let uid = newId {
-                hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
-            } else {
-                hasAgreedToTerms = false
-            }
+            hasAgreedToTerms = false
+            termsResolved = false
+            Task { await resolveTerms(for: newId) }
             // Suppress the cold-launch picker for the rest of this scene.
             // The cold-launch picker is for users coming back to the app
             // (true cold launch). Any auth.userId change AFTER bootstrap
@@ -783,6 +791,44 @@ struct ContentView: View {
     /// Extracted to FamilyAutoUsername.suggest so it's unit-testable.
     private func autoUsername(from name: String) -> String {
         FamilyAutoUsername.suggest(forName: name)
+    }
+
+    /// Has this account accepted the "Before You Play" disclosures?
+    ///
+    /// UserDefaults first, because it's instant and right almost every time.
+    /// When it says no we have to ask the server rather than believe it: iOS
+    /// deletes UserDefaults along with the app, so "no" is also what a
+    /// reinstall looks like — and that was the bug. A second device is the
+    /// same story.
+    ///
+    /// A failed lookup leaves this UNRESOLVED rather than assuming no. Showing
+    /// the disclosures again because the network hiccuped is the exact
+    /// annoyance being fixed; the screen retries on the next launch.
+    private func resolveTerms(for uid: UUID?) async {
+        guard let uid else {
+            hasAgreedToTerms = false
+            termsResolved = true
+            return
+        }
+
+        if UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)") {
+            hasAgreedToTerms = true
+            termsResolved = true
+            return
+        }
+
+        do {
+            let accepted = try await ProfileRepository().hasAcceptedTerms(userId: uid)
+            if accepted {
+                // Re-seed the cache so this round trip happens once per install.
+                UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
+            }
+            hasAgreedToTerms = accepted
+            termsResolved = true
+        } catch {
+            hasAgreedToTerms = false
+            termsResolved = false
+        }
     }
 
     private func refreshHasProfile() async {

@@ -20,6 +20,17 @@ struct Profile: Codable, Identifiable {
     let city: String?
     let created_at: Date?
     let updated_at: Date?
+    /// When this account accepted the "Before You Play" disclosures.
+    ///
+    /// Lives on the PROFILE, not UserDefaults. iOS deletes UserDefaults with
+    /// the app, so a reinstall used to re-prompt an account that had already
+    /// accepted — and a second device never knew at all.
+    ///
+    /// `var` with a default, unlike its `let` neighbours, purely so the
+    /// memberwise initialiser keeps a default for it — otherwise every
+    /// hand-built Profile in the test suite has to name a field it doesn't
+    /// care about. Decoding is unaffected: a missing key still yields nil.
+    var terms_accepted_at: Date? = nil
 
     // Extended profile fields
     let parent_name: String?      // Managed-by name (e.g. "Managed by Sarah")

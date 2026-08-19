@@ -442,13 +442,18 @@ struct FamilyRepository {
         // Pre-accept terms on the parent's device for the new kid so the
         // first time the parent taps the kid tile in the picker, the kid
         // doesn't see a terms-of-service prompt. The parent already
-        // accepted on the family's behalf during their own signup. (If
-        // the kid ever signs in on a DIFFERENT device, that device will
-        // re-prompt - that's fine, expected behaviour.)
+        // accepted on the family's behalf during their own signup.
+        //
+        // Recorded on the KID'S PROFILE as well as locally. It used to be
+        // local-only, with a note saying a different device would re-prompt
+        // and that was "expected" — it isn't, it's the same bug as deleting
+        // the app, and consent belongs to the account. accept_terms permits a
+        // parent to stamp a child in their own family and refuses anyone else.
         UserDefaults.standard.set(
             true,
             forKey: "hasAgreedToTerms_\(response.user_id.uuidString)"
         )
+        try? await ProfileRepository().acceptTerms(for: response.user_id)
 
         return response
     }

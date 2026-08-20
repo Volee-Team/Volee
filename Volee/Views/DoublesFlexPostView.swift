@@ -240,14 +240,25 @@ struct DoublesFlexPostView: View {
     private var approvalSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             // REQ-OM3.
+            //
+            // Kat D7 read "approve who joins" and "first to respond gets the
+            // spot" as contradicting each other. They never both apply -- the
+            // first is the toggle's LABEL, the second is what happens when
+            // it's OFF. That the two read as competing rules rather than as a
+            // switch and its state is the actual problem, so the off-state
+            // line now names itself as the off state.
+            //
+            // Stopgap for the wording only. Kat asked to discuss how this
+            // should work, and that conversation may replace the whole
+            // control -- this just stops it misleading testers meanwhile.
             Toggle(isOn: $manualApproval) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Approve who joins")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.text)
                     Text(manualApproval
-                         ? "You'll pick from everyone who offers."
-                         : "First to respond gets the spot.")
+                         ? "On — you'll pick from everyone who offers."
+                         : "Off — the first to respond gets the spot.")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.sub)
                 }

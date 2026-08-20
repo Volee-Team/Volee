@@ -179,7 +179,15 @@ struct DoublesEnrollmentView: View {
 
     private func readyCard(season: DoublesSeason, ladder: DoublesLadder) -> some View {
         card {
-            pill("Registration open", tint: Theme.sage)
+            // Kat D4: nothing in the doubles flow said it costs nothing, so
+            // "Register" read like a paid upgrade to anyone who has met a
+            // league entry fee before. First pass at the "subtle reminder"
+            // -- a pill here and a line under the button; happy to be told
+            // it wants to be louder or quieter.
+            HStack(spacing: 6) {
+                pill("Registration open", tint: Theme.sage)
+                pill("Free", tint: Theme.purple)
+            }
 
             Text(season.name)
                 .font(.system(size: 20, weight: .bold))
@@ -198,6 +206,11 @@ struct DoublesEnrollmentView: View {
             Button("Register for doubles") { showPartnerPicker = true }
                 .buttonStyle(.voleePrimary)
                 .padding(.top, 6)
+
+            Text("Free — no payment, no subscription. Doubles is included with your account.")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.sub.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -120,10 +120,11 @@ struct DoublesSendChallengeView: View {
                     .background(Theme.card,
                                 in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                TextField("Court or location (optional)", text: $locationName)
-                    .padding(12)
-                    .background(Theme.card,
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                // Same autocomplete singles uses (Kat D5) rather than a
+                // bare text field, so "Freedom Park" resolves to a real
+                // place both teams can find.
+                InlineLocationSearch(placeholder: "Court or location (optional)",
+                                     text: $locationName)
             } else {
                 Text("You can agree a time in messages after they accept.")
                     .font(.system(size: 12))

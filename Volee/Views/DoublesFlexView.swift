@@ -146,7 +146,7 @@ struct DoublesFlexView: View {
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Just want a game?")
+            Text("Just want a match?")
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.text)
             // REQ-FP1 stated plainly up front, so nobody is surprised later

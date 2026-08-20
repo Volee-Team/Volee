@@ -788,7 +788,10 @@ struct SettingsView: View {
                 }
             }
 
-            Text("Team up for the doubles ladder, or find a casual match with Flex Play. Still in testing — tell us what breaks.")
+            // "Free" said here too (Kat D4) -- this is where a singles
+            // player first meets doubles, so it's the first place the
+            // question comes up.
+            Text("Free with your account. Team up for the doubles ladder, or find a casual match with Flex Play. Still in testing — tell us what breaks.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.sub)
                 .fixedSize(horizontal: false, vertical: true)

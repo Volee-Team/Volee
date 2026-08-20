@@ -102,9 +102,9 @@ struct DoublesFlexPostView: View {
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
 
-            TextField("Court or location", text: $locationName)
-                .padding(12)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            // Autocomplete, matching singles (Kat D5).
+            InlineLocationSearch(placeholder: "Court or location",
+                                 text: $locationName)
         }
     }
 

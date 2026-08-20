@@ -687,13 +687,11 @@ private struct SignUpConsentSheet: View {
     @State private var agreedToTerms = false
     @State private var agreedToAge = false
     @State private var agreedToConduct = false
-    /// Singles-only acknowledgement (Tara 2026-05-16). Mirrors the
-    /// banner already shown at the top of the EULA in Settings → Legal.
-    /// Surfaced here at signup so new users know up front they're
-    /// joining a singles-only product.
-    @State private var agreedToSinglesOnly = false
+    // Singles-only acknowledgement removed 2026-08-20 (Kat D3). It was
+    // added 2026-05-16 when singles was the whole product; doubles now
+    // ships, so asking someone to confirm the opposite is just false.
 
-    private var canContinue: Bool { agreedToTerms && agreedToAge && agreedToConduct && agreedToSinglesOnly }
+    private var canContinue: Bool { agreedToTerms && agreedToAge && agreedToConduct }
 
     var body: some View {
         NavigationStack {
@@ -737,12 +735,6 @@ private struct SignUpConsentSheet: View {
                             title: "Community Standards",
                             description: "I agree to treat all players with respect. Zero tolerance for harassment or unsportsmanlike conduct.",
                             isChecked: $agreedToConduct
-                        )
-                        ConsentCheckRow(
-                            icon: "figure.tennis",
-                            title: "Singles Only",
-                            description: "I understand Volee currently supports singles matches only.",
-                            isChecked: $agreedToSinglesOnly
                         )
 
                         // Tiny link to the hosted Privacy Policy. Notion URL

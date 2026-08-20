@@ -247,7 +247,7 @@ struct DoublesPartnerPickerView: View {
                 }
                 Button("Not yet", role: .cancel) { }
             } message: {
-                Text(rosterSummary + " Once everyone accepts, your roster is locked for the whole season — no swaps, and you can't join another team.")
+                Text(rosterSummary + " Free to enter. Once everyone accepts, your roster is locked for the whole season — no swaps, and you can't join another team.")
             }
         }
         .padding(16)

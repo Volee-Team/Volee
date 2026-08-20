@@ -23,13 +23,26 @@ struct InactivePill: View {
     /// when nil so the caller doesn't have to gate.
     let weeks: Int?
 
+    /// Drops the week count, leaving just "Inactive".
+    ///
+    /// Kat 2026-08-19: ladder rows are tight and the number is noise
+    /// there - "don't waste a challenge on them" is the whole message,
+    /// and it reads the same at 4 weeks as at 2 years. The profile page
+    /// keeps the count, where there's room for it and the difference
+    /// between "4w" and "2y" actually tells you something.
+    ///
+    /// The accessibility label is unchanged either way, so a VoiceOver
+    /// user still hears the count in both places.
+    var compact: Bool = false
+
     var body: some View {
         if let weeks {
             HStack(spacing: 4) {
                 Image(systemName: "moon.zzz.fill")
                     .font(.system(size: 10, weight: .semibold))
-                Text("Inactive \(displayString(forWeeks: weeks))")
+                Text(compact ? "Inactive" : "Inactive \(displayString(forWeeks: weeks))")
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
@@ -58,6 +71,8 @@ struct InactivePill: View {
         InactivePill(weeks: 12)
         InactivePill(weeks: 52)
         InactivePill(weeks: 104)
+        // Compact drops the count - what ladder rows use.
+        InactivePill(weeks: 104, compact: true)
         // nil case renders nothing
         HStack { Text("nil ->"); InactivePill(weeks: nil) }
     }

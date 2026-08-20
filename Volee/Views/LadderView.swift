@@ -789,16 +789,21 @@ struct LadderView: View {
             ForEach(list) { player in
                 let rank = (sortedAll.firstIndex(where: { $0.id == player.id }) ?? 0) + 1
                 // Row card stays full-width; the Challenge chip overlays on
-                // the trailing edge. The row's internal Spacer guarantees
-                // the chip lands on empty space, not on content. The chip
-                // is a real Button so taps on it fire its action; taps
-                // anywhere else on the row hit the NavigationLink underneath.
+                // the trailing edge. A Spacer does NOT keep the chip clear of
+                // the content the way this used to claim - a Spacer only takes
+                // what's left over, so a long name plus an Inactive pill
+                // collapsed it to nothing and the chip drew straight on top
+                // (Kat 2026-08-19, "Karen Daniels Lynch"). The row reserves
+                // the chip's footprint instead. The chip is a real Button so
+                // taps on it fire its action; taps anywhere else on the row
+                // hit the NavigationLink underneath.
                 ZStack(alignment: .trailing) {
                     NavigationLink(value: player.id) {
                         LadderRow(
                             player: player,
                             rank: rank,
-                            isMe: player.id == userId
+                            isMe: player.id == userId,
+                            reserveChipSpace: player.id != userId
                         )
                     }
                     .buttonStyle(.haptic)
@@ -1000,7 +1005,8 @@ struct LadderView: View {
                                 LadderSearchRow(
                                     profile: profile,
                                     isMe: profile.id == userId,
-                                    showChevron: profile.id == userId
+                                    showChevron: profile.id == userId,
+                                    reserveChipSpace: profile.id != userId
                                 )
                             }
                             .buttonStyle(.haptic)
@@ -1111,6 +1117,8 @@ private struct LadderSearchRow: View {
     /// Hidden when a Challenge chip overlays this row, so the two affordances
     /// don't stack on top of each other on the trailing edge.
     var showChevron: Bool = true
+    /// Reserves the overlaid chip's footprint - same reason as LadderRow's.
+    var reserveChipSpace: Bool = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -1121,6 +1129,7 @@ private struct LadderSearchRow: View {
                     Text(profile.display_name)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.text)
+                        .lineLimit(1)
                     if isMe {
                         Text("You")
                             .font(.system(size: 11, weight: .semibold))
@@ -1150,12 +1159,16 @@ private struct LadderSearchRow: View {
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 8)
 
             if showChevron {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.sub)
+            } else if reserveChipSpace {
+                InlineChallengeChip { }
+                    .hidden()
+                    .accessibilityHidden(true)
             }
         }
         .padding(14)
@@ -1288,6 +1301,10 @@ private struct LadderRow: View {
     let player: Profile
     let rank: Int
     let isMe: Bool
+    /// Reserves the trailing Challenge chip's footprint. The chip is an
+    /// OVERLAY (see rankListNew), so it contributes nothing to this row's
+    /// layout - without the reserve the name and tags expand underneath it.
+    var reserveChipSpace: Bool = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1295,7 +1312,7 @@ private struct LadderRow: View {
 
             AvatarView(url: player.avatar_url, size: 30, name: player.display_name)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(player.display_name)
                         .font(.system(size: 14, weight: isMe ? .bold : .semibold))
@@ -1310,19 +1327,38 @@ private struct LadderRow: View {
                             .background(Theme.purple)
                             .clipShape(Capsule())
                     }
-                    // Inactive pill - renders only when the player has
-                    // been idle for >= 4 weeks (matches the server-side
-                    // activity-decay grace window). Lets viewers spot
-                    // ghost accounts at the top of the ladder without
-                    // wasting a challenge on them.
-                    InactivePill(weeks: player.inactiveWeeks)
                 }
-                if let utr = player.utr {
-                    UTRPill(utr: utr)
+
+                // Tags get their own line instead of competing with the name
+                // for one. Kat 2026-08-19: stacked, so a long name can't
+                // squeeze them into wrapping or push them under the chip.
+                //
+                // Inactive renders only when the player has been idle for
+                // >= 4 weeks (matching the server-side activity-decay grace
+                // window), letting viewers spot ghost accounts at the top of
+                // the ladder without wasting a challenge on them. Compact
+                // here: the week count is detail a list row doesn't need,
+                // and the profile page still carries it.
+                if player.utr != nil || player.isInactive {
+                    HStack(spacing: 6) {
+                        if let utr = player.utr {
+                            UTRPill(utr: utr)
+                        }
+                        InactivePill(weeks: player.inactiveWeeks, compact: true)
+                    }
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 8)
+
+            if reserveChipSpace {
+                // A real chip, hidden. Reserving with the component itself
+                // rather than a hardcoded width keeps the two in step if the
+                // chip's label or padding ever change.
+                InlineChallengeChip { }
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)

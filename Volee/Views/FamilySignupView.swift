@@ -83,10 +83,19 @@ struct FamilySignupView: View {
         //   * Playing parent + kids: parent counts as 1 → need ≥ 1 kid.
         //   * Managing parent (free seat, doesn't count): need ≥ 2 kids
         //     to hit the 2-playing-member floor (Tara 2026-05-14).
-        // Without this floor, a managing parent could create a family
-        // with 1 kid - which is functionally an individual plan paid at
-        // family pricing. Not a real family.
-        parentIsPlaying ? 1 : 2
+        // The floor is a PRICING rule: without it a managing parent could
+        // create a family of one kid, which is an individual plan paid at
+        // family rates. That reasoning only holds while there IS a price.
+        //
+        // In free mode it stops being a pricing rule and becomes a made-up
+        // restriction on a perfectly real family -- one parent, one kid
+        // (Kat 07/28: "the current flow starts at 2, forcing me to add two
+        // kids"). So the floor now follows the price.
+        //
+        // If subscriptions come back, manager + 1 kid needs a 1-player
+        // price point, or this floor comes back with them.
+        guard Subscription.subscriptionsRequired else { return 1 }
+        return parentIsPlaying ? 1 : 2
     }
 
     private var parentDisplayName: String {

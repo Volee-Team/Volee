@@ -339,8 +339,19 @@ struct OnboardingView: View {
     // tester DOB; changed because (1) the default felt random and
     // (2) the picker now accepts the default without requiring an
     // interaction (see dobConfirmed below).
+    //
+    // Jan 1 of the CURRENT year until 2026-08-20 -- an infant, which the
+    // new minimum-age rule refuses, so the screen would have opened with
+    // Continue disabled and a red warning already on it. Now Jan 1 of the
+    // youngest year the rule allows: still not random (it IS the rule's
+    // boundary), still no forced interaction, and no error on arrival.
+    //
+    // Worth an opinion from Kat/Tara: whatever this default is, someone
+    // tapping straight through writes it. The boundary is at least a
+    // possible age, where the old default never was.
     @State private var dateOfBirth: Date                = {
-        let comps = DateComponents(year: Calendar.current.component(.year, from: Date()), month: 1, day: 1)
+        let year = Calendar.current.component(.year, from: Date()) - DOBStep.minimumAge
+        let comps = DateComponents(year: year, month: 1, day: 1)
         return Calendar.current.date(from: comps) ?? Date()
     }()
     // Default true (Tara 2026-05-16). Was false to force the user to
@@ -454,22 +465,22 @@ struct OnboardingView: View {
                                 step = isAdultUser ? 10 : 2
                             },
                             onBack: { step = 0 })
-            case 2: BallTypeStep(total: juniorTotal, selection: $ballType,
+            case 2: BallTypeStep(total: juniorTotal, subjectName: subjectName, selection: $ballType,
                                  onNext: { step = 3 }, onBack: { step = 1 })
-            case 3: PlayIntentStep(total: juniorTotal, selection: $playIntent,
+            case 3: PlayIntentStep(total: juniorTotal, subjectName: subjectName, selection: $playIntent,
                                    onNext: { step = 4 }, onBack: { step = 2 })
-            case 4: YearsStep(total: juniorTotal, years: $yearsPlaying,
+            case 4: YearsStep(total: juniorTotal, subjectName: subjectName, years: $yearsPlaying,
                               onNext: { step = 5 }, onBack: { step = 3 })
-            case 5: TournamentStep(total: juniorTotal, selection: $tournaments, onNext: {
+            case 5: TournamentStep(total: juniorTotal, subjectName: subjectName, selection: $tournaments, onNext: {
                 // Yellow players (T5+T6) skip the L/M/H question - their
                 // starting position is set by UTR instead.
                 step = isYellow ? 7 : 6
             }, onBack: { step = 4 })
-            case 6: MatchExperienceStep(total: juniorTotal, selection: $matchExperience,
+            case 6: MatchExperienceStep(total: juniorTotal, subjectName: subjectName, selection: $matchExperience,
                                         onNext: { step = 8 }, onBack: { step = 5 })
-            case 7: UTRStep(total: juniorTotal, utrText: $utrText,
+            case 7: UTRStep(total: juniorTotal, subjectName: subjectName, utrText: $utrText,
                             onNext: { step = 8 }, onBack: { step = 5 })
-            case 8: GenderStep(total: juniorTotal, selection: $genderLadder,
+            case 8: GenderStep(total: juniorTotal, subjectName: subjectName, selection: $genderLadder,
                                onNext: { step = 9 },
                                onBack: { step = isYellow ? 7 : 6 })
             case 9: TierResultStep(result: result,
@@ -491,20 +502,20 @@ struct OnboardingView: View {
                         .padding(.top, 8)
                 }
             // Adult NTRP path - entered from step 1 when DOB indicates 18+.
-            case 10: AdultGenderStep(total: adultTotal, selection: $adultGender,
+            case 10: AdultGenderStep(total: adultTotal, subjectName: subjectName, selection: $adultGender,
                                      onNext: { step = 11 }, onBack: { step = 1 })
-            case 11: NTRPSourceStep(total: adultTotal,
+            case 11: NTRPSourceStep(total: adultTotal, subjectName: subjectName,
                                     onPickedOfficial: { step = 12 },
                                     onPickedSelfRate: { step = 13 },
                                     onBack: { step = 10 })
-            case 12: NTRPNumericStep(total: adultTotal, ntrpText: $ntrpInput,
+            case 12: NTRPNumericStep(total: adultTotal, subjectName: subjectName, ntrpText: $ntrpInput,
                                      onConfirm: { value in
                                          pickedNTRP = value
                                          pickedNTRPSource = "usta_official"
                                          step = 14
                                      },
                                      onBack: { step = 11 })
-            case 13: NTRPDescriptionsStep(total: adultTotal,
+            case 13: NTRPDescriptionsStep(total: adultTotal, subjectName: subjectName,
                                           onPicked: { value in
                                               pickedNTRP = value
                                               pickedNTRPSource = "self_rated"
@@ -548,6 +559,56 @@ struct OnboardingView: View {
         let vRating = NTRP.startingRating(forNTRP: ntrp)
         clearDraft()
         onComplete(nil, vRating, gender, dateOfBirth, nil, nil, ntrp, source)
+    }
+}
+
+// MARK: - Subject copy (kid setup)
+//
+// Kat 07/28: "the language between Member 3 of 3 as the progress and the
+// questions... 'how much... do YOU' is inconsistent/confusing."
+//
+// The DOB step had personalised its title since May; nothing else did. So the
+// flow kept changing who it was addressing -- a header saying MEMBER 3 OF 3
+// above a question asking the parent about their own tennis. These helpers
+// give every step the same two forms, and each step picks the one its
+// sentence needs.
+//
+// `subjectName` is nil on the solo path, which is what keeps the second
+// person for everyone signing themselves up.
+enum SubjectCopy {
+
+    /// "you" → "Alexis"
+    static func subject(_ name: String?) -> String {
+        let n = trimmed(name)
+        return n.isEmpty ? "you" : n
+    }
+
+    /// "your" → "Alexis's".
+    ///
+    /// Chicago keeps the extra s on a name that already ends in one, so
+    /// "Alexis's" rather than "Alexis'" -- which matters more here than it
+    /// sounds, since tennis rosters are full of them.
+    static func possessive(_ name: String?) -> String {
+        let n = trimmed(name)
+        return n.isEmpty ? "your" : "\(n)'s"
+    }
+
+    /// True when we're talking ABOUT someone rather than TO them. Steps use
+    /// this where the whole sentence changes shape, not just a pronoun.
+    static func isThirdPerson(_ name: String?) -> Bool { !trimmed(name).isEmpty }
+
+    private static func trimmed(_ name: String?) -> String {
+        (name ?? "").trimmingCharacters(in: .whitespaces)
+    }
+}
+
+extension String {
+    /// Uppercases only the first character, leaving the rest alone -- so
+    /// "your" becomes "Your" while "Alexis's" stays "Alexis's". `.capitalized`
+    /// would turn that into "Alexis'S".
+    var capitalizedFirst: String {
+        guard let f = first else { return self }
+        return f.uppercased() + dropFirst()
     }
 }
 
@@ -613,13 +674,20 @@ private struct WelcomeStep: View {
 
 private struct BallTypeStep: View {
     let total: Int
+    var subjectName: String? = nil
+
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "What ball does \(SubjectCopy.subject(subjectName)) currently play with?"
+            : "What ball do you currently play with?"
+    }
     @Binding var selection: BallType
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 2, total: total, title: "What ball do you currently play with?", onBack: onBack)
+            OnboardingHeader(step: 2, total: total, title: title, onBack: onBack)
 
             Spacer()
 
@@ -639,7 +707,7 @@ private struct BallTypeStep: View {
                 Image(systemName: "info.circle.fill")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.sub)
-                Text("You won't be able to change your ladder until next season.")
+                Text("\(SubjectCopy.possessive(subjectName).capitalizedFirst) ladder can't change until next season.")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.sub)
             }
@@ -702,13 +770,14 @@ private struct BallCard: View {
 // MARK: - Step 2: Age
 
 private struct AgeStep: View {
+    var subjectName: String? = nil
     @Binding var selection: AgeRange
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 2, total: 6, title: "What's your age range?", onBack: onBack)
+            OnboardingHeader(step: 2, total: 6, title: "What's \(SubjectCopy.possessive(subjectName)) age range?", onBack: onBack)
 
             Spacer()
 
@@ -771,13 +840,14 @@ private struct AgeCard: View {
 
 private struct PlayIntentStep: View {
     let total: Int
+    var subjectName: String? = nil
     @Binding var selection: PlayIntent
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 3, total: total, title: "What is your primary goal on Volee?", onBack: onBack)
+            OnboardingHeader(step: 3, total: total, title: "What is \(SubjectCopy.possessive(subjectName)) primary goal on Volee?", onBack: onBack)
 
             Spacer()
 
@@ -846,15 +916,22 @@ private struct IntentCard: View {
 
 private struct YearsStep: View {
     let total: Int
+    var subjectName: String? = nil
     @Binding var years: Int
     var onNext: () -> Void
     var onBack: () -> Void
 
     var label: String { years >= 10 ? "10+ years" : years == 1 ? "1 year" : "\(years) years" }
 
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "How many years has \(SubjectCopy.subject(subjectName)) been playing consistently?"
+            : "How many years have you been playing consistently?"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 4, total: total, title: "How many years have you been playing consistently?", onBack: onBack)
+            OnboardingHeader(step: 4, total: total, title: title, onBack: onBack)
 
             Spacer()
 
@@ -898,13 +975,20 @@ private struct YearsStep: View {
 
 private struct TournamentStep: View {
     let total: Int
+    var subjectName: String? = nil
+
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "How often does \(SubjectCopy.subject(subjectName)) play organized, competitive matches?"
+            : "How often do you play organized, competitive matches?"
+    }
     @Binding var selection: TournamentFrequency
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 5, total: total, title: "How often do you play organized, competitive matches?", onBack: onBack)
+            OnboardingHeader(step: 5, total: total, title: title, onBack: onBack)
 
             Spacer()
 
@@ -965,13 +1049,20 @@ private struct FrequencyCard: View {
 
 private struct MatchExperienceStep: View {
     let total: Int
+    var subjectName: String? = nil
+
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "How much match experience does \(SubjectCopy.subject(subjectName)) have?"
+            : "How much match experience do you have?"
+    }
     @Binding var selection: MatchExperience
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 6, total: total, title: "How much match experience do you have?", onBack: onBack)
+            OnboardingHeader(step: 6, total: total, title: title, onBack: onBack)
 
             Spacer()
 
@@ -982,7 +1073,7 @@ private struct MatchExperienceStep: View {
                     }
                 }
 
-                Text("This helps us set your starting position on the ladder. It adjusts as you play.")
+                Text("This helps us set \(SubjectCopy.possessive(subjectName)) starting position on the ladder. It adjusts with every match.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.8))
                     .multilineTextAlignment(.center)
@@ -1095,6 +1186,33 @@ private struct DOBStep: View {
         requireMinor && ageInYears(from: dob) >= 18
     }
 
+    /// The youngest age Volee will place on a ladder.
+    ///
+    /// Tara removed the picker's date range on 2026-05-16 so the wheel
+    /// stops greying out rows -- which also removed the only thing that
+    /// had been stopping a newborn's birth date. Kat 07/28 registered a
+    /// one-year-old and got them a tier and a ladder record.
+    ///
+    /// Validating instead of re-bounding the wheel keeps both halves:
+    /// the wheel still spins freely (Tara's complaint), and Continue
+    /// refuses (Kat's). 5 is the bottom of red-ball tennis; the youngest
+    /// bracket Volee actually runs is U12.
+    static let minimumAge = 5
+
+    /// Also catches a birth date in the future, which reads as a negative
+    /// age and is refused by the same rule.
+    private var subjectIsUnderMinimumAge: Bool {
+        ageInYears(from: dob) < Self.minimumAge
+    }
+
+    private var tooYoungToPlayMessage: String {
+        let n = (subjectName ?? "").trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else {
+            return "You need to be at least \(Self.minimumAge) to play on Volee."
+        }
+        return "\(n) needs to be at least \(Self.minimumAge) to play on Volee. Come back in a few seasons."
+    }
+
     /// The too-old message, in the right person.
     ///
     /// Two call sites reach this and they're addressing different people: a
@@ -1186,6 +1304,30 @@ private struct DOBStep: View {
                     .padding(.horizontal, 8)
                 }
 
+                // The floor, which applies on every path -- solo signup and
+                // family member alike. Nobody is too young to be somebody's
+                // kid; they're too young to be on a ladder.
+                if subjectIsUnderMinimumAge {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.terracotta)
+                        Text(tooYoungToPlayMessage)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.terracotta.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.terracotta.opacity(0.4), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 8)
+                    .accessibilityIdentifier("onboarding_below_minimum_age")
+                }
+
                 // The mirror case: someone being added to a family who turns
                 // out to be an adult.
                 if subjectIsTooOld {
@@ -1216,7 +1358,10 @@ private struct DOBStep: View {
             // Disable Continue when not confirmed, when this is the family-plan
             // parent and they entered a junior DOB, or when a family MEMBER
             // turns out to be an adult.
-            let canContinue = confirmed && !subjectIsTooYoung && !subjectIsTooOld
+            let canContinue = confirmed
+                && !subjectIsTooYoung
+                && !subjectIsTooOld
+                && !subjectIsUnderMinimumAge
             NextButton(action: onNext)
                 .padding(.horizontal)
                 .padding(.bottom, 40)
@@ -1240,13 +1385,14 @@ private struct DOBStep: View {
 
 private struct UTRStep: View {
     let total: Int
+    var subjectName: String? = nil
     @Binding var utrText: String
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 6, total: total, title: "What's your UTR?", onBack: onBack)
+            OnboardingHeader(step: 6, total: total, title: "What's \(SubjectCopy.possessive(subjectName)) UTR?", onBack: onBack)
 
             Spacer()
 
@@ -1268,7 +1414,7 @@ private struct UTRStep: View {
                 }
                 .padding(.horizontal)
 
-                Text("Your UTR places you on the ladder. Higher UTR = higher starting position. Leave blank if you don't have one - you can add it later.")
+                Text("\(SubjectCopy.possessive(subjectName).capitalizedFirst) UTR sets the starting position on the ladder. Higher UTR = higher start. Leave blank if there isn't one - it can be added later.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.85))
                     .multilineTextAlignment(.center)
@@ -1288,6 +1434,7 @@ private struct UTRStep: View {
 
 private struct GenderStep: View {
     let total: Int
+    var subjectName: String? = nil
     /// Optional and starts nil — the user must pick before Continue enables.
     @Binding var selection: String?
     var onNext: () -> Void
@@ -1298,7 +1445,9 @@ private struct GenderStep: View {
             OnboardingHeader(
                 step: total,
                 total: total,
-                title: "Which ladder do you play in?",
+                title: SubjectCopy.isThirdPerson(subjectName)
+                    ? "Which ladder does \(SubjectCopy.subject(subjectName)) play in?"
+                    : "Which ladder do you play in?",
                 onBack: onBack
             )
 
@@ -1312,7 +1461,7 @@ private struct GenderStep: View {
                     }
                 }
 
-                Text("This helps us match you with players in the right ladder.")
+                Text("This helps us match \(SubjectCopy.subject(subjectName)) with players in the right ladder.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.75))
                     .multilineTextAlignment(.center)
@@ -1709,6 +1858,13 @@ private struct OrientationCard: View {
 
 private struct AdultGenderStep: View {
     let total: Int
+    var subjectName: String? = nil
+
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "Which ladder does \(SubjectCopy.subject(subjectName)) play in?"
+            : "Which ladder do you play in?"
+    }
     /// Optional and starts nil — the user must pick before Continue enables.
     @Binding var selection: String?
     var onNext: () -> Void
@@ -1718,7 +1874,7 @@ private struct AdultGenderStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 2, total: total, title: "Which ladder do you play in?", onBack: onBack)
+            OnboardingHeader(step: 2, total: total, title: title, onBack: onBack)
 
             Spacer()
 
@@ -1775,6 +1931,16 @@ private struct AdultGenderStep: View {
 
 private struct NTRPSourceStep: View {
     let total: Int
+    var subjectName: String? = nil
+
+    /// "rate yourself" has no clean third-person form ("rate themselves"
+    /// reads as the kid doing it), so the sentence changes shape rather
+    /// than swapping a word.
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "How should \(SubjectCopy.subject(subjectName)) be rated?"
+            : "How do you want to rate yourself?"
+    }
     var onPickedOfficial: () -> Void
     var onPickedSelfRate: () -> Void
     var onBack: () -> Void
@@ -1785,7 +1951,7 @@ private struct NTRPSourceStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 3, total: total, title: "How do you want to rate yourself?", onBack: onBack)
+            OnboardingHeader(step: 3, total: total, title: title, onBack: onBack)
 
             ScrollView {
                 VStack(spacing: 14) {
@@ -1927,6 +2093,7 @@ private struct SourceCardBody: View {
 
 private struct NTRPNumericStep: View {
     let total: Int
+    var subjectName: String? = nil
     @Binding var ntrpText: String
     var onConfirm: (Double) -> Void
     var onBack: () -> Void
@@ -1941,7 +2108,7 @@ private struct NTRPNumericStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 4, total: total, title: "What's your USTA NTRP?", onBack: onBack)
+            OnboardingHeader(step: 4, total: total, title: "What's \(SubjectCopy.possessive(subjectName)) USTA NTRP?", onBack: onBack)
 
             Spacer()
 
@@ -2016,12 +2183,13 @@ private struct NTRPNumericStep: View {
 
 private struct NTRPDescriptionsStep: View {
     let total: Int
+    var subjectName: String? = nil
     var onPicked: (Double) -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 4, total: total, title: "Pick the one that fits you.", onBack: onBack)
+            OnboardingHeader(step: 4, total: total, title: "Pick the one that fits \(SubjectCopy.subject(subjectName)).", onBack: onBack)
 
             ScrollView {
                 VStack(spacing: 12) {

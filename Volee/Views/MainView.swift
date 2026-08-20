@@ -66,6 +66,7 @@ struct MainView: View {
     private let challengeRepo = ChallengeRepository()
     private let messageRepo = MessageRepository()
     private let profileRepo = ProfileRepository()
+    private let familyRepo = FamilyRepository()
     private let friendshipRepo = FriendshipRepository()
 
     // Per-tab reset tokens. When the user switches AWAY from a tab, that tab's
@@ -140,32 +141,7 @@ struct MainView: View {
                 // unmounted by the "Setting up your family..." screen.
                 // The fullScreenCover's `set` callback (below) writes the
                 // flag when the user actually dismisses the tutorial.
-                Task {
-                    if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
-                        playerDisplayName = profile.display_name
-                        myRating = profile.rating
-                        myIsAdult = profile.isAdult
-                        // Managing parents don't get the tutorial. They
-                        // have no tennis identity → the ladder/challenge
-                        // content doesn't apply, and the junior-flavoured
-                        // tier explainer (TutorialRatingPage) would
-                        // otherwise show because `myIsAdult` is false
-                        // for a managing parent (ntrp is nil too).
-                        // Persist the seen flag so the cover never
-                        // presents.
-                        if profile.is_managing_parent == true {
-                            hasSeenTutorial = true
-                            UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
-                        } else {
-                            // Non-managing user: NOW it's safe to read
-                            // the persisted flag and possibly present the
-                            // cover. Reading earlier (synchronously in
-                            // onAppear) caused the managing-parent flash.
-                            let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
-                            hasSeenTutorial = seen
-                        }
-                    }
-                }
+                Task { await loadProfileAndGateTutorial(uid: uid) }
                 Task { await blockManager.load(userId: uid) }
             }
             Task { await refreshBadges() }
@@ -182,20 +158,7 @@ struct MainView: View {
             // shows the tutorial cover. Default stays `true` between
             // sign-ins so we never flash.
             guard let uid else { return }
-            Task {
-                if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
-                    playerDisplayName = profile.display_name
-                    myRating = profile.rating
-                    myIsAdult = profile.isAdult
-                    if profile.is_managing_parent == true {
-                        hasSeenTutorial = true
-                        UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
-                    } else {
-                        let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
-                        hasSeenTutorial = seen
-                    }
-                }
-            }
+            Task { await loadProfileAndGateTutorial(uid: uid) }
             Task { await blockManager.load(userId: uid) }
         }
         .onChange(of: requestedTab) { _, t in
@@ -314,6 +277,78 @@ struct MainView: View {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
                                             to: nil, from: nil, for: nil)
         }
+    }
+
+    /// Loads the profile and decides whether the tutorial cover presents.
+    ///
+    /// Shared by `.onAppear` and `.onChange(of: auth.userId)`, which held
+    /// two copies of this before 2026-08-20 -- the family-member rule below
+    /// would have had to be written into both.
+    ///
+    /// Tutorial gating is INTENTIONALLY deferred until the profile has
+    /// loaded. Otherwise a managing parent sees the cover flash for ~200ms
+    /// between the synchronous UserDefaults read (false for a brand-new
+    /// account) and the async fetch confirming is_managing_parent=true
+    /// (Tara 2026-05-17 bug report). `hasSeenTutorial` defaults to `true`
+    /// so we never flash; it is only ever flipped to false down here.
+    ///
+    /// We also do NOT pre-mark the tutorial seen. An earlier version did,
+    /// "to prevent re-showing on crash during tutorial", but that raced the
+    /// family signup flow: ContentView routes briefly to MainView between
+    /// hasProfile=true and finalizingFamily=true, so .onAppear fired and
+    /// pre-set the flag, then the cover never got a chance to present
+    /// before MainView was unmounted by "Setting up your family...". The
+    /// fullScreenCover's `set` callback writes the flag when the user
+    /// actually dismisses.
+    @MainActor
+    private func loadProfileAndGateTutorial(uid: UUID) async {
+        guard let profile = try? await profileRepo.fetchMyProfile(userId: uid) else { return }
+        playerDisplayName = profile.display_name
+        myRating = profile.rating
+        myIsAdult = profile.isAdult
+
+        // Managing parents don't get the tutorial. They have no tennis
+        // identity → the ladder/challenge content doesn't apply, and the
+        // junior-flavoured tier explainer (TutorialRatingPage) would
+        // otherwise show because `myIsAdult` is false for a managing
+        // parent (ntrp is nil too).
+        if profile.is_managing_parent == true {
+            markTutorialSeen(uid)
+            return
+        }
+
+        // Already dismissed it: nothing else to work out.
+        if UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)") {
+            hasSeenTutorial = true
+            return
+        }
+
+        // The cover WOULD present, so it's worth one read to find out
+        // whether this is somebody's kid. Kat 07/28: drop the tour from
+        // the family flow -- a parent who has just built three profiles
+        // back to back does not want eight more screens per child, and
+        // they have already seen the tour on their own account.
+        //
+        // Non-owner members only: a playing OWNER is doing their own
+        // signup and still gets it. This costs one query at most a couple
+        // of times per account, since either branch persists the flag.
+        if await isSubordinateFamilyMember(uid: uid) {
+            markTutorialSeen(uid)
+        } else {
+            hasSeenTutorial = false
+        }
+    }
+
+    /// True when this user is on a family plan but doesn't own it.
+    private func isSubordinateFamilyMember(uid: UUID) async -> Bool {
+        guard let family = try? await familyRepo.myFamily(userId: uid) else { return false }
+        return family.owner_id != uid
+    }
+
+    @MainActor
+    private func markTutorialSeen(_ uid: UUID) {
+        hasSeenTutorial = true
+        UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
     }
 
     /// Cold-launch deep-link drain. AppDelegate writes the notification's

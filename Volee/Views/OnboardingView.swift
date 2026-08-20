@@ -245,6 +245,68 @@ struct OnboardingView: View {
 
     @State private var step = 0
 
+    /// "Save for later". Onboarding is up to seven steps and every answer used
+    /// to live only in @State, so a force-quit or an iOS memory reclaim sent
+    /// the user back to step 0 with nothing kept. Progress is written on every
+    /// change and restored on the way in.
+    ///
+    /// Keyed by subject as well as user: the family flow runs this same screen
+    /// once per kid, and restoring kid one's answers into kid two's setup
+    /// would be worse than not saving at all.
+    private var draftSubject: String? { subjectName }
+
+    /// True once the restore has run, so the autosave doesn't fire on the
+    /// empty initial state and wipe the very draft it's about to load.
+    @State private var draftLoaded = false
+
+    private var currentDraft: OnboardingDraft {
+        OnboardingDraft(
+            step: step,
+            dateOfBirth: dobConfirmed ? dateOfBirth : nil,
+            dobConfirmed: dobConfirmed,
+            ballType: ballType.rawValue,
+            playIntent: playIntent.rawValue,
+            yearsPlaying: yearsPlaying,
+            tournaments: tournaments.rawValue,
+            matchExperience: matchExperience.rawValue,
+            genderLadder: genderLadder,
+            adultGender: adultGender,
+            ntrpInput: ntrpInput,
+            pickedNTRP: pickedNTRP,
+            pickedNTRPSource: pickedNTRPSource,
+            utrText: utrText
+        )
+    }
+
+    private func restoreDraft() {
+        defer { draftLoaded = true }
+        guard let d = OnboardingDraftStore.load(userId: auth.userId, subject: draftSubject) else { return }
+
+        if let dob = d.dateOfBirth { dateOfBirth = dob; dobConfirmed = d.dobConfirmed }
+        if let v = d.ballType.flatMap(BallType.init(rawValue:))              { ballType = v }
+        if let v = d.playIntent.flatMap(PlayIntent.init(rawValue:))          { playIntent = v }
+        if let v = d.tournaments.flatMap(TournamentFrequency.init(rawValue:)) { tournaments = v }
+        if let v = d.matchExperience.flatMap(MatchExperience.init(rawValue:)) { matchExperience = v }
+        yearsPlaying     = d.yearsPlaying
+        genderLadder     = d.genderLadder
+        adultGender      = d.adultGender
+        ntrpInput        = d.ntrpInput
+        pickedNTRP       = d.pickedNTRP
+        pickedNTRPSource = d.pickedNTRPSource
+        utrText          = d.utrText
+        // Last, so the step restore isn't undone by skipWelcomeIfKidSetup.
+        step = max(d.step, 1)
+    }
+
+    private func saveDraft() {
+        guard draftLoaded else { return }
+        OnboardingDraftStore.save(currentDraft, userId: auth.userId, subject: draftSubject)
+    }
+
+    private func clearDraft() {
+        OnboardingDraftStore.clear(userId: auth.userId, subject: draftSubject)
+    }
+
     /// When subjectName is set (kid-setup-by-parent path), skip the
     /// "Welcome to Volee" splash since the parent has already seen it
     /// for their own onboarding. Tara 2026-05-15: kids run the same
@@ -347,7 +409,29 @@ struct OnboardingView: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: step)
-        .onAppear { skipWelcomeIfKidSetup() }
+        .onAppear {
+            // Restore FIRST: skipWelcomeIfKidSetup only nudges step 0 → 1, so
+            // a restored step further in must not be clobbered by it.
+            restoreDraft()
+            skipWelcomeIfKidSetup()
+        }
+        // Autosave on every answer rather than only on step changes — someone
+        // who quits mid-question keeps what they typed, not just the step they
+        // were on.
+        .onChange(of: step)             { _, _ in saveDraft() }
+        .onChange(of: dateOfBirth)      { _, _ in saveDraft() }
+        .onChange(of: dobConfirmed)     { _, _ in saveDraft() }
+        .onChange(of: ballType)         { _, _ in saveDraft() }
+        .onChange(of: playIntent)       { _, _ in saveDraft() }
+        .onChange(of: yearsPlaying)     { _, _ in saveDraft() }
+        .onChange(of: tournaments)      { _, _ in saveDraft() }
+        .onChange(of: matchExperience)  { _, _ in saveDraft() }
+        .onChange(of: genderLadder)     { _, _ in saveDraft() }
+        .onChange(of: adultGender)      { _, _ in saveDraft() }
+        .onChange(of: ntrpInput)        { _, _ in saveDraft() }
+        .onChange(of: pickedNTRP)       { _, _ in saveDraft() }
+        .onChange(of: pickedNTRPSource) { _, _ in saveDraft() }
+        .onChange(of: utrText)          { _, _ in saveDraft() }
     }
 
     /// Switch over the current step. Pulled out of `body` so the
@@ -398,6 +482,7 @@ struct OnboardingView: View {
                 // rather than writing a guessed gender.
                 guard let genderLadder else { step = 8; return }
                 let ag: String? = isYellow ? yellowAgeGroup(forDOB: dateOfBirth) : nil
+                clearDraft()
                 onComplete(result.tier, finalVRating, genderLadder, dateOfBirth, ag, parsedUTR, nil, nil)
             }
                 .overlay(alignment: .topLeading) {
@@ -461,6 +546,7 @@ struct OnboardingView: View {
     /// non-nil unwrap happens once, at the call site in case 14.
     private func finishAdult(ntrp: Double, source: String, gender: String) {
         let vRating = NTRP.startingRating(forNTRP: ntrp)
+        clearDraft()
         onComplete(nil, vRating, gender, dateOfBirth, nil, nil, ntrp, source)
     }
 }

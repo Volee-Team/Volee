@@ -87,6 +87,11 @@ struct ContentView: View {
     /// names are captured up front (Tara 2026-05-13: "no more going back
     /// to set up ur kids"). Stays non-nil until all kids are saved so
     /// the carousel can resume if the user backgrounds the app.
+    ///
+    /// Backgrounding, yes -- but this is @State, so it does NOT survive the
+    /// process dying, which is what stranded six families. The durable copy
+    /// lives in FamilySignupProgressStore and is restored by
+    /// resumeFamilySignupIfNeeded() on launch.
     @State private var familySignupDrafts: (parentName: String, kidCount: Int, parentIsPlaying: Bool)? = nil
     /// How many kids have been fully set up + persisted so far. Drives
     /// the KidSetupCarousel position. When this hits drafts.kidCount we
@@ -109,6 +114,14 @@ struct ContentView: View {
     /// account and kid account"). Flag is per-family-signup so going
     /// through signup again (different session) re-shows it.
     @State private var kidSetupIntroShown: Bool = false
+    /// Set only by resumeFamilySignupIfNeeded. Shows the carousel's "Finish
+    /// later" exit, which the first-run flow deliberately doesn't have (Tara
+    /// 2026-05-13: "no more going back to set up ur kids").
+    ///
+    /// A resumed parent needs one. Dropping someone into a wizard they didn't
+    /// open, with no way out, would be a worse bug than the one being fixed --
+    /// and Add Kid in Settings → Family is now the way back.
+    @State private var resumedFamilySignup: Bool = false
 
     private let repo = ProfileRepository()
     private let familyRepo = FamilyRepository()
@@ -372,6 +385,7 @@ struct ContentView: View {
                 // root to AuthView. Clear any half-entered new-user state.
                 chosenPlan = nil
                 familySignupDrafts = nil
+                FamilySignupProgressStore.clear(userId: auth.userId)
                 Task { await auth.signOut() }
             })
         } else if let plan = chosenPlan, plan.allowsKids, familySignupDrafts == nil {
@@ -383,6 +397,14 @@ struct ContentView: View {
                 onSubmit: { name, kidCount, parentIsPlaying in
                     familySignupDrafts = (name, kidCount, parentIsPlaying)
                     kidsCompleted = 0
+                    // Durable from here on: everything after this point can
+                    // be interrupted by the app dying mid-carousel.
+                    FamilySignupProgressStore.save(
+                        FamilySignupProgress(parentName: name,
+                                             kidCount: kidCount,
+                                             parentIsPlaying: parentIsPlaying),
+                        userId: auth.userId
+                    )
                 }
             )
         } else if Subscription.subscriptionsRequired && !hasPurchased {
@@ -409,6 +431,7 @@ struct ContentView: View {
                 onBack: {
                     if familySignupDrafts != nil {
                         familySignupDrafts = nil
+                        FamilySignupProgressStore.clear(userId: auth.userId)
                     } else {
                         chosenPlan = nil
                     }
@@ -494,7 +517,19 @@ struct ContentView: View {
                 parentName: drafts.parentName,
                 auth: auth,
                 onKidSaved: { handleKidSaved() },
-                onError: { msg in finalizeError = msg }
+                onError: { msg in finalizeError = msg },
+                // Only offered on a resume. Clearing the record rather than
+                // keeping it means we don't reopen this on every launch --
+                // Settings → Family → Add a kid is the way back.
+                onFinishLater: resumedFamilySignup ? {
+                    FamilySignupProgressStore.clear(userId: auth.userId)
+                    familySignupDrafts = nil
+                    kidsCompleted = 0
+                    resumedFamilySignup = false
+                    parentProfileComplete = false
+                    kidSetupIntroShown = false
+                    hasProfile = true
+                } : nil
             )
             // Force a fresh view identity per kid so SwiftUI does not
             // accidentally carry the previous kid's form @State across
@@ -578,7 +613,11 @@ struct ContentView: View {
 
                     Button("Continue anyway") {
                         // User has waited too long; let them into the app.
-                        // They can re-add kids later from Settings → Family.
+                        // They can re-add kids later from Settings → Family
+                        // -- true again since 2026-08-26, when Add Kid came
+                        // back. It had been removed on 05-16, which quietly
+                        // made this comment a lie for three months.
+                        FamilySignupProgressStore.clear(userId: auth.userId)
                         familySignupDrafts = nil
                         kidsCompleted = 0
                         hasProfile = true
@@ -599,12 +638,73 @@ struct ContentView: View {
     /// commits, clear the drafts + flip the routing state so the user
     /// lands on MainView.
     @MainActor
+    /// Puts a parent back into the kid carousel when the app died part-way
+    /// through it.
+    ///
+    /// `familySignupDrafts` is @State, so process death loses all knowledge
+    /// that a carousel was running: the parent's own profile is complete, so
+    /// the next launch routes to MainView and the family is left short. That
+    /// stranded six families before FamilySignupProgressStore existed.
+    ///
+    /// HOW FAR WE GOT COMES FROM THE DATABASE, not from a counter. A saved
+    /// counter can be wrong in both directions -- a kid that committed a
+    /// moment before the crash would be created twice, and a kid added from
+    /// another device would be missed. Counting the rows is right by
+    /// construction and makes this self-healing: if the family is already
+    /// full, there is nothing to resume and the record deletes itself.
+    ///
+    /// Only for the OWNER, and only once their own setup is finished. Dying
+    /// before that point leaves no family row at all -- nothing is stranded,
+    /// and signup simply starts over.
+    private func resumeFamilySignupIfNeeded(uid: UUID, profileComplete: Bool) async {
+        guard familySignupDrafts == nil,        // not already mid-flow
+              profileComplete,
+              let progress = FamilySignupProgressStore.load(userId: uid)
+        else { return }
+
+        // A failed lookup is not a reason to clear the record -- offline at
+        // launch would silently throw the resume away. Leave it and retry on
+        // the next check.
+        guard let family = try? await familyRepo.myFamily(userId: uid),
+              family.owner_id == uid,
+              let members = try? await familyRepo.members(familyId: family.id)
+        else { return }
+
+        let kidsCreated = members.filter { $0.member.isKid }.count
+        guard kidsCreated < progress.kidCount else {
+            FamilySignupProgressStore.clear(userId: uid)
+            return
+        }
+
+        // Re-enter newUserFlow at the carousel. Every earlier branch has to
+        // be stepped over deliberately or it matches first:
+        //   chosenPlan       - nil would land on PlanChoiceView
+        //   hasPurchased     - stops the paywall re-appearing if billing
+        //                      returns, since they already got past it
+        //   parentProfile…   - the carousel's gate, and it also keeps the
+        //                      managing-parent branch from re-running
+        //                      finalizeManagingFamily and duplicating rows
+        //   kidSetupIntro…   - skip the "You're all set!" intermission,
+        //                      which reads as nonsense on a resume
+        chosenPlan = .family
+        hasPurchased = true
+        parentProfileComplete = true
+        kidSetupIntroShown = true
+        kidsCompleted = kidsCreated
+        familySignupDrafts = (progress.parentName, progress.kidCount, progress.parentIsPlaying)
+        needsProfileSetup = false
+        needsKidOnboarding = false
+        resumedFamilySignup = true
+        hasProfile = false
+    }
+
     private func handleKidSaved() {
         kidsCompleted += 1
         guard let drafts = familySignupDrafts, kidsCompleted >= drafts.kidCount else {
             return
         }
         // All kids saved.
+        FamilySignupProgressStore.clear(userId: auth.userId)
         familySignupDrafts = nil
         kidsCompleted = 0
         hasProfile = true
@@ -693,6 +793,7 @@ struct ContentView: View {
             // familySignupDrafts when the last kid commits.
             if drafts.kidCount == 0 {
                 familySignupDrafts = nil
+                FamilySignupProgressStore.clear(userId: uid)
             }
         } catch {
             finalizeError = "\(error.localizedDescription) - tap Retry, or Continue anyway to add kids from Settings later."
@@ -774,6 +875,7 @@ struct ContentView: View {
             //    Otherwise we're done: clear drafts and route into MainView.
             if drafts.kidCount == 0 {
                 familySignupDrafts = nil
+                FamilySignupProgressStore.clear(userId: uid)
                 hasProfile = true
                 needsProfileSetup = false
                 needsKidOnboarding = false
@@ -884,6 +986,10 @@ struct ContentView: View {
             } else {
                 needsKidOnboarding = false
             }
+
+            // Runs AFTER hasProfile is set, because it may override it.
+            await resumeFamilySignupIfNeeded(uid: uid, profileComplete: displayNameSet)
+
             checkError = nil
         } catch {
             hasProfile = false
@@ -1046,6 +1152,14 @@ private struct KidSetupCarousel: View {
     let auth: AuthViewModel
     var onKidSaved: () -> Void
     var onError: (String) -> Void
+    /// Non-nil only when the parent was RESUMED into this carousel by
+    /// resumeFamilySignupIfNeeded, rather than arriving through signup.
+    ///
+    /// First-run signup deliberately has no way out (Tara 2026-05-13: "no
+    /// more going back to set up ur kids"), and that stays. But someone
+    /// dropped back in here by a relaunch never chose to be here, and a
+    /// wizard you didn't open with no exit is worse than the bug this fixes.
+    var onFinishLater: (() -> Void)? = nil
 
     /// Two-stage flow per kid. Tara 2026-05-16 (v2) reordering: NAME
     /// FIRST, then DOB + onboarding. Lets the OnboardingView prompt
@@ -1220,7 +1334,15 @@ private struct KidSetupCarousel: View {
                 .disabled(!canAdvance)
                 .opacity(canAdvance ? 1 : 0.5)
                 .padding(.horizontal, 18)
-                .padding(.bottom, 8)
+                .padding(.bottom, onFinishLater == nil ? 8 : 2)
+
+                if let onFinishLater {
+                    Button("Finish later") { onFinishLater() }
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.sub)
+                        .buttonStyle(.haptic)
+                        .padding(.bottom, 8)
+                }
             }
             .padding(.top, 10)
             .background(.ultraThinMaterial)

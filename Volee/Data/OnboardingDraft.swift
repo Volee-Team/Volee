@@ -34,9 +34,15 @@ import Foundation
 
 /// Everything the onboarding screens collect, in one Codable box.
 ///
-/// Every field is optional or defaulted so an older draft written by a
-/// previous build still decodes: a missing key becomes a default rather than
-/// throwing away the whole draft.
+/// A draft written by an older build still decodes: a missing key takes the
+/// property's default rather than throwing away the whole draft.
+///
+/// That needs the hand-written `init(from:)` at the bottom. Swift's
+/// synthesised decoder does NOT fall back to default values for non-optional
+/// properties -- it throws keyNotFound. This header claimed otherwise from
+/// 2026-08-19 until 2026-08-26, and the test that was supposed to prove it
+/// quietly included every non-optional field, so it only ever exercised the
+/// optional ones.
 struct OnboardingDraft: Codable, Equatable {
     var step: Int = 0
 
@@ -70,6 +76,70 @@ struct OnboardingDraft: Codable, Equatable {
 
     /// Nothing worth restoring — the user never got past the first screen.
     var isEmpty: Bool { step <= 1 && dateOfBirth == nil }
+
+    // See the type doc: hand-written so a missing key is a default, not a
+    // thrown error. The optional fields decode the same either way; the
+    // non-optional ones (step, dobConfirmed, yearsPlaying, ntrpInput,
+    // utrText, savedAt) are the reason this exists.
+    enum CodingKeys: String, CodingKey {
+        case step, dateOfBirth, dobConfirmed, ballType, playIntent, yearsPlaying
+        case tournaments, matchExperience, genderLadder, adultGender
+        case ntrpInput, pickedNTRP, pickedNTRPSource, utrText, savedAt
+    }
+
+    /// Declaring `init(from:)` suppresses the synthesised memberwise init,
+    /// and OnboardingView builds a draft field-by-field, so it comes back
+    /// by hand. Every parameter keeps the property's default.
+    init(step: Int = 0,
+         dateOfBirth: Date? = nil,
+         dobConfirmed: Bool = false,
+         ballType: String? = nil,
+         playIntent: String? = nil,
+         yearsPlaying: Int = 0,
+         tournaments: String? = nil,
+         matchExperience: String? = nil,
+         genderLadder: String? = nil,
+         adultGender: String? = nil,
+         ntrpInput: String = "",
+         pickedNTRP: Double? = nil,
+         pickedNTRPSource: String? = nil,
+         utrText: String = "",
+         savedAt: Date = Date()) {
+        self.step = step
+        self.dateOfBirth = dateOfBirth
+        self.dobConfirmed = dobConfirmed
+        self.ballType = ballType
+        self.playIntent = playIntent
+        self.yearsPlaying = yearsPlaying
+        self.tournaments = tournaments
+        self.matchExperience = matchExperience
+        self.genderLadder = genderLadder
+        self.adultGender = adultGender
+        self.ntrpInput = ntrpInput
+        self.pickedNTRP = pickedNTRP
+        self.pickedNTRPSource = pickedNTRPSource
+        self.utrText = utrText
+        self.savedAt = savedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        step             = try c.decodeIfPresent(Int.self,    forKey: .step) ?? 0
+        dateOfBirth      = try c.decodeIfPresent(Date.self,   forKey: .dateOfBirth)
+        dobConfirmed     = try c.decodeIfPresent(Bool.self,   forKey: .dobConfirmed) ?? false
+        ballType         = try c.decodeIfPresent(String.self, forKey: .ballType)
+        playIntent       = try c.decodeIfPresent(String.self, forKey: .playIntent)
+        yearsPlaying     = try c.decodeIfPresent(Int.self,    forKey: .yearsPlaying) ?? 0
+        tournaments      = try c.decodeIfPresent(String.self, forKey: .tournaments)
+        matchExperience  = try c.decodeIfPresent(String.self, forKey: .matchExperience)
+        genderLadder     = try c.decodeIfPresent(String.self, forKey: .genderLadder)
+        adultGender      = try c.decodeIfPresent(String.self, forKey: .adultGender)
+        ntrpInput        = try c.decodeIfPresent(String.self, forKey: .ntrpInput) ?? ""
+        pickedNTRP       = try c.decodeIfPresent(Double.self, forKey: .pickedNTRP)
+        pickedNTRPSource = try c.decodeIfPresent(String.self, forKey: .pickedNTRPSource)
+        utrText          = try c.decodeIfPresent(String.self, forKey: .utrText) ?? ""
+        savedAt          = try c.decodeIfPresent(Date.self,   forKey: .savedAt) ?? Date()
+    }
 }
 
 enum OnboardingDraftStore {

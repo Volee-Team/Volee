@@ -109,12 +109,35 @@ final class OnboardingDraftTests: XCTestCase {
 
     /// A draft written by an older build must not throw away everything just
     /// because it lacks a field added later.
-    func testOlderDraftMissingFieldsStillDecodes() {
+    ///
+    /// This version listed every non-optional field, so it only ever proved
+    /// the OPTIONAL ones tolerated absence -- which they do for free. The
+    /// interesting case is below.
+    func testOlderDraftMissingOptionalFieldsStillDecodes() {
         let partial = #"{"step":3,"dobConfirmed":true,"yearsPlaying":0,"ntrpInput":"","utrText":"","savedAt":\#(Date().timeIntervalSinceReferenceDate)}"#
         let key = OnboardingDraftStore.key(userId: userA, subject: nil)
         UserDefaults.standard.set(Data(partial.utf8), forKey: key)
 
         let back = OnboardingDraftStore.load(userId: userA, subject: nil)
         XCTAssertEqual(back?.step, 3, "An older draft should still restore what it does have")
+    }
+
+    /// The case that actually bites: a NON-optional field missing.
+    ///
+    /// Swift's synthesised decoder throws keyNotFound rather than taking the
+    /// property's default, so before the hand-written init(from:) this lost
+    /// the entire draft. Only `step` is present here -- everything else,
+    /// including the non-optional dobConfirmed / yearsPlaying / ntrpInput /
+    /// utrText / savedAt, is absent.
+    func testDraftMissingNonOptionalFieldsStillDecodes() {
+        let key = OnboardingDraftStore.key(userId: userA, subject: nil)
+        UserDefaults.standard.set(Data(#"{"step":4}"#.utf8), forKey: key)
+
+        let back = OnboardingDraftStore.load(userId: userA, subject: nil)
+        XCTAssertNotNil(back, "A draft missing later-added fields must survive, not vanish")
+        XCTAssertEqual(back?.step, 4)
+        XCTAssertEqual(back?.yearsPlaying, 0, "missing non-optional should take its default")
+        XCTAssertEqual(back?.ntrpInput, "")
+        XCTAssertEqual(back?.dobConfirmed, false)
     }
 }

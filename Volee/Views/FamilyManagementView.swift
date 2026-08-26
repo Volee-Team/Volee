@@ -37,13 +37,30 @@ struct FamilyManagementView: View {
     /// 2026-05-20.
     @State private var showPaywall = false
 
-    // Add-kid sheet state
-    // Post-signup "Add Kid" affordance removed 2026-05-16 (Tara): kids
-    // can only be added during signup, since signup is where the
-    // family-size pricing tier is locked in. AddKidSheet struct is kept
-    // below as dead code so v1.1 can re-introduce it (along with a
-    // mid-subscription billing path that re-prices the family).
-    // @State private var showAddKidSheet = false
+    // Add-kid sheet state.
+    //
+    // Removed 2026-05-16 (Tara): "it should ONLY be at sign up since
+    // that's when you're doing the payment" -- kids were locked at signup
+    // because signup is where the family-size pricing tier is locked in.
+    //
+    // Restored 2026-08-26, gated on that same condition actually holding.
+    // Two things forced it:
+    //
+    //   1. If the parent closes the app part-way through the signup
+    //      carousel, no kid was ever written -- addKid only fires after
+    //      the kid's onboarding finishes. The family exists with zero
+    //      kids and, with no Add Kid button, no way to ever create one.
+    //      Six families are in that state right now, four of them real
+    //      users, the oldest since 2026-07-05.
+    //   2. The lock is a PRICING rule and nobody is paying.
+    //      Subscription.subscriptionsRequired is false, so it was
+    //      guarding a tier that never gets charged.
+    //
+    // When billing returns this hides itself again, and re-enabling it
+    // properly needs the mid-subscription re-pricing path Tara described.
+    // Fixing the carousel so it can't strand a family in the first place
+    // is separate -- this is the way out for anyone already stuck.
+    @State private var showAddKidSheet = false
     //
     // Tara 2026-05-20: remove-kid affordance also removed for v1.
     // Same reason - the price is locked at signup based on member
@@ -90,13 +107,14 @@ struct FamilyManagementView: View {
                                 householdLoginCard
                             }
                             membersCard
+                            // Owner-only, and only while the pricing rule
+                            // that removed it isn't in force. See the
+                            // showAddKidSheet comment.
+                            if isCurrentUserOwner, canAddKid {
+                                addMemberCard
+                            }
                             // Non-owner kids still see the "Switch to
-                            // parent" CTA. Owners no longer see an Add
-                            // Kid button - kids are locked at signup
-                            // (Tara 2026-05-16: "take away the whole
-                            // add kid feature for now, it should ONLY
-                            // be at sign up since that when you're doing
-                            // the payment").
+                            // parent" CTA.
                             if !isCurrentUserOwner {
                                 switchToParentCard
                             }
@@ -119,11 +137,14 @@ struct FamilyManagementView: View {
             .background(Theme.bgGradient.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
-            // .sheet(isPresented: $showAddKidSheet) removed 2026-05-16
-            // along with the addMemberCard entry point. See the comment
-            // on showAddKidSheet at the top of the file for the v1.1
-            // reintroduction path.
-            //
+            .sheet(isPresented: $showAddKidSheet) {
+                if let f = family, let uid = auth.userId {
+                    AddKidSheet(familyId: f.id, ownerId: uid) {
+                        showAddKidSheet = false
+                        Task { await load() }
+                    }
+                }
+            }
             // Family picker - surfaced from switchToParentCard when a kid
             // wants to bounce back to the parent account. Picker handles
             // the actual sign-out + AuthView routing internally. Wrapped
@@ -384,9 +405,52 @@ struct FamilyManagementView: View {
         .buttonStyle(.haptic)
     }
 
-    // addMemberCard, canAddKid, capReachedMessage all dropped
-    // 2026-05-16 along with the Add Kid sheet. Kids are locked at
-    // signup. Owner-only remove-kid affordance lives inside memberRow.
+    /// Restored 2026-08-26 with addMemberCard. The DB trigger is the real
+    /// source of truth (tests/sql/family_members_cap.sql); this only keeps
+    /// the button from offering something the server will refuse.
+    ///
+    /// Cap is 5 PLAYING members. A managing owner takes a free seat and
+    /// doesn't count, so they get 5 kids; a playing owner gets 4. Matches
+    /// FamilySignupView.maxKids.
+    private var canAddKid: Bool {
+        // Billing locks the family size at signup. While it's off there is
+        // no tier to lock, and stranded families need a way back.
+        guard !Subscription.subscriptionsRequired else { return false }
+        let playing = members.filter { $0.member.isPlaying }.count
+        return playing < 5
+    }
+
+    private var addMemberCard: some View {
+        Button { showAddKidSheet = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.badge.plus")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.purple)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Add a kid")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text("They'll sign in by tapping their tile — no password.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14)
+                .stroke(Theme.purple.opacity(0.4), lineWidth: 1))
+        }
+        .buttonStyle(.haptic)
+    }
+
+    // Owner-only remove-kid affordance lives inside memberRow.
 
     /// True when the currently signed-in user owns this family. Drives
     /// the remove-kid affordance inside memberRow (server-side gated

@@ -108,55 +108,28 @@ final class DoublesUITests: XCTestCase {
         }
     }
 
-    /// Home → Settings → Doubles. Every test below starts here, so
-    /// it lives in one place rather than being copy-pasted six times.
-    private func openDoublesEnrollment(_ app: XCUIApplication) throws {
-        try openSettings(app)
-        let entry = app.staticTexts["Doubles"].exists
-            ? app.staticTexts["Doubles"]
-            : app.staticTexts["Doubles enrollment"]
-        // Scroll FIRST — the row doesn't exist in the hierarchy until it's
-        // been rendered, so asserting existence before scrolling always fails.
-        XCTAssertTrue(scrollTo(app, entry),
-                      "The Doubles row never became reachable in Settings")
-        entry.tap()
+    /// Home → the doubles team card → team screen. Every test below starts
+    /// here, so it lives in one place rather than being copy-pasted.
+    ///
+    /// Until 2026-08-26 this went Settings → "Doubles (beta)". That row was a
+    /// holding place while REQ-X2 waited on where doubles should live; it now
+    /// lives in the tabs, and the card on Home is the way in.
+    private func openDoublesTeam(_ app: XCUIApplication) throws {
+        XCTAssertTrue(app.buttons["tab_Home"].waitForExistence(timeout: 25),
+                      "Never signed in — check the auth rate limit before blaming the app")
+        let card = app.buttons["home_doubles_card"]
+        // The card loads AFTER the singles data on purpose, so give it room.
+        XCTAssertTrue(card.waitForExistence(timeout: 25),
+                      "Doubles card never appeared on Home — is the tester an adult with a rating and an open season?")
+        _ = scrollTo(app, card)
+        card.tap()
     }
 
-    /// Tap a hub row by identifier.
-    ///
-    /// `isHittable` is TRUE for a row that is only partially visible — e.g. one
-    /// clipped by the floating tab bar. `scrollTo` therefore returns
-    /// immediately without scrolling, and the tap lands on the tab bar instead
-    /// of the row. So scroll the hub to its end first, then tap.
-    private func tapHubRow(_ app: XCUIApplication, _ identifier: String) {
-        let row = app.buttons[identifier]
-        // Drive to the bottom of the hub; extra swipes at the end are no-ops.
-        for _ in 0..<3 {
-            app.swipeUp()
-            Thread.sleep(forTimeInterval: 0.4)
-        }
-        XCTAssertTrue(scrollTo(app, row), "Couldn't reach \(identifier)")
-        row.tap()
-    }
-
-
-    /// Pop back to the doubles hub and WAIT until we're actually there.
-    ///
-    /// Tapping the next hub row without confirming the pop had landed meant
-    /// the tap sometimes went to the previous screen, and the failure then
-    /// surfaced as "the next screen never loaded" — pointing at the wrong
-    /// place entirely.
-    private func goBackToHub(_ app: XCUIApplication) {
-        let back = app.navigationBars.buttons.element(boundBy: 0)
-        if back.exists && back.isHittable { back.tap() } else { app.swipeRight() }
-
-        // The hub is identifiable by the enrolled header; give it a beat.
-        let hub = app.staticTexts["You're enrolled"]
-        if !hub.waitForExistence(timeout: 8) {
-            // Second attempt — a swipe-back can be swallowed mid-animation.
-            app.swipeRight()
-            _ = hub.waitForExistence(timeout: 5)
-        }
+    private func tab(_ app: XCUIApplication, _ id: String) {
+        let b = app.buttons[id]
+        XCTAssertTrue(b.waitForExistence(timeout: 10), "Tab \(id) missing")
+        b.tap()
+        Thread.sleep(forTimeInterval: 1.5)
     }
 
     // MARK: - Tests
@@ -165,90 +138,80 @@ final class DoublesUITests: XCTestCase {
     //
     // Every test method launches the app and signs in against LIVE Supabase
     // auth. Back-to-back sign-ins get rate limited, and when that happens
-    // `auth.userId` is nil — so the DEBUG doubles row, gated on
-    // `if let uid = auth.userId`, never renders and the test fails with
-    // "The Doubles row never became reachable in Settings", which points
-    // at the wrong thing entirely.
-    //
-    // Both tests below pass in isolation. Running them together is what fails.
-    // A proper fix is a seeded local session rather than a live sign-in per
-    // test; that's a harness change, not an app one.
+    // `auth.userId` is nil — nothing doubles-shaped renders and the failure
+    // points at the wrong thing entirely.
     //
     //   xcodebuild ... -only-testing:VoleeUITests/DoublesUITests/testCompetitiveDoublesJourney test
     //   xcodebuild ... -only-testing:VoleeUITests/DoublesUITests/testSocialDoublesJourney test
 
-    /// Competitive path: Settings entry → enrolled state → ladder → matches.
+    /// Competitive path: Home card → team screen → Ladder tab (doubles) →
+    /// Challenges tab.
     func testCompetitiveDoublesJourney() throws {
         let app = XCUIApplication()
         app.launchAsDoublesTester()
 
-        // If this fails in a Release build that is CORRECT — the section is
-        // behind #if DEBUG precisely so it cannot ship.
-        try openSettings(app)
-        let entry = app.staticTexts["Doubles"].exists
-            ? app.staticTexts["Doubles"]
-            : app.staticTexts["Doubles enrollment"]
-        XCTAssertTrue(scrollTo(app, entry),
-                      "Doubles row missing from Settings — it is no longer DEBUG-gated, so it should be there in every build")
-        snap(app, "settings-doubles-section")
-        entry.tap()
-
+        try openDoublesTeam(app)
         XCTAssertTrue(app.staticTexts["You're enrolled"].waitForExistence(timeout: 20),
                       "Expected the enrolled state for a confirmed team")
         XCTAssertTrue(app.staticTexts["Danny Cole"].exists, "Partner missing from the roster")
-        snap(app, "doubles-enrolled")
+        snap(app, "doubles-team")
 
-        // REQ-ST1..ST6
-        tapHubRow(app, "doubles_hub_ladder")
-        XCTAssertTrue(app.staticTexts["TEAM"].waitForExistence(timeout: 15),
+        // REQ-ST1..ST6 — the standings, now behind the Singles/Doubles
+        // switch on the Ladder tab.
+        tab(app, "tab_Ladder")
+        let toDoubles = app.buttons["ladder_mode_doubles"]
+        XCTAssertTrue(toDoubles.waitForExistence(timeout: 15),
+                      "Singles/Doubles switch missing — the tester should be an adult")
+        toDoubles.tap()
+        XCTAssertTrue(app.staticTexts["TEAM"].waitForExistence(timeout: 20),
                       "Standings table never rendered")
         XCTAssertTrue(app.staticTexts["YOU"].exists, "Own team should be marked")
         snap(app, "doubles-ladder")
-        goBackToHub(app)
 
-        // REQ-C4 / REQ-C5
-        tapHubRow(app, "doubles_hub_matches")
-        let loaded = app.staticTexts["No matches yet"].waitForExistence(timeout: 15)
-            || app.staticTexts["They challenged you"].waitForExistence(timeout: 5)
-            || app.staticTexts["You challenged them"].exists
-        snap(app, "doubles-matches")
-        XCTAssertTrue(loaded, "Matches screen never finished loading")
+        // REQ-C4 / REQ-C5 — doubles rows sit in the Challenges tab, badged.
+        tab(app, "tab_Challenges")
+        // "Loaded" is the tab's own segmented control, not a guess at its
+        // content: a tester with only singles rows on screen matches none of
+        // the doubles copy, and the old content check failed on exactly that.
+        XCTAssertTrue(app.buttons["challengeTab_Upcoming"].waitForExistence(timeout: 20),
+                      "Challenges tab never finished loading")
+        XCTAssertTrue(app.buttons["challengeTab_Open"].exists, "Open segment missing")
+        snap(app, "doubles-challenges")
     }
 
-    /// Social path: Flex Play and notifications.
+    /// Social path: Flex Play, reached from the Open challenges tab where
+    /// "find someone to play" already lives.
     ///
-    /// Both sit OUTSIDE the enrollment state machine — REQ-FP4 makes Flex
-    /// available to every player, and someone who can't register still gets
-    /// broadcasts and season reminders, so both must be reachable in any
-    /// enrollment state.
+    /// Notifications no longer have a screen of their own — they go through
+    /// the same tab badges and banner as singles — so there's nothing to
+    /// navigate to for them here.
     func testSocialDoublesJourney() throws {
         let app = XCUIApplication()
         app.launchAsDoublesTester()
-        try openDoublesEnrollment(app)
+        XCTAssertTrue(app.buttons["tab_Home"].waitForExistence(timeout: 25),
+                      "Never signed in — check the auth rate limit before blaming the app")
+
+        tab(app, "tab_Challenges")
+        let open = app.buttons["challengeTab_Open"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "Open segment missing")
+        open.tap()
+
+        let flex = app.buttons["challenges_flex_play"]
+        XCTAssertTrue(flex.waitForExistence(timeout: 15),
+                      "Flex Play entry missing from the Open tab (REQ-FP4)")
+        flex.tap()
 
         // REQ-FP1 is stated up front, so this header is the load signal.
-        tapHubRow(app, "doubles_hub_flex")
-        XCTAssertTrue(app.staticTexts["Just want a game?"].waitForExistence(timeout: 20),
+        // ("Just want a match?" since Kat D2 — it said "game".)
+        XCTAssertTrue(app.staticTexts["Just want a match?"].waitForExistence(timeout: 20),
                       "Flex screen never finished loading")
         // Assert on STRUCTURE, not on a particular poster's name — who posted
-        // changes every time the demo data is re-staged, and a stale name
-        // reads as an app failure when it's just different fixture data.
+        // changes every time the demo data is re-staged.
         XCTAssertTrue(app.staticTexts["OPEN NEAR YOU"].exists,
                       "Flex feed section never rendered")
-
         // REQ-FC1/FC2: the direct route must be reachable alongside the board.
         XCTAssertTrue(app.buttons["flex_challenge_player"].exists,
                       "Direct Flex challenge entry point missing (REQ-FC2)")
         snap(app, "doubles-flex")
-        goBackToHub(app)
-
-        // The outbox read path: pg_net is unavailable so triggers can't call
-        // send-push, but because the queue is a table the client reads,
-        // invites / broadcasts / drips surface in-app with no deployment.
-        tapHubRow(app, "doubles_hub_notifications")
-        let ok = app.staticTexts["Doubles match"].waitForExistence(timeout: 20)
-            || app.staticTexts["Nothing yet"].exists
-        snap(app, "doubles-notifications")
-        XCTAssertTrue(ok, "Notifications screen never finished loading")
     }
 }

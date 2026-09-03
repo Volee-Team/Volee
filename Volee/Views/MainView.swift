@@ -68,6 +68,11 @@ struct MainView: View {
     private let profileRepo = ProfileRepository()
     private let familyRepo = FamilyRepository()
     private let friendshipRepo = FriendshipRepository()
+    private let doublesRepo = DoublesRepository()
+    /// Doubles notifications already bannered. The server keeps read state,
+    /// but a poll can land before the mark-read round-trip completes and the
+    /// same row would banner twice.
+    @State private var bannerdDoublesNotificationIds: Set<UUID> = []
 
     // Per-tab reset tokens. When the user switches AWAY from a tab, that tab's
     // token is bumped. The next time the user returns, SwiftUI sees a new .id
@@ -279,6 +284,18 @@ struct MainView: View {
         }
     }
 
+    /// Challenges sent TO one of my teams that nobody has answered — the
+    /// doubles half of "pending received". Two reads, the second only for
+    /// someone actually on a team.
+    private func doublesIncomingChallengeCount(uid: UUID) async -> Int {
+        guard let memberships = try? await doublesRepo.fetchMyMemberships(userId: uid) else { return 0 }
+        let myTeams = Set(memberships.filter { $0.statusEnum == .accepted }.map(\.team_id))
+        guard !myTeams.isEmpty,
+              let challenges = try? await doublesRepo.fetchChallenges(forTeamIds: Array(myTeams))
+        else { return 0 }
+        return challenges.filter { myTeams.contains($0.challenged_team_id) && $0.stateEnum == .sent }.count
+    }
+
     /// Loads the profile and decides whether the tutorial cover presents.
     ///
     /// Shared by `.onAppear` and `.onChange(of: auth.userId)`, which held
@@ -415,6 +432,14 @@ struct MainView: View {
             // fire when the current user accepts an INCOMING request.
             async let acceptedFriendsFetch = friendshipRepo.fetchMyAcceptedOutgoingRequests(userId: uid)
 
+            // Doubles (REQ-X2, John 2026-08-26: "one notification system").
+            // Adults only — v1 is an adult bracket, and a junior's poll would
+            // be three queries every ten seconds to learn nothing.
+            let pollsDoubles = myIsAdult == true
+            async let doublesInvitesFetch = pollsDoubles ? doublesRepo.fetchPendingInvites(userId: uid) : []
+            async let doublesNotesFetch   = pollsDoubles ? doublesRepo.fetchNotifications(limit: 50) : []
+            async let doublesIncomingFetch = pollsDoubles ? doublesIncomingChallengeCount(uid: uid) : 0
+
             let challenges = try await challengesFetch
 
             // ----- Bottom-tab Challenges badge -----
@@ -451,7 +476,12 @@ struct MainView: View {
             }.count
 
             let actionRequired  = pendingReceived + counterOffersToMe + scoreToConfirm
-            pendingBadgeCount   = actionRequired
+
+            // A team invite and a challenge to my team are both "things
+            // waiting on me", which is exactly what the bottom badge counts.
+            let doublesInvites  = (try? await doublesInvitesFetch)?.count ?? 0
+            let doublesIncoming = await doublesIncomingFetch
+            pendingBadgeCount   = actionRequired + doublesInvites + doublesIncoming
 
             // The old generic "New Activity - You have N actions waiting"
             // notification was removed 2026-05-19 (Tara): each action
@@ -533,6 +563,32 @@ struct MainView: View {
             previousAcceptedFriendsCount = acceptedFriendsCount
 
             notificationManager.updateBadge(count: pendingBadgeCount + newUnread + pendingFriendRequests)
+
+            // ----- Doubles banners -----
+            // The server writes a row for every doubles event (invite, accept,
+            // challenge, score, Flex) and tracks read state, so unlike the
+            // singles diffs above there is no first-poll gate: an unread row
+            // IS a new event, including anything that arrived while the app
+            // was closed. Capped so a long absence surfaces the latest three
+            // rather than a minute of banners; everything is marked read
+            // either way, since the inbox those rows used to live in is gone.
+            let doublesNotes = (try? await doublesNotesFetch) ?? []
+            let unreadNotes  = doublesNotes
+                .filter { $0.isUnread && !bannerdDoublesNotificationIds.contains($0.id) }
+                .sorted { $0.created_at > $1.created_at }
+            if !unreadNotes.isEmpty {
+                for n in unreadNotes.prefix(3) {
+                    notificationManager.show(icon: n.icon, title: n.title, message: n.body, color: Theme.teal)
+                    notificationManager.scheduleLocalNotification(
+                        title: n.title,
+                        body: n.body,
+                        identifier: "doubles_\(n.id.uuidString)",
+                        type: "doubles"
+                    )
+                }
+                bannerdDoublesNotificationIds.formUnion(unreadNotes.map(\.id))
+                try? await doublesRepo.markNotificationsRead(ids: unreadNotes.map(\.id))
+            }
 
             // ----- Per-challenge banners (new challenge / score disputed) -----
             // Diff against the IDs we saw on the previous poll. Skip the first

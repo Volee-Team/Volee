@@ -70,6 +70,23 @@ struct ChallengesView: View {
     // Toast
     @State private var toast: ToastData? = nil
 
+    // Doubles in the same list (REQ-X2, John 2026-08-26: "same list,
+    // badged"). The enrollment model finds my ladder; the ladder model holds
+    // my team's challenges. Rows render through DoublesChallengeCard and
+    // report intent back here, so this view owns the sheets — it already
+    // owns a dozen for singles, and a second set of @State inside the card
+    // would have to be kept in step with these.
+    @StateObject private var doublesVM = DoublesEnrollmentViewModel()
+    @StateObject private var doublesLadderVM = DoublesLadderViewModel()
+    @State private var doublesWorking: UUID?
+    @State private var doublesScoreTarget: DoublesChallenge?
+    @State private var doublesLineupTarget: DoublesChallenge?
+    @State private var doublesRatingTarget: DoublesPendingRating?
+    /// Set rows per challenge id, so a confirming team sees the score they're
+    /// being asked to agree to rather than confirming blind.
+    @State private var doublesReportedSets: [UUID: [DoublesMatchSet]] = [:]
+    @State private var doublesError: String?
+
     // Open challenges sort/filter. The old V-rating-window slider was
     // removed (players don't think in points). The new `skillFilterMine`
     // toggle is a single bool - when ON, the list narrows to posters at
@@ -300,11 +317,13 @@ struct ChallengesView: View {
                 // Upcoming is the combined Pending+Accepted tab - pendingChallenges
                 // drive the red badge because they're the ones that need action.
                 HStack(spacing: 8) {
-                    let totalPendingCount = pendingChallenges.count
+                    // Doubles adds what needs MY team's answer, mirroring the
+                    // singles definition of the number.
+                    let totalPendingCount = pendingChallenges.count + doublesReceived.count
                     ForEach(Array([
                         ("Upcoming", totalPendingCount),
                         ("Open",     openBadgeCount),
-                        ("Past",     scorePendingBadgeCount)
+                        ("Past",     scorePendingBadgeCount + doublesScoresToConfirm.count)
                     ].enumerated()), id: \.offset) { index, item in
                         let (label, count) = item
                         Button {
@@ -367,11 +386,43 @@ struct ChallengesView: View {
                             .padding(.top, 8)
                             .padding(.bottom, 4)
 
+                            // Flex Play is the doubles equivalent of an open
+                            // challenge — "find someone to play" — so it lives
+                            // where that already happens (John 2026-08-26).
+                            if myProfile?.isAdult == true, let uid = userId {
+                                NavigationLink {
+                                    DoublesFlexView(userId: uid)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "bolt.horizontal.fill")
+                                            .font(.system(size: 14, weight: .semibold))
+                                        Text("Flex doubles — casual, no scores")
+                                            .font(.system(size: 14, weight: .semibold))
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(Theme.sub)
+                                    }
+                                    .foregroundStyle(Theme.purple)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 11)
+                                    .background(Theme.purple.opacity(0.10))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(Theme.purple.opacity(0.30), lineWidth: 1))
+                                }
+                                .buttonStyle(.haptic)
+                                .accessibilityIdentifier("challenges_flex_play")
+                                .padding(.horizontal, 18)
+                                .padding(.bottom, 4)
+                            }
+
                             openTabContent
                         }
-                    } else if selectedTab == 0 && pendingChallenges.isEmpty && acceptedChallenges.isEmpty && loadError == nil {
+                    } else if selectedTab == 0 && pendingChallenges.isEmpty && acceptedChallenges.isEmpty
+                                && doublesPending.isEmpty && doublesUpcoming.isEmpty && loadError == nil {
                         emptyState(icon: "calendar", message: "No upcoming matches")
-                    } else if selectedTab == 2 && pastChallenges.isEmpty && loadError == nil {
+                    } else if selectedTab == 2 && pastChallenges.isEmpty && doublesPast.isEmpty && loadError == nil {
                         emptyState(icon: "clock", message: "No past challenges yet")
                     } else {
                         ScrollView {
@@ -386,10 +437,10 @@ struct ChallengesView: View {
                                 switch selectedTab {
                                 case 0:
                                     // Combined: pending (needs response) above accepted (locked in)
-                                    if !pendingChallenges.isEmpty {
+                                    if !pendingChallenges.isEmpty || !doublesPending.isEmpty {
                                         pendingTabContent
                                     }
-                                    if !acceptedChallenges.isEmpty {
+                                    if !acceptedChallenges.isEmpty || !doublesUpcoming.isEmpty {
                                         acceptedTabContent
                                     }
                                 case 2: pastTabContent
@@ -532,7 +583,176 @@ struct ChallengesView: View {
                 }
             )
         }
+        .sheet(item: $doublesScoreTarget) { c in
+            DoublesReportScoreView(
+                challenge: c,
+                iAmChallenger: c.challenger_team_id == doublesLadderVM.myTeamId,
+                opponentNames: doublesOpponentNames(for: c),
+                myTeamNames: doublesLadderVM.myTeamId.map { doublesLadderVM.rosterNames(for: $0) } ?? "Your team",
+                opponentShortNames: doublesOpponentShortNames(for: c),
+                myTeamShortNames: doublesLadderVM.myTeamId.map { doublesLadderVM.rosterShortNames(for: $0) } ?? "Your team"
+            ) {
+                doublesScoreTarget = nil
+                Task { await loadDoubles() }
+            }
+        }
+        .sheet(item: $doublesLineupTarget) { c in
+            DoublesLineupSheet(vm: doublesLadderVM, challenge: c) { picked in
+                doublesLineupTarget = nil
+                doublesAct(c, .accept, players: picked)
+            } onCancel: {
+                doublesLineupTarget = nil
+            }
+        }
+        .sheet(item: $doublesRatingTarget) { pending in
+            DoublesRateMatchView(pending: pending) {
+                Task { await loadDoubles() }
+            }
+        }
+        .alert("Couldn't do that",
+               isPresented: Binding(get: { doublesError != nil },
+                                    set: { if !$0 { doublesError = nil } })) {
+            Button("OK", role: .cancel) { doublesError = nil }
+        } message: {
+            // The server's own wording — these RPCs raise player-readable text.
+            Text(doublesError ?? "")
+        }
         .toast($toast)
+    }
+
+    // MARK: - Doubles (REQ-X2)
+
+    /// Doubles challenges bucketed the way singles are: needing my team's
+    /// answer, waiting on theirs, agreed and upcoming, or history. Each list
+    /// is sorted on its own; within a section singles rows come first and
+    /// doubles rows follow, each badged.
+    private var doublesAll: [DoublesChallenge] { doublesLadderVM.challenges }
+
+    private var doublesReceived: [DoublesChallenge] {
+        guard let mine = doublesLadderVM.myTeamId else { return [] }
+        return doublesAll
+            .filter { $0.stateEnum == .sent && $0.challenged_team_id == mine }
+            .sorted { $0.sortDate < $1.sortDate }
+    }
+
+    private var doublesSent: [DoublesChallenge] {
+        guard let mine = doublesLadderVM.myTeamId else { return [] }
+        return doublesAll
+            .filter { $0.stateEnum == .sent && $0.challenger_team_id == mine }
+            .sorted { $0.sortDate < $1.sortDate }
+    }
+
+    private var doublesPending: [DoublesChallenge] { doublesReceived + doublesSent }
+
+    private var doublesUpcoming: [DoublesChallenge] {
+        doublesAll
+            .filter { $0.isUpcoming && $0.stateEnum != .sent }
+            .sorted { $0.sortDate < $1.sortDate }
+    }
+
+    private var doublesPast: [DoublesChallenge] {
+        doublesAll
+            .filter { !$0.isUpcoming }
+            .sorted { $0.sortDate > $1.sortDate }
+    }
+
+    /// Reported by the other team, waiting on mine (REQ-C5).
+    private var doublesScoresToConfirm: [DoublesChallenge] {
+        guard let uid = userId else { return [] }
+        return doublesAll.filter { doublesLadderVM.matchAwaitingMyConfirmation($0, userId: uid) != nil }
+    }
+
+    @ViewBuilder
+    private func doublesRows(_ list: [DoublesChallenge]) -> some View {
+        if let uid = userId {
+            ForEach(list) { c in
+                DoublesChallengeCard(
+                    vm: doublesLadderVM,
+                    challenge: c,
+                    userId: uid,
+                    showsFormatBadge: true,
+                    busy: doublesWorking == c.id,
+                    reportedSets: doublesReportedSets[c.id] ?? [],
+                    onAccept: {
+                        // A pair has no lineup to pick. Anything bigger does
+                        // (REQ-C3).
+                        if (doublesLadderVM.myTeamId.map { doublesLadderVM.rosterCount(for: $0) } ?? 2) > 2 {
+                            doublesLineupTarget = c
+                        } else {
+                            doublesAct(c, .accept)
+                        }
+                    },
+                    onDecline: { doublesAct(c, .decline) },
+                    onCancel: { doublesAct(c, .cancel) },
+                    onReportScore: { doublesScoreTarget = c },
+                    onConfirm: { m in doublesSettle(m, confirm: true) },
+                    onDispute: { m in doublesSettle(m, confirm: false) },
+                    onRate: { doublesRatingTarget = $0 }
+                )
+            }
+        }
+    }
+
+    private func doublesOpponentTeamId(for c: DoublesChallenge) -> UUID? {
+        guard let mine = doublesLadderVM.myTeamId else { return nil }
+        return c.challenger_team_id == mine ? c.challenged_team_id : c.challenger_team_id
+    }
+
+    private func doublesOpponentNames(for c: DoublesChallenge) -> String {
+        guard let other = doublesOpponentTeamId(for: c) else { return "Opponent" }
+        return doublesLadderVM.rosterNames(for: other)
+    }
+
+    private func doublesOpponentShortNames(for c: DoublesChallenge) -> String {
+        guard let other = doublesOpponentTeamId(for: c) else { return "Opponent" }
+        return doublesLadderVM.rosterShortNames(for: other)
+    }
+
+    /// Adults only: doubles v1 is an adult bracket, and a junior's load would
+    /// be three queries every poll to learn "ineligible".
+    private func loadDoubles() async {
+        guard let uid = userId, myProfile?.isAdult == true else { return }
+        await doublesVM.load(userId: uid)
+        guard let ladder = doublesVM.stage.ladder else { return }
+        await doublesLadderVM.load(ladderId: ladder.id, userId: uid, seasonId: ladder.season_id)
+
+        // Pull the set rows for anything I'm being asked to confirm.
+        var loaded: [UUID: [DoublesMatchSet]] = [:]
+        for c in doublesLadderVM.challenges {
+            if let match = doublesLadderVM.matchAwaitingMyConfirmation(c, userId: uid),
+               let sets = try? await DoublesRepository().fetchSets(matchId: match.id) {
+                loaded[c.id] = sets
+            }
+        }
+        doublesReportedSets = loaded
+    }
+
+    private func doublesAct(_ c: DoublesChallenge,
+                            _ action: DoublesRepository.ChallengeAction,
+                            players: [UUID]? = nil) {
+        doublesWorking = c.id
+        Task {
+            defer { doublesWorking = nil }
+            do {
+                try await DoublesRepository().respondToChallenge(challengeId: c.id, action: action, players: players)
+                await loadDoubles()
+            } catch {
+                doublesError = DoublesEnrollmentViewModel.message(from: error)
+            }
+        }
+    }
+
+    private func doublesSettle(_ match: DoublesMatch, confirm: Bool) {
+        doublesWorking = match.challenge_id
+        Task {
+            defer { doublesWorking = nil }
+            do {
+                try await DoublesRepository().settleScore(matchId: match.id, confirm: confirm)
+                await loadDoubles()
+            } catch {
+                doublesError = DoublesEnrollmentViewModel.message(from: error)
+            }
+        }
     }
 
     // MARK: - Pending Tab
@@ -542,7 +762,7 @@ struct ChallengesView: View {
         let received = pendingChallenges.filter { isReceivedChallenge($0) }
         let sent = pendingChallenges.filter { !isReceivedChallenge($0) }
 
-        if !received.isEmpty {
+        if !received.isEmpty || !doublesReceived.isEmpty {
             challengeSection("Received")
             ForEach(received) { c in
                 let acceptCB: (() -> Void)? = c.isCounterOffered ? { Task { await acceptCounter(c) } } : nil
@@ -580,9 +800,10 @@ struct ChallengesView: View {
                 }
                 .buttonStyle(.haptic)
             }
+            doublesRows(doublesReceived)
         }
 
-        if !sent.isEmpty {
+        if !sent.isEmpty || !doublesSent.isEmpty {
             challengeSection("Sent")
             ForEach(sent) { c in
                 if c.isCounterOffered {
@@ -691,6 +912,7 @@ struct ChallengesView: View {
                     }
                 }
             }
+            doublesRows(doublesSent)
         }
     }
 
@@ -700,7 +922,7 @@ struct ChallengesView: View {
     private var acceptedTabContent: some View {
         // Header only shown when pending exists too - keeps the single-bucket
         // case clean (no redundant "Confirmed" label sitting alone at top).
-        if !pendingChallenges.isEmpty {
+        if !pendingChallenges.isEmpty || !doublesPending.isEmpty {
             challengeSection("Confirmed")
         }
         ForEach(acceptedChallenges) { c in
@@ -726,6 +948,7 @@ struct ChallengesView: View {
             }
             .buttonStyle(.haptic)
         }
+        doublesRows(doublesUpcoming)
     }
 
     // MARK: - Past Tab
@@ -872,6 +1095,11 @@ struct ChallengesView: View {
                 }
                 .buttonStyle(.haptic)
             }
+        }
+
+        if !doublesPast.isEmpty {
+            challengeSection("Doubles")
+            doublesRows(doublesPast)
         }
     }
 
@@ -1179,6 +1407,8 @@ struct ChallengesView: View {
                 myProfile = try? await profileRepo.fetchMyProfile(userId: uid)
             }
             if let url = myProfile?.avatar_url { cachedAvatarUrl = url }
+            // Doubles rides after the singles load, never on it.
+            Task { await loadDoubles() }
             challenges = try await repo.fetchMyChallenges(userId: uid)
 
             // Also load open challenges

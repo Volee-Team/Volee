@@ -86,7 +86,6 @@ struct SettingsView: View {
                     familyPlanSection
                     notificationsSection
                     privacyAndSafetySection
-                    doublesSection
                     signOutSection
                     Spacer(minLength: 100)
                 }
@@ -757,46 +756,11 @@ struct SettingsView: View {
         .buttonStyle(.haptic)
     }
 
-    // MARK: - Doubles  (REQ-X2)
-    //
-    // Was `#if DEBUG`, which meant the whole feature was compiled out of every
-    // TestFlight and App Store build — testers saw nothing at all. Opened up
-    // deliberately (John, 2026-08-11) so it can go to testers on the
-    // 37-doubles branch, which is NOT merged to main.
-    //
-    // Settings is a holding place, not the final home. REQ-X2 wants a real
-    // entry point in the app's navigation; this at least makes the feature
-    // reachable while that's decided.
-    //
-    // ⚠️ Two things a tester will hit that aren't bugs:
-    //   * it needs a season in doubles_seasons to show anything, and seasons
-    //     are created by hand — there's no admin console (REQ-C5);
-    //   * notifications are in-app only. `send-push` has never been deployed,
-    //     so nothing arrives on the lock screen.
-    @ViewBuilder
-    private var doublesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(icon: "person.2.fill", title: "Doubles (beta)")
-
-            if let uid = auth.userId {
-                settingsLink(
-                    icon: "person.2.fill",
-                    iconColor: Theme.teal,
-                    label: "Doubles"
-                ) {
-                    DoublesEnrollmentView(userId: uid)
-                }
-            }
-
-            // "Free" said here too (Kat D4) -- this is where a singles
-            // player first meets doubles, so it's the first place the
-            // question comes up.
-            Text("Free with your account. Team up for the doubles ladder, or find a casual match with Flex Play. Still in testing — tell us what breaks.")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.sub)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
+    // The "Doubles (beta)" section that lived here from 2026-08-11 to
+    // 2026-08-26 was a holding place while REQ-X2 waited on a decision about
+    // where doubles belongs. Decided (John): woven into the tabs. Home has the
+    // team card, Ladder has a Singles/Doubles switch, Challenges carries the
+    // matches and Flex Play, and notifications share the singles badges.
 
     private var privacyAndSafetySection: some View {
         VStack(alignment: .leading, spacing: 10) {

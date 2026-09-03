@@ -38,6 +38,12 @@ struct HomeView: View {
     /// hard-isolation rule (CLAUDE.md). Adults have ntrp set, juniors don't.
     @State private var posterIsAdult: [UUID: Bool] = [:]
     @State private var openChallenges: [Challenge] = []
+    /// Doubles on Home (REQ-X2). The enrollment model answers "what's my
+    /// team state", the ladder model supplies standings and the challenges
+    /// waiting on my team. Both load AFTER the singles data, off the main
+    /// load path, so a slow doubles fetch never delays the screen.
+    @StateObject private var doublesVM = DoublesEnrollmentViewModel()
+    @StateObject private var doublesLadderVM = DoublesLadderViewModel()
     @State private var loading = true
     @State private var loadError: String?
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
@@ -179,6 +185,9 @@ struct HomeView: View {
                             // MARK: Combined Season Card
                             combinedSeasonCard(profile: profile)
 
+                            // MARK: Doubles team
+                            doublesTeamSection
+
                             // MARK: Error
                             if let err = loadError {
                                 Text(err)
@@ -187,7 +196,7 @@ struct HomeView: View {
                             }
 
                             // MARK: Action Required
-                            let actionCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count + cancelledByOpponent.count
+                            let actionCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count + cancelledByOpponent.count + doublesActionCount
                             if actionCount > 0 {
                                 actionRequiredSection
                             }
@@ -582,7 +591,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private var actionRequiredSection: some View {
-        let totalCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count + cancelledByOpponent.count
+        let totalCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count + cancelledByOpponent.count + doublesActionCount
         VStack(alignment: .leading, spacing: 10) {
             actionRequiredHeader(count: totalCount)
             actionRequiredCancelled
@@ -590,6 +599,7 @@ struct HomeView: View {
             actionRequiredPending
             actionRequiredConfirmations
             actionRequiredCounters
+            actionRequiredDoubles
         }
         .padding(14)
         .background(
@@ -763,6 +773,114 @@ struct HomeView: View {
                 )
             }
             .buttonStyle(.haptic)
+        }
+    }
+
+    // MARK: - Doubles (REQ-X2)
+
+    /// Items on the doubles side that need this player to do something:
+    /// an invite to answer, a challenge to my team to answer, a score to
+    /// confirm. Mirrors the singles definition of "action required".
+    private var doublesActionCount: Int {
+        var n = 0
+        if case .inviteReceived = doublesVM.stage { n += 1 }
+        n += doublesLadderVM.incomingPending.count
+        n += doublesScoresToConfirm.count
+        return n
+    }
+
+    private var doublesScoresToConfirm: [DoublesChallenge] {
+        guard let uid = auth.userId else { return [] }
+        return doublesLadderVM.challenges.filter {
+            doublesLadderVM.matchAwaitingMyConfirmation($0, userId: uid) != nil
+        }
+    }
+
+    /// The card, or nothing. Hidden for juniors, unrated adults, a closed
+    /// season with no team, and while loading — Home is a feed, not a place
+    /// to explain why a feature doesn't apply.
+    @ViewBuilder
+    private var doublesTeamSection: some View {
+        if let uid = auth.userId, DoublesTeamCard.showsCard(for: doublesVM.stage) {
+            let myStanding = doublesLadderVM.standings.first { $0.team_id == doublesLadderVM.myTeamId }
+            let next = doublesLadderVM.challenges
+                .filter { ($0.stateEnum == .accepted || $0.stateEnum == .scheduled) && $0.scheduled_for.map { $0 > Date() } ?? false }
+                .sorted { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
+                .first
+            NavigationLink {
+                DoublesEnrollmentView(userId: uid)
+            } label: {
+                DoublesTeamCard(
+                    stage: doublesVM.stage,
+                    userId: uid,
+                    standing: myStanding,
+                    nextMatch: next,
+                    nextOpponent: next.map { doublesOpponentNames(for: $0) },
+                    name: { doublesVM.name(for: $0) }
+                )
+            }
+            .buttonStyle(.haptic)
+            .accessibilityIdentifier("home_doubles_card")
+        }
+    }
+
+    /// Doubles rows inside the Action Required box. An invite opens the team
+    /// screen, where accepting lives; challenges and scores go to the
+    /// Challenges tab, where the doubles rows carry their own buttons.
+    @ViewBuilder
+    private var actionRequiredDoubles: some View {
+        if let uid = auth.userId, case .inviteReceived(let team, _, _) = doublesVM.stage {
+            NavigationLink {
+                DoublesEnrollmentView(userId: uid)
+            } label: {
+                ActionRequiredRowLabel(
+                    icon: "person.2.fill",
+                    color: Theme.teal,
+                    title: "\(doublesVM.name(for: team.created_by)) invited you to a doubles team",
+                    subtitle: team.name ?? "Doubles team",
+                    actionLabel: "View"
+                )
+            }
+            .buttonStyle(.haptic)
+        }
+        ForEach(doublesLadderVM.incomingPending) { c in
+            ActionRequiredRow(
+                icon: "person.2.fill",
+                color: Theme.teal,
+                title: "\(doublesOpponentNames(for: c)) challenged your team",
+                subtitle: c.scheduled_for.map { "Doubles · " + formatted($0) } ?? "Doubles",
+                actionLabel: "View"
+            ) {
+                requestedTab = 2
+            }
+        }
+        ForEach(doublesScoresToConfirm) { c in
+            ActionRequiredRow(
+                icon: "flag.checkered",
+                color: Theme.gold,
+                title: "Confirm doubles score vs \(doublesOpponentNames(for: c))",
+                subtitle: "They reported a result",
+                actionLabel: "Review"
+            ) {
+                requestedTab = 2
+            }
+        }
+    }
+
+    private func doublesOpponentNames(for c: DoublesChallenge) -> String {
+        guard let mine = doublesLadderVM.myTeamId else { return "Opponent" }
+        let other = c.challenger_team_id == mine ? c.challenged_team_id : c.challenger_team_id
+        return doublesLadderVM.rosterNames(for: other)
+    }
+
+    /// Runs after the singles load so the screen never waits on it. Adults
+    /// only: doubles v1 is an adult bracket, and a junior's load would be
+    /// three queries to learn "ineligible" every poll.
+    private func loadDoubles(_ uid: UUID) async {
+        guard profile?.isAdult == true else { return }
+        await doublesVM.load(userId: uid)
+        if let ladder = doublesVM.stage.ladder {
+            await doublesLadderVM.load(ladderId: ladder.id, userId: uid, seasonId: ladder.season_id)
         }
     }
 
@@ -1339,6 +1457,9 @@ struct HomeView: View {
             #endif
         }
         loading = false
+
+        // Doubles rides after, never on, the main load.
+        Task { await loadDoubles(uid) }
     }
 }
 

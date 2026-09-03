@@ -162,6 +162,8 @@ final class InAppNotificationManager: ObservableObject {
             return "Friend"
         case "message":
             return "Message"
+        case "doubles":
+            return "Doubles"
         default:
             return nil
         }

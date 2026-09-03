@@ -127,6 +127,22 @@ struct LadderView: View {
     @SceneStorage("ladder.genderFilter") private var genderFilter: String?  // "Boys" / "Girls" — defaults to user's own gender, persists for the session
     @State private var showTierInfoSheet = false
 
+    // Singles/Doubles (REQ-X2, John 2026-08-26). A ranked list has to be one
+    // or the other, so this is a switch, not a merge. SceneStorage for the
+    // same reason as browseCity: switching tabs and coming back should land
+    // where you were.
+    enum LadderMode: String { case singles, doubles }
+    @SceneStorage("ladder.mode") private var ladderModeRaw: String?
+    private var ladderMode: LadderMode { LadderMode(rawValue: ladderModeRaw ?? "") ?? .singles }
+    /// Doubles v1 is an adult bracket, so juniors never see the switch —
+    /// showing it and then explaining it doesn't apply would be worse.
+    private var showsFormatSwitch: Bool { myProfile?.isAdult == true }
+    @StateObject private var doublesVM = DoublesEnrollmentViewModel()
+    /// Pushes the team screen from the "not on a team" strip. A binding so
+    /// the pop back can trigger a reload — the strip has to notice that a
+    /// registration just happened.
+    @State private var showDoublesTeam = false
+
     // Friendship gate (Apr 2026 policy):
     //   - Adult ↔ adult: open, no friendship required
     //   - Anyone under 18 involved: must be accepted friends
@@ -393,6 +409,15 @@ struct LadderView: View {
                     .buttonStyle(.haptic)
                 })
 
+                if showsFormatSwitch {
+                    formatSwitch
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
+                }
+
+                if showsFormatSwitch && ladderMode == .doubles {
+                    doublesLadderContent
+                } else {
                 // Combined info card
                 ladderInfoCard
                     .padding(.horizontal, 18)
@@ -420,8 +445,19 @@ struct LadderView: View {
                         ladderContent
                     }
                 }
+                }
             }
             .background(Theme.bgGradient.ignoresSafeArea())
+            .navigationDestination(isPresented: $showDoublesTeam) {
+                if let uid = userId { DoublesEnrollmentView(userId: uid) }
+            }
+            .onChange(of: showDoublesTeam) { _, presented in
+                // Coming back from the team screen: they may have just
+                // registered, and the strip above the ladder must notice.
+                if !presented, let uid = userId {
+                    Task { await doublesVM.load(userId: uid) }
+                }
+            }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
@@ -519,6 +555,132 @@ struct LadderView: View {
         .sheet(isPresented: $showTierInfoSheet) {
             TierInfoSheet(currentTier: browseTier ?? myProfile?.tier ?? 1)
         }
+    }
+
+    // MARK: - Singles / Doubles (REQ-X2)
+
+    /// Same pill styling as the Challenges tab's Upcoming/Open/Past strip, so
+    /// the two tabs read as one system.
+    private var formatSwitch: some View {
+        HStack(spacing: 8) {
+            ForEach([LadderMode.singles, .doubles], id: \.rawValue) { mode in
+                let on = ladderMode == mode
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { ladderModeRaw = mode.rawValue }
+                } label: {
+                    Text(mode == .singles ? "Singles" : "Doubles")
+                        .font(.system(size: 13, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? Theme.purple : Theme.sub)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(on ? Theme.purple.opacity(0.10) : Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.haptic)
+                .accessibilityIdentifier("ladder_mode_\(mode.rawValue)")
+            }
+        }
+    }
+
+    /// The doubles side of the tab. The standings view is the one that used
+    /// to be pushed from the hub, embedded rather than rewritten; what's new
+    /// is the strip above it for a player with no team, which is the second
+    /// place (after Home) doubles gets discovered.
+    @ViewBuilder
+    private var doublesLadderContent: some View {
+        ZStack {
+            Theme.bgGradient.ignoresSafeArea()
+
+            if let uid = userId {
+                switch doublesVM.stage {
+                case .loading:
+                    ProgressView("Loading doubles…")
+                        .foregroundStyle(Theme.sub)
+
+                case .failed(let message):
+                    doublesNotice(icon: "exclamationmark.triangle",
+                                  title: "Couldn't load doubles",
+                                  detail: message)
+
+                case .ineligible(let reason, let fixHint):
+                    doublesNotice(icon: "person.2.slash", title: reason, detail: fixHint)
+
+                case .registrationClosed(let seasonName):
+                    doublesNotice(icon: "calendar.badge.clock",
+                                  title: "Registration is closed",
+                                  detail: seasonName.map { "\($0) is already under way. We'll let you know when the next season opens." }
+                                      ?? "There's no doubles season open right now.")
+
+                default:
+                    if let ladder = doublesVM.stage.ladder {
+                        VStack(spacing: 0) {
+                            if doublesVM.stage.team == nil {
+                                doublesRegisterStrip
+                                    .padding(.horizontal, 16)
+                                    .padding(.top, 10)
+                            }
+                            DoublesLadderView(ladder: ladder, userId: uid)
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            if let uid = userId { await doublesVM.load(userId: uid) }
+        }
+    }
+
+    /// "You're not on a team" — with the way in, and the price (Kat D4).
+    private var doublesRegisterStrip: some View {
+        Button { showDoublesTeam = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.2.badge.plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.purple)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("You're not on a team yet")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text("Register with friends — free.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
+                Spacer()
+                Text("Register")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Theme.purple)
+                    .clipShape(Capsule())
+            }
+            .padding(12)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.purple.opacity(0.35), lineWidth: 1))
+        }
+        .buttonStyle(.haptic)
+        .accessibilityIdentifier("ladder_doubles_register")
+    }
+
+    private func doublesNotice(icon: String, title: String, detail: String?) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 36))
+                .foregroundStyle(Theme.sub.opacity(0.5))
+            Text(title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(.center)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.sub)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Combined Info Card

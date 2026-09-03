@@ -58,37 +58,23 @@ final class DoublesDemoCapture: XCTestCase {
         return e.isHittable
     }
 
+    /// Home → the doubles team card. Until 2026-08-26 this went through
+    /// Settings → "Doubles (beta)", a holding place while REQ-X2 waited on
+    /// where doubles should live. It lives in the tabs now; the card on Home
+    /// is the way into everything team-shaped.
     private func openDoubles(_ app: XCUIApplication) {
         _ = app.buttons["tab_Home"].waitForExistence(timeout: 25)
-
-        // The gear carries no accessibility identifier, so the identifier and
-        // image lookups both miss. Falling back to the last hittable button in
-        // the header is what actually works — omitting this fallback left the
-        // capture sitting on the Home screen for every shot.
-        let gear = app.buttons["settings_button"].exists
-            ? app.buttons["settings_button"]
-            : app.images["gearshape"].firstMatch
-
-        if gear.exists && gear.isHittable {
-            gear.tap()
-        } else if let last = app.buttons.allElementsBoundByIndex.filter({ $0.isHittable }).last {
-            last.tap()
-        }
-        Thread.sleep(forTimeInterval: 2.0)
-
-        let entry = app.staticTexts["Doubles"].exists
-            ? app.staticTexts["Doubles"]
-            : app.staticTexts["Doubles enrollment"]
-        _ = scrollTo(app, entry)
-        if entry.isHittable { entry.tap() }
+        let card = app.buttons["home_doubles_card"]
+        // Loads after the singles data on purpose, so give it room.
+        _ = card.waitForExistence(timeout: 25)
+        _ = scrollTo(app, card)
+        if card.isHittable { card.tap() }
         Thread.sleep(forTimeInterval: 2.5)
     }
 
-    private func tapHub(_ app: XCUIApplication, _ id: String) {
-        let row = app.buttons[id]
-        for _ in 0..<3 { app.swipeUp(); Thread.sleep(forTimeInterval: 0.4) }
-        _ = scrollTo(app, row)
-        if row.isHittable { row.tap() }
+    private func tab(_ app: XCUIApplication, _ id: String) {
+        let b = app.buttons[id]
+        if b.waitForExistence(timeout: 10), b.isHittable { b.tap() }
         Thread.sleep(forTimeInterval: 2.0)
     }
 
@@ -322,17 +308,23 @@ final class DoublesDemoCapture: XCTestCase {
         return n
     }
 
-    // MARK: - Capture 2 — ladder, play, flex, notifications (shots 4–12)
+    // MARK: - Capture 2 — ladder, play, flex (shots 4–11)
 
+    /// Notifications (old shot 12) no longer have a screen of their own —
+    /// they go through the same tab badges and banner as singles.
     func testCaptureLadderAndPlay() throws {
         let app = XCUIApplication()
         signIn(app, email: "marcus.reed@volee.test", password: "VoleeTest2026!")
         openDoubles(app)
 
-        shot(app, 40, "enrolled-hub")
+        shot(app, 40, "team-screen")
+        back(app)
 
-        // 4 — standings
-        tapHub(app, "doubles_hub_ladder")
+        // 4 — standings, on the Ladder tab behind the Singles/Doubles switch
+        tab(app, "tab_Ladder")
+        let toDoubles = app.buttons["ladder_mode_doubles"]
+        if toDoubles.waitForExistence(timeout: 15), toDoubles.isHittable { toDoubles.tap() }
+        Thread.sleep(forTimeInterval: 3.0)
         shot(app, 4, "ladder-standings")
 
         // 5 — challenge sheet (opened against the team with no live challenge)
@@ -345,10 +337,9 @@ final class DoublesDemoCapture: XCTestCase {
             if cancel.exists { cancel.tap() }
             Thread.sleep(forTimeInterval: 1.5)
         }
-        back(app)
 
-        // 6 — matches list: one to accept, one to confirm
-        tapHub(app, "doubles_hub_matches")
+        // 6 — matches: doubles rows sit badged in the Challenges tab
+        tab(app, "tab_Challenges")
         shot(app, 6, "matches-list")
 
         // 7 — the confirmation prompt (screenshot only; not tapped)
@@ -386,10 +377,15 @@ final class DoublesDemoCapture: XCTestCase {
             if cancel.exists { cancel.tap() }
             Thread.sleep(forTimeInterval: 1.5)
         }
-        back(app)
 
-        // 9 + 10 — flex feed, and the derived Mixed Doubles tag
-        tapHub(app, "doubles_hub_flex")
+        // 9 + 10 — flex feed, reached from the Open tab where "find someone
+        // to play" already lives; and the derived Mixed Doubles tag
+        let open = app.buttons["challengeTab_Open"]
+        if open.waitForExistence(timeout: 5), open.isHittable { open.tap() }
+        Thread.sleep(forTimeInterval: 1.5)
+        let flex = app.buttons["challenges_flex_play"]
+        if scrollTo(app, flex) { flex.tap() }
+        Thread.sleep(forTimeInterval: 2.5)
         shot(app, 9, "flex-feed")
         let mixed = app.staticTexts["MIXED DOUBLES"].firstMatch
         if mixed.exists { shot(app, 10, "flex-mixed-label") }
@@ -407,9 +403,5 @@ final class DoublesDemoCapture: XCTestCase {
             Thread.sleep(forTimeInterval: 1.5)
         }
         back(app)
-
-        // 12 — notifications
-        tapHub(app, "doubles_hub_notifications")
-        shot(app, 12, "notifications")
     }
 }

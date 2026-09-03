@@ -47,7 +47,7 @@ Then run from Xcode.
 
 ### 3. Getting to doubles
 
-**Settings (gear, top right) → Doubles.**
+**Home → the Doubles card** (or the Ladder tab → Doubles).
 
 > That row used to be `#if DEBUG`, which compiled doubles out of every
 > TestFlight and App Store build. It's open now, so testers on the
@@ -81,7 +81,7 @@ you can't tell which ladder you just joined.
 
 ## Part 1 — Jonah builds a four-player team (~12 min)
 
-**Sign in as `jonah.frye@volee.test`** → Settings → Doubles.
+**Sign in as `jonah.frye@volee.test`** → Home → the Doubles card.
 
 ### 1.1 The enrollment screen
 - ✅ **Fall 2026**, registration open

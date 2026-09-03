@@ -43,6 +43,13 @@ final class DoublesEnrollmentViewModel: ObservableObject {
     }
 
     @Published private(set) var stage: Stage = .loading
+
+    /// True while the first load is still resolving. Home and the Ladder tab
+    /// gate their doubles surfaces on this so nothing pops in half-known.
+    var isResolving: Bool {
+        if case .loading = stage { return true }
+        return false
+    }
     @Published var actionError: String?
     @Published private(set) var isWorking = false
 
@@ -306,5 +313,55 @@ final class DoublesEnrollmentViewModel: ObservableObject {
             return d
         }
         return error.localizedDescription
+    }
+}
+
+
+// MARK: - Reading a Stage
+
+extension DoublesEnrollmentViewModel.Stage {
+
+    /// The ladder this player is attached to, in whatever state. nil for the
+    /// dead ends (ineligible, closed, failed) and while loading.
+    var ladder: DoublesLadder? {
+        switch self {
+        case .ready(_, let l),
+             .inviteReceived(_, _, let l),
+             .awaitingPartner(_, _, let l),
+             .enrolled(_, _, let l):
+            return l
+        default:
+            return nil
+        }
+    }
+
+    /// The team, once one exists in any form — invited to, waiting on, or in.
+    var team: DoublesTeam? {
+        switch self {
+        case .inviteReceived(let t, _, _),
+             .awaitingPartner(let t, _, _),
+             .enrolled(let t, _, _):
+            return t
+        default:
+            return nil
+        }
+    }
+
+    var roster: [DoublesTeamMember] {
+        switch self {
+        case .inviteReceived(_, let r, _),
+             .awaitingPartner(_, let r, _),
+             .enrolled(_, let r, _):
+            return r
+        default:
+            return []
+        }
+    }
+
+    /// Confirmed and on the ladder — the only state with standings and
+    /// challenges behind it.
+    var isEnrolled: Bool {
+        if case .enrolled = self { return true }
+        return false
     }
 }

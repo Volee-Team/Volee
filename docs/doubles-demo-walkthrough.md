@@ -22,7 +22,7 @@ Build and run from Xcode (Debug). **Simulator screenshots look cleaner than
 device ones** — the status bar reads a tidy 9:41 with full signal.
 
 **Getting to doubles:** Settings (gear, top-right of Home) → scroll down →
-**Doubles (beta)** → **Doubles**.
+**Home → the Doubles card**. Standings are on the Ladder tab behind the Singles/Doubles switch; matches and Flex Play are in Challenges.
 
 ### The staged world
 

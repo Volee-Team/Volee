@@ -2,9 +2,17 @@
 //  DoublesEnrollmentView.swift
 //  Volee
 //
-//  Entry point for competitive doubles. Resolves the player's standing in the
-//  current season and shows exactly one of: register, respond to an invite,
-//  wait on a partner, you're enrolled, or why you can't be.
+//  The team detail screen. Resolves the player's standing in the current
+//  season and shows exactly one of: register, respond to an invite, wait on a
+//  partner, you're enrolled, or why you can't be.
+//
+//  Until 2026-08-26 this was the doubles HUB, reached from Settings, with the
+//  ladder, matches, Flex Play and notifications hanging off it. Doubles is now
+//  woven into the tabs (REQ-X2, John): the ladder is behind a Singles/Doubles
+//  switch on the Ladder tab, matches sit badged in the Challenges tab, Flex
+//  lives beside the open challenges, and notifications go through the same
+//  badges and banner singles uses. What's left here is everything TEAM-shaped
+//  — and Home's team card is the way in.
 //
 //  Every dead end here is deliberate about giving the player a next action —
 //  a closed registration window offers the next-season reminder (REQ-R4), and
@@ -31,8 +39,6 @@ struct DoublesEnrollmentView: View {
 
             ScrollView {
                 VStack(spacing: 18) {
-                    header
-
                     switch vm.stage {
                     case .loading:
                         ProgressView().padding(.top, 60)
@@ -76,24 +82,18 @@ struct DoublesEnrollmentView: View {
                                 .buttonStyle(.haptic)
                                 .accessibilityIdentifier("doubles_edit_team")
                         }
-                        enrolledActions(ladder: ladder)
 
                     case .failed(let message):
                         errorCard(message)
                     }
 
-                    // Everything below sits OUTSIDE the enrollment switch, for
-                    // the same reason: REQ-FP4 opens Flex Play to every player,
-                    // including anyone not on a ladder and anyone who can't
-                    // register at all. So an unrated player still reaches Flex,
-                    // still gets notifications, and still gets asked to rate
-                    // the Flex matches they played (REQ-F1).
+                    // Outside the enrollment switch: a player with no ladder can
+                    // still have played Flex matches, and REQ-F1 wants their
+                    // feedback too.
                     ratingPrompt
-                    flexRow
-                    notificationsRow
-
                 }
                 .padding(.horizontal, 18)
+                .padding(.top, 12)
                 // Must clear the custom tab bar, which floats OVER this scroll
                 // view rather than insetting it. The last hub row otherwise
                 // sits under the bar — visible, but taps land on the tab bar
@@ -105,6 +105,8 @@ struct DoublesEnrollmentView: View {
                 .padding(.bottom, 130)
             }
         }
+        .navigationTitle(vm.stage.team == nil ? "Doubles" : "Your team")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await vm.load(userId: userId) }
         // Separate task, so the prompt doesn't wait on enrollment resolving
         // and still appears for a player with no ladder (REQ-FP4).
@@ -158,21 +160,6 @@ struct DoublesEnrollmentView: View {
             // The server's own wording — these RPCs raise player-readable text.
             Text(vm.actionError ?? "")
         }
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        VStack(spacing: 6) {
-            Image("VLogo").resizable().scaledToFit().frame(width: 64, height: 64)
-            Text("Doubles")
-                .font(.voleeWordmark(size: 26))
-                .foregroundStyle(Theme.text)
-            Text("Team up and climb the doubles ladder.")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.sub)
-        }
-        .padding(.top, 18)
     }
 
     // MARK: - Cards
@@ -296,61 +283,6 @@ struct DoublesEnrollmentView: View {
         }
     }
 
-    /// Once enrolled, this screen becomes the hub: the ladder you're on and
-    /// the matches you're in.
-    private func enrolledActions(ladder: DoublesLadder) -> some View {
-        VStack(spacing: 10) {
-            // Explicit identifiers: the bottom tab bar stays mounted behind
-            // this screen and also has a "Ladder" label, so a text-based
-            // lookup is ambiguous. Identifiers keep tests (and VoiceOver)
-            // pointed at the right control.
-            NavigationLink {
-                DoublesLadderView(ladder: ladder, userId: userId)
-            } label: {
-                hubRow(icon: "list.number", title: "Ladder",
-                       subtitle: "Standings and who to challenge")
-            }
-            .buttonStyle(.haptic)
-            .accessibilityIdentifier("doubles_hub_ladder")
-
-            NavigationLink {
-                DoublesChallengesView(ladder: ladder, userId: userId)
-            } label: {
-                hubRow(icon: "figure.tennis", title: "Matches",
-                       subtitle: "Challenges, scores and confirmations")
-            }
-            .buttonStyle(.haptic)
-            .accessibilityIdentifier("doubles_hub_matches")
-        }
-    }
-
-    /// Always available (REQ-FP4), so it lives outside the enrollment state
-    /// machine rather than inside the enrolled branch.
-    private var flexRow: some View {
-        NavigationLink {
-            DoublesFlexView(userId: userId)
-        } label: {
-            hubRow(icon: "bolt.horizontal.fill", title: "Flex Play",
-                   subtitle: "Casual doubles — no scores, no rankings")
-        }
-        .buttonStyle(.haptic)
-        .accessibilityIdentifier("doubles_hub_flex")
-    }
-
-    /// Also outside the enrollment switch: a player who can't register still
-    /// gets Flex broadcasts and season reminders, so they need somewhere to
-    /// read them.
-    private var notificationsRow: some View {
-        NavigationLink {
-            DoublesNotificationsView(userId: userId)
-        } label: {
-            hubRow(icon: "bell.fill", title: "Notifications",
-                   subtitle: "Invites, challenges and match requests")
-        }
-        .buttonStyle(.haptic)
-        .accessibilityIdentifier("doubles_hub_notifications")
-    }
-
     /// REQ-F1 — "post-match feedback on the match experience."
     ///
     /// Sits outside the enrollment switch, next to Flex: a player with no
@@ -418,33 +350,6 @@ struct DoublesEnrollmentView: View {
             )
             .accessibilityIdentifier("doubles_rating_prompt")
         }
-    }
-
-    private func hubRow(icon: String, title: String, subtitle: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16))
-                .foregroundStyle(Theme.purple)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Text(subtitle)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.sub)
-            }
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.sub.opacity(0.6))
-        }
-        .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
-        )
     }
 
     private func closedCard(seasonName: String?) -> some View {

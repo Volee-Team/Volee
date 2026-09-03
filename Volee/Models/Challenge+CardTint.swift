@@ -26,7 +26,7 @@ extension Challenge {
             if isCounterOffered    { return Theme.gold }
             if isScorePending      { return Theme.ochre }
             if isCompleted         { return Theme.sage }
-            if isAccepted          { return Theme.teal }
+            if isAccepted          { return Theme.purple }   // was teal, now the doubles colour
             if isPending           { return Theme.terracotta }
             // cancelled, declined, no_show - let neutral cream carry them.
             return Color.clear

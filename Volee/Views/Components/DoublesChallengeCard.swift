@@ -88,10 +88,14 @@ struct DoublesChallengeCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        // Washed by state, the way ChallengeRow is — see DoublesChallenge+CardTint.
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(challenge.cardTint.fill)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
+                .stroke(challenge.cardTint.border, lineWidth: 1)
         )
     }
 

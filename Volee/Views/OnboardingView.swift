@@ -1254,10 +1254,10 @@ private struct DOBStep: View {
                 .tint(Theme.purple)
                 .padding()
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                 )
 
                 VStack(spacing: 4) {
@@ -1409,7 +1409,7 @@ private struct UTRStep: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                         )
                 }
                 .padding(.horizontal)
@@ -1639,10 +1639,10 @@ private struct TierResultStep: View {
                     }
                 }
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                 )
 
                 // "You are here" callout
@@ -1967,7 +1967,9 @@ private struct NTRPSourceStep: View {
                     // 2) Self-rate (free) - second so the cheap path is right under "I already have one".
                     SourceCard(
                         icon: "person.fill.questionmark",
-                        tint: Theme.teal,
+                        // sage: the free, positive path. Was teal, which now
+                        // belongs to doubles (Theme.doubles).
+                        tint: Theme.sage,
                         title: "Self-rate",
                         subtitle: nil,
                         bullets: [
@@ -2084,7 +2086,7 @@ private struct SourceCardBody: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -2217,7 +2219,7 @@ private struct NTRPDescriptionsStep: View {
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                                    .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                             )
                         }
                         .buttonStyle(.haptic)
@@ -2351,10 +2353,10 @@ private struct AdultNTRPResultStep: View {
                     }
                 }
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                 )
 
                 // "You are here" callout

@@ -47,36 +47,33 @@ struct DoublesFlexChallengeView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bgGradient.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(title: "Challenge a Player", leading: { VoleeBackButton { dismiss() } })
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Pick anyone you'd like to play. There's no rating limit on Flex — you'll each bring a partner once they say yes.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.sub)
-                            .fixedSize(horizontal: false, vertical: true)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Pick anyone you'd like to play. There's no rating limit on Flex — you'll each bring a partner once they say yes.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.sub)
+                                .fixedSize(horizontal: false, vertical: true)
 
-                        if let selected {
-                            selectedCard(selected)
-                        } else {
-                            searchField
-                            resultsList
+                            if let selected {
+                                selectedCard(selected)
+                            } else {
+                                searchField
+                                resultsList
+                            }
+
+                            Spacer(minLength: 20)
                         }
-
-                        Spacer(minLength: 20)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
                 }
             }
-            .navigationTitle("Challenge a player")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .alert("Couldn't send",
                    isPresented: Binding(get: { errorText != nil },
                                         set: { if !$0 { errorText = nil } })) {
@@ -103,10 +100,10 @@ struct DoublesFlexChallengeView: View {
             }
         }
         .padding(12)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .voleeCard()
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
         .onChange(of: query) { _, _ in
             Task {
@@ -147,7 +144,7 @@ struct DoublesFlexChallengeView: View {
                                 .font(.system(size: 12)).foregroundStyle(Theme.sub)
                         }
                         .padding(12)
-                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .voleeCard()
                     }
                     .buttonStyle(.haptic)
                 }
@@ -189,7 +186,7 @@ struct DoublesFlexChallengeView: View {
                 Spacer()
                 Button("Change") { selected = nil }
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.purple)
+                    .foregroundStyle(Theme.doubles)
                     .buttonStyle(.haptic)
             }
 
@@ -198,7 +195,7 @@ struct DoublesFlexChallengeView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.text)
             }
-            .tint(Theme.purple)
+            .tint(Theme.doubles)
 
             if includeTime {
                 DatePicker("When", selection: $when, in: Date()...)
@@ -224,15 +221,15 @@ struct DoublesFlexChallengeView: View {
             Button(sending ? "Sending…" : "Send invite") {
                 Task { await send(to: p) }
             }
-            .buttonStyle(.voleePrimary)
+            .buttonStyle(.voleePrimary(.doubles))
             .disabled(sending)
             .opacity(sending ? 0.6 : 1)
         }
         .padding(16)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 

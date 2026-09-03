@@ -58,32 +58,29 @@ struct DoublesEditTeamView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bgGradient.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(title: "Edit Team", leading: { VoleeBackButton { dismiss() } })
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
 
-                if loading {
-                    ProgressView()
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 18) {
-                            windowNotice
-                            nameSection
-                            rosterSection
-                            addSection
-                            Spacer(minLength: 30)
+                    if loading {
+                        ProgressView()
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                windowNotice
+                                nameSection
+                                rosterSection
+                                addSection
+                                Spacer(minLength: 30)
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.top, 10)
                         }
-                        .padding(.horizontal, 18)
-                        .padding(.top, 10)
                     }
                 }
             }
-            .navigationTitle("Edit team")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
             .alert("Couldn't do that",
                    isPresented: Binding(get: { errorText != nil },
@@ -120,10 +117,10 @@ struct DoublesEditTeamView: View {
             HStack(spacing: 8) {
                 TextField("Team name", text: $teamName)
                     .padding(12)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .voleeCard(cornerRadius: 12, opacity: 0.4)
                 Button("Save") { Task { await rename() } }
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.purple)
+                    .foregroundStyle(Theme.doubles)
                     .buttonStyle(.haptic)
                     .disabled(working || teamName.trimmingCharacters(in: .whitespaces) == (team.name ?? ""))
             }
@@ -172,7 +169,7 @@ struct DoublesEditTeamView: View {
                     }
                 }
                 .padding(12)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .voleeCard()
             }
             .disabled(working)
 
@@ -228,10 +225,10 @@ struct DoublesEditTeamView: View {
                                 .foregroundStyle(Theme.sub)
                             Image(systemName: "plus.circle")
                                 .font(.system(size: 16))
-                                .foregroundStyle(Theme.purple)
+                                .foregroundStyle(Theme.doubles)
                         }
                         .padding(12)
-                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .voleeCard()
                     }
                     .buttonStyle(.haptic)
                     .disabled(working)
@@ -258,10 +255,7 @@ struct DoublesEditTeamView: View {
     }
 
     private func sectionLabel(_ t: String) -> some View {
-        Text(t.uppercased())
-            .font(.system(size: 11, weight: .heavy))
-            .tracking(0.6)
-            .foregroundStyle(Theme.sub)
+        SectionHeader(title: t)
     }
 
     // MARK: - Actions

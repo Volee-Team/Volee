@@ -403,13 +403,13 @@ struct ChallengesView: View {
                                             .font(.system(size: 12, weight: .semibold))
                                             .foregroundStyle(Theme.sub)
                                     }
-                                    .foregroundStyle(Theme.purple)
+                                    .foregroundStyle(Theme.doubles)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 11)
-                                    .background(Theme.purple.opacity(0.10))
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(Theme.purple.opacity(0.30), lineWidth: 1))
+                                    .background(Theme.doubles.opacity(0.10))
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(Theme.doubles.opacity(0.30), lineWidth: 1))
                                 }
                                 .buttonStyle(.haptic)
                                 .accessibilityIdentifier("challenges_flex_play")
@@ -849,7 +849,7 @@ struct ChallengesView: View {
                         )
                         .overlay(
                             UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
-                                .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                         )
                     }
                 } else {
@@ -1711,10 +1711,10 @@ private struct SelfLoggedMatchRow: View {
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -1818,11 +1818,11 @@ private struct CompletedChallengeRow: View {
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(challenge.cardTint.fill)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(challenge.cardTint.border, lineWidth: 1)
         )
     }
@@ -2077,7 +2077,7 @@ private struct StatusBadge: View {
 private func matchupLabel(myRating: Int, theirRating: Int) -> (String, Color) {
     let diff = abs(myRating - theirRating)
     if diff <= 30 { return ("Great Match", Theme.sage) }
-    if diff <= 60 { return ("Competitive", Theme.teal) }
+    if diff <= 60 { return ("Competitive", Theme.purple) }
     if diff <= 100 { return ("Challenging", Theme.ochre) }
     return ("Skill Gap", Theme.terracotta)
 }
@@ -2266,12 +2266,12 @@ private struct OpenChallengeCard: View {
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Theme.card)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.45), lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1.5)
         )
     }
 }

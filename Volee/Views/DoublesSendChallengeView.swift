@@ -37,43 +37,40 @@ struct DoublesSendChallengeView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bgGradient.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(title: "Challenge", leading: { VoleeBackButton { dismiss() } })
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        opponentCard
-                        schedulingSection
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            opponentCard
+                            schedulingSection
 
-                        VStack(alignment: .leading, spacing: 6) {
-                            label("Message (optional)")
-                            TextField("Say hello, suggest a time…", text: $message, axis: .vertical)
-                                .lineLimit(2...4)
-                                .padding(12)
-                                .background(Theme.card,
-                                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            VStack(alignment: .leading, spacing: 6) {
+                                label("Message (optional)")
+                                TextField("Say hello, suggest a time…", text: $message, axis: .vertical)
+                                    .lineLimit(2...4)
+                                    .padding(12)
+                                    .background(Theme.card,
+                                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+
+                            Button(sending ? "Sending…" : "Send challenge") {
+                                Task { await send() }
+                            }
+                            .buttonStyle(.voleePrimary(.doubles))
+                            .disabled(sending)
+                            .opacity(sending ? 0.6 : 1)
+
+                            Spacer(minLength: 20)
                         }
-
-                        Button(sending ? "Sending…" : "Send challenge") {
-                            Task { await send() }
-                        }
-                        .buttonStyle(.voleePrimary)
-                        .disabled(sending)
-                        .opacity(sending ? 0.6 : 1)
-
-                        Spacer(minLength: 20)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
                 }
             }
-            .navigationTitle("Challenge")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .alert("Couldn't send",
                    isPresented: Binding(get: { errorText != nil },
                                         set: { if !$0 { errorText = nil } })) {
@@ -111,7 +108,7 @@ struct DoublesSendChallengeView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Theme.text)
             }
-            .tint(Theme.purple)
+            .tint(Theme.doubles)
 
             if includeSchedule {
                 DatePicker("When", selection: $scheduledFor, in: Date()...)

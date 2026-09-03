@@ -320,11 +320,11 @@ struct PlayerProfileView: View {
                         }
                         .padding(16)
                         .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                         )
 
                         // MARK: Match History
@@ -402,7 +402,7 @@ struct PlayerProfileView: View {
                                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                                         )
                                     }
                                 }
@@ -447,7 +447,7 @@ struct PlayerProfileView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.sub.opacity(0.25), lineWidth: 1))
             }
             .buttonStyle(.haptic)

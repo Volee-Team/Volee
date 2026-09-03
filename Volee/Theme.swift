@@ -9,9 +9,17 @@ import SwiftUI
 
 enum Theme {
     // Volee - Earth-toned palette.
-    // Five semantic accents: mauve (brand), clay (warm accent), sage (positive),
-    // ochre (pending/attention), teal (cool/info). Everything lives on a warm
-    // cream gradient background with cream cards floating on top.
+    // Five semantic accents: mauve (brand / singles), clay (warm accent),
+    // sage (positive), ochre (pending/attention), teal (doubles — see
+    // `doubles` below). Everything lives on a warm cream gradient background
+    // with cream cards floating on top.
+    //
+    // CARD GEOMETRY, one rule (John 2026-09-03, "normalise everything"):
+    //   * a card  = cornerRadius 14, clay border at 0.5, 1 pt — `.voleeCard()`
+    //   * a control inside a card (text field, picker) = 12, clay at 0.4
+    //   * a status pill = VoleeStatusPill; a marker (YOU / DOUBLES) =
+    //     VoleeMarkerPill; a section label = SectionHeader
+    // Chat bubbles and the Auth splash card are not cards and keep their own.
     static let purple   = Color(red: 122/255, green: 84/255, blue: 104/255)  // #7A5468 dark muted mauve - brand / "you"
     static let gold     = Color(red: 184/255, green: 112/255, blue: 90/255)  // #B8705A warm clay - accent / borders
     static let headerBg = Color(red: 100/255, green: 66/255, blue: 84/255)   // #644254 deeper mauve header
@@ -29,6 +37,15 @@ enum Theme {
     static let ochre    = Color(red: 184/255, green: 147/255, blue: 63/255)  // #B8933F mustard - pending / waiting
     static let teal     = Color(red: 75/255,  green: 122/255, blue: 120/255) // #4B7A78 muted teal - info / open challenge
     static let terracotta = Color(red: 168/255, green: 77/255,  blue: 58/255) // #A84D3A softer red - cancelled / loss
+
+    /// Doubles. John 2026-09-03: "singles and doubles completely different
+    /// colors, but the exact same highlighting/formatting." So wherever a
+    /// singles surface uses `purple` in its brand / "you" role — the YOU row
+    /// border, the primary button, a chip, a selected segment, an eyebrow —
+    /// the doubles surface uses this, with identical geometry. Nothing else
+    /// about a doubles screen may differ. Aliased rather than a new hue so
+    /// the palette stays at five accents; teal's "info" meaning is retired.
+    static let doubles = teal
 
     // Subtle diagonal gradient for full-screen backgrounds. Warm cream at top-left
     // drifting toward a peachy clay-wash at bottom-right - adds depth without

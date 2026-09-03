@@ -640,8 +640,8 @@ struct SettingsView: View {
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         .animation(.easeInOut, value: notifyNearbyMatches)
     }
@@ -787,8 +787,8 @@ struct SettingsView: View {
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
@@ -851,8 +851,8 @@ struct SettingsView: View {
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         // First-step confirm. Generic warning + cancel default.
         .alert("Delete your account?", isPresented: $showDeleteAccountConfirm) {

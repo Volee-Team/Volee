@@ -46,44 +46,41 @@ struct DoublesRateMatchView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bgGradient.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(title: "Rate Your Match", leading: { VoleeBackButton { dismiss() } })
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        header
-                        starPicker
-                        tagPicker
-                        noteField
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            header
+                            starPicker
+                            tagPicker
+                            noteField
 
-                        // See note 2 — say it before they type, not after.
-                        Label("Only you and the Volee team can see this. It isn't shown to the other players.",
-                              systemImage: "lock.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
-                            .fixedSize(horizontal: false, vertical: true)
+                            // See note 2 — say it before they type, not after.
+                            Label("Only you and the Volee team can see this. It isn't shown to the other players.",
+                                  systemImage: "lock.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.sub)
+                                .fixedSize(horizontal: false, vertical: true)
 
-                        Button(submitting ? "Sending…" : "Send feedback") {
-                            Task { await submit() }
+                            Button(submitting ? "Sending…" : "Send feedback") {
+                                Task { await submit() }
+                            }
+                            .buttonStyle(.voleePrimary(.doubles))
+                            .disabled(!canSubmit)
+                            .opacity(canSubmit ? 1 : 0.5)
+                            .accessibilityIdentifier("doubles_submit_rating")
+
+                            Spacer(minLength: 20)
                         }
-                        .buttonStyle(.voleePrimary)
-                        .disabled(!canSubmit)
-                        .opacity(canSubmit ? 1 : 0.5)
-                        .accessibilityIdentifier("doubles_submit_rating")
-
-                        Spacer(minLength: 20)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
                 }
             }
-            .navigationTitle("How was it?")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Not now") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .alert("Couldn't send that",
                    isPresented: Binding(get: { errorText != nil },
                                         set: { if !$0 { errorText = nil } })) {
@@ -141,7 +138,7 @@ struct DoublesRateMatchView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var starSummary: String {
@@ -193,7 +190,7 @@ struct DoublesRateMatchView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var noteField: some View {
@@ -215,7 +212,7 @@ struct DoublesRateMatchView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     // MARK: - Submit

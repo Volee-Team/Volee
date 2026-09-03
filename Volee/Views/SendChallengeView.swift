@@ -329,7 +329,7 @@ struct SendChallengeView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     // MARK: - Location Section
@@ -369,7 +369,7 @@ struct SendChallengeView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     // MARK: - Extras Section
@@ -477,7 +477,7 @@ struct SendChallengeView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     /// "Who pays?" chip - matches PostOpenChallengeView.payerChip

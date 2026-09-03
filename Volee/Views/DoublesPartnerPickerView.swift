@@ -131,41 +131,38 @@ struct DoublesPartnerPickerView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bgGradient.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(title: "Register for Doubles", leading: { VoleeBackButton { dismiss() } })
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Teams are 2–4 players. Everyone has to be within 0.5 NTRP of each other, on the \(ladder.gender) ladder, and not already on a team this season.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.sub)
-                            .fixedSize(horizontal: false, vertical: true)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Teams are 2–4 players. Everyone has to be within 0.5 NTRP of each other, on the \(ladder.gender) ladder, and not already on a team this season.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.sub)
+                                .fixedSize(horizontal: false, vertical: true)
 
-                        if !selected.isEmpty {
-                            rosterCard
+                            if !selected.isEmpty {
+                                rosterCard
+                            }
+
+                            searchField
+
+                            if isSearching {
+                                searchResultsSection
+                            } else {
+                                recommendedSection
+                            }
+
+                            Spacer(minLength: 20)
                         }
-
-                        searchField
-
-                        if isSearching {
-                            searchResultsSection
-                        } else {
-                            recommendedSection
-                        }
-
-                        Spacer(minLength: 20)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 8)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 8)
                 }
             }
-            .navigationTitle("Register for doubles")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .task { await loadRecommended() }
             .alert("Couldn't register",
                    isPresented: Binding(get: { errorText != nil },
@@ -218,7 +215,7 @@ struct DoublesPartnerPickerView: View {
             TextField("Team name (optional)", text: $teamName)
                 .padding(12)
                 .background(Theme.bg.opacity(0.7),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             Text(selected.count == 1
                  ? "They'll get an invite. Your registration isn't complete until they accept, and once everyone has answered your roster locks for the season."
@@ -232,7 +229,7 @@ struct DoublesPartnerPickerView: View {
                    : (selected.count == 1 ? "Send invite" : "Send \(selected.count) invites")) {
                 confirmingSend = true
             }
-            .buttonStyle(.voleePrimary)
+            .buttonStyle(.voleePrimary(.doubles))
             .disabled(submitting)
             .opacity(submitting ? 0.6 : 1)
             // The label counts invites, so a test can't match on text.
@@ -251,10 +248,10 @@ struct DoublesPartnerPickerView: View {
             }
         }
         .padding(16)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 
@@ -279,7 +276,7 @@ struct DoublesPartnerPickerView: View {
                 if index > 0 {
                     Button("Make main") { promote(index) }
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.purple)
+                        .foregroundStyle(Theme.doubles)
                         .buttonStyle(.haptic)
                 }
                 Button {
@@ -296,7 +293,7 @@ struct DoublesPartnerPickerView: View {
         .padding(.vertical, 8)
         .padding(.horizontal, 10)
         .background(Theme.bg.opacity(0.6),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     // MARK: - Recommended
@@ -389,10 +386,10 @@ struct DoublesPartnerPickerView: View {
             }
         }
         .padding(12)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .voleeCard()
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
         .onChange(of: query) { _, _ in
             Task {
@@ -495,7 +492,7 @@ struct DoublesPartnerPickerView: View {
                         // that can't work is worse than offering none.
                         Image(systemName: "plus.circle")
                             .font(.system(size: 16))
-                            .foregroundStyle(blocked ? Theme.sub : Theme.purple)
+                            .foregroundStyle(blocked ? Theme.sub : Theme.doubles)
                     }
                 }
                 .padding(12)
@@ -527,16 +524,13 @@ struct DoublesPartnerPickerView: View {
                 .padding(.bottom, 12)
             }
         }
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .voleeCard()
     }
 
     // MARK: - Pieces
 
     private func sectionLabel(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 11, weight: .heavy))
-            .tracking(0.6)
-            .foregroundStyle(Theme.sub)
+        SectionHeader(title: text)
     }
 
     private func emptyState(_ title: String, detail: String?) -> some View {

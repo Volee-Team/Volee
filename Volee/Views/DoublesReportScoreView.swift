@@ -113,61 +113,58 @@ struct DoublesReportScoreView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bgGradient.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(title: "Report Result", leading: { VoleeBackButton { dismiss() } })
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        opponentHeader
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            opponentHeader
 
-                        Toggle(isOn: $isDefault.animation(.spring(duration: 0.25))) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("No-show or withdrawal")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(Theme.text)
-                                Text("Records a win and a loss with no scores.")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Theme.sub)
+                            Toggle(isOn: $isDefault.animation(.spring(duration: 0.25))) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("No-show or withdrawal")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(Theme.text)
+                                    Text("Records a win and a loss with no scores.")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Theme.sub)
+                                }
                             }
-                        }
-                        .tint(Theme.purple)
+                            .tint(Theme.doubles)
 
-                        if isDefault {
-                            defaultSection
-                        } else {
-                            scoreSection
-                        }
+                            if isDefault {
+                                defaultSection
+                            } else {
+                                scoreSection
+                            }
 
-                        if let validationError, !isDefault {
-                            Text(validationError)
+                            if let validationError, !isDefault {
+                                Text(validationError)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.terracotta)
+                            }
+
+                            Text("The other team confirms this before it counts.")
                                 .font(.system(size: 12))
-                                .foregroundStyle(Theme.terracotta)
+                                .foregroundStyle(Theme.sub)
+
+                            Button(submitting ? "Submitting…" : "Submit score") {
+                                Task { await submit() }
+                            }
+                            .buttonStyle(.voleePrimary(.doubles))
+                            .disabled(!canSubmit || submitting)
+                            .opacity((!canSubmit || submitting) ? 0.5 : 1)
+
+                            Spacer(minLength: 20)
                         }
-
-                        Text("The other team confirms this before it counts.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
-
-                        Button(submitting ? "Submitting…" : "Submit score") {
-                            Task { await submit() }
-                        }
-                        .buttonStyle(.voleePrimary)
-                        .disabled(!canSubmit || submitting)
-                        .opacity((!canSubmit || submitting) ? 0.5 : 1)
-
-                        Spacer(minLength: 20)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
                 }
             }
-            .navigationTitle("Report score")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .alert("Couldn't submit",
                    isPresented: Binding(get: { errorText != nil },
                                         set: { if !$0 { errorText = nil } })) {
@@ -232,7 +229,7 @@ struct DoublesReportScoreView: View {
             }
         }
         .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func setRow(index: Int, label: String) -> some View {
@@ -280,7 +277,7 @@ struct DoublesReportScoreView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     // MARK: - Submit

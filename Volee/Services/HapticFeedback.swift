@@ -79,6 +79,9 @@ enum VoleeTintRole {
     case positive       // confirm / accept / reminder set
     case warning        // pending action (Respond to Counter, Review Score)
     case destructive    // cancel / decline / sign out / no-show
+    /// The brand role on a DOUBLES surface. Same geometry as `.neutral`,
+    /// Theme.doubles instead of purple — see the note on Theme.doubles.
+    case doubles
 
     /// Solid fill color for Primary buttons in this role.
     var solidFill: Color {
@@ -87,6 +90,7 @@ enum VoleeTintRole {
         case .positive:    return Theme.sage
         case .warning:     return Theme.ochre
         case .destructive: return Theme.terracotta
+        case .doubles:     return Theme.doubles
         }
     }
 
@@ -99,6 +103,7 @@ enum VoleeTintRole {
         case .positive:    return Theme.sage.opacity(0.16)
         case .warning:     return Theme.ochre.opacity(0.16)
         case .destructive: return Theme.terracotta.opacity(0.14)
+        case .doubles:     return Theme.doubles.opacity(0.14)
         }
     }
 
@@ -108,6 +113,7 @@ enum VoleeTintRole {
         case .positive:    return Theme.sage
         case .warning:     return Theme.ochre
         case .destructive: return Theme.terracotta
+        case .doubles:     return Theme.doubles
         }
     }
 
@@ -117,6 +123,7 @@ enum VoleeTintRole {
         case .positive:    return Theme.sage.opacity(0.45)
         case .warning:     return Theme.ochre.opacity(0.45)
         case .destructive: return Theme.terracotta.opacity(0.40)
+        case .doubles:     return Theme.doubles.opacity(0.40)
         }
     }
 

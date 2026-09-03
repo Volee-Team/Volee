@@ -98,7 +98,7 @@ struct LegalView: View {
                             .background(Theme.card)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                             .overlay(RoundedRectangle(cornerRadius: 14)
-                                .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         }
                         .buttonStyle(.haptic)
                     }

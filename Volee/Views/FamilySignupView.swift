@@ -391,7 +391,7 @@ struct FamilySignupView: View {
             .padding(14)
             .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
 
             // Helper text removed 2026-05-16 (Tara): the "Up to 3 kids…"
             // range hint and the "You'll pick each kid's name and

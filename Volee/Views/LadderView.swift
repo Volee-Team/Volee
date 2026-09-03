@@ -565,15 +565,17 @@ struct LadderView: View {
         HStack(spacing: 8) {
             ForEach([LadderMode.singles, .doubles], id: \.rawValue) { mode in
                 let on = ladderMode == mode
+                // Selected state takes the colour of the side it selects.
+                let tint = mode == .doubles ? Theme.doubles : Theme.purple
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) { ladderModeRaw = mode.rawValue }
                 } label: {
                     Text(mode == .singles ? "Singles" : "Doubles")
                         .font(.system(size: 13, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? Theme.purple : Theme.sub)
+                        .foregroundStyle(on ? tint : Theme.sub)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(on ? Theme.purple.opacity(0.10) : Theme.card)
+                        .background(on ? tint.opacity(0.10) : Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.haptic)
@@ -636,7 +638,7 @@ struct LadderView: View {
             HStack(spacing: 12) {
                 Image(systemName: "person.2.badge.plus")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.purple)
+                    .foregroundStyle(Theme.doubles)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("You're not on a team yet")
                         .font(.system(size: 14, weight: .semibold))
@@ -651,13 +653,11 @@ struct LadderView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(Theme.purple)
+                    .background(Theme.doubles)
                     .clipShape(Capsule())
             }
             .padding(12)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.purple.opacity(0.35), lineWidth: 1))
+            .voleeCard(border: Theme.doubles, opacity: 0.35)
         }
         .buttonStyle(.haptic)
         .accessibilityIdentifier("ladder_doubles_register")
@@ -1263,7 +1263,7 @@ private struct LadderSearchBar: View {
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
@@ -1335,9 +1335,9 @@ private struct LadderSearchRow: View {
         }
         .padding(14)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
@@ -1447,11 +1447,11 @@ private struct MyRankCard: View {
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(accent.opacity(0.08))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(accent.opacity(0.45), lineWidth: 1.25)
         )
     }
@@ -1481,13 +1481,7 @@ private struct LadderRow: View {
                         .foregroundStyle(isMe ? Theme.purple : Theme.text)
                         .lineLimit(1)
                     if isMe {
-                        Text("YOU")
-                            .font(.system(size: 9, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Theme.purple)
-                            .clipShape(Capsule())
+                        VoleeMarkerPill(text: "You", solid: true, tint: Theme.purple)
                     }
                 }
 
@@ -2177,7 +2171,7 @@ private struct BrowseCityPickerSheet: View {
                             ForEach(filteredCities, id: \.self) { city in
                                 CityBrowserRow(
                                     icon: "mappin.circle.fill",
-                                    iconColor: Theme.teal,
+                                    iconColor: Theme.purple,
                                     title: city,
                                     isSelected: selected == city
                                 ) {

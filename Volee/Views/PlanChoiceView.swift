@@ -169,9 +169,9 @@ struct PlanChoiceView: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isSelected ? tint : Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(isSelected ? tint : Theme.gold.opacity(0.45),
                             lineWidth: isSelected ? 0 : 1)
             )

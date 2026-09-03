@@ -22,13 +22,7 @@ import SwiftUI
 /// the absence of an "Unranked" chip means ranked elsewhere in the app.
 struct DoublesFormatBadge: View {
     var body: some View {
-        Text("DOUBLES")
-            .font(.system(size: 9, weight: .heavy))
-            .tracking(0.5)
-            .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(Theme.teal.opacity(0.18), in: Capsule())
-            .foregroundStyle(Theme.teal)
-            .accessibilityLabel("Doubles")
+        VoleeMarkerPill(text: "Doubles", tint: Theme.doubles)
     }
 }
 
@@ -57,29 +51,28 @@ struct DoublesChallengeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                statePill(state)
-                if showsFormatBadge { DoublesFormatBadge() }
-                Spacer()
-                if challenge.kindEnum == .flex {
-                    Text("FLEX")
-                        .font(.system(size: 9, weight: .heavy))
-                        .padding(.horizontal, 6).padding(.vertical, 3)
-                        .background(Theme.teal.opacity(0.18), in: Capsule())
-                        .foregroundStyle(Theme.teal)
+            // Same first line as ChallengeRow: "vs. <opponent>" left, status
+            // pill right. The Received / Sent section already says who
+            // challenged whom, so no direction line — singles has none.
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("vs. \(opponentNames)")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        if showsFormatBadge { DoublesFormatBadge() }
+                        if challenge.kindEnum == .flex {
+                            VoleeMarkerPill(text: "Flex", tint: Theme.doubles)
+                        }
+                    }
                 }
+                Spacer()
+                statePill(state)
             }
 
-            Text(opponentNames)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(Theme.text)
-
-            Text(iAmChallenger ? "You challenged them" : "They challenged you")
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.sub)
-
             if let when = challenge.scheduled_for {
-                detailLine(icon: "calendar", text: when.formatted(date: .abbreviated, time: .shortened))
+                detailLine(icon: "calendar", text: VoleeDate.dayAndTime(when))
             }
             if let place = challenge.location_name, !place.isEmpty {
                 detailLine(icon: "mappin.and.ellipse", text: place)
@@ -95,10 +88,10 @@ struct DoublesChallengeCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 
@@ -108,16 +101,14 @@ struct DoublesChallengeCard: View {
     private var actions: some View {
         switch state {
         case .sent where !iAmChallenger:
-            // Only the challenged team may answer (REQ-C4).
-            HStack(spacing: 10) {
-                Button("Decline", action: onDecline)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.terracotta)
-                    .buttonStyle(.haptic)
-                Spacer()
+            // Only the challenged team may answer (REQ-C4). Stacked full
+            // width, primary then tinted-destructive — the way ChallengeRow
+            // lays out its counter-offer choices.
+            VStack(spacing: 8) {
                 Button("Accept", action: onAccept)
-                    .buttonStyle(.voleePrimary)
-                    .frame(maxWidth: 150)
+                    .buttonStyle(.voleePrimary(.doubles))
+                Button("Decline", action: onDecline)
+                    .buttonStyle(.voleeTinted(.destructive))
             }
             .disabled(busy)
             .opacity(busy ? 0.5 : 1)
@@ -125,13 +116,11 @@ struct DoublesChallengeCard: View {
         case .sent:
             HStack {
                 Text("Waiting for them to respond")
-                    .font(.system(size: 12))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.sub)
                 Spacer()
                 Button("Cancel", action: onCancel)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.terracotta)
-                    .buttonStyle(.haptic)
+                    .buttonStyle(.voleeChip(.destructive))
             }
             .disabled(busy)
             .opacity(busy ? 0.5 : 1)
@@ -144,8 +133,9 @@ struct DoublesChallengeCard: View {
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.sub)
             } else {
-                Button("Report score", action: onReportScore)
-                    .buttonStyle(.voleePrimary)
+                // Singles' wording for the same button.
+                Button("Enter Score", action: onReportScore)
+                    .buttonStyle(.voleePrimary(.doubles))
             }
 
         case .reported:
@@ -168,15 +158,11 @@ struct DoublesChallengeCard: View {
                             .foregroundStyle(Theme.sub)
                     }
 
-                    HStack(spacing: 10) {
-                        Button("Dispute") { onDispute(match) }
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.terracotta)
-                            .buttonStyle(.haptic)
-                        Spacer()
+                    VStack(spacing: 8) {
                         Button("Confirm") { onConfirm(match) }
-                            .buttonStyle(.voleePrimary)
-                            .frame(maxWidth: 150)
+                            .buttonStyle(.voleePrimary(.positive))
+                        Button("Dispute") { onDispute(match) }
+                            .buttonStyle(.voleeTinted(.destructive))
                     }
                     .disabled(busy)
                     .opacity(busy ? 0.5 : 1)
@@ -196,7 +182,7 @@ struct DoublesChallengeCard: View {
                 // REQ-F1. Only while it's actually unrated — the server is the
                 // authority, this just avoids showing a button it would refuse.
                 if let match = vm.matches[challenge.id], vm.unratedMatchIds.contains(match.id) {
-                    Button("How was it?") {
+                    Button("Rate this match") {
                         onRate(DoublesPendingRating(
                             kind: "competitive",
                             match_id: match.id,
@@ -205,9 +191,7 @@ struct DoublesChallengeCard: View {
                             title: opponentNames
                         ))
                     }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.purple)
-                    .buttonStyle(.haptic)
+                    .buttonStyle(.voleeChip(.doubles))
                     .accessibilityIdentifier("doubles_rate_match")
                 }
             }
@@ -229,31 +213,34 @@ struct DoublesChallengeCard: View {
         return challenge.challenger_team_id == mine ? challenge.challenged_team_id : challenge.challenger_team_id
     }
 
+    /// Labels follow singles' StatusBadge: "Score Pending" for a result
+    /// awaiting the other side, "Action Needed" when it's on me.
     private func statePill(_ state: DoublesChallengeState) -> some View {
+        let awaitingMe = state == .reported
+            && vm.matchAwaitingMyConfirmation(challenge, userId: userId) != nil
         let (text, tint): (String, Color) = switch state {
         case .sent:      ("Pending", Theme.ochre)
         case .accepted:  ("Accepted", Theme.sage)
         case .scheduled: ("Scheduled", Theme.sage)
-        case .played:    ("Played", Theme.teal)
-        case .reported:  ("Awaiting confirm", Theme.ochre)
-        case .confirmed: ("Final", Theme.sage)
+        case .played:    (challenge.kindEnum == .flex ? "Played" : "Action Needed",
+                          challenge.kindEnum == .flex ? Theme.sage : Theme.ochre)
+        case .reported:  (awaitingMe ? "Action Needed" : "Score Pending", Theme.ochre)
+        case .confirmed: ("Completed", Theme.sage)
         case .declined:  ("Declined", Theme.terracotta)
-        case .expired:   ("Expired", Theme.sageMute)
-        case .cancelled: ("Cancelled", Theme.sageMute)
+        case .expired:   ("Expired", Theme.sub)
+        case .cancelled: ("Cancelled", Theme.terracotta)
         }
-        return Text(text.uppercased())
-            .font(.system(size: 9, weight: .heavy))
-            .tracking(0.5)
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(tint.opacity(0.18), in: Capsule())
-            .foregroundStyle(tint)
+        return VoleeStatusPill(text: text, tint: tint)
     }
 
+    /// ChallengeRow's detail line: 11-pt icon, 12-pt medium text.
     private func detailLine(icon: String, text: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 11)).foregroundStyle(Theme.sub)
-            Text(text).font(.system(size: 12)).foregroundStyle(Theme.sub)
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.system(size: 11))
+            Text(text)
         }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(Theme.sub)
     }
 }
 
@@ -272,60 +259,59 @@ struct DoublesLineupSheet: View {
     var body: some View {
         let roster = vm.myTeamId.map { vm.acceptedRoster(for: $0) } ?? []
         NavigationStack {
-            ZStack {
-                Theme.bgGradient.ignoresSafeArea()
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Your team has \(roster.count) players. Pick the two playing this match.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.sub)
-                        .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 0) {
+                VoleeHeader(title: "Who's Playing?", leading: { VoleeBackButton { onCancel() } })
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Your team has \(roster.count) players. Pick the two playing this match.")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.sub)
+                            .fixedSize(horizontal: false, vertical: true)
 
-                    ForEach(roster, id: \.player_id) { m in
-                        let on = lineup.contains(m.player_id)
-                        Button {
-                            withAnimation(.spring(duration: 0.2)) {
-                                if on { lineup.remove(m.player_id) }
-                                // Two and only two — silently ignoring the
-                                // third tap is confusing, so the rows go
-                                // inert instead and the count says why.
-                                else if lineup.count < 2 { lineup.insert(m.player_id) }
+                        ForEach(roster, id: \.player_id) { m in
+                            let on = lineup.contains(m.player_id)
+                            Button {
+                                withAnimation(.spring(duration: 0.2)) {
+                                    if on { lineup.remove(m.player_id) }
+                                    // Two and only two — silently ignoring the
+                                    // third tap is confusing, so the rows go
+                                    // inert instead and the count says why.
+                                    else if lineup.count < 2 { lineup.insert(m.player_id) }
+                                }
+                            } label: {
+                                HStack {
+                                    Text(vm.names[m.player_id] ?? "Player")
+                                        .font(.system(size: 15, weight: on ? .semibold : .regular))
+                                        .foregroundStyle(Theme.text)
+                                    Spacer()
+                                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(on ? Theme.doubles : Theme.sub)
+                                }
+                                .padding(14)
+                                .voleeCard(border: on ? Theme.doubles : Theme.gold,
+                                           opacity: on ? 0.75 : 0.5,
+                                           lineWidth: on ? 1.75 : 1)
                             }
-                        } label: {
-                            HStack {
-                                Text(vm.names[m.player_id] ?? "Player")
-                                    .font(.system(size: 15, weight: on ? .semibold : .regular))
-                                    .foregroundStyle(Theme.text)
-                                Spacer()
-                                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(on ? Theme.purple : Theme.sub)
-                            }
-                            .padding(14)
-                            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .buttonStyle(.haptic)
+                            .opacity(!on && lineup.count >= 2 ? 0.45 : 1)
                         }
-                        .buttonStyle(.haptic)
-                        .opacity(!on && lineup.count >= 2 ? 0.45 : 1)
+
+                        Text("\(lineup.count) of 2 chosen")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.sub)
+
+                        Button("Accept challenge") { onAccept(Array(lineup)) }
+                            .buttonStyle(.voleePrimary(.doubles))
+                            .disabled(lineup.count != 2)
+                            .opacity(lineup.count == 2 ? 1 : 0.5)
+
+                        Spacer()
                     }
-
-                    Text("\(lineup.count) of 2 chosen")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.sub)
-
-                    Button("Accept challenge") { onAccept(Array(lineup)) }
-                        .buttonStyle(.voleePrimary)
-                        .disabled(lineup.count != 2)
-                        .opacity(lineup.count == 2 ? 1 : 0.5)
-
-                    Spacer()
-                }
-                .padding(18)
-            }
-            .navigationTitle("Who's playing?")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
+                    .padding(18)
                 }
             }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 }

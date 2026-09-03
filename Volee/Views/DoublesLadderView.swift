@@ -53,8 +53,9 @@ struct DoublesLadderView: View {
                 }
             }
         }
-        .navigationTitle("Ladder")
-        .navigationBarTitleDisplayMode(.inline)
+        // No title: this is embedded under LadderView's own header behind the
+        // Singles/Doubles switch (REQ-X2), and its season eyebrow says where
+        // you are.
         .task { await vm.load(ladderId: ladder.id, userId: userId, seasonId: ladder.season_id) }
         .refreshable { await vm.load(ladderId: ladder.id, userId: userId, seasonId: ladder.season_id) }
         .sheet(item: $challengeTarget) { target in
@@ -88,13 +89,9 @@ struct DoublesLadderView: View {
                     Text(seasonName.uppercased())
                         .font(.system(size: 10, weight: .heavy))
                         .tracking(0.6)
-                        .foregroundStyle(Theme.purple)
+                        .foregroundStyle(Theme.doubles)
                     if let state = vm.seasonState, state != .active {
-                        Text(state.displayName)
-                            .font(.system(size: 9, weight: .heavy))
-                            .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(Theme.ochre.opacity(0.18), in: Capsule())
-                            .foregroundStyle(Theme.ochre)
+                        VoleeStatusPill(text: state.displayName, tint: Theme.ochre)
                     }
                 }
             }
@@ -116,10 +113,10 @@ struct DoublesLadderView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 
@@ -147,7 +144,7 @@ struct DoublesLadderView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .voleeCard()
     }
 
     // MARK: - Row
@@ -167,7 +164,7 @@ struct DoublesLadderView: View {
                 // that reads as a rendering bug rather than a real tie.
                 Text(isTied(s) ? "T\(s.position)" : "\(s.position)")
                     .font(.system(size: 15, weight: .heavy))
-                    .foregroundStyle(mine ? .white : Theme.purple)
+                    .foregroundStyle(Theme.doubles)
                     .frame(width: 30, alignment: .leading)
 
                 // The TEAM is the competitor, so it leads. A four-player
@@ -176,18 +173,18 @@ struct DoublesLadderView: View {
                 // are the detail, and tapping the row opens them in full.
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .top, spacing: 6) {
+                        // Singles marks "you" with the brand colour on the
+                        // name and a solid pill on the same cream card — not a
+                        // filled row (John 2026-09-03). Same here, in the
+                        // doubles colour.
                         Text(s.team_name?.isEmpty == false
                              ? (s.team_name ?? "")
                              : vm.rosterNames(for: s.team_id))
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(mine ? .white : Theme.text)
+                            .font(.system(size: 15, weight: mine ? .bold : .semibold))
+                            .foregroundStyle(mine ? Theme.doubles : Theme.text)
                             .fixedSize(horizontal: false, vertical: true)
                         if mine {
-                            Text("YOU")
-                                .font(.system(size: 9, weight: .heavy))
-                                .padding(.horizontal, 5).padding(.vertical, 2)
-                                .background(.white.opacity(0.25), in: Capsule())
-                                .foregroundStyle(.white)
+                            VoleeMarkerPill(text: "You", solid: true, tint: Theme.doubles)
                         }
                     }
                     // Only when the team is actually named — otherwise the
@@ -195,7 +192,7 @@ struct DoublesLadderView: View {
                     if s.team_name?.isEmpty == false {
                         Text(vm.rosterShortNames(for: s.team_id))
                             .font(.system(size: 11))
-                            .foregroundStyle(mine ? .white.opacity(0.85) : Theme.sub)
+                            .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -204,27 +201,19 @@ struct DoublesLadderView: View {
 
                 Text(s.record)
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(mine ? .white : Theme.text)
+                    .foregroundStyle(Theme.text)
                     .frame(width: 44, alignment: .trailing)
                 Text(s.setsRecord)
                     .font(.system(size: 13))
-                    .foregroundStyle(mine ? .white.opacity(0.85) : Theme.sub)
+                    .foregroundStyle(Theme.sub)
                     .frame(width: 44, alignment: .trailing)
             }
 
             if vm.canChallenge(s) {
-                Button {
-                    challengeTarget = s
-                } label: {
-                    Text("Challenge")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(Theme.purple.opacity(0.12),
-                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .foregroundStyle(Theme.purple)
-                }
-                .buttonStyle(.haptic)
+                // Singles' ladder rows use the chip style for this exact
+                // action; same chip, doubles role.
+                Button("Challenge") { challengeTarget = s }
+                    .buttonStyle(.voleeChip(.doubles))
             } else if vm.myTeamId != nil, !vm.isMyTeam(s), vm.hasOpenChallenge(with: s.team_id) {
                 Text("Challenge in progress")
                     .font(.system(size: 11, weight: .semibold))
@@ -232,11 +221,12 @@ struct DoublesLadderView: View {
             }
         }
         .padding(12)
-        .background(mine ? Theme.purple : Theme.card,
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
+            // Border weight and opacity are LadderView.LadderRow's, verbatim.
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(mine ? Color.clear : Theme.gold.opacity(0.3), lineWidth: 1)
+                .stroke(mine ? Theme.doubles.opacity(0.75) : Theme.gold.opacity(0.5),
+                        lineWidth: mine ? 1.75 : 1)
         )
     }
 }

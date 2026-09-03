@@ -86,7 +86,7 @@ struct PrivacyConsentView: View {
                         .multilineTextAlignment(.leading)
                         .padding(14)
                         .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                     // Continue Button
                     Button("I Agree - Let's Play", action: onAgreed)

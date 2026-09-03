@@ -44,87 +44,84 @@ struct DoublesFlexPartnerSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bgGradient.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(title: "Bring a Partner", leading: { VoleeBackButton { dismiss() } })
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(contextLine)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text(contextLine)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.text)
+                                .fixedSize(horizontal: false, vertical: true)
 
-                        Text("Any player can be your partner in Flex — there's no rating limit. You can change this any time before you play.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
-                            .fixedSize(horizontal: false, vertical: true)
+                            Text("Any player can be your partner in Flex — there's no rating limit. You can change this any time before you play.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.sub)
+                                .fixedSize(horizontal: false, vertical: true)
 
-                        searchField
+                            searchField
 
-                        if searching {
-                            ProgressView().frame(maxWidth: .infinity).padding(.top, 8)
-                        } else if !results.isEmpty {
-                            ForEach(results, id: \.id) { p in
-                                Button {
-                                    onPick(p.id)
-                                    dismiss()
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(p.display_name ?? "Player")
-                                                .font(.system(size: 15, weight: .medium))
-                                                .foregroundStyle(Theme.text)
-                                            if let city = p.city {
-                                                Text(city).font(.system(size: 11))
+                            if searching {
+                                ProgressView().frame(maxWidth: .infinity).padding(.top, 8)
+                            } else if !results.isEmpty {
+                                ForEach(results, id: \.id) { p in
+                                    Button {
+                                        onPick(p.id)
+                                        dismiss()
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(p.display_name ?? "Player")
+                                                    .font(.system(size: 15, weight: .medium))
+                                                    .foregroundStyle(Theme.text)
+                                                if let city = p.city {
+                                                    Text(city).font(.system(size: 11))
+                                                        .foregroundStyle(Theme.sub)
+                                                }
+                                            }
+                                            Spacer()
+                                            // Context only — it gates nothing here.
+                                            if let n = p.ntrp {
+                                                Text(String(format: "%.1f", n))
+                                                    .font(.system(size: 13, weight: .semibold))
                                                     .foregroundStyle(Theme.sub)
                                             }
                                         }
-                                        Spacer()
-                                        // Context only — it gates nothing here.
-                                        if let n = p.ntrp {
-                                            Text(String(format: "%.1f", n))
-                                                .font(.system(size: 13, weight: .semibold))
-                                                .foregroundStyle(Theme.sub)
-                                        }
+                                        .padding(12)
+                                        .background(Theme.card,
+                                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     }
-                                    .padding(12)
-                                    .background(Theme.card,
-                                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .buttonStyle(.haptic)
                                 }
-                                .buttonStyle(.haptic)
+                            } else if query.trimmingCharacters(in: .whitespaces).count >= 2 {
+                                Text("No players found.")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Theme.sub)
                             }
-                        } else if query.trimmingCharacters(in: .whitespaces).count >= 2 {
-                            Text("No players found.")
-                                .font(.system(size: 14))
-                                .foregroundStyle(Theme.sub)
-                        }
 
-                        Button("I'll sort it out later") {
-                            onPick(nil)
-                            dismiss()
-                        }
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.purple)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Theme.purple.opacity(0.10),
-                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .buttonStyle(.haptic)
-                        .padding(.top, 4)
+                            Button("I'll sort it out later") {
+                                onPick(nil)
+                                dismiss()
+                            }
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.doubles)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Theme.doubles.opacity(0.10),
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .buttonStyle(.haptic)
+                            .padding(.top, 4)
 
-                        Spacer(minLength: 20)
+                            Spacer(minLength: 20)
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
                 }
             }
-            .navigationTitle("Bring a partner")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 
@@ -142,10 +139,10 @@ struct DoublesFlexPartnerSheet: View {
             }
         }
         .padding(12)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .voleeCard()
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
         .onChange(of: query) { _, _ in
             Task {

@@ -329,9 +329,9 @@ struct ChallengeDetailView: View {
                     }
                     .padding(14)
                     .background(Theme.ochre.opacity(0.07))
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 16)
+                        RoundedRectangle(cornerRadius: 14)
                             .stroke(Theme.ochre.opacity(0.3), lineWidth: 1.5)
                     )
                     .padding(.top, 4)
@@ -603,7 +603,7 @@ struct ChallengeDetailView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "mappin.circle.fill")
                                     .font(.system(size: 13))
-                                    .foregroundStyle(Theme.teal)
+                                    .foregroundStyle(Theme.purple)
                                 Text(loc)
                                     .font(.system(size: 14))
                                     .foregroundStyle(Theme.text.opacity(0.85))
@@ -984,7 +984,7 @@ struct ChallengeDetailView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "mappin.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundStyle(Theme.teal)
+                        .foregroundStyle(Theme.purple)
                     Text(name)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.text)
@@ -999,7 +999,7 @@ struct ChallengeDetailView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "mappin.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundStyle(Theme.teal)
+                        .foregroundStyle(Theme.purple)
                     Text(city)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.text)

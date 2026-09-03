@@ -372,9 +372,9 @@ struct HomeView: View {
                                 .padding(.vertical, 28)
                                 .padding(.horizontal, 16)
                                 .background(Theme.card)
-                                .clipShape(RoundedRectangle(cornerRadius: 16))
-                                .overlay(RoundedRectangle(cornerRadius: 16)
-                                    .stroke(Theme.gold.opacity(0.25), lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14)
+                                    .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                                 .padding(.top, 8)
                             }
 
@@ -532,8 +532,8 @@ struct HomeView: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
 
                 // Primary CTA - open the management sheet inline so the
                 // parent doesn't have to dig into Settings → Family.
@@ -572,7 +572,7 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                 }
                 .buttonStyle(.haptic)
 
@@ -603,11 +603,11 @@ struct HomeView: View {
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Theme.purple.opacity(0.06))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Theme.purple.opacity(0.25), lineWidth: 1.5)
         )
     }
@@ -835,7 +835,7 @@ struct HomeView: View {
             } label: {
                 ActionRequiredRowLabel(
                     icon: "person.2.fill",
-                    color: Theme.teal,
+                    color: Theme.doubles,
                     title: "\(doublesVM.name(for: team.created_by)) invited you to a doubles team",
                     subtitle: team.name ?? "Doubles team",
                     actionLabel: "View"
@@ -846,7 +846,7 @@ struct HomeView: View {
         ForEach(doublesLadderVM.incomingPending) { c in
             ActionRequiredRow(
                 icon: "person.2.fill",
-                color: Theme.teal,
+                color: Theme.doubles,
                 title: "\(doublesOpponentNames(for: c)) challenged your team",
                 subtitle: c.scheduled_for.map { "Doubles · " + formatted($0) } ?? "Doubles",
                 actionLabel: "View"
@@ -1060,7 +1060,7 @@ struct HomeView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "mappin.circle.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(Theme.teal)
+                        .foregroundStyle(Theme.purple)
                     Text(city)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
@@ -1506,7 +1506,7 @@ private struct ActionRequiredRow: View {
         }
         .padding(10)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
                 .stroke(color.opacity(0.2), lineWidth: 1)
@@ -1553,7 +1553,7 @@ private struct ActionRequiredRowLabel: View {
         }
         .padding(10)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
                 .stroke(color.opacity(0.2), lineWidth: 1)
@@ -1788,7 +1788,7 @@ struct ScoreConfirmationSheet: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(12)
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
             }
             .padding(.horizontal, 20)
@@ -1814,9 +1814,9 @@ struct ScoreConfirmationSheet: View {
             }
             .padding(12)
             .background(Theme.gold.opacity(0.12))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 12)
-                .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
             .padding(.horizontal, 20)
 
             VStack(spacing: 12) {
@@ -2177,7 +2177,7 @@ private struct HomeChallengeRow: View {
             HStack(spacing: 6) {
                 Image(systemName: "mappin.circle.fill")
                     .font(.system(size: 12))
-                    .foregroundStyle(locationLabel == nil ? Theme.sub.opacity(0.5) : Theme.teal)
+                    .foregroundStyle(locationLabel == nil ? Theme.sub.opacity(0.5) : Theme.purple)
                 if let loc = locationLabel {
                     Text(loc)
                         .font(.system(size: 13, weight: .medium))
@@ -2251,11 +2251,11 @@ private struct HomeChallengeRow: View {
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(challenge.cardTint.fill)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(challenge.cardTint.border, lineWidth: 1)
         )
     }
@@ -2400,7 +2400,7 @@ private struct HomeOpenChallengeRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }

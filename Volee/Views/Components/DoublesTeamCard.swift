@@ -44,7 +44,7 @@ struct DoublesTeamCard: View {
             HStack(spacing: 6) {
                 Text("DOUBLES")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.teal)
+                    .foregroundStyle(Theme.doubles)
                     .tracking(1)
                 pill
                 Spacer()
@@ -60,7 +60,9 @@ struct DoublesTeamCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.teal.opacity(0.45), lineWidth: 1.25)
+                // The singles season card above draws its border in the tier
+                // colour at 0.55 / 1.25; this is the same border, doubles colour.
+                .stroke(Theme.doubles.opacity(0.55), lineWidth: 1.25)
         )
     }
 
@@ -71,7 +73,7 @@ struct DoublesTeamCard: View {
         switch stage {
         case .ready:
             chip("Registration open", Theme.sage)
-            chip("Free", Theme.purple)
+            chip("Free", Theme.doubles)
         case .inviteReceived:
             chip("Invitation", Theme.ochre)
         case .awaitingPartner:
@@ -96,7 +98,7 @@ struct DoublesTeamCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text("Register for doubles →")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.purple)
+                .foregroundStyle(Theme.doubles)
                 .padding(.top, 2)
 
         case .inviteReceived(let team, _, let ladder):
@@ -109,7 +111,7 @@ struct DoublesTeamCard: View {
                 .foregroundStyle(Theme.sub)
             Text("Respond →")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.purple)
+                .foregroundStyle(Theme.doubles)
                 .padding(.top, 2)
 
         case .awaitingPartner(let team, let roster, _):
@@ -132,7 +134,7 @@ struct DoublesTeamCard: View {
                 if let standing {
                     Text("#\(standing.position)")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.purple)
+                        .foregroundStyle(Theme.doubles)
                     Text("·").foregroundStyle(Theme.sub.opacity(0.5))
                     Text(standing.record)
                         .font(.system(size: 13, weight: .semibold))
@@ -169,11 +171,6 @@ struct DoublesTeamCard: View {
     }
 
     private func chip(_ text: String, _ tint: Color) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 9, weight: .heavy))
-            .tracking(0.5)
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(tint.opacity(0.18), in: Capsule())
-            .foregroundStyle(tint)
+        VoleeStatusPill(text: text, tint: tint)
     }
 }

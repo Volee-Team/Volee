@@ -281,7 +281,7 @@ struct ProfileSetupView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                 )
 
                 // MARK: Error

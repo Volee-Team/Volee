@@ -78,9 +78,12 @@ final class DoublesDemoCapture: XCTestCase {
         Thread.sleep(forTimeInterval: 2.0)
     }
 
+    /// Doubles screens draw their own VoleeHeader (like every singles screen)
+    /// since 2026-09-03, so the back control is a labelled button, not a
+    /// system navigation bar item.
     private func back(_ app: XCUIApplication) {
-        let b = app.navigationBars.buttons.element(boundBy: 0)
-        if b.exists && b.isHittable { b.tap() } else { app.swipeRight() }
+        let b = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Back'")).firstMatch
+        if b.waitForExistence(timeout: 3), b.isHittable { b.tap() } else { app.swipeRight() }
         Thread.sleep(forTimeInterval: 1.5)
     }
 

@@ -23,6 +23,7 @@ import SwiftUI
 
 struct DoublesEnrollmentView: View {
     let userId: UUID
+    @Environment(\.dismiss) private var dismiss
 
     @StateObject private var vm = DoublesEnrollmentViewModel()
     @State private var showPartnerPicker = false
@@ -34,79 +35,79 @@ struct DoublesEnrollmentView: View {
     @State private var banner: String?
 
     var body: some View {
-        ZStack {
-            Theme.bgGradient.ignoresSafeArea()
+        VStack(spacing: 0) {
+            VoleeHeader(title: vm.stage.team == nil ? "Doubles" : "Your Team", leading: { VoleeBackButton { dismiss() } })
+            ZStack {
+                Theme.bgGradient.ignoresSafeArea()
 
-            ScrollView {
-                VStack(spacing: 18) {
-                    switch vm.stage {
-                    case .loading:
-                        ProgressView().padding(.top, 60)
+                ScrollView {
+                    VStack(spacing: 18) {
+                        switch vm.stage {
+                        case .loading:
+                            ProgressView().padding(.top, 60)
 
-                    case .registrationClosed(let seasonName):
-                        closedCard(seasonName: seasonName)
+                        case .registrationClosed(let seasonName):
+                            closedCard(seasonName: seasonName)
 
-                    case .ineligible(let reason, let fixHint):
-                        ineligibleCard(reason: reason, fixHint: fixHint)
+                        case .ineligible(let reason, let fixHint):
+                            ineligibleCard(reason: reason, fixHint: fixHint)
 
-                    case .ready(let season, let ladder):
-                        readyCard(season: season, ladder: ladder)
+                        case .ready(let season, let ladder):
+                            readyCard(season: season, ladder: ladder)
 
-                    case .inviteReceived(let team, let roster, let ladder):
-                        inviteCard(team: team, roster: roster, ladder: ladder)
+                        case .inviteReceived(let team, let roster, let ladder):
+                            inviteCard(team: team, roster: roster, ladder: ladder)
 
-                    case .awaitingPartner(let team, let roster, let ladder):
-                        // A REQ-T1 team can carry up to three invites, so the
-                        // title counts rather than assuming a single partner.
-                        let outstanding = roster.filter { $0.statusEnum == .invited }.count
-                        rosterCard(team: team, roster: roster, ladder: ladder,
-                                   title: outstanding == 1
-                                          ? "Waiting on your partner"
-                                          : "Waiting on \(outstanding) partners",
-                                   note: "Your registration isn't complete until everyone accepts.")
+                        case .awaitingPartner(let team, let roster, let ladder):
+                            // A REQ-T1 team can carry up to three invites, so the
+                            // title counts rather than assuming a single partner.
+                            let outstanding = roster.filter { $0.statusEnum == .invited }.count
+                            rosterCard(team: team, roster: roster, ladder: ladder,
+                                       title: outstanding == 1
+                                              ? "Waiting on your partner"
+                                              : "Waiting on \(outstanding) partners",
+                                       note: "Your registration isn't complete until everyone accepts.")
 
-                    case .enrolled(let team, let roster, let ladder):
-                        // REQ-R2: while late registration is still open the
-                        // roster ISN'T locked yet, and saying it is would be a
-                        // straight lie — teams are still forming around you.
-                        let editable = vm.currentSeason?.acceptsRegistrations ?? false
-                        rosterCard(team: team, roster: roster, ladder: ladder,
-                                   title: "You're enrolled",
-                                   note: editable
-                                         ? "You can still change your team until \(vm.currentSeason?.late_registration_ends_on ?? "registration closes")."
-                                         : "Your roster is locked for the season.")
-                        if editable {
-                            Button("Edit team") { editingTeam = team }
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.purple)
-                                .buttonStyle(.haptic)
-                                .accessibilityIdentifier("doubles_edit_team")
+                        case .enrolled(let team, let roster, let ladder):
+                            // REQ-R2: while late registration is still open the
+                            // roster ISN'T locked yet, and saying it is would be a
+                            // straight lie — teams are still forming around you.
+                            let editable = vm.currentSeason?.acceptsRegistrations ?? false
+                            rosterCard(team: team, roster: roster, ladder: ladder,
+                                       title: "You're enrolled",
+                                       note: editable
+                                             ? "You can still change your team until \(vm.currentSeason?.late_registration_ends_on ?? "registration closes")."
+                                             : "Your roster is locked for the season.")
+                            if editable {
+                                Button("Edit team") { editingTeam = team }
+                                    .buttonStyle(.voleeTinted(.doubles))
+                                    .accessibilityIdentifier("doubles_edit_team")
+                            }
+
+                        case .failed(let message):
+                            errorCard(message)
                         }
 
-                    case .failed(let message):
-                        errorCard(message)
+                        // Outside the enrollment switch: a player with no ladder can
+                        // still have played Flex matches, and REQ-F1 wants their
+                        // feedback too.
+                        ratingPrompt
                     }
-
-                    // Outside the enrollment switch: a player with no ladder can
-                    // still have played Flex matches, and REQ-F1 wants their
-                    // feedback too.
-                    ratingPrompt
+                    .padding(.horizontal, 18)
+                    .padding(.top, 12)
+                    // Must clear the custom tab bar, which floats OVER this scroll
+                    // view rather than insetting it. The last hub row otherwise
+                    // sits under the bar — visible, but taps land on the tab bar
+                    // instead of the row, so Notifications is simply unreachable.
+                    //
+                    // Padding, not Spacer: a Spacer has nothing to expand against
+                    // inside a ScrollView, so `Spacer(minLength:)` added no space
+                    // at all here and the row stayed clipped.
+                    .padding(.bottom, 130)
                 }
-                .padding(.horizontal, 18)
-                .padding(.top, 12)
-                // Must clear the custom tab bar, which floats OVER this scroll
-                // view rather than insetting it. The last hub row otherwise
-                // sits under the bar — visible, but taps land on the tab bar
-                // instead of the row, so Notifications is simply unreachable.
-                //
-                // Padding, not Spacer: a Spacer has nothing to expand against
-                // inside a ScrollView, so `Spacer(minLength:)` added no space
-                // at all here and the row stayed clipped.
-                .padding(.bottom, 130)
             }
         }
-        .navigationTitle(vm.stage.team == nil ? "Doubles" : "Your team")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .task { await vm.load(userId: userId) }
         // Separate task, so the prompt doesn't wait on enrollment resolving
         // and still appears for a player with no ladder (REQ-FP4).
@@ -173,7 +174,7 @@ struct DoublesEnrollmentView: View {
             // it wants to be louder or quieter.
             HStack(spacing: 6) {
                 pill("Registration open", tint: Theme.sage)
-                pill("Free", tint: Theme.purple)
+                pill("Free", tint: Theme.doubles)
             }
 
             Text(season.name)
@@ -191,7 +192,7 @@ struct DoublesEnrollmentView: View {
                 .padding(.top, 2)
 
             Button("Register for doubles") { showPartnerPicker = true }
-                .buttonStyle(.voleePrimary)
+                .buttonStyle(.voleePrimary(.doubles))
                 .padding(.top, 6)
 
             Text("Free — no payment, no subscription. Doubles is included with your account.")
@@ -252,7 +253,7 @@ struct DoublesEnrollmentView: View {
                         }
                     }
                 }
-                .buttonStyle(.voleePrimary)
+                .buttonStyle(.voleePrimary(.doubles))
                 .frame(maxWidth: 170)
             }
             .disabled(vm.isWorking)
@@ -328,7 +329,7 @@ struct DoublesEnrollmentView: View {
                             Spacer()
                             Text("Rate")
                                 .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.purple)
+                                .foregroundStyle(Theme.doubles)
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Theme.sub.opacity(0.6))
@@ -346,7 +347,7 @@ struct DoublesEnrollmentView: View {
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Theme.gold.opacity(0.45), lineWidth: 1)
+                    .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
             )
             .accessibilityIdentifier("doubles_rating_prompt")
         }
@@ -398,7 +399,7 @@ struct DoublesEnrollmentView: View {
                 .foregroundStyle(Theme.text.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
             Button("Try again") { Task { await vm.load(userId: userId) } }
-                .buttonStyle(.voleePrimary)
+                .buttonStyle(.voleePrimary(.doubles))
                 .padding(.top, 4)
         }
     }
@@ -455,20 +456,11 @@ struct DoublesEnrollmentView: View {
         case .expired:  ("Expired", Theme.sageMute)
         case .none:     ("—", Theme.sageMute)
         }
-        return Text(label)
-            .font(.system(size: 10, weight: .heavy))
-            .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(tint.opacity(0.18), in: Capsule())
-            .foregroundStyle(tint)
+        return VoleeStatusPill(text: label, tint: tint)
     }
 
     private func pill(_ text: String, tint: Color) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 10, weight: .heavy))
-            .tracking(0.6)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(tint.opacity(0.18), in: Capsule())
-            .foregroundStyle(tint)
+        VoleeStatusPill(text: text, tint: tint)
     }
 
     private func labeled(_ label: String, _ value: String) -> some View {
@@ -483,10 +475,10 @@ struct DoublesEnrollmentView: View {
         VStack(alignment: .leading, spacing: 10) { content() }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
             )
     }
 

@@ -22,6 +22,7 @@ import SwiftUI
 
 struct DoublesFlexView: View {
     let userId: UUID
+    @Environment(\.dismiss) private var dismiss
 
     @State private var feed: [DoublesFlexRequest] = []
     /// Every Flex match this player is in — posted, partnered or joined.
@@ -52,57 +53,59 @@ struct DoublesFlexView: View {
     private let repo = DoublesRepository()
 
     var body: some View {
-        ZStack {
-            Theme.bgGradient.ignoresSafeArea()
+        VStack(spacing: 0) {
+            VoleeHeader(title: "Flex Play", leading: { VoleeBackButton { dismiss() } })
+            ZStack {
+                Theme.bgGradient.ignoresSafeArea()
 
-            if loading {
-                ProgressView()
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        intro
+                if loading {
+                    ProgressView()
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            intro
 
-                        Button("Post a match request") { showPost = true }
-                            .buttonStyle(.voleePrimary)
+                            Button("Post a match request") { showPost = true }
+                                .buttonStyle(.voleePrimary(.doubles))
 
-                        // REQ-FC1/FC2 — the direct route: ask one person
-                        // rather than posting to the board.
-                        Button("Challenge someone directly") { showChallengePlayer = true }
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.purple)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Theme.purple.opacity(0.10),
-                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .buttonStyle(.haptic)
-                            .accessibilityIdentifier("flex_challenge_player")
+                            // REQ-FC1/FC2 — the direct route: ask one person
+                            // rather than posting to the board.
+                            Button("Challenge someone directly") { showChallengePlayer = true }
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.doubles)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Theme.doubles.opacity(0.10),
+                                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .buttonStyle(.haptic)
+                                .accessibilityIdentifier("flex_challenge_player")
 
-                        if !directChallenges.isEmpty {
-                            section("Your matches")
-                            ForEach(directChallenges) { c in directCard(c) }
+                            if !directChallenges.isEmpty {
+                                section("Your matches")
+                                ForEach(directChallenges) { c in directCard(c) }
+                            }
+
+                            if !mine.isEmpty {
+                                section("Your Flex matches")
+                                ForEach(mine) { m in myMatchCard(m) }
+                            }
+
+                            section("Open near you")
+                            if feed.isEmpty {
+                                emptyFeed
+                            } else {
+                                ForEach(feed) { req in feedCard(req) }
+                            }
+
+                            Spacer(minLength: 30)
                         }
-
-                        if !mine.isEmpty {
-                            section("Your Flex matches")
-                            ForEach(mine) { m in myMatchCard(m) }
-                        }
-
-                        section("Open near you")
-                        if feed.isEmpty {
-                            emptyFeed
-                        } else {
-                            ForEach(feed) { req in feedCard(req) }
-                        }
-
-                        Spacer(minLength: 30)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 12)
                 }
             }
         }
-        .navigationTitle("Flex Play")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .task { await reload() }
         .refreshable { await reload() }
         .sheet(item: $partnerTarget) { target in
@@ -162,11 +165,7 @@ struct DoublesFlexView: View {
     }
 
     private func section(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.system(size: 11, weight: .heavy))
-            .tracking(0.6)
-            .foregroundStyle(Theme.sub)
-            .padding(.top, 4)
+        SectionHeader(title: title)
     }
 
     private var emptyFeed: some View {
@@ -189,7 +188,7 @@ struct DoublesFlexView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 if r.is_mixed {
-                    tag("Mixed doubles", Theme.purple)
+                    tag("Mixed doubles", Theme.doubles)
                 }
                 tag(r.levelLabel, Theme.teal)
                 Spacer()
@@ -202,7 +201,7 @@ struct DoublesFlexView: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Theme.text)
 
-            detail("calendar", r.scheduled_for.formatted(date: .abbreviated, time: .shortened))
+            detail("calendar", VoleeDate.dayAndTime(r.scheduled_for))
             if let place = r.location_name, !place.isEmpty {
                 detail("mappin.and.ellipse", place)
             } else if let city = r.city {
@@ -220,17 +219,17 @@ struct DoublesFlexView: View {
                     // they're bringing before joining.
                     partnerTarget = .openRequest(r)
                 }
-                .buttonStyle(.voleePrimary)
+                .buttonStyle(.voleePrimary(.doubles))
                 .disabled(busy)
                 .opacity(busy ? 0.5 : 1)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 
@@ -244,7 +243,7 @@ struct DoublesFlexView: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                if m.is_mixed { tag("Mixed doubles", Theme.purple) }
+                if m.is_mixed { tag("Mixed doubles", Theme.doubles) }
                 tag(m.isFilled ? "Confirmed" : "Open",
                     m.isFilled ? Theme.sage : Theme.ochre)
                 Spacer()
@@ -257,7 +256,7 @@ struct DoublesFlexView: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Theme.text)
 
-            detail("calendar", m.scheduled_for.formatted(date: .abbreviated, time: .shortened))
+            detail("calendar", VoleeDate.dayAndTime(m.scheduled_for))
             if let place = m.location_name, !place.isEmpty {
                 detail("mappin.and.ellipse", place)
             } else if let city = m.city {
@@ -284,10 +283,10 @@ struct DoublesFlexView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(Theme.card.opacity(0.9),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.purple.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.doubles.opacity(0.35), lineWidth: 1)
         )
     }
 
@@ -298,7 +297,7 @@ struct DoublesFlexView: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                if c.is_mixed { tag("Mixed doubles", Theme.purple) }
+                if c.is_mixed { tag("Mixed doubles", Theme.doubles) }
                 tag(c.isAccepted ? "On" : (c.i_am_challenger ? "Sent" : "Invited"),
                     c.isAccepted ? Theme.sage : Theme.ochre)
                 Spacer()
@@ -312,7 +311,7 @@ struct DoublesFlexView: View {
                 .foregroundStyle(Theme.sub)
 
             if let when = c.scheduled_for {
-                detail("calendar", when.formatted(date: .abbreviated, time: .shortened))
+                detail("calendar", VoleeDate.dayAndTime(when))
             }
             if let place = c.location_name, !place.isEmpty {
                 detail("mappin.and.ellipse", place)
@@ -333,7 +332,7 @@ struct DoublesFlexView: View {
                     partnerTarget = .editChallenge(c)
                 }
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.purple)
+                .foregroundStyle(Theme.doubles)
                 .buttonStyle(.haptic)
             }
 
@@ -345,7 +344,7 @@ struct DoublesFlexView: View {
                         .buttonStyle(.haptic)
                     Spacer()
                     Button("I'm in") { partnerTarget = .directChallenge(c) }
-                        .buttonStyle(.voleePrimary)
+                        .buttonStyle(.voleePrimary(.doubles))
                         .frame(maxWidth: 150)
                 }
                 .disabled(busy)
@@ -358,10 +357,10 @@ struct DoublesFlexView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.purple.opacity(0.30), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.doubles.opacity(0.30), lineWidth: 1)
         )
     }
 
@@ -412,12 +411,7 @@ struct DoublesFlexView: View {
     }
 
     private func tag(_ text: String, _ tint: Color) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 9, weight: .heavy))
-            .tracking(0.4)
-            .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(tint.opacity(0.18), in: Capsule())
-            .foregroundStyle(tint)
+        VoleeMarkerPill(text: text, tint: tint)
     }
 
     private func detail(_ icon: String, _ text: String) -> some View {

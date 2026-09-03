@@ -52,37 +52,34 @@ struct DoublesFlexPostView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.bgGradient.ignoresSafeArea()
+            VStack(spacing: 0) {
+                VoleeHeader(title: "Post a Match", leading: { VoleeBackButton { dismiss() } })
+                ZStack {
+                    Theme.bgGradient.ignoresSafeArea()
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        whenSection
-                        partnerSection
-                        levelSection
-                        genderSection
-                        approvalSection
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            whenSection
+                            partnerSection
+                            levelSection
+                            genderSection
+                            approvalSection
 
-                        Button(posting ? "Posting…" : "Post request") {
-                            Task { await post() }
+                            Button(posting ? "Posting…" : "Post request") {
+                                Task { await post() }
+                            }
+                            .buttonStyle(.voleePrimary(.doubles))
+                            .disabled(posting || (!anyLevel && levels.isEmpty))
+                            .opacity(posting || (!anyLevel && levels.isEmpty) ? 0.5 : 1)
+
+                            Spacer(minLength: 20)
                         }
-                        .buttonStyle(.voleePrimary)
-                        .disabled(posting || (!anyLevel && levels.isEmpty))
-                        .opacity(posting || (!anyLevel && levels.isEmpty) ? 0.5 : 1)
-
-                        Spacer(minLength: 20)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
                 }
             }
-            .navigationTitle("Post a match")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .alert("Couldn't post",
                    isPresented: Binding(get: { errorText != nil },
                                         set: { if !$0 { errorText = nil } })) {
@@ -99,7 +96,7 @@ struct DoublesFlexPostView: View {
             DatePicker("Start", selection: $when, in: Date()...)
                 .datePickerStyle(.compact)
                 .padding(12)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .voleeCard(cornerRadius: 12, opacity: 0.4)
 
 
             // Autocomplete, matching singles (Kat D5).
@@ -128,19 +125,19 @@ struct DoublesFlexPostView: View {
                         .buttonStyle(.haptic)
                 }
                 .padding(12)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .voleeCard()
 
                 // REQ-NF4 shown as a CONSEQUENCE, never as a control.
                 if let mixed = mixedHint, mixed {
                     Text("This will be labelled a Mixed Doubles match.")
                         .font(.system(size: 12))
-                        .foregroundStyle(Theme.purple)
+                        .foregroundStyle(Theme.doubles)
                 }
             } else {
                 TextField("Search for a partner", text: $partnerQuery)
                     .autocorrectionDisabled()
                     .padding(12)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .voleeCard(cornerRadius: 12, opacity: 0.4)
                     .onChange(of: partnerQuery) { _, _ in
                         Task {
                             try? await Task.sleep(for: .milliseconds(350))
@@ -194,7 +191,7 @@ struct DoublesFlexPostView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             Toggle("Any level", isOn: $anyLevel.animation(.spring(duration: 0.2)))
-                .tint(Theme.purple)
+                .tint(Theme.doubles)
 
             if !anyLevel {
                 // REQ-NF1: one or more of the six bands.
@@ -208,7 +205,7 @@ struct DoublesFlexPostView: View {
                                 .font(.system(size: 14, weight: .semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 9)
-                                .background(on ? Theme.purple : Theme.card,
+                                .background(on ? Theme.doubles : Theme.card,
                                             in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 .foregroundStyle(on ? .white : Theme.text)
                         }
@@ -263,7 +260,7 @@ struct DoublesFlexPostView: View {
                         .foregroundStyle(Theme.sub)
                 }
             }
-            .tint(Theme.purple)
+            .tint(Theme.doubles)
         }
     }
 

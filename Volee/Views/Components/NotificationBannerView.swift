@@ -45,12 +45,12 @@ struct NotificationBannerView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Theme.card)
                 .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 4)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(banner.color.opacity(0.3), lineWidth: 1.5)
         )
         .padding(.horizontal, 16)

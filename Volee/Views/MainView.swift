@@ -578,7 +578,7 @@ struct MainView: View {
                 .sorted { $0.created_at > $1.created_at }
             if !unreadNotes.isEmpty {
                 for n in unreadNotes.prefix(3) {
-                    notificationManager.show(icon: n.icon, title: n.title, message: n.body, color: Theme.teal)
+                    notificationManager.show(icon: n.icon, title: n.title, message: n.body, color: Theme.doubles)
                     notificationManager.scheduleLocalNotification(
                         title: n.title,
                         body: n.body,

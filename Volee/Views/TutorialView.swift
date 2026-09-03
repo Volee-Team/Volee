@@ -210,7 +210,7 @@ private struct TutorialChallengePage: View {
             }
             .padding(16)
             .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
             .shadow(color: Theme.purple.opacity(0.1), radius: 12, y: 4)
         }
     }
@@ -249,7 +249,7 @@ private struct TutorialOpenChallengePage: View {
             }
             .padding(16)
             .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
             .shadow(color: Theme.gold.opacity(0.12), radius: 12, y: 4)
         }
     }
@@ -297,7 +297,7 @@ private struct TutorialLadderPage: View {
                 }
             }
             .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
             .shadow(color: Theme.purple.opacity(0.1), radius: 12, y: 4)
         }
     }
@@ -345,7 +345,7 @@ private struct TutorialAcceptPage: View {
             }
             .padding(16)
             .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
             .shadow(color: Theme.purple.opacity(0.1), radius: 12, y: 4)
         }
     }
@@ -385,7 +385,7 @@ private struct TutorialMessagingPage: View {
                 .padding(.vertical, 12)
             }
             .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
             .shadow(color: Theme.sub.opacity(0.1), radius: 12, y: 4)
         }
     }
@@ -762,7 +762,7 @@ private struct TutorialFeedbackPage: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                 )
             }
             .padding(.horizontal, 8)

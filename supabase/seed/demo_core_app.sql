@@ -169,6 +169,81 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
+-- 3b. Link completed challenges to their matches, and record ladder movement
+-- ---------------------------------------------------------------------------
+-- The app finds a completed challenge's result through matches.challenge_id,
+-- and draws the "🪜 3rd → 2nd" badge from p1/p2_rank_before/after. The real
+-- path (report_match_result) writes both. Seeded matches are inserted
+-- directly, so without this block the Completed row shows no score, no
+-- movement — and guesses the winner wrong, because with no match row it
+-- falls back to a proposed_winner the seed never set (John 2026-09-08).
+--
+-- Scoped to @volee.test on every statement.
+do $$
+declare
+  c record; m record; r record; v record;
+  p1_pos int; p2_pos int; p1_n int; p2_n int;
+begin
+  -- (a) Each seeded completed challenge → the seeded match between the same
+  --     two players, plus the challenge's proposed_* the RPC would have set.
+  for c in
+    select ch.id, ch.from_user, ch.to_user
+      from public.challenges ch
+      join auth.users u on u.id = ch.from_user
+     where u.email like '%@volee.test' and ch.status = 'completed'
+       and not exists (select 1 from public.matches mm where mm.challenge_id = ch.id)
+  loop
+    select mm.id, mm.score, mm.winner into m
+      from public.matches mm
+     where mm.challenge_id is null
+       and ((mm.p1 = c.from_user and mm.p2 = c.to_user) or (mm.p1 = c.to_user and mm.p2 = c.from_user))
+     order by mm.played_at desc limit 1;
+    if found then
+      update public.matches    set challenge_id = c.id where id = m.id;
+      update public.challenges set proposed_score = m.score, proposed_winner = m.winner where id = c.id;
+    end if;
+  end loop;
+
+  -- (b) Ladder movement on every seeded ranked match. "after" is today's
+  --     position (the RPC's own ordering, minus the junior branches — the
+  --     test accounts are rated adults), so it agrees with the Ladder tab;
+  --     the winner came up from one below, the loser down from one above.
+  for r in
+    select mm.id as match_id, mm.p1, mm.p2, mm.winner
+      from public.matches mm
+      join auth.users u on u.id = mm.p1
+     where u.email like '%@volee.test'
+       and coalesce(mm.is_ranked, true) and coalesce(mm.is_self_logged, false) = false
+       and mm.p1_rank_after is null
+  loop
+    select p.* into v from public.profiles p where p.id = r.p1;
+    select pos, n into p1_pos, p1_n from (
+      select id, row_number() over (order by coalesce(rating,100) desc, id) as pos, count(*) over () as n
+        from public.profiles
+       where lower(coalesce(city,'')) = lower(coalesce(v.city,''))
+         and coalesce(gender,'') = coalesce(v.gender,'')
+         and ((v.ntrp is not null and ntrp = v.ntrp) or (v.ntrp is null and ntrp is null))
+    ) t where id = r.p1;
+
+    select p.* into v from public.profiles p where p.id = r.p2;
+    select pos, n into p2_pos, p2_n from (
+      select id, row_number() over (order by coalesce(rating,100) desc, id) as pos, count(*) over () as n
+        from public.profiles
+       where lower(coalesce(city,'')) = lower(coalesce(v.city,''))
+         and coalesce(gender,'') = coalesce(v.gender,'')
+         and ((v.ntrp is not null and ntrp = v.ntrp) or (v.ntrp is null and ntrp is null))
+    ) t where id = r.p2;
+
+    update public.matches set
+      p1_rank_after  = p1_pos,
+      p1_rank_before = case when r.winner = r.p1 then least(p1_pos + 1, p1_n) else greatest(p1_pos - 1, 1) end,
+      p2_rank_after  = p2_pos,
+      p2_rank_before = case when r.winner = r.p2 then least(p2_pos + 1, p2_n) else greatest(p2_pos - 1, 1) end
+    where id = r.match_id;
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------
 -- 4. Messages
 -- ---------------------------------------------------------------------------
 -- Two threads on Marcus, one of them unread, so the inbox shows both states.

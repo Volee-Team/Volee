@@ -139,11 +139,7 @@ struct DoublesFlexPartnerSheet: View {
             }
         }
         .padding(12)
-        .voleeCard()
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
-        )
+        .voleeCard(cornerRadius: 12, opacity: 0.4)
         .onChange(of: query) { _, _ in
             Task {
                 try? await Task.sleep(for: .milliseconds(350))

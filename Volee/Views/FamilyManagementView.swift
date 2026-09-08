@@ -307,7 +307,7 @@ struct FamilyManagementView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         }
     }
 
@@ -366,7 +366,7 @@ struct FamilyManagementView: View {
         .padding(10)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     /// Card shown to a kid in place of the Add Kid button. Explains why
@@ -504,7 +504,7 @@ struct FamilyManagementView: View {
                     .foregroundStyle(Theme.purple)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12)
+                        RoundedRectangle(cornerRadius: 14)
                             .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                     )
             }
@@ -594,7 +594,7 @@ private struct AddKidSheet: View {
                                 .padding(12)
                                 .background(Theme.card)
                                 .clipShape(RoundedRectangle(cornerRadius: 14))
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         }
 
                         labeled("USERNAME") {
@@ -605,7 +605,7 @@ private struct AddKidSheet: View {
                                     .padding(12)
                                     .background(Theme.card)
                                     .clipShape(RoundedRectangle(cornerRadius: 14))
-                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                                 Text("3+ chars, letters/numbers/underscore only. They'll use this if they ever sign in on a different device.")
                                     .font(.system(size: 11))
                                     .foregroundStyle(Theme.sub.opacity(0.85))

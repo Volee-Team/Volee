@@ -610,7 +610,7 @@ struct ReportMatchView: View {
         .padding(14)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.purple.opacity(0.2), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.purple.opacity(0.2), lineWidth: 1))
     }
 
     // MARK: - Best of 3 format picker (Tara 2026-05-21)

@@ -44,12 +44,6 @@ final class DoublesEnrollmentViewModel: ObservableObject {
 
     @Published private(set) var stage: Stage = .loading
 
-    /// True while the first load is still resolving. Home and the Ladder tab
-    /// gate their doubles surfaces on this so nothing pops in half-known.
-    var isResolving: Bool {
-        if case .loading = stage { return true }
-        return false
-    }
     @Published var actionError: String?
     @Published private(set) var isWorking = false
 
@@ -75,7 +69,10 @@ final class DoublesEnrollmentViewModel: ObservableObject {
     // MARK: - Load
 
     func load(userId: UUID) async {
-        stage = .loading
+        // Deliberately NOT `stage = .loading` here. Home's card, its Action
+        // Required rows and the Ladder strip all read `stage`; flipping it to
+        // .loading on every refresh unmounted them for the length of three
+        // round-trips, every poll. The initial value is already .loading.
         actionError = nil
         do {
             let me = try await profiles.fetchMyProfile(userId: userId)
@@ -291,14 +288,12 @@ final class DoublesEnrollmentViewModel: ObservableObject {
 
     // MARK: - Helpers
 
+    /// One batched read, not one per roster member — this runs on every
+    /// refresh now that Home and the tabs load doubles.
     private func loadNames(for ids: [UUID]) async {
-        for id in ids where playerNames[id] == nil {
-            // `try?` on a throwing call returning Profile? flattens to Profile?,
-            // so `p` here is already non-optional.
-            if let p = try? await profiles.fetchMyProfile(userId: id) {
-                playerNames[id] = p.display_name ?? "Player"
-            }
-        }
+        let missing = Array(Set(ids.filter { playerNames[$0] == nil }))
+        guard !missing.isEmpty, let fetched = try? await profiles.fetchProfiles(ids: missing) else { return }
+        for (id, p) in fetched { playerNames[id] = p.display_name }
     }
 
     func name(for id: UUID) -> String { playerNames[id] ?? "Player" }

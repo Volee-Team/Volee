@@ -77,7 +77,8 @@ struct DoublesChallengeCard: View {
             if let place = challenge.location_name, !place.isEmpty {
                 detailLine(icon: "mappin.and.ellipse", text: place)
             }
-            if let msg = challenge.message, !msg.isEmpty {
+            // Past rows carry no message (John 2026-09-08), same as singles.
+            if challenge.isUpcoming, let msg = challenge.message, !msg.isEmpty {
                 Text("“\(msg)”")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.text.opacity(0.85))
@@ -88,15 +89,7 @@ struct DoublesChallengeCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        // Washed by state, the way ChallengeRow is — see DoublesChallenge+CardTint.
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(challenge.cardTint.fill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(challenge.cardTint.border, lineWidth: 1)
-        )
+        .voleeCard()
     }
 
     // MARK: - Actions
@@ -186,7 +179,7 @@ struct DoublesChallengeCard: View {
                 // REQ-F1. Only while it's actually unrated — the server is the
                 // authority, this just avoids showing a button it would refuse.
                 if let match = vm.matches[challenge.id], vm.unratedMatchIds.contains(match.id) {
-                    Button("Rate this match") {
+                    Button("Rate match") {
                         onRate(DoublesPendingRating(
                             kind: "competitive",
                             match_id: match.id,

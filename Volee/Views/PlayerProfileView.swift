@@ -448,7 +448,7 @@ struct PlayerProfileView: View {
                 .padding(.vertical, 10)
                 .background(Theme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.sub.opacity(0.25), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.sub.opacity(0.25), lineWidth: 1))
             }
             .buttonStyle(.haptic)
 

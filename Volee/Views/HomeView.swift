@@ -44,6 +44,8 @@ struct HomeView: View {
     /// load path, so a slow doubles fetch never delays the screen.
     @StateObject private var doublesVM = DoublesEnrollmentViewModel()
     @StateObject private var doublesLadderVM = DoublesLadderViewModel()
+    @State private var doublesPollTick = 0
+    @State private var doublesRatingTarget: DoublesPendingRating?
     @State private var loading = true
     @State private var loadError: String?
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
@@ -420,6 +422,14 @@ struct HomeView: View {
                 PlayerProfileView(playerId: playerId, auth: auth)
             }
             .task { await loadData() }
+            .onReceive(NotificationCenter.default.publisher(for: .challengesChanged)) { _ in
+                Task { await loadData(showSpinner: false) }
+            }
+            .sheet(item: $doublesRatingTarget) { pending in
+                DoublesRateMatchView(pending: pending) {
+                    Task { await doublesVM.loadPendingRatings() }
+                }
+            }
             .task {
                 // Poll for new challenges/scores every 20 seconds while view is active
                 while !Task.isCancelled {
@@ -786,6 +796,7 @@ struct HomeView: View {
         if case .inviteReceived = doublesVM.stage { n += 1 }
         n += doublesLadderVM.incomingPending.count
         n += doublesScoresToConfirm.count
+        n += doublesVM.pendingRatings.count
         return n
     }
 
@@ -865,6 +876,17 @@ struct HomeView: View {
                 requestedTab = 2
             }
         }
+        ForEach(doublesVM.pendingRatings.prefix(3)) { p in
+            ActionRequiredRow(
+                icon: "star.bubble.fill",
+                color: Theme.gold,
+                title: p.title ?? "Rate your match",
+                subtitle: p.isFlex ? "Flex doubles" : "Doubles",
+                actionLabel: "Rate"
+            ) {
+                doublesRatingTarget = p
+            }
+        }
     }
 
     private func doublesOpponentNames(for c: DoublesChallenge) -> String {
@@ -877,8 +899,12 @@ struct HomeView: View {
     /// only: doubles v1 is an adult bracket, and a junior's load would be
     /// three queries to learn "ineligible" every poll.
     private func loadDoubles(_ uid: UUID) async {
-        guard profile?.isAdult == true else { return }
+        guard profile?.canPlayDoubles == true else { return }
         await doublesVM.load(userId: uid)
+        // REQ-F1: pending ratings surface here for everyone, including a
+        // Flex-only player with no ladder, who otherwise never reaches the
+        // team screen where the prompt used to live.
+        await doublesVM.loadPendingRatings()
         if let ladder = doublesVM.stage.ladder {
             await doublesLadderVM.load(ladderId: ladder.id, userId: uid, seasonId: ladder.season_id)
         }
@@ -1458,8 +1484,13 @@ struct HomeView: View {
         }
         loading = false
 
-        // Doubles rides after, never on, the main load.
-        Task { await loadDoubles(uid) }
+        // Doubles rides after, never on, the main load — and on the silent
+        // 20 s poll only every third time: the chain is ~12 queries, and the
+        // change notifications now cover this player's own actions.
+        doublesPollTick += 1
+        if showSpinner || doublesPollTick % 3 == 1 {
+            Task { await loadDoubles(uid) }
+        }
     }
 }
 
@@ -1508,7 +1539,7 @@ private struct ActionRequiredRow: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 14)
                 .stroke(color.opacity(0.2), lineWidth: 1)
         )
     }
@@ -1555,7 +1586,7 @@ private struct ActionRequiredRowLabel: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 14)
                 .stroke(color.opacity(0.2), lineWidth: 1)
         )
     }
@@ -1789,7 +1820,7 @@ struct ScoreConfirmationSheet: View {
                 .padding(12)
                 .background(Theme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
             }
             .padding(.horizontal, 20)
 
@@ -1815,7 +1846,7 @@ struct ScoreConfirmationSheet: View {
             .padding(12)
             .background(Theme.gold.opacity(0.12))
             .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 12)
+            .overlay(RoundedRectangle(cornerRadius: 14)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
             .padding(.horizontal, 20)
 
@@ -2250,14 +2281,7 @@ private struct HomeChallengeRow: View {
             }
         }
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(challenge.cardTint.fill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(challenge.cardTint.border, lineWidth: 1)
-        )
+        .voleeCard()
     }
 
     private func relativeTime(to date: Date) -> String {
@@ -2450,10 +2474,12 @@ struct HomeInfoChip: View {
 struct SectionHeader: View {
     let title: String
     var body: some View {
-        Text(title)
+        // Uppercased in the string, not via .textCase, so the accessibility
+        // label (what VoiceOver reads and the UI tests match) is the same
+        // text the eye sees.
+        Text(title.uppercased())
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Theme.sub)
-            .textCase(.uppercase)
             .tracking(1.2)
             .padding(.top, 6)
     }

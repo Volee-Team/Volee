@@ -23,6 +23,11 @@
 //
 
 import Foundation
+
+// Every write below posts `.challengesChanged` on the way out, the same
+// notification ChallengeRepository posts. Home, Challenges, the Ladder tab
+// and MainView's badge all listen, so accepting an invite on the team screen
+// updates the other surfaces at once instead of on their next poll.
 import Supabase
 
 /// Errors raised before a call reaches the server. The server's own errors
@@ -308,6 +313,7 @@ struct DoublesRepository {
     /// ceiling of four, REQ-K2's ±0.5 against every current member, and
     /// REQ-T4 — so a refusal here is the real rule, not a guess.
     func addTeamMember(teamId: UUID, playerId: UUID) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable { let p_team_id: String; let p_player_id: String }
         try await supabase
             .rpc("doubles_add_team_member",
@@ -317,6 +323,7 @@ struct DoublesRepository {
 
     /// Drop someone, or leave yourself. Refuses below REQ-T1's minimum of two.
     func removeTeamMember(teamId: UUID, playerId: UUID) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable { let p_team_id: String; let p_player_id: String }
         try await supabase
             .rpc("doubles_remove_team_member",
@@ -325,6 +332,7 @@ struct DoublesRepository {
     }
 
     func renameTeam(teamId: UUID, name: String) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable { let p_team_id: String; let p_name: String }
         try await supabase
             .rpc("doubles_rename_team",
@@ -367,6 +375,7 @@ struct DoublesRepository {
                    stars: Int,
                    tags: [DoublesRatingTag] = [],
                    comment: String? = nil) async throws -> UUID {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable {
             let p_stars: Int
             let p_match_id: String?
@@ -411,6 +420,7 @@ struct DoublesRepository {
         message: String? = nil,
         myPartnerId: UUID? = nil
     ) async throws -> UUID {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable {
             let p_to_player: String
             let p_scheduled_for: Date?
@@ -437,6 +447,7 @@ struct DoublesRepository {
 
     @discardableResult
     func respondToFlexChallenge(id: UUID, accept: Bool, myPartnerId: UUID? = nil) async throws -> String {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable {
             let p_challenge_id: String
             let p_accept: Bool
@@ -454,6 +465,7 @@ struct DoublesRepository {
     /// match. Unlike a ladder roster (REQ-T2) this is never locked.
     @discardableResult
     func setFlexChallengePartner(id: UUID, partnerId: UUID) async throws -> String {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable { let p_challenge_id: String; let p_partner: String }
         return try await supabase
             .rpc("doubles_flex_challenge_set_partner",
@@ -464,6 +476,7 @@ struct DoublesRepository {
 
     @discardableResult
     func cancelFlexChallenge(id: UUID) async throws -> String {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable { let p_challenge_id: String }
         return try await supabase
             .rpc("doubles_flex_challenge_cancel", params: Params(p_challenge_id: id.uuidString))
@@ -559,6 +572,7 @@ struct DoublesRepository {
         gender: String = "Mixed",
         manualApproval: Bool = false
     ) async throws -> UUID {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable {
             let p_scheduled_for: Date
             let p_partner_id: String?
@@ -592,6 +606,7 @@ struct DoublesRepository {
     /// (first-to-fill), or "interested" when it's awaiting approval.
     @discardableResult
     func respondToFlex(requestId: UUID, partnerId: UUID? = nil) async throws -> String {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable {
             let p_request_id: String
             let p_partner_id: String?
@@ -607,6 +622,7 @@ struct DoublesRepository {
     /// Manual-approval mode only — the poster picks who fills the match.
     @discardableResult
     func approveFlexResponse(responseId: UUID) async throws -> String {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable { let p_response_id: String }
         return try await supabase
             .rpc("doubles_flex_approve", params: Params(p_response_id: responseId.uuidString))
@@ -616,6 +632,7 @@ struct DoublesRepository {
 
     @discardableResult
     func cancelFlexRequest(requestId: UUID) async throws -> String {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         struct Params: Encodable, Sendable { let p_request_id: String }
         return try await supabase
             .rpc("doubles_flex_cancel", params: Params(p_request_id: requestId.uuidString))
@@ -634,6 +651,7 @@ struct DoublesRepository {
     /// already on a team, cross-bracket).
     @discardableResult
     func registerTeam(ladderId: UUID, partnerIds: [UUID], teamName: String?) async throws -> UUID {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         guard !partnerIds.isEmpty else { throw DoublesError.noPartnerSelected }
         // REQ-T1: caller + at most 3 partners.
         guard partnerIds.count <= 3 else { throw DoublesError.tooManyPartners }
@@ -655,7 +673,8 @@ struct DoublesRepository {
     /// in for the season.
     @discardableResult
     func respondToInvite(teamId: UUID, accept: Bool) async throws -> String {
-        try await supabase
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
+        return try await supabase
             .rpc("doubles_respond_to_invite",
                  params: RespondToInviteParams(p_team_id: teamId.uuidString, p_accept: accept))
             .execute()
@@ -674,6 +693,7 @@ struct DoublesRepository {
         longitude: Double? = nil,
         message: String? = nil
     ) async throws -> UUID {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         let params = SendChallengeParams(
             p_challenged_team_id: challengedTeamId.uuidString,
             p_match_kind: kind.rawValue,
@@ -702,7 +722,8 @@ struct DoublesRepository {
     func respondToChallenge(challengeId: UUID,
                             action: ChallengeAction,
                             players: [UUID]? = nil) async throws -> String {
-        try await supabase
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
+        return try await supabase
             .rpc("doubles_respond_to_challenge",
                  params: RespondToChallengeParams(p_challenge_id: challengeId.uuidString,
                                                   p_action: action.rawValue,
@@ -719,6 +740,7 @@ struct DoublesRepository {
     /// not a parameter: a client cannot declare who won.
     @discardableResult
     func reportScore(challengeId: UUID, sets: [DoublesSetEntry]) async throws -> UUID {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         guard !sets.isEmpty else { throw DoublesError.noSetsEntered }
         guard sets.count <= 3 else { throw DoublesError.tooManySets }
 
@@ -740,6 +762,7 @@ struct DoublesRepository {
     func reportDefault(challengeId: UUID,
                        defaultingTeamId: UUID,
                        reason: DefaultReason) async throws -> UUID {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         let params = ReportScoreParams(
             p_challenge_id: challengeId.uuidString,
             p_sets: nil,
@@ -766,7 +789,8 @@ struct DoublesRepository {
     /// resolution the product can't deliver.
     @discardableResult
     func settleScore(matchId: UUID, confirm: Bool) async throws -> String {
-        try await supabase
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
+        return try await supabase
             .rpc("doubles_settle_score",
                  params: SettleScoreParams(p_match_id: matchId.uuidString, p_confirm: confirm))
             .execute()

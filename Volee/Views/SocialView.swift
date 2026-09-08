@@ -1022,7 +1022,7 @@ private struct NearbySearchBar: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 14)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }

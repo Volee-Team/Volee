@@ -78,6 +78,9 @@ struct ChallengesView: View {
     // would have to be kept in step with these.
     @StateObject private var doublesVM = DoublesEnrollmentViewModel()
     @StateObject private var doublesLadderVM = DoublesLadderViewModel()
+    /// The doubles chain is ~12 queries; on the silent poll it runs every
+    /// third time. Writes post .challengesChanged and reload it directly.
+    @State private var doublesPollTick = 0
     @State private var doublesWorking: UUID?
     @State private var doublesScoreTarget: DoublesChallenge?
     @State private var doublesLineupTarget: DoublesChallenge?
@@ -389,7 +392,7 @@ struct ChallengesView: View {
                             // Flex Play is the doubles equivalent of an open
                             // challenge — "find someone to play" — so it lives
                             // where that already happens (John 2026-08-26).
-                            if myProfile?.isAdult == true, let uid = userId {
+                            if myProfile?.canPlayDoubles == true, let uid = userId {
                                 NavigationLink {
                                     DoublesFlexView(userId: uid)
                                 } label: {
@@ -470,6 +473,11 @@ struct ChallengesView: View {
             }
         }
         .task { await loadChallenges() }
+        .onReceive(NotificationCenter.default.publisher(for: .challengesChanged)) { _ in
+            // A doubles write anywhere (this tab, Home, the team screen)
+            // lands here; the doubles reload is deliberately ungated.
+            Task { await loadChallenges(); await loadDoubles() }
+        }
         .task {
             // Background poll - picks up new incoming challenges every 20s
             // Pauses while PostOpenChallengeView is open to prevent form resets.
@@ -593,7 +601,8 @@ struct ChallengesView: View {
                 myTeamShortNames: doublesLadderVM.myTeamId.map { doublesLadderVM.rosterShortNames(for: $0) } ?? "Your team"
             ) {
                 doublesScoreTarget = nil
-                Task { await loadDoubles() }
+                doublesPollTick += 1
+        if doublesPollTick % 3 == 1 { Task { await loadDoubles() } }
             }
         }
         .sheet(item: $doublesLineupTarget) { c in
@@ -606,7 +615,8 @@ struct ChallengesView: View {
         }
         .sheet(item: $doublesRatingTarget) { pending in
             DoublesRateMatchView(pending: pending) {
-                Task { await loadDoubles() }
+                doublesPollTick += 1
+        if doublesPollTick % 3 == 1 { Task { await loadDoubles() } }
             }
         }
         .alert("Couldn't do that",
@@ -711,7 +721,7 @@ struct ChallengesView: View {
     /// Adults only: doubles v1 is an adult bracket, and a junior's load would
     /// be three queries every poll to learn "ineligible".
     private func loadDoubles() async {
-        guard let uid = userId, myProfile?.isAdult == true else { return }
+        guard let uid = userId, myProfile?.canPlayDoubles == true else { return }
         await doublesVM.load(userId: uid)
         guard let ladder = doublesVM.stage.ladder else { return }
         await doublesLadderVM.load(ladderId: ladder.id, userId: uid, seasonId: ladder.season_id)
@@ -844,11 +854,11 @@ struct ChallengesView: View {
                         .padding(.horizontal, 14)
                         .padding(.top, -4)
                         .background(
-                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
+                            UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14)
                                 .fill(Theme.gold.opacity(0.06))
                         )
                         .overlay(
-                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
+                            UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14)
                                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                         )
                     }
@@ -902,11 +912,11 @@ struct ChallengesView: View {
                         .padding(.bottom, 10)
                         .padding(.top, 4)
                         .background(
-                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
+                            UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14)
                                 .fill(Theme.purple.opacity(0.06))
                         )
                         .overlay(
-                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
+                            UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14)
                                 .stroke(Theme.purple.opacity(0.25), lineWidth: 1)
                         )
                     }
@@ -1013,7 +1023,8 @@ struct ChallengesView: View {
                     ChallengeRow(
                         challenge: c,
                         opponentName: opponentName(for: c),
-                        isReceived: c.to_user == userId
+                        isReceived: c.to_user == userId,
+                        pastMode: true
                     )
                 }
                 .buttonStyle(.haptic)
@@ -1038,7 +1049,8 @@ struct ChallengesView: View {
                     ChallengeRow(
                         challenge: c,
                         opponentName: opponentName(for: c),
-                        isReceived: c.to_user == userId
+                        isReceived: c.to_user == userId,
+                        pastMode: true
                     )
                 }
                 .buttonStyle(.haptic)
@@ -1090,7 +1102,8 @@ struct ChallengesView: View {
                     ChallengeRow(
                         challenge: c,
                         opponentName: opponentName(for: c),
-                        isReceived: c.to_user == userId
+                        isReceived: c.to_user == userId,
+                        pastMode: true
                     )
                 }
                 .buttonStyle(.haptic)
@@ -1408,7 +1421,8 @@ struct ChallengesView: View {
             }
             if let url = myProfile?.avatar_url { cachedAvatarUrl = url }
             // Doubles rides after the singles load, never on it.
-            Task { await loadDoubles() }
+            doublesPollTick += 1
+        if doublesPollTick % 3 == 1 { Task { await loadDoubles() } }
             challenges = try await repo.fetchMyChallenges(userId: uid)
 
             // Also load open challenges
@@ -1769,17 +1783,8 @@ private struct CompletedChallengeRow: View {
                 // results we render NOTHING - per Tara 2026-05-11 there
                 // is no "Unranked" label anymore, the absence of the
                 // chip is the signal that a match was off-ladder.
-                if isRanked {
-                    Text("Ladder Match")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.purple)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Theme.purple.opacity(0.12))
-                        .clipShape(Capsule())
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
+                // No "Ladder Match" pill (John 2026-09-08): the rank-change badge
+                // below already says it, and the detail view names it.
             }
 
             // Row 2: Won/Lost + Score
@@ -1817,14 +1822,7 @@ private struct CompletedChallengeRow: View {
             }
         }
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(challenge.cardTint.fill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(challenge.cardTint.border, lineWidth: 1)
-        )
+        .voleeCard()
     }
 
     private var myRankChange: (before: Int, after: Int)? {
@@ -1886,6 +1884,9 @@ private struct ChallengeRow: View {
     var onCounterAgain: (() -> Void)? = nil
     /// When true, bottom corners are squared off to connect to a footer button below
     var hasFooter: Bool = false
+    /// Past tab: the message is history, the score is what matters
+    /// (John 2026-09-08).
+    var pastMode: Bool = false
 
     /// "Fast4 vs. John D." - falls back to just "vs. John D." if no format set.
     private var titleLabel: String {
@@ -1912,7 +1913,7 @@ private struct ChallengeRow: View {
                 StatusBadge(challenge: challenge)
             }
 
-            if let message = challenge.message, !message.isEmpty {
+            if !pastMode, let message = challenge.message, !message.isEmpty {
                 Text(message)
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.text.opacity(0.8))
@@ -1928,6 +1929,12 @@ private struct ChallengeRow: View {
                 }
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.sub)
+            }
+
+            if pastMode, let score = challenge.proposed_score, !score.isEmpty {
+                Text(score)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.sub)
             }
 
             // Counter offer details
@@ -2003,19 +2010,21 @@ private struct ChallengeRow: View {
             }
         }
         .padding(14)
+        // The card rule (14 / clay 0.5), with the bottom squared off when a
+        // footer button hangs beneath. Plain cream: state is the pill's job.
         .background(
             UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: hasFooter ? 0 : 16,
-                bottomTrailingRadius: hasFooter ? 0 : 16, topTrailingRadius: 16, style: .continuous
+                topLeadingRadius: 14, bottomLeadingRadius: hasFooter ? 0 : 14,
+                bottomTrailingRadius: hasFooter ? 0 : 14, topTrailingRadius: 14, style: .continuous
             )
-            .fill(challenge.cardTint.fill)
+            .fill(Theme.card)
         )
         .overlay(
             UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: hasFooter ? 0 : 16,
-                bottomTrailingRadius: hasFooter ? 0 : 16, topTrailingRadius: 16, style: .continuous
+                topLeadingRadius: 14, bottomLeadingRadius: hasFooter ? 0 : 14,
+                bottomTrailingRadius: hasFooter ? 0 : 14, topTrailingRadius: 14, style: .continuous
             )
-            .stroke(challenge.cardTint.border, lineWidth: 1)
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }

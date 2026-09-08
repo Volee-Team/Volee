@@ -292,7 +292,7 @@ struct RespondToChallengeSheet: View {
                         .padding(12)
                         .background(Theme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .stroke(customMessage.isEmpty
@@ -424,7 +424,7 @@ struct RespondToChallengeSheet: View {
                     .padding(12)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
                             .stroke(Theme.gold.opacity(0.5), lineWidth: 1)

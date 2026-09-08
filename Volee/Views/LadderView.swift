@@ -136,7 +136,7 @@ struct LadderView: View {
     private var ladderMode: LadderMode { LadderMode(rawValue: ladderModeRaw ?? "") ?? .singles }
     /// Doubles v1 is an adult bracket, so juniors never see the switch —
     /// showing it and then explaining it doesn't apply would be worse.
-    private var showsFormatSwitch: Bool { myProfile?.isAdult == true }
+    private var showsFormatSwitch: Bool { myProfile?.canPlayDoubles == true }
     @StateObject private var doublesVM = DoublesEnrollmentViewModel()
     /// Pushes the team screen from the "not on a team" strip. A binding so
     /// the pop back can trigger a reload — the strip has to notice that a
@@ -450,6 +450,9 @@ struct LadderView: View {
             .background(Theme.bgGradient.ignoresSafeArea())
             .navigationDestination(isPresented: $showDoublesTeam) {
                 if let uid = userId { DoublesEnrollmentView(userId: uid) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .challengesChanged)) { _ in
+                if ladderMode == .doubles, let uid = userId { Task { await doublesVM.load(userId: uid) } }
             }
             .onChange(of: showDoublesTeam) { _, presented in
                 // Coming back from the team screen: they may have just
@@ -1265,7 +1268,7 @@ private struct LadderSearchBar: View {
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 14)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }

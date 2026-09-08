@@ -244,7 +244,7 @@ final class LadderSortTests: XCTestCase {
     }
 }
 
-// MARK: - Card tint (regression for the color-coding spec)
+// (Card washes were removed 2026-09-08 — John: "cream cards, one pill".)
 //
 // Pending = terracotta (red), accepted = teal (blue), score_pending = ochre,
 // counter_offered = gold, completed = sage (green), score_disputed = terracotta.
@@ -290,31 +290,11 @@ final class ChallengeCardTintTests: XCTestCase {
         )
     }
 
-    func testPendingTintIsTerracotta() {
-        XCTAssertEqual(challenge(status: "pending").cardTint.fill, Theme.terracotta.opacity(0.07))
-    }
 
-    func testAcceptedTintIsTeal() {
-        XCTAssertEqual(challenge(status: "accepted").cardTint.fill, Theme.teal.opacity(0.07))
-    }
 
-    func testCompletedTintIsSage() {
-        XCTAssertEqual(challenge(status: "completed").cardTint.fill, Theme.sage.opacity(0.07))
-    }
 
-    func testCounterOfferedTintIsGold() {
-        XCTAssertEqual(challenge(status: "counter_offered").cardTint.fill, Theme.gold.opacity(0.07))
-    }
 
-    func testScorePendingTintIsOchre() {
-        XCTAssertEqual(challenge(status: "score_pending").cardTint.fill, Theme.ochre.opacity(0.07))
-    }
 
-    func testScoreDisputedBeatsCompleted() {
-        let c = challenge(status: "completed", scoreDisputedAt: Date())
-        XCTAssertEqual(c.cardTint.fill, Theme.terracotta.opacity(0.07),
-                       "Disputed status must visually beat completed")
-    }
 }
 
 // MARK: - Same-ladder friend-gate bypass (Tara 2026-05-17)

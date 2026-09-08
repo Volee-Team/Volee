@@ -35,6 +35,7 @@ struct MainView: View {
     /// tutorial bracket selection in the fullScreenCover below.
     @State private var myRating: Int? = nil
     @State private var myIsAdult: Bool? = nil
+    @State private var myPollsDoubles = false
     // Per-challenge ID diffs. We track sets (not just counts) so we can fire a
     // banner the moment a NEW challenge arrives or a score I proposed gets
     // disputed by the opponent - without firing on the very first poll after
@@ -72,7 +73,7 @@ struct MainView: View {
     /// Doubles notifications already bannered. The server keeps read state,
     /// but a poll can land before the mark-read round-trip completes and the
     /// same row would banner twice.
-    @State private var bannerdDoublesNotificationIds: Set<UUID> = []
+    @State private var banneredDoublesNotificationIds: Set<UUID> = []
 
     // Per-tab reset tokens. When the user switches AWAY from a tab, that tab's
     // token is bumped. The next time the user returns, SwiftUI sees a new .id
@@ -243,6 +244,8 @@ struct MainView: View {
                     return 2  // Challenges
                 case "friend_request", "friend_accepted", "message":
                     return 3  // Friends/Social
+                case "doubles":
+                    return 0  // Home — the team card and Action Required
                 case "score_confirmed", "rating_update":
                     return 0  // Home - recent results live here
                 default:
@@ -323,6 +326,7 @@ struct MainView: View {
         playerDisplayName = profile.display_name
         myRating = profile.rating
         myIsAdult = profile.isAdult
+        myPollsDoubles = profile.canPlayDoubles
 
         // Managing parents don't get the tutorial. They have no tennis
         // identity → the ladder/challenge content doesn't apply, and the
@@ -383,6 +387,8 @@ struct MainView: View {
                 return 2
             case "friend_request", "friend_accepted", "message":
                 return 3
+            case "doubles":
+                return 0  // Home — the team card and Action Required
             case "score_confirmed", "rating_update":
                 return 0
             default:
@@ -435,7 +441,7 @@ struct MainView: View {
             // Doubles (REQ-X2, John 2026-08-26: "one notification system").
             // Adults only — v1 is an adult bracket, and a junior's poll would
             // be three queries every ten seconds to learn nothing.
-            let pollsDoubles = myIsAdult == true
+            let pollsDoubles = myPollsDoubles
             async let doublesInvitesFetch = pollsDoubles ? doublesRepo.fetchPendingInvites(userId: uid) : []
             async let doublesNotesFetch   = pollsDoubles ? doublesRepo.fetchNotifications(limit: 50) : []
             async let doublesIncomingFetch = pollsDoubles ? doublesIncomingChallengeCount(uid: uid) : 0
@@ -481,7 +487,10 @@ struct MainView: View {
             // waiting on me", which is exactly what the bottom badge counts.
             let doublesInvites  = (try? await doublesInvitesFetch)?.count ?? 0
             let doublesIncoming = await doublesIncomingFetch
-            pendingBadgeCount   = actionRequired + doublesInvites + doublesIncoming
+            // Invites are answered on Home, not in the Challenges tab, so they
+            // count on the app icon but not on the tab (the tab badge would
+            // point at a list that can't show them).
+            pendingBadgeCount   = actionRequired + doublesIncoming
 
             // The old generic "New Activity - You have N actions waiting"
             // notification was removed 2026-05-19 (Tara): each action
@@ -562,7 +571,7 @@ struct MainView: View {
             }
             previousAcceptedFriendsCount = acceptedFriendsCount
 
-            notificationManager.updateBadge(count: pendingBadgeCount + newUnread + pendingFriendRequests)
+            notificationManager.updateBadge(count: pendingBadgeCount + doublesInvites + newUnread + pendingFriendRequests)
 
             // ----- Doubles banners -----
             // The server writes a row for every doubles event (invite, accept,
@@ -574,10 +583,13 @@ struct MainView: View {
             // either way, since the inbox those rows used to live in is gone.
             let doublesNotes = (try? await doublesNotesFetch) ?? []
             let unreadNotes  = doublesNotes
-                .filter { $0.isUnread && !bannerdDoublesNotificationIds.contains($0.id) }
+                .filter { $0.isUnread && !banneredDoublesNotificationIds.contains($0.id) }
                 .sorted { $0.created_at > $1.created_at }
-            if !unreadNotes.isEmpty {
-                for n in unreadNotes.prefix(3) {
+            // Only what was actually shown is marked read; the rest banner on
+            // the next polls, so a week away drains rather than vanishes.
+            let shown = Array(unreadNotes.prefix(3))
+            if !shown.isEmpty {
+                for n in shown {
                     notificationManager.show(icon: n.icon, title: n.title, message: n.body, color: Theme.doubles)
                     notificationManager.scheduleLocalNotification(
                         title: n.title,
@@ -586,8 +598,8 @@ struct MainView: View {
                         type: "doubles"
                     )
                 }
-                bannerdDoublesNotificationIds.formUnion(unreadNotes.map(\.id))
-                try? await doublesRepo.markNotificationsRead(ids: unreadNotes.map(\.id))
+                banneredDoublesNotificationIds.formUnion(shown.map(\.id))
+                try? await doublesRepo.markNotificationsRead(ids: shown.map(\.id))
             }
 
             // ----- Per-challenge banners (new challenge / score disputed) -----

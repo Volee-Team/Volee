@@ -1779,12 +1779,13 @@ private struct CompletedChallengeRow: View {
 
                 Spacer()
 
-                // "Ladder Match" badge for ranked results. For unranked
-                // results we render NOTHING - per Tara 2026-05-11 there
-                // is no "Unranked" label anymore, the absence of the
-                // chip is the signal that a match was off-ladder.
-                // No "Ladder Match" pill (John 2026-09-08): the rank-change badge
-                // below already says it, and the detail view names it.
+                // Ladder movement sits top-right, where every other row keeps
+                // its pill (John 2026-09-08). Ranked results only; an unranked
+                // match renders nothing here — per Tara 2026-05-11 there is no
+                // "Unranked" label, absence is the signal.
+                if isRanked, let rankChange = myRankChange {
+                    LadderPositionBadge(before: rankChange.before, after: rankChange.after)
+                }
             }
 
             // Row 2: Won/Lost + Score
@@ -1817,9 +1818,6 @@ private struct CompletedChallengeRow: View {
             }
 
             // Row 4: Ladder position change (only if ranked and data available)
-            if isRanked, let rankChange = myRankChange {
-                LadderPositionBadge(before: rankChange.before, after: rankChange.after)
-            }
         }
         .padding(14)
         .voleeCard()
@@ -1846,21 +1844,16 @@ private struct LadderPositionBadge: View {
     private var changed: Bool  { after != before }
 
     var body: some View {
-        HStack(spacing: 5) {
-            // Ladder emoji - see the matching note in HomeView; the SF
-            // Symbol named "ladder" doesn't exist on iOS, so we render the
-            // 🪜 character instead.
-            Text("🪜")
-                .font(.system(size: 11))
+        HStack(spacing: 4) {
             if changed {
                 Image(systemName: improved ? "arrow.up" : "arrow.down")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
             }
             Text(ordinal(before) + " → " + ordinal(after))
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
         .foregroundStyle(improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub)
         .background((improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub).opacity(0.12))
         .clipShape(Capsule())

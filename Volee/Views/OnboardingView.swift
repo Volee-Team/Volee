@@ -487,7 +487,8 @@ struct OnboardingView: View {
                                    yearsPlaying: yearsPlaying,
                                    matchExperience: matchExperience,
                                    utr: parsedUTR,
-                                   isYellow: isYellow) { finalVRating in
+                                   isYellow: isYellow,
+                                   subjectName: subjectName) { finalVRating in
                 // Unreachable: step 8 gates Continue on a non-nil selection,
                 // and every path into step 9 passes through it. Bounce back
                 // rather than writing a guessed gender.
@@ -1522,6 +1523,9 @@ private struct TierResultStep: View {
     /// the optional UTR field - they fall through to mid-tier).
     let utr: Double?
     let isYellow: Bool
+    /// Kat 07/28 (#06): the result screen was the last step still saying
+    /// "you" to a parent setting up their kid. Nil on the solo path.
+    var subjectName: String? = nil
     var onContinue: (Int) -> Void
 
     /// Orange Recreational (T1) auto-places by years of experience instead of match experience
@@ -1588,7 +1592,9 @@ private struct TierResultStep: View {
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Theme.text)
 
-                    Text("Based on your answers, here's where you fit.")
+                    Text(SubjectCopy.isThirdPerson(subjectName)
+                         ? "Based on \(SubjectCopy.possessive(subjectName)) answers, here's where \(SubjectCopy.subject(subjectName)) fits."
+                         : "Based on your answers, here's where you fit.")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.sub)
                         .multilineTextAlignment(.center)
@@ -1620,11 +1626,16 @@ private struct TierResultStep: View {
                             Spacer()
 
                             if isMe {
-                                Text("YOU")
+                                // First name only: the pill is 10-pt and a
+                                // full name would push the tier label off.
+                                Text(SubjectCopy.isThirdPerson(subjectName)
+                                     ? (SubjectCopy.subject(subjectName).split(separator: " ").first.map(String.init) ?? "YOU").uppercased()
+                                     : "YOU")
                                     .font(.system(size: 10, weight: .heavy))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
+                                    .lineLimit(1)
                                     .background(entry.color)
                                     .clipShape(Capsule())
                             }
@@ -1647,7 +1658,9 @@ private struct TierResultStep: View {
 
                 // "You are here" callout
                 VStack(spacing: 4) {
-                    Text("You are here")
+                    Text(SubjectCopy.isThirdPerson(subjectName)
+                         ? "\(SubjectCopy.subject(subjectName)) is here"
+                         : "You are here")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.sub)
                         .tracking(0.8)
@@ -1673,10 +1686,14 @@ private struct TierResultStep: View {
                         .foregroundStyle(Theme.purple)
                         .font(.system(size: 16))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Who can you challenge?")
+                        Text(SubjectCopy.isThirdPerson(subjectName)
+                             ? "Who can \(SubjectCopy.subject(subjectName)) challenge?"
+                             : "Who can you challenge?")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Theme.text)
-                        Text("Any player in your age group/ladder. To challenge outside of that, you must send them a friend request first.")
+                        Text(SubjectCopy.isThirdPerson(subjectName)
+                             ? "Any player in \(SubjectCopy.possessive(subjectName)) age group/ladder. To challenge outside of that, \(SubjectCopy.subject(subjectName)) must send them a friend request first."
+                             : "Any player in your age group/ladder. To challenge outside of that, you must send them a friend request first.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)

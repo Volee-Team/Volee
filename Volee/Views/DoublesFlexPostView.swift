@@ -53,7 +53,7 @@ struct DoublesFlexPostView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VoleeHeader(title: "Post a Match", leading: { VoleeBackButton { dismiss() } })
+                VoleeHeader(title: "Post a Match", eyebrow: VoleeFormatEyebrow.flexDoubles, eyebrowTint: Theme.doubles, leading: { VoleeBackButton { dismiss() } })
                 ZStack {
                     Theme.bgGradient.ignoresSafeArea()
 

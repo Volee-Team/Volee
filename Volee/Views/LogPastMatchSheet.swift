@@ -58,6 +58,7 @@ struct LogPastMatchSheet: View {
             VStack(spacing: 0) {
                 VoleeHeader(
                     title: isEdit ? "Edit Friendly Match" : "Log a Friendly Match",
+                    eyebrow: VoleeFormatEyebrow.singles,
                     leading: { VoleeBackButton { dismiss() } }
                 )
 

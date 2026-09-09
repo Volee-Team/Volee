@@ -214,6 +214,7 @@ struct ChallengeDetailView: View {
         VStack(spacing: 0) {
             VoleeHeader(
                 title: "Challenge Details",
+                eyebrow: VoleeFormatEyebrow.singles,
                 leading: { VoleeBackButton { dismiss() } }
             )
             detailScroll

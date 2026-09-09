@@ -45,7 +45,7 @@ struct DoublesFlexPartnerSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VoleeHeader(title: "Bring a Partner", leading: { VoleeBackButton { dismiss() } })
+                VoleeHeader(title: "Bring a Partner", eyebrow: VoleeFormatEyebrow.flexDoubles, eyebrowTint: Theme.doubles, leading: { VoleeBackButton { dismiss() } })
                 ZStack {
                     Theme.bgGradient.ignoresSafeArea()
 

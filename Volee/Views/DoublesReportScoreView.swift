@@ -114,7 +114,7 @@ struct DoublesReportScoreView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VoleeHeader(title: "Report Result", leading: { VoleeBackButton { dismiss() } })
+                VoleeHeader(title: "Report Result", eyebrow: VoleeFormatEyebrow.competitiveDoubles, eyebrowTint: Theme.doubles, leading: { VoleeBackButton { dismiss() } })
                 ZStack {
                     Theme.bgGradient.ignoresSafeArea()
 

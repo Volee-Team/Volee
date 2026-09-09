@@ -47,7 +47,7 @@ struct DoublesRateMatchView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VoleeHeader(title: "Rate Your Match", leading: { VoleeBackButton { dismiss() } })
+                VoleeHeader(title: "Rate Your Match", eyebrow: pending.isFlex ? VoleeFormatEyebrow.flexDoubles : VoleeFormatEyebrow.competitiveDoubles, eyebrowTint: Theme.doubles, leading: { VoleeBackButton { dismiss() } })
                 ZStack {
                     Theme.bgGradient.ignoresSafeArea()
 

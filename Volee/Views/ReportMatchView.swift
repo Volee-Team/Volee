@@ -447,6 +447,7 @@ struct ReportMatchView: View {
             VStack(spacing: 0) {
                 VoleeHeader(
                     title: "Report Result",
+                    eyebrow: VoleeFormatEyebrow.singles,
                     leading: { VoleeBackButton { dismiss() } }
                 )
                 ZStack {

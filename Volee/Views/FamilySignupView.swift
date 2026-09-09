@@ -349,11 +349,12 @@ struct FamilySignupView: View {
     /// KidSetupCarousel.
     private var kidsCountSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // "KIDS" → "OTHER MEMBERS" 2026-05-16 (Tara): the family
-            // can be any mix - parents + parents, parents + kids, all
-            // adults, etc. The stepper just collects "how many more
-            // members beyond yourself" - no parent/kid distinction.
-            sectionHeader("OTHER MEMBERS")
+            // "KIDS" → "OTHER MEMBERS" 2026-05-16 (Tara), and back to
+            // kids 2026-09-08: Kat 07/28 (#03/#07) ruled that anyone 18+
+            // needs their own account, and OnboardingView now refuses an
+            // adult DOB in this carousel. So the stepper counts under-18s,
+            // and the label should say so before the parent hits that wall.
+            sectionHeader("KIDS (UNDER 18)")
 
             HStack(spacing: 14) {
                 Button {
@@ -371,7 +372,7 @@ struct FamilySignupView: View {
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Theme.text)
                         .frame(minWidth: 36)
-                    Text(kidCount == 1 ? "other" : "others")
+                    Text(kidCount == 1 ? "kid" : "kids")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub)
                 }

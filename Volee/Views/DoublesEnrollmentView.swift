@@ -36,7 +36,7 @@ struct DoublesEnrollmentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VoleeHeader(title: vm.stage.team == nil ? "Doubles" : "Your Team", leading: { VoleeBackButton { dismiss() } })
+            VoleeHeader(title: vm.stage.team == nil ? "Doubles" : "Your Team", eyebrow: VoleeFormatEyebrow.competitiveDoubles, eyebrowTint: Theme.doubles, leading: { VoleeBackButton { dismiss() } })
             ZStack {
                 Theme.bgGradient.ignoresSafeArea()
 

@@ -110,6 +110,7 @@ struct PostOpenChallengeView: View {
             VStack(spacing: 0) {
                 VoleeHeader(
                     title: "Open Challenge",
+                    eyebrow: VoleeFormatEyebrow.singles,
                     leading: { VoleeBackButton { dismiss() } }
                 )
                 ZStack {

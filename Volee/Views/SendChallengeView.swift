@@ -76,6 +76,7 @@ struct SendChallengeView: View {
             VStack(spacing: 0) {
                 VoleeHeader(
                     title: "Challenge",
+                    eyebrow: VoleeFormatEyebrow.singles,
                     leading: { VoleeBackButton { dismiss() } }
                 )
 

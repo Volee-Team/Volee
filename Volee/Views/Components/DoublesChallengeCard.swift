@@ -257,7 +257,7 @@ struct DoublesLineupSheet: View {
         let roster = vm.myTeamId.map { vm.acceptedRoster(for: $0) } ?? []
         NavigationStack {
             VStack(spacing: 0) {
-                VoleeHeader(title: "Who's Playing?", leading: { VoleeBackButton { onCancel() } })
+                VoleeHeader(title: "Who's Playing?", eyebrow: VoleeFormatEyebrow.competitiveDoubles, eyebrowTint: Theme.doubles, leading: { VoleeBackButton { onCancel() } })
                 ZStack {
                     Theme.bgGradient.ignoresSafeArea()
                     VStack(alignment: .leading, spacing: 14) {

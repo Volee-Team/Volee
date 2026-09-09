@@ -48,7 +48,7 @@ struct DoublesFlexChallengeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VoleeHeader(title: "Challenge a Player", leading: { VoleeBackButton { dismiss() } })
+                VoleeHeader(title: "Challenge a Player", eyebrow: VoleeFormatEyebrow.flexDoubles, eyebrowTint: Theme.doubles, leading: { VoleeBackButton { dismiss() } })
                 ZStack {
                     Theme.bgGradient.ignoresSafeArea()
 
@@ -196,10 +196,10 @@ struct DoublesFlexChallengeView: View {
             if includeTime {
                 DatePicker("When", selection: $when, in: Date()...)
                     .datePickerStyle(.compact)
-                TextField("Court or location", text: $locationName)
-                    .padding(12)
-                    .background(Theme.bg.opacity(0.7),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                // Autocomplete, matching singles and the other doubles
+                // sheets (Kat D5). This was the last plain text field.
+                InlineLocationSearch(placeholder: "Court or location",
+                                     text: $locationName)
             }
 
             TextField("Add a message (optional)", text: $message, axis: .vertical)

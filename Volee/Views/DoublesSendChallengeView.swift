@@ -38,7 +38,7 @@ struct DoublesSendChallengeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VoleeHeader(title: "Challenge", leading: { VoleeBackButton { dismiss() } })
+                VoleeHeader(title: "Challenge", eyebrow: VoleeFormatEyebrow.competitiveDoubles, eyebrowTint: Theme.doubles, leading: { VoleeBackButton { dismiss() } })
                 ZStack {
                     Theme.bgGradient.ignoresSafeArea()
 

@@ -81,6 +81,7 @@ struct RespondToChallengeSheet: View {
             VStack(spacing: 0) {
                 VoleeHeader(
                     title: "Respond",
+                    eyebrow: VoleeFormatEyebrow.singles,
                     leading: { VoleeBackButton { dismiss() } }
                 )
                 ScrollView {

@@ -132,7 +132,7 @@ struct DoublesPartnerPickerView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VoleeHeader(title: "Register for Doubles", leading: { VoleeBackButton { dismiss() } })
+                VoleeHeader(title: "Register for Doubles", eyebrow: VoleeFormatEyebrow.competitiveDoubles, eyebrowTint: Theme.doubles, leading: { VoleeBackButton { dismiss() } })
                 ZStack {
                     Theme.bgGradient.ignoresSafeArea()
 

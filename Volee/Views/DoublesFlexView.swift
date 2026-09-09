@@ -54,7 +54,7 @@ struct DoublesFlexView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VoleeHeader(title: "Flex Play", leading: { VoleeBackButton { dismiss() } })
+            VoleeHeader(title: "Flex Play", eyebrow: VoleeFormatEyebrow.flexDoubles, eyebrowTint: Theme.doubles, leading: { VoleeBackButton { dismiss() } })
             ZStack {
                 Theme.bgGradient.ignoresSafeArea()
 

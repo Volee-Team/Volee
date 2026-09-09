@@ -54,6 +54,11 @@ final class CoreAppDemoCapture: XCTestCase {
         tab(app, "tab_Challenges")
         shot(app, 3, "core-challenges")
 
+        // Past tab: completed singles (score + ladder move) and doubles rows.
+        let past = app.buttons["Past"]
+        if past.waitForExistence(timeout: 5) { past.tap(); Thread.sleep(forTimeInterval: 3.0) }
+        shot(app, 5, "core-challenges-past")
+
         tab(app, "tab_Friends")
         shot(app, 4, "core-friends")
 

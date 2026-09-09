@@ -321,8 +321,12 @@ struct ChallengesView: View {
                 // drive the red badge because they're the ones that need action.
                 HStack(spacing: 8) {
                     // Doubles adds what needs MY team's answer, mirroring the
-                    // singles definition of the number.
-                    let totalPendingCount = pendingChallenges.count + doublesReceived.count
+                    // singles definition of the number. A pending challenge I
+                    // SENT is waiting on them, not me, so it stays out of the
+                    // count — the same rule the tab-bar badge in MainView uses;
+                    // the two numbers disagreed until 2026-09-08 (pill 2, tab 1).
+                    let singlesNeedingMe = pendingChallenges.filter(isReceivedChallenge).count
+                    let totalPendingCount = singlesNeedingMe + doublesReceived.count
                     ForEach(Array([
                         ("Upcoming", totalPendingCount),
                         ("Open",     openBadgeCount),

@@ -453,13 +453,29 @@ at close. Worth adding if organisers ask for it.
 
 ### 6.1 REQ-C5 — disputes escalate to an admin who doesn't exist
 
-Both-teams confirmation works. A dispute sets the match to `disputed` and parks
-it out of standings — and **stops there**. There is no admin console anywhere
-in Volee.
+Both-teams confirmation works. A dispute no longer parks the match: since
+`2026_08_11_doubles_dispute_reopens_score.sql` it deletes the reported score
+and puts the challenge back to `played`, so either team can report again and
+the other still confirms. There is no admin console anywhere in Volee, and
+this is the honest behaviour for a two-party system without a referee.
 
-This is **Phase 1** in the spec. Every other piece of score reporting is done.
+**Open:** whether an admin surface is ever needed. Current position (John,
+2026-09-09): probably not for v1 — an unresolvable dispute is a social
+problem between four people, not a data problem.
 
-**Needed:** who is the admin, and through what interface?
+### 6.1a Risk F7 — a team that never confirms: FIXED 2026-09-09
+
+A reported doubles score is **confirmed automatically 24 hours after it was
+filed** if the other team neither confirms nor disputes
+(`2026_09_09_doubles_score_auto_confirm_24h.sql`, cron
+`doubles_auto_confirm_stale_scores`, every 10 minutes — the same rule singles
+has had since May). The report sheet says so before you submit, the reported
+card counts down on both sides, and the team that let the clock run out gets
+a "Score confirmed automatically" notification. Auto-confirmed rows carry
+`confirmed_by = NULL`.
+
+Still open from the same family: challenge **expiry** (a `sent` challenge
+nobody answers stays `sent`; `expired` is never set) and decline limits (F3).
 
 ### 6.2 No season data exists
 

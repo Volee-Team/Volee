@@ -144,6 +144,9 @@ struct DoublesChallengeCard: View {
                     Text("They reported a result. Does it look right?")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
+                    Text(Self.autoConfirmLine(reportedAt: match.reported_at, mine: false))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
 
                     if !reportedSets.isEmpty {
                         Text(reportedSets.map(\.displayScore).joined(separator: ", "))
@@ -165,9 +168,14 @@ struct DoublesChallengeCard: View {
                     .opacity(busy ? 0.5 : 1)
                 }
             } else {
-                Text("Score reported — waiting on them to confirm.")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.ochre)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Score reported — waiting on them to confirm.")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.ochre)
+                    Text(Self.autoConfirmLine(reportedAt: vm.matches[challenge.id]?.reported_at, mine: true))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
             }
 
         case .confirmed:
@@ -314,6 +322,31 @@ struct DoublesLineupSheet: View {
 }
 
 // MARK: - Bucketing
+
+extension DoublesChallengeCard {
+    /// PRD F7 (John 2026-09-09): a reported score is confirmed automatically
+    /// 24 hours after it was filed, by the doubles_auto_confirm_stale_scores
+    /// cron. Both sides get told so nobody is surprised by the deadline.
+    static func autoConfirmLine(reportedAt: Date?, mine: Bool, now: Date = Date()) -> String {
+        guard let reportedAt else {
+            return mine ? "Confirms automatically after 24 hours."
+                        : "Confirms automatically after 24 hours if you don't respond."
+        }
+        let deadline = reportedAt.addingTimeInterval(24 * 60 * 60)
+        let remaining = deadline.timeIntervalSince(now)
+        let when: String
+        if remaining <= 0 {
+            when = "any minute now"
+        } else if remaining < 60 * 60 {
+            when = "in under an hour"
+        } else {
+            let hours = Int((remaining / 3600).rounded(.up))
+            when = "in \(hours) hour\(hours == 1 ? "" : "s")"
+        }
+        return mine ? "Confirms automatically \(when)."
+                    : "Confirms automatically \(when) if you don't respond."
+    }
+}
 
 extension DoublesChallenge {
     /// Where this challenge belongs in the Challenges tab, using the same

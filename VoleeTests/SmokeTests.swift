@@ -1849,3 +1849,24 @@ final class PendingNTRPEncodingTests: XCTestCase {
                        "If this ever produces 'pending_ntrp:null', the Swift behavior changed and we can simplify setPendingNTRP.")
     }
 }
+
+// MARK: - Doubles auto-confirm copy (PRD F7, 2026-09-09)
+
+final class DoublesAutoConfirmCopyTests: XCTestCase {
+    func testCountsDownFromReportedAt() {
+        let now = Date()
+        let reported = now.addingTimeInterval(-3 * 3600)
+        XCTAssertEqual(DoublesChallengeCard.autoConfirmLine(reportedAt: reported, mine: true, now: now),
+                       "Confirms automatically in 21 hours.")
+        XCTAssertEqual(DoublesChallengeCard.autoConfirmLine(reportedAt: reported, mine: false, now: now),
+                       "Confirms automatically in 21 hours if you don't respond.")
+    }
+
+    func testPastDeadlineAndMissingTimestamp() {
+        let now = Date()
+        XCTAssertEqual(DoublesChallengeCard.autoConfirmLine(reportedAt: now.addingTimeInterval(-25 * 3600), mine: true, now: now),
+                       "Confirms automatically any minute now.")
+        XCTAssertEqual(DoublesChallengeCard.autoConfirmLine(reportedAt: nil, mine: false, now: now),
+                       "Confirms automatically after 24 hours if you don't respond.")
+    }
+}

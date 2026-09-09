@@ -146,7 +146,9 @@ struct DoublesReportScoreView: View {
                                     .foregroundStyle(Theme.terracotta)
                             }
 
-                            Text("The other team confirms this before it counts.")
+                            // Same promise singles makes, and the
+                            // doubles_auto_confirm_stale_scores cron keeps it.
+                            Text("The other team has 24 hours to confirm or dispute. After that the score is confirmed automatically and counts.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Theme.sub)
 

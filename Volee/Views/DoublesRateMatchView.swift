@@ -40,6 +40,13 @@ struct DoublesRateMatchView: View {
     @State private var submitting = false
     @State private var errorText: String?
 
+    /// REQ-SB1 (John 2026-09-09): the opposing players I may flag as playing
+    /// below their rating. Loaded for confirmed competitive matches only;
+    /// empty for flex, so the section never appears there.
+    @State private var sandbagCandidates: [DoublesRepository.SandbagCandidate] = []
+    @State private var flagged: Set<UUID> = []
+    @State private var flagReason = ""
+
     private let repo = DoublesRepository()
 
     private var canSubmit: Bool { stars > 0 && !submitting }
@@ -57,6 +64,7 @@ struct DoublesRateMatchView: View {
                             starPicker
                             tagPicker
                             noteField
+                            if !sandbagCandidates.isEmpty { sandbagSection }
 
                             // See note 2 — say it before they type, not after.
                             Label("Only you and the Volee team can see this. It isn't shown to the other players.",
@@ -81,6 +89,10 @@ struct DoublesRateMatchView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .task {
+                guard let matchId = pending.match_id else { return }
+                sandbagCandidates = (try? await repo.sandbagCandidates(matchId: matchId)) ?? []
+            }
             .alert("Couldn't send that",
                    isPresented: Binding(get: { errorText != nil },
                                         set: { if !$0 { errorText = nil } })) {
@@ -215,6 +227,59 @@ struct DoublesRateMatchView: View {
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
+    /// REQ-SB1..SB4. Deliberately the one place a rating names a person:
+    /// it goes to the operator only, counts toward review at five, and the
+    /// flagged player is never told who flagged them.
+    private var sandbagSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Did someone play well below their rating?")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.text)
+            Text("Optional. Flags go to the Volee team, never to the player. Three per season; five flags on one player triggers a review.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+
+            ForEach(sandbagCandidates) { c in
+                let on = flagged.contains(c.player_id)
+                Button {
+                    withAnimation(.spring(duration: 0.2)) {
+                        if on { flagged.remove(c.player_id) } else { flagged.insert(c.player_id) }
+                    }
+                } label: {
+                    HStack {
+                        Text(c.display_name)
+                            .font(.system(size: 15, weight: on ? .semibold : .regular))
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                        Image(systemName: on ? "flag.fill" : "flag")
+                            .foregroundStyle(on ? Theme.terracotta : Theme.sub)
+                    }
+                    .padding(12)
+                    .voleeCard(cornerRadius: 12,
+                               border: on ? Theme.terracotta : Theme.gold,
+                               opacity: on ? 0.7 : 0.4,
+                               lineWidth: on ? 1.5 : 1)
+                }
+                .buttonStyle(.haptic)
+            }
+
+            if !flagged.isEmpty {
+                TextField("What made you think so? (optional)", text: $flagReason, axis: .vertical)
+                    .lineLimit(2...4)
+                    .padding(12)
+                    .background(Theme.bg.opacity(0.7),
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .onChange(of: flagReason) { _, new in
+                        if new.count > 300 { flagReason = String(new.prefix(300)) }
+                    }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
     // MARK: - Submit
 
     private func submit() async {
@@ -228,6 +293,13 @@ struct DoublesRateMatchView: View {
                 tags: Array(tags),
                 comment: note
             )
+            // Flags ride behind the rating so a refused flag (limit reached)
+            // doesn't lose the feedback that was already accepted.
+            if let matchId = pending.match_id {
+                for playerId in flagged {
+                    try await repo.flagSandbagger(matchId: matchId, playerId: playerId, reason: flagReason)
+                }
+            }
             onRated()
             dismiss()
         } catch {

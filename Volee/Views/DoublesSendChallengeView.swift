@@ -14,6 +14,7 @@
 import SwiftUI
 
 struct DoublesSendChallengeView: View {
+    @ObservedObject var vm: DoublesLadderViewModel
     let opponent: DoublesStanding
     let opponentNames: String
     var onSent: () -> Void
@@ -32,6 +33,15 @@ struct DoublesSendChallengeView: View {
 
     @State private var sending = false
     @State private var errorText: String?
+    /// REQ-C3: which two of us are playing. Only asked of a 3-4 player
+    /// roster; a pair has nothing to choose.
+    @State private var lineup: Set<UUID> = []
+
+    private var myRoster: [DoublesTeamMember] {
+        vm.myTeamId.map { vm.acceptedRoster(for: $0) } ?? []
+    }
+    private var needsLineup: Bool { myRoster.count > 2 }
+    private var canSend: Bool { !sending && (!needsLineup || lineup.count == 2) }
 
     private let repo = DoublesRepository()
 
@@ -45,6 +55,7 @@ struct DoublesSendChallengeView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
                             opponentCard
+                            if needsLineup { lineupSection }
                             schedulingSection
 
                             VStack(alignment: .leading, spacing: 6) {
@@ -60,8 +71,8 @@ struct DoublesSendChallengeView: View {
                                 Task { await send() }
                             }
                             .buttonStyle(.voleePrimary(.doubles))
-                            .disabled(sending)
-                            .opacity(sending ? 0.6 : 1)
+                            .disabled(!canSend)
+                            .opacity(canSend ? 1 : 0.6)
 
                             Spacer(minLength: 20)
                         }
@@ -99,7 +110,45 @@ struct DoublesSendChallengeView: View {
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    // REQ-C2 — an explicit choice every time.
+    // REQ-C3 — the challenger names its pair (John 2026-09-09). Same rows as
+    // DoublesLineupSheet on the accept side, so both teams see one control.
+    private var lineupSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            label("Who's playing")
+            Text("Your team has \(myRoster.count) players. Pick the two playing this match — you can swap in a sub later if someone can't make it.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(myRoster, id: \.player_id) { m in
+                let on = lineup.contains(m.player_id)
+                Button {
+                    withAnimation(.spring(duration: 0.2)) {
+                        if on { lineup.remove(m.player_id) }
+                        else if lineup.count < 2 { lineup.insert(m.player_id) }
+                    }
+                } label: {
+                    HStack {
+                        Text(vm.names[m.player_id] ?? "Player")
+                            .font(.system(size: 15, weight: on ? .semibold : .regular))
+                            .foregroundStyle(Theme.text)
+                        Spacer()
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(on ? Theme.doubles : Theme.sub)
+                    }
+                    .padding(12)
+                    .voleeCard(cornerRadius: 12,
+                               border: on ? Theme.doubles : Theme.gold,
+                               opacity: on ? 0.75 : 0.4,
+                               lineWidth: on ? 1.75 : 1)
+                }
+                .buttonStyle(.haptic)
+                .opacity(!on && lineup.count >= 2 ? 0.45 : 1)
+            }
+            Text("\(lineup.count) of 2 chosen")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+        }
+    }
 
     private var schedulingSection: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -146,7 +195,8 @@ struct DoublesSendChallengeView: View {
                 kind: kind,
                 scheduledFor: includeSchedule ? scheduledFor : nil,
                 locationName: includeSchedule ? locationName : nil,
-                message: message
+                message: message,
+                players: needsLineup ? Array(lineup) : nil
             )
             onSent()
             dismiss()

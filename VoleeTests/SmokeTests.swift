@@ -1870,3 +1870,38 @@ final class DoublesAutoConfirmCopyTests: XCTestCase {
                        "Confirms automatically after 24 hours if you don't respond.")
     }
 }
+
+// MARK: - Doubles score rules (REQ-M1/M3, 2026-09-09) — mirrors doubles_report_score
+
+final class DoublesScoreRuleTests: XCTestCase {
+    private func problem(_ g: (Int, Int), tb: (Int, Int)? = nil, mtb: Bool = false, index: Int = 0) -> String? {
+        DoublesReportScoreView.setProblem(index: index, games: g, tiebreak: tb, isMatchTiebreak: mtb)
+    }
+
+    func testOrdinarySets() {
+        XCTAssertNil(problem((6, 4)))
+        XCTAssertNil(problem((4, 6)))
+        XCTAssertNil(problem((7, 5)))
+        XCTAssertNil(problem((6, 0)))
+        XCTAssertNotNil(problem((6, 5)))
+        XCTAssertNotNil(problem((60, 4)))
+        XCTAssertNotNil(problem((6, 6)))
+        XCTAssertNotNil(problem((8, 6)))
+    }
+
+    func testTiebreakSets() {
+        XCTAssertNotNil(problem((7, 6)), "7-6 needs points")
+        XCTAssertNil(problem((7, 6), tb: (7, 5)))
+        XCTAssertNil(problem((6, 7), tb: (5, 7)))
+        XCTAssertNotNil(problem((7, 6), tb: (7, 6)), "not two clear")
+        XCTAssertNotNil(problem((7, 6), tb: (5, 7)), "wrong side won the tiebreak")
+        XCTAssertNil(problem((7, 6), tb: (12, 10)))
+    }
+
+    func testMatchTiebreak() {
+        XCTAssertNil(problem((10, 8), mtb: true, index: 2))
+        XCTAssertNil(problem((13, 11), mtb: true, index: 2))
+        XCTAssertNotNil(problem((9, 7), mtb: true, index: 2))
+        XCTAssertNotNil(problem((10, 9), mtb: true, index: 2))
+    }
+}

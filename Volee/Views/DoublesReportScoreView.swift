@@ -50,6 +50,10 @@ struct DoublesReportScoreView: View {
     /// field isn't forced to be a number mid-typing.
     @State private var us   = ["", "", ""]
     @State private var them = ["", "", ""]
+    /// Tiebreak points for a 7-6 set (REQ-M3). Only read when that set is
+    /// 7-6; ignored otherwise.
+    @State private var usTB   = ["", ""]
+    @State private var themTB = ["", ""]
 
     @State private var isDefault = false
     @State private var weDefaulted = false
@@ -79,6 +83,42 @@ struct DoublesReportScoreView: View {
         return firstToUs != secondToUs
     }
 
+    /// Set i (0 or 1) went 7-6 either way, so it needs tiebreak points.
+    private func isTiebreakSet(_ i: Int) -> Bool {
+        guard i < 2, let s = intPair(i) else { return false }
+        return max(s.0, s.1) == 7 && min(s.0, s.1) == 6
+    }
+
+    private func tiebreakPair(_ i: Int) -> (Int, Int)? {
+        guard i < 2, let a = Int(usTB[i]), let b = Int(themTB[i]) else { return nil }
+        return (a, b)
+    }
+
+    /// Mirrors doubles_report_score's rules so the usual slip is caught
+    /// before the round trip. The server is still the authority.
+    static func setProblem(index: Int, games: (Int, Int), tiebreak: (Int, Int)?, isMatchTiebreak: Bool) -> String? {
+        let hi = max(games.0, games.1), lo = min(games.0, games.1)
+        if hi == lo { return "Set \(index + 1) can't end level." }
+        if isMatchTiebreak {
+            if hi < 10 || hi - lo < 2 {
+                return "The match tiebreak is won with 10 or more points, two clear."
+            }
+            return nil
+        }
+        if !((hi == 6 && lo <= 4) || (hi == 7 && (lo == 5 || lo == 6))) {
+            return "Set \(index + 1): a set is won 6-0 to 6-4, 7-5, or 7-6."
+        }
+        if hi == 7 && lo == 6 {
+            guard let tiebreak else { return "Set \(index + 1) went to a tiebreak — enter the points." }
+            let winnerPts = games.0 > games.1 ? tiebreak.0 : tiebreak.1
+            let loserPts  = games.0 > games.1 ? tiebreak.1 : tiebreak.0
+            if winnerPts < 7 || winnerPts - loserPts < 2 {
+                return "Set \(index + 1) tiebreak: the winner needs 7 or more, two clear."
+            }
+        }
+        return nil
+    }
+
     private var setsWonByUs: Int {
         completedSets.filter { $0.0 > $0.1 }.count
     }
@@ -92,8 +132,11 @@ struct DoublesReportScoreView: View {
         guard intPair(0) != nil, intPair(1) != nil else {
             return "Enter both of the first two sets."
         }
-        if completedSets.contains(where: { $0.0 == $0.1 }) {
-            return "A set can't end level."
+        for (i, games) in completedSets.enumerated() {
+            if let problem = Self.setProblem(index: i, games: games, tiebreak: tiebreakPair(i),
+                                             isMatchTiebreak: i == 2) {
+                return problem
+            }
         }
         if needsThirdSet && intPair(2) == nil {
             return "Sets are split — enter the deciding tiebreak."
@@ -211,7 +254,9 @@ struct DoublesReportScoreView: View {
             .fixedSize(horizontal: false, vertical: true)
 
             setRow(index: 0, label: "Set 1")
+            if isTiebreakSet(0) { tiebreakRow(index: 0) }
             setRow(index: 1, label: "Set 2")
+            if isTiebreakSet(1) { tiebreakRow(index: 1) }
 
             if needsThirdSet {
                 setRow(index: 2, label: "Tiebreak")
@@ -243,6 +288,18 @@ struct DoublesReportScoreView: View {
 
             scoreField(text: $us[index])
             scoreField(text: $them[index])
+        }
+    }
+
+    /// Appears under a 7-6 set: the tiebreak points (REQ-M3).
+    private func tiebreakRow(index: Int) -> some View {
+        HStack(spacing: 10) {
+            Text("Tiebreak")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Theme.sub)
+                .frame(width: 62, alignment: .leading)
+            scoreField(text: $usTB[index])
+            scoreField(text: $themTB[index])
         }
     }
 
@@ -301,9 +358,12 @@ struct DoublesReportScoreView: View {
                 // stores it, so flip here rather than anywhere downstream.
                 let entries: [DoublesSetEntry] = completedSets.enumerated().map { idx, pair in
                     let (mine, theirs) = pair
+                    let tb = isTiebreakSet(idx) ? tiebreakPair(idx) : nil
                     return DoublesSetEntry(
                         challenger_games: iAmChallenger ? mine : theirs,
                         challenged_games: iAmChallenger ? theirs : mine,
+                        challenger_tiebreak: tb.map { iAmChallenger ? $0.0 : $0.1 },
+                        challenged_tiebreak: tb.map { iAmChallenger ? $0.1 : $0.0 },
                         is_match_tiebreak: idx == 2
                     )
                 }

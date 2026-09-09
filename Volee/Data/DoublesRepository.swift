@@ -90,6 +90,7 @@ struct DoublesRepository {
         let p_location_lat: Double?
         let p_location_lng: Double?
         let p_message: String?
+        let p_players: [String]?
     }
 
     private struct RespondToChallengeParams: Encodable, Sendable {
@@ -364,6 +365,58 @@ struct DoublesRepository {
             .order("created_at", ascending: false)
             .execute()
             .value
+    }
+
+    // MARK: - Lineups (REQ-C3 subs)
+
+    /// Change which two of my team play an unscored match.
+    func setLineup(challengeId: UUID, players: [UUID]) async throws {
+        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
+        struct Params: Encodable, Sendable { let p_challenge_id: String; let p_players: [String] }
+        try await supabase
+            .rpc("doubles_set_lineup",
+                 params: Params(p_challenge_id: challengeId.uuidString,
+                                p_players: players.map(\.uuidString)))
+            .execute()
+    }
+
+    // MARK: - Sandbagger flags (REQ-SB1)
+
+    struct SandbagCandidate: Decodable, Identifiable, Hashable, Sendable {
+        let player_id: UUID
+        let display_name: String
+        var id: UUID { player_id }
+    }
+
+    /// The opposing players I'm allowed to flag on a confirmed match.
+    func sandbagCandidates(matchId: UUID) async throws -> [SandbagCandidate] {
+        struct Params: Encodable, Sendable { let p_match_id: String }
+        return try await supabase
+            .rpc("doubles_sandbag_candidates", params: Params(p_match_id: matchId.uuidString))
+            .execute()
+            .value
+    }
+
+    func flagSandbagger(matchId: UUID, playerId: UUID, reason: String?) async throws {
+        struct Params: Encodable, Sendable {
+            let p_match_id: String; let p_player_id: String; let p_reason: String?
+        }
+        try await supabase
+            .rpc("doubles_flag_sandbagger",
+                 params: Params(p_match_id: matchId.uuidString,
+                                p_player_id: playerId.uuidString,
+                                p_reason: reason?.nilIfEmpty))
+            .execute()
+    }
+
+    // MARK: - Next season reminder (REQ-R4)
+
+    func remindNextSeason() async throws {
+        try await supabase.rpc("doubles_remind_next_season").execute()
+    }
+
+    func hasSeasonReminder() async throws -> Bool {
+        try await supabase.rpc("doubles_has_season_reminder").execute().value
     }
 
     /// REQ-F1. Pass exactly one of `matchId` / `flexRequestId`. Upserts, so
@@ -691,7 +744,8 @@ struct DoublesRepository {
         locationName: String? = nil,
         latitude: Double? = nil,
         longitude: Double? = nil,
-        message: String? = nil
+        message: String? = nil,
+        players: [UUID]? = nil
     ) async throws -> UUID {
         defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
         let params = SendChallengeParams(
@@ -701,7 +755,8 @@ struct DoublesRepository {
             p_location_name: locationName?.nilIfEmpty,
             p_location_lat: latitude,
             p_location_lng: longitude,
-            p_message: message?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            p_message: message?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            p_players: players?.map(\.uuidString)
         )
         return try await supabase
             .rpc("doubles_send_challenge", params: params)

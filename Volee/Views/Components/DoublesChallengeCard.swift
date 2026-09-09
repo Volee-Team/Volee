@@ -49,6 +49,33 @@ struct DoublesChallengeCard: View {
     private var iAmChallenger: Bool { challenge.challenger_team_id == vm.myTeamId }
     private var state: DoublesChallengeState { challenge.stateEnum ?? .sent }
 
+    /// REQ-C3 subs: swap who's playing while the match is unscored.
+    @State private var changingLineup = false
+    @State private var lineupError: String?
+
+    private var myLineup: [UUID]? {
+        iAmChallenger ? challenge.challenger_players : challenge.challenged_players
+    }
+    private var theirLineup: [UUID]? {
+        iAmChallenger ? challenge.challenged_players : challenge.challenger_players
+    }
+    /// Only a 3-4 player roster has a lineup to change, and only before a
+    /// score exists. The challenged team can't choose until it has accepted.
+    private var canChangeLineup: Bool {
+        guard challenge.kindEnum != .flex,
+              let team = vm.myTeamId, vm.rosterCount(for: team) > 2,
+              vm.matches[challenge.id] == nil else { return false }
+        switch state {
+        case .sent: return iAmChallenger
+        case .accepted, .scheduled, .played: return true
+        default: return false
+        }
+    }
+    private func lineupNames(_ ids: [UUID]?) -> String? {
+        guard let ids, !ids.isEmpty else { return nil }
+        return ids.map { vm.names[$0] ?? "Player" }.joined(separator: " & ")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             // Same first line as ChallengeRow: "vs. <opponent>" left, status
@@ -77,6 +104,27 @@ struct DoublesChallengeCard: View {
             if let place = challenge.location_name, !place.isEmpty {
                 detailLine(icon: "mappin.and.ellipse", text: place)
             }
+            // REQ-C3: who's actually on court, once either side has said.
+            if challenge.kindEnum != .flex, (myLineup != nil || theirLineup != nil),
+               state != .declined, state != .cancelled, state != .expired {
+                HStack(spacing: 8) {
+                    if let mine = lineupNames(myLineup) {
+                        detailLine(icon: "person.2", text: "Playing: \(mine)")
+                    }
+                    if canChangeLineup {
+                        Button("Change") { changingLineup = true }
+                            .buttonStyle(.voleeChip(.doubles))
+                            .disabled(busy)
+                    }
+                }
+                if let theirs = lineupNames(theirLineup) {
+                    detailLine(icon: "person.2", text: "Them: \(theirs)")
+                }
+            } else if canChangeLineup, myLineup == nil {
+                Button("Pick who's playing") { changingLineup = true }
+                    .buttonStyle(.voleeChip(.doubles))
+                    .disabled(busy)
+            }
             // Past rows carry no message (John 2026-09-08), same as singles.
             if challenge.isUpcoming, let msg = challenge.message, !msg.isEmpty {
                 Text("“\(msg)”")
@@ -90,6 +138,22 @@ struct DoublesChallengeCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .voleeCard()
+        .sheet(isPresented: $changingLineup) {
+            DoublesLineupSheet(vm: vm, challenge: challenge,
+                               confirmTitle: "Save lineup",
+                               initial: myLineup ?? []) { picked in
+                changingLineup = false
+                Task {
+                    do { try await DoublesRepository().setLineup(challengeId: challenge.id, players: picked) }
+                    catch { lineupError = DoublesEnrollmentViewModel.message(from: error) }
+                }
+            } onCancel: { changingLineup = false }
+        }
+        .alert("Couldn't change the lineup",
+               isPresented: Binding(get: { lineupError != nil },
+                                    set: { if !$0 { lineupError = nil } })) {
+            Button("OK", role: .cancel) { lineupError = nil }
+        } message: { Text(lineupError ?? "") }
     }
 
     // MARK: - Actions
@@ -256,6 +320,10 @@ struct DoublesChallengeCard: View {
 struct DoublesLineupSheet: View {
     @ObservedObject var vm: DoublesLadderViewModel
     let challenge: DoublesChallenge
+    /// "Accept challenge" on the accept path; "Save lineup" when swapping a
+    /// sub into an already-agreed match (REQ-C3, John 2026-09-09).
+    var confirmTitle: String = "Accept challenge"
+    var initial: [UUID] = []
     var onAccept: ([UUID]) -> Void
     var onCancel: () -> Void
 
@@ -306,7 +374,7 @@ struct DoublesLineupSheet: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
 
-                        Button("Accept challenge") { onAccept(Array(lineup)) }
+                        Button(confirmTitle) { onAccept(Array(lineup)) }
                             .buttonStyle(.voleePrimary(.doubles))
                             .disabled(lineup.count != 2)
                             .opacity(lineup.count == 2 ? 1 : 0.5)
@@ -317,6 +385,7 @@ struct DoublesLineupSheet: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .onAppear { if lineup.isEmpty { lineup = Set(initial) } }
         }
     }
 }

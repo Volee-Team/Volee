@@ -33,6 +33,8 @@ struct DoublesEnrollmentView: View {
     /// registrations, so this is nil for most of the season.
     @State private var editingTeam: DoublesTeam?
     @State private var banner: String?
+    /// REQ-R4: "Remind me when the next season opens." nil until checked.
+    @State private var hasReminder: Bool?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -365,13 +367,30 @@ struct DoublesEnrollmentView: View {
                 .foregroundStyle(Theme.text.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
 
-            // REQ-R4: capture for the next cycle instead of a dead end. Wiring
-            // this to the drip campaign is Phase 2 — until then it's honest
-            // about being a heads-up, not a signup.
-            Text("We'll let you know as soon as the next season opens for registration.")
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.sub)
-                .fixedSize(horizontal: false, vertical: true)
+            // REQ-R4: capture for the next cycle instead of a dead end. The
+            // season tick notifies everyone on the list the day registration
+            // opens (2026_09_09_doubles_season_lifecycle.sql).
+            if hasReminder == true {
+                Label("We'll let you know the day the next season opens.", systemImage: "bell.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.sage)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Button("Remind me when the next season opens") {
+                    Task {
+                        do { try await DoublesRepository().remindNextSeason(); hasReminder = true }
+                        catch { vm.actionError = DoublesEnrollmentViewModel.message(from: error) }
+                    }
+                }
+                .buttonStyle(.voleePrimary(.doubles))
+                .disabled(hasReminder == nil)
+                .opacity(hasReminder == nil ? 0.6 : 1)
+            }
+        }
+        .task {
+            if hasReminder == nil {
+                hasReminder = (try? await DoublesRepository().hasSeasonReminder()) ?? false
+            }
         }
     }
 

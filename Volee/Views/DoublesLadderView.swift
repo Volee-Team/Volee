@@ -60,6 +60,7 @@ struct DoublesLadderView: View {
         .refreshable { await vm.load(ladderId: ladder.id, userId: userId, seasonId: ladder.season_id) }
         .sheet(item: $challengeTarget) { target in
             DoublesSendChallengeView(
+                vm: vm,
                 opponent: target,
                 opponentNames: vm.rosterNames(for: target.team_id)
             ) {

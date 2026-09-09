@@ -112,7 +112,18 @@ product and privacy decision — not an engineering default.
 
 **Action:** explicit yes/no, ideally with legal input.
 
-### 2.2 REQ-C3 — assigned partners: NOT ENFORCED
+### 2.2 REQ-C3 — assigned partners: LINEUPS, BOTH SIDES (updated 2026-09-09)
+
+Both teams now name their pair. The challenger picks two on the send sheet
+(`doubles_send_challenge(... p_players)`), the challenged team on accept, and
+either side can swap a sub with **Change** on the card until a score is
+reported (`doubles_set_lineup`). Pairs (two-player rosters) are never asked.
+Still not enforced: that the two are the *primary* partners — any two
+accepted members qualify, which is what "subs" means in practice.
+
+Original note follows for history.
+
+#### (was) NOT ENFORCED
 
 **Spec:** *"Competitive challenges require both teams to field their assigned
 season partners."*
@@ -123,7 +134,24 @@ observe**. Enforcing it server-side would be theatre.
 **Where it belongs:** the score-reporting screen should ask who played. Not
 built yet.
 
-### 2.3 REQ-SB1–SB4 — sandbagger flagging: NOT BUILT
+### 2.3 REQ-SB1–SB4 — sandbagger flagging: BUILT 2026-09-09 (review is manual)
+
+`2026_09_09_doubles_sandbagger_flags.sql`. After a confirmed competitive
+match, the Rate sheet offers the opposing players with a flag toggle and an
+optional reason. Server rules: only opponents from a match you played, one
+flag per (match, flagger, player), three flags per flagger per season, and a
+flag from someone with fewer than three confirmed matches is stored with
+weight 0 (PRD F8). Five weighted flags on one player in a season writes a
+`doubles_admin_alerts` row. Nothing is player-visible (SB4): the tables and
+the `doubles_sandbag_summary` view are service-role only.
+
+Not built: outcomes (SB3) — PRD Q1's policy isn't written — and the SMS to
+John's phone he asked for; there is no SMS provider on the project, so the
+alert row is the inbox for now.
+
+Original note follows for history.
+
+#### (was) NOT BUILT
 
 Phase 2 in the spec's own phasing, and blocked regardless: the PRD's own Q1/Q4
 says the escalation ladder and appeal path *"need to be written before
@@ -477,7 +505,28 @@ a "Score confirmed automatically" notification. Auto-confirmed rows carry
 Still open from the same family: challenge **expiry** (a `sent` challenge
 nobody answers stays `sent`; `expired` is never set) and decline limits (F3).
 
-### 6.2 No season data exists
+### 6.2 Season lifecycle — FRAMEWORK BUILT 2026-09-09, NOT STARTED
+
+`2026_09_09_doubles_season_lifecycle.sql`. A season with
+`lifecycle_managed = true` is moved by `doubles_season_tick()` (daily cron,
+09:15 UTC): upcoming → registration_open → late_registration → active →
+closed → archived, by date. Closing expires unanswered challenges, cancels
+agreed-but-unplayed ones and tells every team (F15). The tick also runs the
+REQ-R3 drip and the REQ-R4 "remind me" list. Calendar rules (30-day
+registration window, close on start, 7-day late window, ~4 months, no
+overlap per bracket) are enforced by trigger for managed seasons.
+
+The season testers are on today is **unmanaged** and untouched.
+
+**To start for real (release day):**
+
+    select public.doubles_season_launch('Fall 2026', '2026-10-05');
+
+That creates the season in `upcoming` (the pre-season) with a Mens and a
+Womens ladder per existing region, and the tick takes it from there. Pass
+`p_regions => array['Charlotte','Decorah']` to choose regions.
+
+#### (was) No season data exists
 
 `doubles_seasons` is empty apart from a throwaway test row. The PRD's own **A1**
 notes *"Need to research and find each section's Seasons."* Nothing runs until
@@ -500,7 +549,13 @@ needs three things, none of which is code:
    `doubles_notifications where sent_at is null`, marking `sent_at` /
    `failed_at` / `attempts` as it goes. Those columns exist for this.
 
-### 6.5 The drip is not scheduled
+### 6.5 The drip — scheduled via the season tick (2026-09-09)
+
+`doubles_run_season_drip()` now runs from `doubles_season_tick()` whenever a
+managed season is in a registration state. Until a managed season exists it
+reaches nobody. Push delivery is still §6.4.
+
+#### (was) not scheduled
 
 `doubles_run_season_drip()` is written, idempotent and tested, but no cron
 entry exists. `pg_cron` is installed, so switching it on is one statement —

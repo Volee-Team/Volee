@@ -250,6 +250,10 @@ struct DoublesChallenge: Decodable, Identifiable, Hashable, Sendable {
     let expires_at: Date?
     let created_at: Date
     let responded_at: Date?
+    /// REQ-C3: the pair each side is fielding. nil for a two-player roster
+    /// (nothing to choose) and for flex.
+    var challenger_players: [UUID]? = nil
+    var challenged_players: [UUID]? = nil
 
     var kindEnum: DoublesMatchKind?       { DoublesMatchKind(rawValue: match_kind) }
     var stateEnum: DoublesChallengeState? { DoublesChallengeState(rawValue: state) }
@@ -312,7 +316,13 @@ struct DoublesMatchSet: Decodable, Identifiable, Hashable, Sendable {
 
     /// "6-4", or "10-8" for a match tiebreak. Always from the challenger's
     /// side — flip at the call site when rendering for the other team.
-    var displayScore: String { "\(challenger_games)-\(challenged_games)" }
+    /// "7-6(5)" for a tiebreak set: the loser's points, as scorecards do.
+    var displayScore: String {
+        if let ct = challenger_tiebreak, let dt = challenged_tiebreak, !is_match_tiebreak {
+            return "\(challenger_games)-\(challenged_games)(\(min(ct, dt)))"
+        }
+        return "\(challenger_games)-\(challenged_games)"
+    }
 }
 
 /// A friend who could be a doubles partner (rpc: doubles_friend_candidates).

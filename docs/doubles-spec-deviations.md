@@ -214,6 +214,12 @@ no admin console exists anywhere in Volee (see REQ-C5).
 
 Places the PRD is genuinely ambiguous. Each is one line to change.
 
+### 3.0 REQ-ST2 — win RATIO, not wins (John 2026-09-10)
+
+`2026_09_10_doubles_standings_win_ratio.sql`: rank by wins ÷ matches played
+(0 for no matches), then wins, then the REQ-ST3 chain. No minimum-match
+gate (REQ-ST5), so a 1-0 team sits above a 5-1 team until it plays again.
+
 ### 3.1 REQ-ST3 — tiebreaker sort direction
 
 The spec lists the chain *"in strict order: Win/Loss, Sets won, Sets lost,
@@ -478,6 +484,15 @@ at close. Worth adding if organisers ask for it.
 ---
 
 ## 6. Blocked on decisions, not engineering
+
+### 6.0 Admin console — BUILT 2026-09-10 (simple)
+
+Settings → Admin, visible only to ids in `app_admins` (John's two accounts).
+`2026_09_10_admin_console.sql`. Seasons: force a state, toggle calendar
+management, shift every date by ±1/7/31 days (walk a season through its
+life in minutes), launch a new season, run the daily tick now. Plus the
+sandbagger summary and the alert inbox with acknowledge. All `admin_*` RPCs
+check `app_is_admin()` server-side.
 
 ### 6.1 REQ-C5 — disputes escalate to an admin who doesn't exist
 

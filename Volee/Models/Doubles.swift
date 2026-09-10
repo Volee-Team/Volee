@@ -29,6 +29,8 @@ import Foundation
 // directly into these — see rule 2 above.
 
 enum DoublesSeasonState: String {
+    /// The pre-season: exists, registration not yet open (2026-09-10).
+    case upcoming
     case registrationOpen  = "registration_open"
     case lateRegistration  = "late_registration"
     case active
@@ -42,6 +44,7 @@ enum DoublesSeasonState: String {
 
     var displayName: String {
         switch self {
+        case .upcoming:         return "Pre-season"
         case .registrationOpen: return "Registration open"
         case .lateRegistration: return "Late registration"
         case .active:           return "Season in progress"

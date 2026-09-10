@@ -39,6 +39,8 @@ struct SettingsView: View {
     // owner?" check + by ladder-related sections that branch on adult vs
     // junior).
     @State private var profile: Profile?
+    /// Settings → Admin (John 2026-09-10). Server decides; false for everyone else.
+    @State private var isAdmin = false
 
     // Family plan sheet + picker
     @State private var showFamilySheet = false
@@ -86,6 +88,7 @@ struct SettingsView: View {
                     familyPlanSection
                     notificationsSection
                     privacyAndSafetySection
+                    if isAdmin { adminSection }
                     signOutSection
                     Spacer(minLength: 100)
                 }
@@ -98,6 +101,7 @@ struct SettingsView: View {
         .task { await checkNotificationStatus() }
         .task { await loadUsername() }
         .task { await loadProfile() }
+        .task { isAdmin = (try? await AdminRepository().isAdmin()) ?? false }
         .alert("Notifications Disabled", isPresented: $showNotificationDeniedAlert) {
             Button("OK", role: .cancel) { }
         } message: {
@@ -790,6 +794,31 @@ struct SettingsView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    // MARK: - Admin Section
+
+    private var adminSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(icon: "wrench.and.screwdriver.fill", title: "Admin")
+            NavigationLink {
+                AdminView()
+            } label: {
+                HStack {
+                    Text("Seasons, alerts, sandbagger flags")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.sub.opacity(0.6))
+                }
+                .padding(14)
+                .voleeCard()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings_admin")
+        }
     }
 
     // MARK: - Sign Out Section

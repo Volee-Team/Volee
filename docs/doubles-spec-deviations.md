@@ -494,6 +494,8 @@ life in minutes), launch a new season, run the daily tick now. Plus the
 sandbagger summary and the alert inbox with acknowledge. All `admin_*` RPCs
 check `app_is_admin()` server-side.
 
+Admins also read across the 18+/U18 wall (`2026_09_10_admin_reads_all_brackets.sql`), and the Ladder tab's Browse sheet shows them the 18+ / Under 18 toggle so every ladder — orange, green, yellow, adult — is browsable. The shared `admin@volee.test` account is hidden from all other players (`profiles.is_hidden`).
+
 ### 6.1 REQ-C5 — disputes escalate to an admin who doesn't exist
 
 Both-teams confirmation works. A dispute no longer parks the match: since

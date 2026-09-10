@@ -81,6 +81,8 @@ struct LadderView: View {
     @ObservedObject var auth: AuthViewModel
 
     @State private var players: [Profile] = []
+    /// Server-decided; unlocks the bracket toggle in Browse.
+    @State private var isAdmin = false
     @State private var sportFilter: String? = "tennis"
     @State private var isLoading = false
     @State private var loadError: String?
@@ -267,13 +269,20 @@ struct LadderView: View {
     /// kept only because the CityBrowserSheet binding signature still uses it;
     /// it's effectively dead.
     private var activeAdult: Bool {
-        myProfile?.isAdult ?? false
+        // Admins only (John 2026-09-10): the console needs to see every
+        // ladder, orange through yellow. RLS lets an admin read across the
+        // wall (2026_09_10_admin_reads_all_brackets.sql); for anyone else
+        // browseAdult is ignored exactly as before.
+        if isAdmin, let b = browseAdult { return b }
+        return myProfile?.isAdult ?? false
     }
 
-    /// Always false - cross-bracket browsing is forbidden by the safety rule.
-    /// Kept as a property so any caller (banner, pill, rank suppression) reads
-    /// `false` and renders the same-bracket experience unconditionally.
-    private var isBrowsingOtherBracket: Bool { false }
+    /// False for everyone but an admin who has flipped the bracket toggle.
+    /// Every caller (banner, pill, rank suppression) reads this, so a
+    /// non-admin still gets the same-bracket experience unconditionally.
+    private var isBrowsingOtherBracket: Bool {
+        isAdmin && browseAdult != nil && browseAdult != (myProfile?.isAdult ?? false)
+    }
 
     /// Is the user browsing a gender ladder other than their own?
     /// Each gender has its own independent ladder - cross-gender matches don't affect ranking.
@@ -547,6 +556,7 @@ struct LadderView: View {
                 myNTRP: myProfile?.ntrp,
                 myIsAdult: myProfile?.isAdult ?? false,
                 myYellowAgeGroup: myProfile?.yellowAgeGroup,
+                allowBracketSwitch: isAdmin,
                 browseCity: $browseCity,
                 browseTier: $browseTier,
                 browseNTRP: $browseNTRP,
@@ -558,6 +568,7 @@ struct LadderView: View {
         .sheet(isPresented: $showTierInfoSheet) {
             TierInfoSheet(currentTier: browseTier ?? myProfile?.tier ?? 1)
         }
+        .task { isAdmin = (try? await AdminRepository().isAdmin()) ?? false }
     }
 
     // MARK: - Singles / Doubles (REQ-X2)
@@ -1623,6 +1634,9 @@ private struct CityBrowserSheet: View {
     /// non-yellow profiles. Used as the default when they drill into
     /// T5 / T6 in the tier picker.
     let myYellowAgeGroup: String?
+    /// Admins only: shows the 18+ / Under 18 toggle. Off for everyone else,
+    /// where the hard rule (Tara 2026-05-04) keeps the brackets apart.
+    var allowBracketSwitch: Bool = false
     @Binding var browseCity: String?
     @Binding var browseTier: Int?
     @Binding var browseNTRP: Double?
@@ -1720,10 +1734,11 @@ private struct CityBrowserSheet: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         // 🚨 Hard rule (Tara 2026-05-04, see CLAUDE.md): 18+
-                        // and U18 NEVER see each other. The 2-segment bracket
-                        // toggle that briefly existed here is intentionally
-                        // removed - `stagedAdult` is locked to the user's own
-                        // bracket from .onAppear and never changes.
+                        // and U18 NEVER see each other. The bracket toggle
+                        // appears for ADMINS ONLY (John 2026-09-10) so the
+                        // console can browse every ladder; for everyone else
+                        // `stagedAdult` is locked to their own bracket.
+                        if allowBracketSwitch { bracketSection }
 
                         // Filter rows - settings-style, uniform, all on Theme.card
                         // with chevron + value. Each opens a focused picker.
@@ -1765,10 +1780,9 @@ private struct CityBrowserSheet: View {
                 // Apply button - filters don't take effect until this is tapped.
                 Button {
                     browseCity = stagedCity
-                    // Bracket override is permanently nil - the cross-bracket
-                    // toggle was removed (see CLAUDE.md). stagedAdult always
-                    // equals myIsAdult.
-                    browseAdult = nil
+                    // nil = my own bracket. Only an admin can stage the other
+                    // one; for everyone else this is always nil.
+                    browseAdult = (allowBracketSwitch && stagedAdult != myIsAdult) ? stagedAdult : nil
                     if stagedAdult {
                         browseNTRP = stagedNTRP
                         // Clear any stale yellow age-group when switching

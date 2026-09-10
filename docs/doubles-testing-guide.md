@@ -58,6 +58,8 @@ Then run from Xcode.
 
 **Every password is `VoleeTest2026!`**
 
+`admin@volee.test` is the admin account: sign in, Home → gear → scroll to **Admin** (above Sign Out) for the season console (2026-09-10).
+
 | Email | NTRP | Their friends |
 |---|---|---|
 | `jonah.frye@volee.test` | 3.5 | **Captain 1** — Ravi, Sam, Luca, Noah, Chris |

@@ -28,7 +28,9 @@ revoke all on public.app_admins from public, anon, authenticated;
 -- John's real account and the test account he demos with.
 insert into public.app_admins (user_id, note) values
     ('b9731d64-77fc-4db7-8e3b-1bdfce8c271c', 'John — jdsouza_07@outlook.com'),
-    ('1252dc7d-eefe-45bf-beda-0dbed4d73eac', 'John — test34654@volee.test')
+    ('1252dc7d-eefe-45bf-beda-0dbed4d73eac', 'John — test34654@volee.test'),
+    -- Shared admin test account (created 2026-09-10, the usual test password).
+    ('b064084f-8abd-484f-bef8-a0953e1e7313', 'admin@volee.test — shared admin test account')
 on conflict (user_id) do nothing;
 
 create or replace function public.app_is_admin()

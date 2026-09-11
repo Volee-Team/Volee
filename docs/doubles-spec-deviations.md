@@ -102,7 +102,24 @@ That contradiction predates doubles and should be fixed in the policy.
 
 Things the spec asks for that were consciously **not** built.
 
-### 2.1 REQ-E6b — inviting non-members by email/SMS: NOT BUILT
+### 2.1 REQ-E6b — inviting non-members: BUILT 2026-09-11 (SMS via the user's own Messages)
+
+Tara 2026-09-11: pick friends from your contacts and a message goes out
+asking them to join. `2026_09_11_friend_invites.sql` + `InviteFriendsView`.
+Every profile has a six-character `invite_code`. Invite Friends (Friends tab
+header, the partner picker's empty state, the doubles ready card) opens the
+iOS contact picker — no contacts permission, the app only receives the cards
+tapped — and pre-fills a text in Messages with the code and the App Store
+link (`app_settings.app_store_url`, editable from Settings → Admin; until
+set, the text says "search for Volee on the App Store"). Sign-up has an
+optional invite-code field; claiming it makes the two players friends and
+notifies both. The server stores only the contact's name, a hash of the
+digits and the last four, so the inviter can see who they've asked and who
+has joined. Not built: matching by phone number at sign-up (we don't collect
+phones) and auto-adding the newcomer to a team — the inviter picks them in
+the normal friends-only picker once they're rated.
+
+#### (was) NOT BUILT
 
 **Spec:** partner selection may *"invite a non-member by email/SMS."*
 

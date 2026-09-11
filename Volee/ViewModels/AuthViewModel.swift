@@ -18,6 +18,9 @@ final class AuthViewModel: ObservableObject {
     /// Sign-up only. We write this onto profiles.username after the auth account
     /// is created so the user can sign in by username next time.
     @Published var username = ""
+    /// Optional at sign-up: a friend's invite code (REQ-E6b, 2026-09-11).
+    /// Claimed once the profile exists — see InviteRepository.claimPendingIfAny.
+    @Published var inviteCode = ""
     @Published var session: Session?
     @Published var errorMessage: String?
     /// False until `loadSession()` has completed once. Used to suppress the
@@ -92,6 +95,11 @@ final class AuthViewModel: ObservableObject {
                 UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
                 Task { try? await ProfileRepository().acceptTerms() }
                 InAppNotificationManager.shared.registerForRemotePushNotifications(userId: uid)
+                // Invite code waits for the profile row; MainView claims it.
+                let code = inviteCode.trimmingCharacters(in: .whitespaces)
+                if !code.isEmpty {
+                    UserDefaults.standard.set(code, forKey: InviteRepository.pendingCodeKey(userId: uid))
+                }
                 // Persist username to profiles so this account can sign in by it.
                 let trimmed = username.trimmingCharacters(in: .whitespaces)
                 if !trimmed.isEmpty {

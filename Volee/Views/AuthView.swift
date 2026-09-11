@@ -185,6 +185,30 @@ struct AuthView: View {
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
+
+                            // Invite code (optional). A friend's six-character
+                            // code from their invite text; claiming it makes
+                            // you friends the moment your profile exists.
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("INVITE CODE (OPTIONAL)")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                                    .tracking(1.2)
+
+                                TextField("Did a friend invite you? Enter their code", text: $auth.inviteCode)
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Theme.text)
+                                    .textInputAutocapitalization(.characters)
+                                    .autocorrectionDisabled()
+                                    .padding(14)
+                                    .background(Theme.bg)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                                    )
+                                    .accessibilityIdentifier("auth_invite_code")
+                            }
                         }
 
                         // Password

@@ -35,6 +35,7 @@ struct DoublesEnrollmentView: View {
     @State private var banner: String?
     /// REQ-R4: "Remind me when the next season opens." nil until checked.
     @State private var hasReminder: Bool?
+    @State private var showInvite = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -135,6 +136,7 @@ struct DoublesEnrollmentView: View {
                 Task { await vm.loadPendingRatings() }
             }
         }
+        .sheet(isPresented: $showInvite) { InviteFriendsView() }
         .sheet(isPresented: $showPartnerPicker) {
             if case .ready(_, let ladder) = vm.stage {
                 DoublesPartnerPickerView(userId: userId, ladder: ladder) {
@@ -197,6 +199,8 @@ struct DoublesEnrollmentView: View {
                 .buttonStyle(.voleePrimary(.doubles))
                 .padding(.top, 6)
 
+            Button("Invite friends who aren't on Volee yet") { showInvite = true }
+                .buttonStyle(.voleeTinted(.doubles))
             Text("Free — no payment, no subscription. Doubles is included with your account.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.sub.opacity(0.85))

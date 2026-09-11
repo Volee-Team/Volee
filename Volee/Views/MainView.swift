@@ -157,6 +157,11 @@ struct MainView: View {
             // launches arrive before MainView's onReceive is wired.
             consumePendingDeepLink()
         }
+        .task(id: auth.userId) {
+            // A code typed at sign-up is claimed here, on the first launch
+            // that has a profile (MainView only renders once one exists).
+            if let uid = auth.userId { await InviteRepository().claimPendingIfAny(userId: uid) }
+        }
         .onChange(of: auth.userId) { _, uid in
             // Mirror the .onAppear rule: defer the hasSeenTutorial flip
             // until profile load confirms non-managing, otherwise a

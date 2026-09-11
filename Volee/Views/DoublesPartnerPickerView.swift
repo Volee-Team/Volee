@@ -109,6 +109,7 @@ struct DoublesPartnerPickerView: View {
     @State private var confirmingSend = false
     @State private var submitting = false
     @State private var errorText: String?
+    @State private var showInvite = false
 
     private let repo = DoublesRepository()
 
@@ -163,6 +164,7 @@ struct DoublesPartnerPickerView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showInvite) { InviteFriendsView() }
             .task { await loadRecommended() }
             .alert("Couldn't register",
                    isPresented: Binding(get: { errorText != nil },
@@ -307,8 +309,22 @@ struct DoublesPartnerPickerView: View {
             } else if availableRecommended.isEmpty && selected.isEmpty {
                 emptyState(
                     "No friends available yet",
-                    detail: "Registration is limited to your friends, so add the people you play with first — then come back and pick your team."
+                    detail: "Registration is limited to your friends. Invite the people you play with — if they're not on Volee yet, we'll write the text for you."
                 )
+                // Tara 2026-09-11: this was a dead end. Two ways out.
+                Button {
+                    showInvite = true
+                } label: {
+                    Label("Invite friends to Volee", systemImage: "person.crop.circle.badge.plus")
+                }
+                .buttonStyle(.voleePrimary(.doubles))
+                .accessibilityIdentifier("partner_invite_friends")
+                Button("Find people already on Volee") {
+                    dismiss()
+                    NotificationCenter.default.post(name: .deepLinkRoute, object: nil,
+                                                    userInfo: ["type": "friend_request"])
+                }
+                .buttonStyle(.voleeTinted(.doubles))
             } else if availableRecommended.isEmpty {
                 emptyState(
                     "That's everyone",

@@ -22,6 +22,10 @@ struct AdminView: View {
     @State private var message: String?
     @State private var errorText: String?
 
+    /// app_settings.app_store_url — goes into the invite text (2026-09-11).
+    @State private var appStoreURL = ""
+    @State private var appStoreURLSaved = false
+
     // Launch form
     @State private var showLaunch = false
     @State private var launchName = ""
@@ -38,6 +42,7 @@ struct AdminView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
                             seasonsSection
+                            settingsSection
                             alertsSection
                             sandbagSection
                             Spacer(minLength: 40)
@@ -179,6 +184,32 @@ struct AdminView: View {
         }
     }
 
+    // MARK: - Settings
+
+    private var settingsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Invite link")
+            Text("The App Store link that goes into the invite text. Until it's set, invites say \"search for Volee on the App Store\".")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("https://apps.apple.com/…", text: $appStoreURL)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .padding(12)
+                .voleeCard(cornerRadius: 12, opacity: 0.4)
+            Button(appStoreURLSaved ? "Saved" : "Save link") {
+                run {
+                    try await repo.setSetting("app_store_url", value: appStoreURL.trimmingCharacters(in: .whitespaces))
+                    appStoreURLSaved = true
+                }
+            }
+            .buttonStyle(.voleeTinted(.doubles))
+            .disabled(working)
+        }
+    }
+
     // MARK: - Alerts + sandbagger review
 
     private var alertsSection: some View {
@@ -251,6 +282,7 @@ struct AdminView: View {
             seasons = try await s
             alerts = try await a
             sandbag = try await f
+            if appStoreURL.isEmpty, let url = try? await repo.getSetting("app_store_url") { appStoreURL = url }
         } catch {
             errorText = DoublesEnrollmentViewModel.message(from: error)
         }

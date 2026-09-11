@@ -104,4 +104,16 @@ struct AdminRepository: Sendable {
     func sandbagSummary() async throws -> [AdminSandbagRow] {
         try await supabase.rpc("admin_sandbag_summary").execute().value
     }
+
+    // MARK: - Settings (app_settings)
+
+    func getSetting(_ key: String) async throws -> String? {
+        struct P: Encodable, Sendable { let p_key: String }
+        return try await supabase.rpc("admin_get_setting", params: P(p_key: key)).execute().value
+    }
+
+    func setSetting(_ key: String, value: String) async throws {
+        struct P: Encodable, Sendable { let p_key: String; let p_value: String }
+        try await supabase.rpc("admin_set_setting", params: P(p_key: key, p_value: value)).execute()
+    }
 }

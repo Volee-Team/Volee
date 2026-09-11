@@ -307,7 +307,18 @@ reports availability better itself), and `doubles_friend_candidates` returns
 `already_on_team` **flagged rather than filtered** — same reasoning as the
 rating band, which that function also deliberately doesn't apply.
 
-### 4.2 REQ-OM2 / REQ-E7 / REQ-R3 — an outbox, not direct push
+### 4.2 REQ-OM2 / REQ-E7 / REQ-R3 — an outbox, now drained to push (2026-09-11)
+
+**Update 2026-09-11:** pg_net turned out to be available (just not installed).
+`2026_09_11_doubles_push_dispatch.sql` installs it and adds a trigger on
+`doubles_notifications` that posts each new row to the `send-push` edge
+function (deployed v7, `verify_jwt = false`) with the `x-push-secret` header.
+The secret lives in Vault as `push_shared_secret` and as the function secret
+`PUSH_SHARED_SECRET`; rotate both together. Verified: a probe row produced a
+200 `{"sent":0,"reason":"no_tokens"}` from send-push. Everything below this
+line describing push as missing is historical.
+
+#### (was) an outbox, not direct push
 
 **Spec:** *"The system notifies eligible players per the requester's filters"*
 (OM2), *"invited partners receive a notification"* (E7), and a four-stage drip

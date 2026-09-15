@@ -48,6 +48,10 @@ struct FamilySignupProgress: Codable, Equatable {
     var parentIsPlaying: Bool = true
 
     var savedAt: Date = Date()
+    /// "Save and continue later" (Kat 2026-09-15): the record survives, but
+    /// the resume prompt stays quiet until this passes so it doesn't nag on
+    /// every launch. Settings → Family → Add a kid works meanwhile.
+    var snoozedUntil: Date? = nil
 
     /// After a month, a half-built family is better restarted than resumed —
     /// and Add Kid in Settings → Family covers anyone who still wants to
@@ -66,7 +70,7 @@ struct FamilySignupProgress: Codable, Equatable {
     // exists to rescue. Worth the boilerplate: adding a field later must not
     // invalidate every record already on disk.
     enum CodingKeys: String, CodingKey {
-        case parentName, kidCount, parentIsPlaying, savedAt
+        case parentName, kidCount, parentIsPlaying, savedAt, snoozedUntil
     }
 
     init(parentName: String = "", kidCount: Int = 0,
@@ -83,7 +87,10 @@ struct FamilySignupProgress: Codable, Equatable {
         kidCount        = try c.decodeIfPresent(Int.self,    forKey: .kidCount) ?? 0
         parentIsPlaying = try c.decodeIfPresent(Bool.self,   forKey: .parentIsPlaying) ?? true
         savedAt         = try c.decodeIfPresent(Date.self,   forKey: .savedAt) ?? Date()
+        snoozedUntil    = try c.decodeIfPresent(Date.self,   forKey: .snoozedUntil)
     }
+
+    var isSnoozed: Bool { snoozedUntil.map { $0 > Date() } ?? false }
 }
 
 enum FamilySignupProgressStore {
@@ -101,6 +108,7 @@ enum FamilySignupProgressStore {
             clear(userId: userId)
             return nil
         }
+        if progress.isSnoozed { return nil }
         return progress
     }
 
@@ -109,6 +117,18 @@ enum FamilySignupProgressStore {
         p.savedAt = Date()
         guard !p.isEmpty, let data = try? JSONEncoder().encode(p) else { return }
         UserDefaults.standard.set(data, forKey: key(userId: userId))
+    }
+
+    /// Keep the record, stop prompting for `hours`. Reads the raw record
+    /// rather than `load`, which hides a snoozed one.
+    static func snooze(userId: UUID?, hours: Double = 24) {
+        guard let data = UserDefaults.standard.data(forKey: key(userId: userId)),
+              var p = try? JSONDecoder().decode(FamilySignupProgress.self, from: data)
+        else { return }
+        p.snoozedUntil = Date().addingTimeInterval(hours * 3600)
+        if let encoded = try? JSONEncoder().encode(p) {
+            UserDefaults.standard.set(encoded, forKey: key(userId: userId))
+        }
     }
 
     /// Called when the carousel finishes, when the parent backs out of the

@@ -407,6 +407,14 @@ struct SocialView: View {
                 Text("No players found")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.sub)
+                // Kat D10 (2026-09-15): offer your phone contacts here.
+                Button {
+                    showInviteFriends = true
+                } label: {
+                    Label("Invite from your contacts", systemImage: "person.crop.circle.badge.plus")
+                }
+                .buttonStyle(.voleeTinted(.doubles))
+                .padding(.top, 4)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {

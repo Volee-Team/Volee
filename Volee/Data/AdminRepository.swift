@@ -105,6 +105,19 @@ struct AdminRepository: Sendable {
         try await supabase.rpc("admin_sandbag_summary").execute().value
     }
 
+    struct KidTurning18: Decodable, Identifiable, Hashable, Sendable {
+        let kid: String?
+        let dob: String
+        let turns18: String
+        let owner: String?
+        let bucket: String
+        var id: String { "\(kid ?? "?"):\(dob)" }
+    }
+
+    func kidsTurning18() async throws -> [KidTurning18] {
+        try await supabase.rpc("admin_kids_turning_18").execute().value
+    }
+
     // MARK: - Settings (app_settings)
 
     func getSetting(_ key: String) async throws -> String? {

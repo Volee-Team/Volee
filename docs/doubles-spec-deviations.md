@@ -524,6 +524,22 @@ check `app_is_admin()` server-side.
 
 Admins also read across the 18+/U18 wall (`2026_09_10_admin_reads_all_brackets.sql`), and the Ladder tab's Browse sheet shows them the 18+ / Under 18 toggle so every ladder — orange, green, yellow, adult — is browsable. The shared `admin@volee.test` account is hidden from all other players (`profiles.is_hidden`).
 
+### 6.0a Defect round 2026-09-15 (Kat/Thomas comments on the 07/28 list)
+
+- 02: manager + 1 kid always allowed (floor is 1 regardless of billing).
+- 03b: `family_notify_kids_turning_18()` runs daily but is **gated off**
+  (`app_settings.kid_age_alerts`) until the transfer flow exists; Settings →
+  Admin can preview who would be alerted (`admin_kids_turning_18`). Decision:
+  convert, never deactivate.
+- 04: "Save and continue later" always shown in the kid carousel; keeps the
+  progress record and snoozes the resume prompt for 24h.
+- 05: minimum age 7.
+- D3: "Volee is free — no subscription" pill on Before You Play while
+  `subscriptionsRequired` is false.
+- D7: "Approve who joins" removed from the Flex post sheet; first to respond
+  gets the spot. Server keeps manual mode, unused.
+- D10: empty player search offers "Invite from your contacts".
+
 ### 6.1 REQ-C5 — disputes escalate to an admin who doesn't exist
 
 Both-teams confirmation works. A dispute no longer parks the match: since

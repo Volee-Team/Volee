@@ -94,8 +94,10 @@ struct FamilySignupView: View {
         //
         // If subscriptions come back, manager + 1 kid needs a 1-player
         // price point, or this floor comes back with them.
-        guard Subscription.subscriptionsRequired else { return 1 }
-        return parentIsPlaying ? 1 : 2
+        // Kat 2026-09-15: the three shapes are one adult who plays, one
+        // adult who plays with 1+ kids, and one non-playing manager with
+        // 1+ kids. Manager + 1 kid must always be allowed, billing or not.
+        return 1
     }
 
     private var parentDisplayName: String {

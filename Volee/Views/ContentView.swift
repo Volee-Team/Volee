@@ -518,18 +518,19 @@ struct ContentView: View {
                 auth: auth,
                 onKidSaved: { handleKidSaved() },
                 onError: { msg in finalizeError = msg },
-                // Only offered on a resume. Clearing the record rather than
-                // keeping it means we don't reopen this on every launch --
-                // Settings → Family → Add a kid is the way back.
-                onFinishLater: resumedFamilySignup ? {
-                    FamilySignupProgressStore.clear(userId: auth.userId)
+                // Kat 2026-09-15: "need a button that says 'save and continue
+                // later'." Always offered. The progress record is kept and
+                // snoozed for a day, so the next launch after that resumes
+                // here; Settings → Family → Add a kid works in the meantime.
+                onFinishLater: {
+                    FamilySignupProgressStore.snooze(userId: auth.userId)
                     familySignupDrafts = nil
                     kidsCompleted = 0
                     resumedFamilySignup = false
                     parentProfileComplete = false
                     kidSetupIntroShown = false
                     hasProfile = true
-                } : nil
+                }
             )
             // Force a fresh view identity per kid so SwiftUI does not
             // accidentally carry the previous kid's form @State across
@@ -1337,7 +1338,7 @@ private struct KidSetupCarousel: View {
                 .padding(.bottom, onFinishLater == nil ? 8 : 2)
 
                 if let onFinishLater {
-                    Button("Finish later") { onFinishLater() }
+                    Button("Save and continue later") { onFinishLater() }
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.sub)
                         .buttonStyle(.haptic)

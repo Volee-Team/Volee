@@ -35,7 +35,6 @@ struct DoublesFlexPostView: View {
     @State private var anyLevel = true
     @State private var levels: Set<Double> = []
     @State private var gender = "Mixed"
-    @State private var manualApproval = false
 
     @State private var partner: Profile?
     @State private var partnerQuery = ""
@@ -63,7 +62,6 @@ struct DoublesFlexPostView: View {
                             partnerSection
                             levelSection
                             genderSection
-                            approvalSection
 
                             Button(posting ? "Posting…" : "Post request") {
                                 Task { await post() }
@@ -234,36 +232,9 @@ struct DoublesFlexPostView: View {
         }
     }
 
-    private var approvalSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // REQ-OM3.
-            //
-            // Kat D7 read "approve who joins" and "first to respond gets the
-            // spot" as contradicting each other. They never both apply -- the
-            // first is the toggle's LABEL, the second is what happens when
-            // it's OFF. That the two read as competing rules rather than as a
-            // switch and its state is the actual problem, so the off-state
-            // line now names itself as the off state.
-            //
-            // Stopgap for the wording only. Kat asked to discuss how this
-            // should work, and that conversation may replace the whole
-            // control -- this just stops it misleading testers meanwhile.
-            Toggle(isOn: $manualApproval) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Approve who joins")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                    Text(manualApproval
-                         ? "On — you'll pick from everyone who offers."
-                         : "Off — the first to respond gets the spot.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.sub)
-                }
-            }
-            .tint(Theme.doubles)
-        }
-    }
-
+    // Kat D7 (2026-09-15): "delete 'approve who joins' period." First to
+    // respond gets the spot; the server still supports manual approval if
+    // it ever comes back, the sheet just never asks.
     private func label(_ text: String) -> some View {
         Text(text.uppercased())
             .font(.system(size: 11, weight: .heavy))
@@ -300,7 +271,7 @@ struct DoublesFlexPostView: View {
                 anyLevel: anyLevel,
                 levels: anyLevel ? [] : Array(levels).sorted(),
                 gender: gender,
-                manualApproval: manualApproval
+                manualApproval: false
             )
             onPosted()
             dismiss()

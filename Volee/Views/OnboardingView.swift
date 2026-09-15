@@ -1198,7 +1198,8 @@ private struct DOBStep: View {
     /// the wheel still spins freely (Tara's complaint), and Continue
     /// refuses (Kat's). 5 is the bottom of red-ball tennis; the youngest
     /// bracket Volee actually runs is U12.
-    static let minimumAge = 5
+    /// Kat + Thomas 2026-09-15: 7. ("Could be convinced of 6.")
+    static let minimumAge = 7
 
     /// Also catches a birth date in the future, which reads as a negative
     /// age and is refused by the same rule.

@@ -25,6 +25,9 @@ struct AdminView: View {
     /// app_settings.app_store_url — goes into the invite text (2026-09-11).
     @State private var appStoreURL = ""
     @State private var appStoreURLSaved = false
+    /// Defect 03b: the kid-turning-18 alert, off until the transfer flow ships.
+    @State private var kidAgeAlerts = false
+    @State private var kidsTurning18: [AdminRepository.KidTurning18] = []
 
     // Launch form
     @State private var showLaunch = false
@@ -43,6 +46,7 @@ struct AdminView: View {
                         VStack(alignment: .leading, spacing: 18) {
                             seasonsSection
                             settingsSection
+                            familySection
                             alertsSection
                             sandbagSection
                             Spacer(minLength: 40)
@@ -210,6 +214,39 @@ struct AdminView: View {
         }
     }
 
+    // MARK: - Family (defect 03b)
+
+    private var familySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "Kids turning 18")
+            Toggle(isOn: Binding(get: { kidAgeAlerts },
+                                 set: { on in run { try await repo.setSetting("kid_age_alerts", value: on ? "on" : "off"); kidAgeAlerts = on } })) {
+                Text("Alert parents (daily job)")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.text)
+            }
+            .tint(Theme.doubles)
+            .disabled(working)
+            Text("Off until the account-transfer flow exists. When on, the family owner is told once, 30 days before a kid's 18th birthday (or after it, if it already passed this year). 'Legacy adult' rows are adults added as kids before the 18+ check; they need a data fix, not an alert.")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.sub)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(kidsTurning18) { k in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(k.kid ?? "Unnamed").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                        Text("Turns 18 \(k.turns18) · family owner \(k.owner ?? "?")").font(.system(size: 12)).foregroundStyle(Theme.sub)
+                    }
+                    Spacer()
+                    VoleeStatusPill(text: k.bucket == "alert" ? "Alert" : (k.bucket == "later" ? "Later" : "Legacy adult"),
+                                    tint: k.bucket == "alert" ? Theme.ochre : (k.bucket == "later" ? Theme.sage : Theme.terracotta))
+                }
+                .padding(12)
+                .voleeCard(cornerRadius: 12, opacity: 0.4)
+            }
+        }
+    }
+
     // MARK: - Alerts + sandbagger review
 
     private var alertsSection: some View {
@@ -283,6 +320,8 @@ struct AdminView: View {
             alerts = try await a
             sandbag = try await f
             if appStoreURL.isEmpty, let url = try? await repo.getSetting("app_store_url") { appStoreURL = url }
+            kidAgeAlerts = ((try? await repo.getSetting("kid_age_alerts")) ?? "off") == "on"
+            kidsTurning18 = (try? await repo.kidsTurning18()) ?? []
         } catch {
             errorText = DoublesEnrollmentViewModel.message(from: error)
         }

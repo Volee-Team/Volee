@@ -39,6 +39,12 @@ struct PrivacyConsentView: View {
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 12)
+
+                        // Kat D3 (2026-09-15): "Should we put 'free app' here?"
+                        // Yes — while nothing is paywalled, say so up front.
+                        if !Subscription.subscriptionsRequired {
+                            VoleeStatusPill(text: "Volee is free — no subscription", tint: Theme.sage)
+                        }
                     }
                     .padding(.top, 40)
 

@@ -540,6 +540,24 @@ Admins also read across the 18+/U18 wall (`2026_09_10_admin_reads_all_brackets.s
   gets the spot. Server keeps manual mode, unused.
 - D10: empty player search offers "Invite from your contacts".
 
+### 6.0b Builds of 2026-09-18
+
+- **Challenge expiry** (REQ-C4, F3): a `sent` doubles challenge expires when
+  its proposed time passes or it is 7 days old; challenger team notified.
+  `doubles_expire_stale_challenges`, every 30 minutes.
+- **Server-side age guards**: DOB writes refuse under 7; a family `kid`
+  can't be given an 18+ DOB, and an 18+ profile can't be added as a kid.
+  Fires only when DOB changes, so legacy rows aren't wedged.
+- **Account transfer** (defect 03b): `family_transfer` edge function +
+  `2026_09_18_family_account_transfer.sql`. Owner enters the member's real
+  email from Settings → Family (offered from 30 days before 18); the member
+  resets their password, signs in, and accepts. An 18+ junior picks an NTRP
+  on accept and is converted to the adult ladders. Probes:
+  `tests/flows/family_transfer_probe*.py` (16/16). Turn on the parent alert
+  in Settings → Admin now that this exists.
+- `tests/flows/vh.py`: the API helper for multi-user probes now lives in
+  the repo.
+
 ### 6.1 REQ-C5 — disputes escalate to an admin who doesn't exist
 
 Both-teams confirmation works. A dispute no longer parks the match: since

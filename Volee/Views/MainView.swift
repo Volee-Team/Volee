@@ -74,6 +74,7 @@ struct MainView: View {
     /// but a poll can land before the mark-read round-trip completes and the
     /// same row would banner twice.
     @State private var banneredDoublesNotificationIds: Set<UUID> = []
+    @State private var transferPending: FamilyTransferPending?
 
     // Per-tab reset tokens. When the user switches AWAY from a tab, that tab's
     // token is bumped. The next time the user returns, SwiftUI sees a new .id
@@ -156,6 +157,17 @@ struct MainView: View {
             // .deepLinkRoute publisher only fires for live taps; cold
             // launches arrive before MainView's onReceive is wired.
             consumePendingDeepLink()
+        }
+        .task(id: auth.userId) {
+            // Defect 03b: a member signing in with the email their family
+            // manager gave them is shown "this account is yours now" first.
+            transferPending = try? await FamilyTransferRepository().pending()
+        }
+        .fullScreenCover(item: $transferPending) { pending in
+            FamilyTransferAcceptView(pending: pending) {
+                transferPending = nil
+                NotificationCenter.default.post(name: .challengesChanged, object: nil)
+            }
         }
         .task(id: auth.userId) {
             // A code typed at sign-up is claimed here, on the first launch

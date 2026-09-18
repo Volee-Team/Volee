@@ -61,6 +61,11 @@ struct FamilyManagementView: View {
     // Fixing the carousel so it can't strand a family in the first place
     // is separate -- this is the way out for anyone already stuck.
     @State private var showAddKidSheet = false
+    /// Defect 03b: members old enough for their own account, and transfers
+    /// waiting on them. Owner only; empty for everyone else.
+    @State private var transferSlots: [UUID: FamilyTransferSlot] = [:]
+    @State private var transferTarget: FamilyMemberSlot?
+    @State private var transferError: String?
     //
     // Tara 2026-05-20: remove-kid affordance also removed for v1.
     // Same reason - the price is locked at signup based on member
@@ -137,6 +142,16 @@ struct FamilyManagementView: View {
             .background(Theme.bgGradient.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
+            .task { await loadTransfers() }
+            .sheet(item: $transferTarget) { slot in
+                FamilyTransferStartSheet(memberName: slot.profile.display_name, memberId: slot.member.id) {
+                    Task { await loadTransfers() }
+                }
+            }
+            .alert("Couldn't do that",
+                   isPresented: Binding(get: { transferError != nil }, set: { if !$0 { transferError = nil } })) {
+                Button("OK", role: .cancel) { transferError = nil }
+            } message: { Text(transferError ?? "") }
             .sheet(isPresented: $showAddKidSheet) {
                 if let f = family, let uid = auth.userId {
                     AddKidSheet(familyId: f.id, ownerId: uid) {
@@ -333,6 +348,7 @@ struct FamilyManagementView: View {
         // open the picker so you can switch into that profile. Was
         // previously a static row with no tap target. Tapping your
         // OWN row is a no-op (you're already that profile).
+        VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 12) {
             Button {
                 guard !isMe else { return }
@@ -363,10 +379,48 @@ struct FamilyManagementView: View {
             // as Add Kid (pricing tier locked at signup, can't add or
             // drop a paid seat mid-cycle).
         }
+            transferStrip(slot)
+        }
         .padding(10)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    /// Defect 03b. Under a member's row once they're within 30 days of 18:
+    /// offer the hand-over, or show that one is waiting on them.
+    @ViewBuilder
+    private func transferStrip(_ slot: FamilyMemberSlot) -> some View {
+        if let t = transferSlots[slot.member.id] {
+            HStack(spacing: 8) {
+                if let pendingId = t.pending_id {
+                    Text("Waiting for them to accept at \(t.pending_email ?? "their email")")
+                        .font(.system(size: 12)).foregroundStyle(Theme.sub)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Cancel") {
+                        Task {
+                            do { try await FamilyTransferRepository().cancel(transferId: pendingId); await loadTransfers() }
+                            catch { transferError = error.localizedDescription }
+                        }
+                    }
+                    .buttonStyle(.voleeChip(.destructive))
+                } else if t.transferable {
+                    Text("Old enough for their own account")
+                        .font(.system(size: 12)).foregroundStyle(Theme.sub)
+                    Spacer()
+                    Button("Hand it over") { transferTarget = slot }
+                        .buttonStyle(.voleeChip(.neutral))
+                        .accessibilityIdentifier("family_transfer_start")
+                }
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private func loadTransfers() async {
+        let slots = (try? await FamilyTransferRepository().overview()) ?? []
+        transferSlots = Dictionary(uniqueKeysWithValues: slots.map { ($0.member_id, $0) })
     }
 
     /// Card shown to a kid in place of the Add Kid button. Explains why

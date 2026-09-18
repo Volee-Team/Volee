@@ -81,7 +81,7 @@ create table if not exists public.app_settings (
 );
 alter table public.app_settings enable row level security;
 revoke all on public.app_settings from public, anon, authenticated;
-insert into public.app_settings (key, value) values ('app_store_url', '')
+insert into public.app_settings (key, value) values ('app_store_url', 'https://apps.apple.com/us/app/volee-app/id6762168017')
 on conflict (key) do nothing;
 
 create or replace function public.admin_set_setting(p_key text, p_value text)

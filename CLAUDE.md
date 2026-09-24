@@ -357,7 +357,7 @@ Flow: user taps "Forgot password?" on Sign In → enters email → Supabase send
 - **Reset page**: `web/reset-password/index.html`. Hosted on Netlify at `https://stalwart-klepon-719450.netlify.app` (claimed under Alex's Netlify account, no password gate, no expiration).
 - **Supabase Site URL** (Dashboard → Auth → URL Configuration): `https://stalwart-klepon-719450.netlify.app/`
 - **Email template** (Dashboard → Auth → Emails → "Reset Password"): uses `{{ .SiteURL }}?token_hash={{ .TokenHash }}&type=recovery` — NOT `{{ .ConfirmationURL }}`. The token_hash form survives email prefetchers (which were burning the one-time-use token before the user even tapped).
-- **iOS side**: `AuthViewModel.requestPasswordReset(emailOrUsername:)` calls `supabase.auth.resetPasswordForEmail`. No in-app code entry — link goes directly to web page.
+- **iOS side**: `AuthViewModel.requestPasswordReset(emailOrUsername:)` calls `supabase.auth.resetPasswordForEmail` for email input; username input goes through the `password-reset` edge function (`request`, then `complete` with the 6-digit code), so the email never reaches the client. No in-app code entry — link goes directly to web page.
 
 ---
 
@@ -387,7 +387,7 @@ Override the device pair: `./scripts/run-two-sims.sh "iPhone 17" "iPhone 16e"`.
 
 ## Auth
 
-* Sign-in field accepts **email or username**. Username is resolved server-side via `get_email_for_username` RPC, then the email is handed to `supabase.auth.signIn`.
+* Sign-in field accepts **email or username**. Email → `supabase.auth.signIn` directly. Username → the `sign-in` edge function (2026-09-24), which resolves the email with the service role and returns only session tokens; the client calls `auth.setSession`. **Never call `get_email_for_username` from the client** — it returns emails and is meant to be service_role only (revoke migration `2026_09_24_get_email_for_username_service_role_only.sql`, probe `tests/sql/get_email_for_username_not_public.sql`). Both `sign-in` and `password-reset` MUST deploy with `verify_jwt = false` (callers are signed out); verify with `curl -X POST <url> -d '{}'` → 400, not 401.
 * Sign-up requires email, **username (min 3 chars, unique)**, and password. Username gets written to `profiles.username` (citext, unique) immediately after the auth account is created.
 * `bootstrapped` flag on `AuthViewModel` is what `ContentView` waits on before showing AuthView - kills the launch flash.
 * Splash shown during bootstrap: `LaunchAnimationView` (mauve background, ball bounces 3× into the V wordmark, ~1.55s). ContentView waits for BOTH bootstrap-complete AND animation-complete before showing the next view.

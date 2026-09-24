@@ -18,3 +18,12 @@ verify_jwt = false
 
 [functions.send-push]
 verify_jwt = false
+
+# 2026-09-24 username sign-in / reset moved server-side so the pre-login
+# email lookup RPC can stop being public. Callers are signed out, so these
+# must deploy with verify_jwt = false; each validates its own input.
+[functions.sign-in]
+verify_jwt = false
+
+[functions.password-reset]
+verify_jwt = false

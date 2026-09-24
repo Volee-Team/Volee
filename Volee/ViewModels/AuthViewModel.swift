@@ -118,36 +118,30 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
-    /// Sign in with either an email (contains '@') or a username (resolved
-    /// to an email via the get_email_for_username RPC). Falls back to a
-    /// generic error so we don't leak whether a username exists.
+    /// Sign in with either an email (contains '@') or a username.
+    ///
+    /// 2026-09-24 security fix: usernames used to be resolved on the client
+    /// via the `get_email_for_username` RPC, which anon could call, so
+    /// anyone could pull any user's email. Now the `sign-in` edge function
+    /// does the lookup + password check server-side and returns only
+    /// session tokens. Email sign-in is unchanged. Unknown username and
+    /// wrong password get the same message so usernames can't be probed.
     func signIn() async {
         let raw = email.trimmingCharacters(in: .whitespaces)
-        let resolvedEmail: String
-        if raw.contains("@") {
-            resolvedEmail = raw
-        } else {
-            // Username path - look up the email server-side.
-            struct LookupParams: Encodable, Sendable { let p_username: String }
-            do {
-                let result: String? = try await supabase
-                    .rpc("get_email_for_username", params: LookupParams(p_username: raw))
-                    .execute()
-                    .value
-                guard let found = result, !found.isEmpty else {
-                    errorMessage = "Username or password is incorrect."
-                    return
-                }
-                resolvedEmail = found
-            } catch {
-                // RPC not deployed yet → tell the user to use email for now.
-                errorMessage = "Couldn't look up that username. Try signing in with your email."
-                return
-            }
-        }
 
         do {
-            _ = try await supabase.auth.signIn(email: resolvedEmail, password: password)
+            if raw.contains("@") {
+                _ = try await supabase.auth.signIn(email: raw, password: password)
+            } else {
+                struct UsernameSignIn: Encodable, Sendable { let username: String; let password: String }
+                struct SessionTokens: Decodable, Sendable { let access_token: String; let refresh_token: String }
+                let tokens: SessionTokens = try await supabase.functions.invoke(
+                    "sign-in",
+                    options: FunctionInvokeOptions(body: UsernameSignIn(username: raw, password: password))
+                )
+                _ = try await supabase.auth.setSession(accessToken: tokens.access_token,
+                                                       refreshToken: tokens.refresh_token)
+            }
             session = try? await supabase.auth.session
             errorMessage = nil
             if let uid = userId {
@@ -163,16 +157,24 @@ final class AuthViewModel: ObservableObject {
             print("Signed in. Session:", session as Any)
             #endif
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = Self.functionErrorMessage(error) ?? error.localizedDescription
         }
+    }
+
+    /// Pulls `{ "error": "..." }` out of an edge-function failure so the
+    /// server's user-facing wording reaches the screen. nil for other errors.
+    static func functionErrorMessage(_ error: Error) -> String? {
+        guard case let FunctionsError.httpError(_, data) = error,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let msg = obj["error"] as? String, !msg.isEmpty else { return nil }
+        return msg
     }
 
     /// Request a password-reset email from Supabase Auth.
     ///
-    /// Accepts an email OR a username. Usernames are resolved to the
-    /// underlying email via the same `get_email_for_username` RPC sign-in
-    /// uses - so a tester who only remembers their username can still
-    /// recover. Supabase emails the user a recovery link; clicking it
+    /// Accepts an email OR a username. Usernames go through the
+    /// `password-reset` edge function, which finds the email server-side -
+    /// so a tester who only remembers their username can still recover. Supabase emails the user a recovery link; clicking it
     /// brings them back to the app via the configured deep link, where
     /// the auth client picks up the PASSWORD_RECOVERY event and the
     /// user can set a new password.
@@ -189,31 +191,28 @@ final class AuthViewModel: ObservableObject {
             ))
         }
 
-        // Resolve username → email if needed (mirrors signIn()).
-        let resolvedEmail: String
-        if trimmed.contains("@") {
-            resolvedEmail = trimmed
-        } else {
-            struct LookupParams: Encodable, Sendable { let p_username: String }
+        // Username -> the `password-reset` edge function resolves it and
+        // sends the email server-side (2026-09-24 security fix: the email
+        // never reaches the client). It always answers ok, so usernames
+        // can't be probed. Email input is unchanged, straight to Supabase
+        // Auth below.
+        guard trimmed.contains("@") else {
+            struct ResetRequest: Encodable, Sendable { let action = "request"; let username: String }
             do {
-                let result: String? = try await supabase
-                    .rpc("get_email_for_username", params: LookupParams(p_username: trimmed))
-                    .execute()
-                    .value
-                guard let found = result, !found.isEmpty else {
-                    // Don't leak that the username doesn't exist - still
-                    // return success so an attacker can't enumerate.
-                    return .success(())
-                }
-                resolvedEmail = found
+                try await supabase.functions.invoke(
+                    "password-reset", options: FunctionInvokeOptions(body: ResetRequest(username: trimmed)))
+                pendingResetEmail = nil
+                pendingResetUsername = trimmed
+                return .success(())
             } catch {
-                // RPC missing → fall back to "tell user to use email."
                 return .failure(NSError(
                     domain: "Volee.Auth", code: 1,
-                    userInfo: [NSLocalizedDescriptionKey: "Couldn't look up that username. Try again with the email on the account."]
+                    userInfo: [NSLocalizedDescriptionKey: Self.functionErrorMessage(error)
+                               ?? "Couldn't send the reset email. Try again with the email on the account."]
                 ))
             }
         }
+        let resolvedEmail = trimmed
 
         do {
             try await supabase.auth.resetPasswordForEmail(resolvedEmail)
@@ -223,6 +222,7 @@ final class AuthViewModel: ObservableObject {
             // reset OR sheet dismissal. Username-resolution happens
             // here too so the verify step is purely "type the code".
             pendingResetEmail = resolvedEmail
+            pendingResetUsername = nil
             return .success(())
         } catch {
             #if DEBUG
@@ -238,6 +238,11 @@ final class AuthViewModel: ObservableObject {
     /// returns, the sheet starts over.
     @Published var pendingResetEmail: String?
 
+    /// Set instead of `pendingResetEmail` when the reset was requested by
+    /// USERNAME. The email stays server-side; `completePasswordReset`
+    /// finishes through the `password-reset` edge function.
+    @Published var pendingResetUsername: String?
+
     /// Tara 2026-05-19 forgot-password flow: avoids the email-link
     /// prefetch-burning problem entirely. The recovery email includes
     /// a 6-digit `{{ .Token }}` code; the user types it into the app.
@@ -250,7 +255,7 @@ final class AuthViewModel: ObservableObject {
     /// If the template only shows the link, this returns
     /// "Invalid OTP code" - the token won't match.
     func completePasswordReset(code rawCode: String, newPassword: String) async -> Result<Void, Error> {
-        guard let email = pendingResetEmail else {
+        guard pendingResetEmail != nil || pendingResetUsername != nil else {
             return .failure(NSError(
                 domain: "Volee.Auth", code: 2,
                 userInfo: [NSLocalizedDescriptionKey: "No reset in progress. Tap 'Send code' first."]
@@ -269,6 +274,36 @@ final class AuthViewModel: ObservableObject {
                 userInfo: [NSLocalizedDescriptionKey: "Password must be at least 8 characters."]
             ))
         }
+        // Username-initiated reset: the server verifies the code, sets the
+        // password and signs out every session - same end state as below.
+        if pendingResetEmail == nil, let username = pendingResetUsername {
+            struct ResetComplete: Encodable, Sendable {
+                let action = "complete"; let username: String; let code: String; let newPassword: String
+            }
+            do {
+                try await supabase.functions.invoke(
+                    "password-reset",
+                    options: FunctionInvokeOptions(body: ResetComplete(username: username, code: code, newPassword: newPassword)))
+                pendingResetUsername = nil
+                session = nil
+                return .success(())
+            } catch {
+                #if DEBUG
+                print("completePasswordReset (username) error:", error)
+                #endif
+                return .failure(NSError(
+                    domain: "Volee.Auth", code: 5,
+                    userInfo: [NSLocalizedDescriptionKey: Self.functionErrorMessage(error) ?? error.localizedDescription]
+                ))
+            }
+        }
+        guard let email = pendingResetEmail else {
+            return .failure(NSError(
+                domain: "Volee.Auth", code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "No reset in progress. Tap 'Send code' first."]
+            ))
+        }
+
         do {
             // Verify the 6-digit OTP. Signs the user in temporarily so
             // updateUser below has an authenticated session to write to.

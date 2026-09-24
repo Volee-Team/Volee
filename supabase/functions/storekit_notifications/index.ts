@@ -41,7 +41,7 @@
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { SignedDataVerifier, Environment } from "npm:@apple/app-store-server-library";
+import { verifyAppleJws } from "./apple_jws.ts";
 import { Buffer } from "node:buffer";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -115,23 +115,14 @@ function loadRootCAs(): Promise<Buffer[]> {
   return rootCAsPromise;
 }
 
-let verifiersPromise: Promise<{ prod: SignedDataVerifier; sandbox: SignedDataVerifier }> | null = null;
-function getVerifiers() {
-  if (!verifiersPromise) {
-    verifiersPromise = (async () => {
-      const roots = await loadRootCAs();
-      if (roots.length === 0) {
-        throw new Error(
-          "No Apple root certificates found in ./certs (add AppleRootCA-G3.cer)",
-        );
-      }
-      return {
-        prod: new SignedDataVerifier(roots, ENABLE_ONLINE_CHECKS, Environment.PRODUCTION, BUNDLE_ID, APP_APPLE_ID),
-        sandbox: new SignedDataVerifier(roots, ENABLE_ONLINE_CHECKS, Environment.SANDBOX, BUNDLE_ID),
-      };
-    })();
-  }
-  return verifiersPromise;
+// 2026-09-23: the npm verifier throws on Supabase's edge runtime (EC key
+// handling in its bundled jsonwebtoken), which silently rejected every real
+// notification for three months. Verification is now ./apple_jws.ts,
+// WebCrypto only. Roots come from the same secret / certs as before.
+async function trustedRoots(): Promise<Uint8Array[]> {
+  const roots = await loadRootCAs();
+  if (roots.length === 0) throw new Error("No Apple root certificates configured (APPLE_ROOT_CA_G3_B64)");
+  return roots.map((b) => new Uint8Array(b));
 }
 
 interface AppleNotificationBody {
@@ -183,24 +174,32 @@ Deno.serve(async (req: Request) => {
   let notification: AppleNotificationBody;
   let tx: AppleTransactionInfo | null = null;
   try {
-    const { prod, sandbox } = await getVerifiers();
-    // Untrusted peek ONLY to route to the right-environment verifier. The
-    // verifier below is what actually establishes trust.
-    const env = peekEnvironment(body.signedPayload);
-    const verifier = env === "Sandbox" ? sandbox : prod;
+    const roots = await trustedRoots();
+    notification = await verifyAppleJws(body.signedPayload, roots) as unknown as AppleNotificationBody;
 
-    notification = await verifier.verifyAndDecodeNotification(
-      body.signedPayload,
-    ) as unknown as AppleNotificationBody;
+    // The checks the library used to make on the decoded payload.
+    if (notification.data?.bundleId !== BUNDLE_ID) throw new Error("bundleId mismatch: " + notification.data?.bundleId);
+    if (notification.data?.environment !== "Production" && notification.data?.environment !== "Sandbox") {
+      throw new Error("unknown environment " + notification.data?.environment);
+    }
+    if (notification.data?.environment === "Production" && APP_APPLE_ID
+        && Number((notification.data as unknown as { appAppleId?: number }).appAppleId) !== APP_APPLE_ID) {
+      throw new Error("appAppleId mismatch");
+    }
 
     if (notification.data?.signedTransactionInfo) {
-      tx = await verifier.verifyAndDecodeTransaction(
-        notification.data.signedTransactionInfo,
-      ) as unknown as AppleTransactionInfo;
+      tx = await verifyAppleJws(notification.data.signedTransactionInfo, roots) as unknown as AppleTransactionInfo;
+      if ((tx as unknown as { bundleId?: string }).bundleId !== BUNDLE_ID) throw new Error("transaction bundleId mismatch");
     }
   } catch (e) {
     // Forged / tampered / wrong-cert / wrong-app-id → reject, write nothing.
     console.error("Apple JWS verification failed:", e);
+    // Diagnostic (2026-09-23): Apple reported every notification since
+    // 2026-06-20 as rejected; keep the last reason where an admin can read it.
+    try {
+      const diag = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+      await diag.from("app_settings").upsert({ key: "storekit_last_error", value: `${new Date().toISOString()} ${String((e as Error)?.stack ?? e).slice(0, 900)}`, updated_at: new Date().toISOString() });
+    } catch (_) { /* best effort */ }
     return json({ error: "Signature verification failed" }, 401);
   }
 

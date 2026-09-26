@@ -324,6 +324,11 @@ struct RespondToChallengeSheet: View {
                     .tracking(1.2)
 
                 MatchReminderPicker(matchDate: matchDate, prefs: $reminderPrefs)
+                if matchDate <= Date() {
+                    Text("Want to play at a new time? Tap Counter to suggest one.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
             }
         }
     }

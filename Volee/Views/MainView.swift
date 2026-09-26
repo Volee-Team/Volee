@@ -75,6 +75,9 @@ struct MainView: View {
     /// same row would banner twice.
     @State private var banneredDoublesNotificationIds: Set<UUID> = []
     @State private var transferPending: FamilyTransferPending?
+    /// A junior whose season ended after they turned 18 picks an NTRP level
+    /// before anything else (2026_09_25_junior_to_adult_at_season_end.sql).
+    @State private var adultTransitionDue = false
 
     // Per-tab reset tokens. When the user switches AWAY from a tab, that tab's
     // token is bumped. The next time the user returns, SwiftUI sees a new .id
@@ -162,12 +165,24 @@ struct MainView: View {
             // Defect 03b: a member signing in with the email their family
             // manager gave them is shown "this account is yours now" first.
             transferPending = try? await FamilyTransferRepository().pending()
+            // The transfer screen asks for NTRP itself when it's due.
+            if transferPending == nil {
+                adultTransitionDue = (try? await AdultTransitionRepository().status())?.due ?? false
+            }
         }
         .fullScreenCover(item: $transferPending) { pending in
             FamilyTransferAcceptView(pending: pending) {
                 transferPending = nil
                 NotificationCenter.default.post(name: .challengesChanged, object: nil)
             }
+        }
+        .fullScreenCover(isPresented: $adultTransitionDue) {
+            AdultTransitionView {
+                adultTransitionDue = false
+                if let uid = auth.userId { Task { await loadProfileAndGateTutorial(uid: uid) } }
+                NotificationCenter.default.post(name: .challengesChanged, object: nil)
+            }
+            .interactiveDismissDisabled()
         }
         .task(id: auth.userId) {
             // A code typed at sign-up is claimed here, on the first launch

@@ -187,6 +187,12 @@ struct HomeView: View {
                             // MARK: Combined Season Card
                             combinedSeasonCard(profile: profile)
 
+                            // MARK: Doubles track choice (REQ-E4 / X6)
+                            // Anyone not on a team yet, until they choose.
+                            if let uid = auth.userId, doublesVM.stage.team == nil {
+                                DoublesTrackCard(userId: uid)
+                            }
+
                             // MARK: Doubles team
                             doublesTeamSection
 

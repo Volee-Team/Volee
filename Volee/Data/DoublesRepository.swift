@@ -470,6 +470,8 @@ struct DoublesRepository {
         scheduledFor: Date? = nil,
         durationMinutes: Int = 90,
         locationName: String? = nil,
+        latitude: Double? = nil,
+        longitude: Double? = nil,
         message: String? = nil,
         myPartnerId: UUID? = nil
     ) async throws -> UUID {
@@ -490,8 +492,8 @@ struct DoublesRepository {
                 p_scheduled_for: scheduledFor,
                 p_duration_minutes: durationMinutes,
                 p_location_name: locationName?.nilIfEmpty,
-                p_location_lat: nil,
-                p_location_lng: nil,
+                p_location_lat: latitude,
+                p_location_lng: longitude,
                 p_message: message?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
                 p_my_partner: myPartnerId?.uuidString))
             .execute()

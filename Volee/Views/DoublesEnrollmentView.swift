@@ -36,6 +36,9 @@ struct DoublesEnrollmentView: View {
     /// REQ-R4: "Remind me when the next season opens." nil until checked.
     @State private var hasReminder: Bool?
     @State private var showInvite = false
+    @State private var selfRating: Double?
+    @State private var savingRating = false
+    @State private var confirmCancel: DoublesTeam?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -53,7 +56,11 @@ struct DoublesEnrollmentView: View {
                             closedCard(seasonName: seasonName)
 
                         case .ineligible(let reason, let fixHint):
-                            ineligibleCard(reason: reason, fixHint: fixHint)
+                            if vm.needsSelfRating {
+                                selfRateCard(reason: reason, hint: fixHint)
+                            } else {
+                                ineligibleCard(reason: reason, fixHint: fixHint)
+                            }
 
                         case .ready(let season, let ladder):
                             readyCard(season: season, ladder: ladder)
@@ -70,6 +77,7 @@ struct DoublesEnrollmentView: View {
                                               ? "Waiting on your partner"
                                               : "Waiting on \(outstanding) partners",
                                        note: "Your registration isn't complete until everyone accepts.")
+                            cancelButton(team: team)
 
                         case .enrolled(let team, let roster, let ladder):
                             // REQ-R2: while late registration is still open the
@@ -86,6 +94,7 @@ struct DoublesEnrollmentView: View {
                                     .buttonStyle(.voleeTinted(.doubles))
                                     .accessibilityIdentifier("doubles_edit_team")
                             }
+                            rulesDigest
 
                         case .failed(let message):
                             errorCard(message)
@@ -95,6 +104,25 @@ struct DoublesEnrollmentView: View {
                         // still have played Flex matches, and REQ-F1 wants their
                         // feedback too.
                         ratingPrompt
+
+                        // REQ-S3: earlier seasons, read-only.
+                        NavigationLink {
+                            DoublesPastSeasonsView(userId: userId)
+                        } label: {
+                            HStack {
+                                Label("Past seasons", systemImage: "clock.arrow.circlepath")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Theme.text)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                            }
+                            .padding(14)
+                            .voleeCard(cornerRadius: 14, opacity: 0.4)
+                        }
+                        .buttonStyle(.haptic)
+                        .accessibilityIdentifier("doubles_past_seasons")
                     }
                     .padding(.horizontal, 18)
                     .padding(.top, 12)
@@ -168,6 +196,119 @@ struct DoublesEnrollmentView: View {
     }
 
     // MARK: - Cards
+
+    /// REQ-E3: an unrated player rates themselves here instead of hitting a
+    /// dead end. Same level list as sign-up.
+    private func selfRateCard(reason: String, hint: String?) -> some View {
+        card {
+            pill("Almost there", tint: Theme.ochre)
+            Text(reason)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.text)
+            if let hint {
+                Text(hint)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(NTRPDescriptions.selfRate, id: \.value) { option in
+                let on = selfRating == option.value
+                Button { selfRating = option.value } label: {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(option.label).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                            Text(option.body).font(.system(size: 12)).foregroundStyle(Theme.sub)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .multilineTextAlignment(.leading)
+                        }
+                        Spacer()
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(on ? Theme.doubles : Theme.sub)
+                    }
+                    .padding(12)
+                    .voleeCard(cornerRadius: 12, border: on ? Theme.doubles : Theme.gold,
+                               opacity: on ? 0.75 : 0.4, lineWidth: on ? 1.75 : 1)
+                }
+                .buttonStyle(.haptic)
+            }
+            Button(savingRating ? "Saving…" : "Save my level") {
+                guard let n = selfRating else { return }
+                Task {
+                    savingRating = true
+                    defer { savingRating = false }
+                    do {
+                        try await DoublesFlexPrefsRepository().rateMyself(ntrp: n)
+                        await vm.reload(userId: userId)
+                    } catch {
+                        vm.actionError = DoublesEnrollmentViewModel.message(from: error)
+                    }
+                }
+            }
+            .buttonStyle(.voleePrimary(.doubles))
+            .disabled(selfRating == nil || savingRating)
+            .opacity(selfRating == nil ? 0.5 : 1)
+            .accessibilityIdentifier("doubles_self_rate_save")
+        }
+    }
+
+    /// REQ-T2 applies once the team confirms; until then the organiser can
+    /// withdraw it and anyone who accepted can step out.
+    private func cancelButton(team: DoublesTeam) -> some View {
+        let organiser = team.created_by == userId
+        return Button(organiser ? "Cancel registration" : "Leave this team") {
+            confirmCancel = team
+        }
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(Theme.terracotta)
+        .buttonStyle(.haptic)
+        .accessibilityIdentifier("doubles_cancel_registration")
+        .confirmationDialog(organiser ? "Cancel this registration?" : "Leave this team?",
+                            isPresented: Binding(get: { confirmCancel?.id == team.id },
+                                                 set: { if !$0 { confirmCancel = nil } }),
+                            titleVisibility: .visible) {
+            Button(organiser ? "Cancel registration" : "Leave team", role: .destructive) {
+                Task {
+                    do {
+                        try await DoublesFlexPrefsRepository().cancelRegistration(teamId: team.id)
+                        showBanner(organiser ? "Registration cancelled" : "You left the team")
+                        await vm.reload(userId: userId)
+                    } catch {
+                        vm.actionError = DoublesEnrollmentViewModel.message(from: error)
+                    }
+                }
+            }
+        } message: {
+            Text(organiser
+                 ? "Everyone you invited is told, and you're all free to register with someone else."
+                 : "The organiser is told. You're free to register with someone else.")
+        }
+    }
+
+    /// REQ-E11: the rules in one glance once you're in.
+    private var rulesDigest: some View {
+        card {
+            Text("HOW THE LADDER WORKS")
+                .font(.system(size: 11, weight: .heavy))
+                .tracking(0.5)
+                .foregroundStyle(Theme.sub)
+            ForEach([
+                "Challenge any team on your ladder, as often as you like.",
+                "Best of three sets; a third set is a 10-point tiebreak.",
+                "One team reports the score and the other confirms. A score nobody confirms counts after 24 hours.",
+                "Standings go by win percentage, then sets and games.",
+                "A challenge nobody answers expires after 7 days, or once its proposed time passes.",
+                "Free to play.",
+            ], id: \.self) { line in
+                HStack(alignment: .top, spacing: 8) {
+                    Circle().fill(Theme.doubles).frame(width: 5, height: 5).padding(.top, 6)
+                    Text(line)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.text.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
 
     private func readyCard(season: DoublesSeason, ladder: DoublesLadder) -> some View {
         card {

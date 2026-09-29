@@ -3,7 +3,7 @@
 //  Volee
 //
 //  Challenge a specific player to a Flex match (REQ-FC1), reached from general
-//  player search (REQ-FC2).
+//  player search and from a player on the doubles ladder (REQ-FC2).
 //
 //  This is the low-friction path in the spec: you already know who you want to
 //  play, so you ask them directly instead of posting to a board and waiting.
@@ -25,6 +25,8 @@ import SwiftUI
 
 struct DoublesFlexChallengeView: View {
     let userId: UUID
+    /// Set when opened from the ladder: skip the search, that player is picked.
+    var preselectedPlayerId: UUID? = nil
     var onSent: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -37,6 +39,10 @@ struct DoublesFlexChallengeView: View {
     @State private var includeTime = true
     @State private var when = Date().addingTimeInterval(60 * 60 * 24)
     @State private var locationName = ""
+    /// The pin behind `locationName`, when it came from the dropdown. Only
+    /// sent while the text still matches, so a hand-edited name never
+    /// carries a stale pin.
+    @State private var pickedPlace: (name: String, lat: Double, lng: Double)?
     @State private var message = ""
 
     @State private var sending = false
@@ -74,6 +80,11 @@ struct DoublesFlexChallengeView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .task {
+                if let id = preselectedPlayerId, selected == nil {
+                    selected = try? await profiles.fetchMyProfile(userId: id)
+                }
+            }
             .alert("Couldn't send",
                    isPresented: Binding(get: { errorText != nil },
                                         set: { if !$0 { errorText = nil } })) {
@@ -199,7 +210,9 @@ struct DoublesFlexChallengeView: View {
                 // Autocomplete, matching singles and the other doubles
                 // sheets (Kat D5). This was the last plain text field.
                 InlineLocationSearch(placeholder: "Court or location",
-                                     text: $locationName)
+                                     text: $locationName) { name, lat, lng in
+                    pickedPlace = (name, lat, lng)
+                }
             }
 
             TextField("Add a message (optional)", text: $message, axis: .vertical)
@@ -229,6 +242,11 @@ struct DoublesFlexChallengeView: View {
         )
     }
 
+    private func picked(_ name: String) -> (name: String, lat: Double, lng: Double)? {
+        guard let p = pickedPlace, p.name == name else { return nil }
+        return p
+    }
+
     private func send(to p: Profile) async {
         sending = true
         defer { sending = false }
@@ -237,6 +255,8 @@ struct DoublesFlexChallengeView: View {
                 playerId: p.id,
                 scheduledFor: includeTime ? when : nil,
                 locationName: includeTime ? locationName : nil,
+                latitude: includeTime ? picked(locationName)?.lat : nil,
+                longitude: includeTime ? picked(locationName)?.lng : nil,
                 message: message
             )
             onSent()

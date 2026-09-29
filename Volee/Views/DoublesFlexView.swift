@@ -46,6 +46,7 @@ struct DoublesFlexView: View {
     @State private var partnerTarget: PartnerTarget?
     @State private var loading = true
     @State private var showPost = false
+    @State private var showPrefs = false
     @State private var working: UUID?
     @State private var errorText: String?
     @State private var banner: String?
@@ -54,7 +55,19 @@ struct DoublesFlexView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VoleeHeader(title: "Flex Play", eyebrow: VoleeFormatEyebrow.flexDoubles, eyebrowTint: Theme.doubles, leading: { VoleeBackButton { dismiss() } })
+            VoleeHeader(title: "Flex Play", eyebrow: VoleeFormatEyebrow.flexDoubles, eyebrowTint: Theme.doubles,
+                        leading: { VoleeBackButton { dismiss() } },
+                        trailing: {
+                            // REQ-E12: which Flex matches this player hears about.
+                            Button { showPrefs = true } label: {
+                                Image(systemName: "bell.badge")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(Theme.doubles)
+                            }
+                            .buttonStyle(.haptic)
+                            .accessibilityLabel("Flex alerts")
+                            .accessibilityIdentifier("flex_prefs_button")
+                        })
             ZStack {
                 Theme.bgGradient.ignoresSafeArea()
 
@@ -108,6 +121,7 @@ struct DoublesFlexView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await reload() }
         .refreshable { await reload() }
+        .sheet(isPresented: $showPrefs) { DoublesFlexPrefsView(userId: userId) }
         .sheet(item: $partnerTarget) { target in
             DoublesFlexPartnerSheet(userId: userId,
                                     contextLine: partnerContext(target)) { partnerId in

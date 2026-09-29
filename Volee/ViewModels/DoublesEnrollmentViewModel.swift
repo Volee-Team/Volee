@@ -63,6 +63,10 @@ final class DoublesEnrollmentViewModel: ObservableObject {
     /// window — a confirmed team stays editable until late registration ends.
     @Published private(set) var currentSeason: DoublesSeason?
 
+    /// REQ-E3: the player is unrated, so the screen offers self-rating
+    /// instead of a dead end.
+    @Published private(set) var needsSelfRating = false
+
     private let repo = DoublesRepository()
     private let profiles = ProfileRepository()
 
@@ -74,6 +78,7 @@ final class DoublesEnrollmentViewModel: ObservableObject {
         // .loading on every refresh unmounted them for the length of three
         // round-trips, every poll. The initial value is already .loading.
         actionError = nil
+        needsSelfRating = false
         do {
             let me = try await profiles.fetchMyProfile(userId: userId)
 
@@ -122,10 +127,12 @@ final class DoublesEnrollmentViewModel: ObservableObject {
             // REQ-E3: unrated players can't join the competitive ladder. Checked
             // after the ladder so an unrated player still learns their ladder
             // exists — the fix is actionable rather than a flat refusal.
-            if ladder.bracket == "adult" && me?.ntrp == nil {
+            // "Not sure yet" players (ntrp_source 'pending') count as unrated.
+            if ladder.bracket == "adult" && (me?.ntrp == nil || me?.ntrp_source == "pending") {
+                needsSelfRating = true
                 stage = .ineligible(
-                    reason: "You need an NTRP rating to join a competitive doubles ladder.",
-                    fixHint: "Add your USTA rating or self-rate in your profile, then come back."
+                    reason: "Rate yourself to join the competitive ladder.",
+                    fixHint: "Pick the level that fits how you play today. You can use Flex in the meantime."
                 )
                 return
             }

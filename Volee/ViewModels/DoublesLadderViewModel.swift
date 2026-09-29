@@ -125,7 +125,7 @@ final class DoublesLadderViewModel: ObservableObject {
         return display.prefix(2).joined(separator: " & ") + " +\(display.count - 2)"
     }
 
-    private func sortedRoster(_ teamId: UUID) -> [DoublesTeamMember] {
+    func sortedRoster(_ teamId: UUID) -> [DoublesTeamMember] {
         (rosters[teamId] ?? []).sorted {
             // Primaries first — REQ-K4 makes them the meaningful pair. Ties
             // break on invite order so a roster doesn't reshuffle between

@@ -31,6 +31,10 @@ struct DoublesFlexPostView: View {
     /// rather than a data one, and existing rows keep whatever they had.
     private let duration: Int? = nil
     @State private var locationName = ""
+    /// The pin behind `locationName`, when it came from the dropdown. Only
+    /// sent while the text still matches, so a hand-edited name never
+    /// carries a stale pin.
+    @State private var pickedPlace: (name: String, lat: Double, lng: Double)?
 
     @State private var anyLevel = true
     @State private var levels: Set<Double> = []
@@ -99,7 +103,9 @@ struct DoublesFlexPostView: View {
 
             // Autocomplete, matching singles (Kat D5).
             InlineLocationSearch(placeholder: "Court or location",
-                                 text: $locationName)
+                                 text: $locationName) { name, lat, lng in
+                pickedPlace = (name, lat, lng)
+            }
         }
     }
 
@@ -256,6 +262,11 @@ struct DoublesFlexPostView: View {
             .filter { $0.id != userId } ?? []
     }
 
+    private func picked(_ name: String) -> (name: String, lat: Double, lng: Double)? {
+        guard let p = pickedPlace, p.name == name else { return nil }
+        return p
+    }
+
     private func post() async {
         posting = true
         defer { posting = false }
@@ -268,6 +279,8 @@ struct DoublesFlexPostView: View {
                 partnerId: partner?.id,
                 durationMinutes: duration,
                 locationName: locationName,
+                latitude: picked(locationName)?.lat,
+                longitude: picked(locationName)?.lng,
                 anyLevel: anyLevel,
                 levels: anyLevel ? [] : Array(levels).sorted(),
                 gender: gender,

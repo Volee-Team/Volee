@@ -29,6 +29,10 @@ struct DoublesSendChallengeView: View {
     @State private var includeSchedule = true
     @State private var scheduledFor = Date().addingTimeInterval(60 * 60 * 48)
     @State private var locationName = ""
+    /// The pin behind `locationName`, when it came from the dropdown. Only
+    /// sent while the text still matches, so a hand-edited name never
+    /// carries a stale pin.
+    @State private var pickedPlace: (name: String, lat: Double, lng: Double)?
     @State private var message = ""
 
     @State private var sending = false
@@ -170,7 +174,9 @@ struct DoublesSendChallengeView: View {
                 // bare text field, so "Freedom Park" resolves to a real
                 // place both teams can find.
                 InlineLocationSearch(placeholder: "Court or location (optional)",
-                                     text: $locationName)
+                                     text: $locationName) { name, lat, lng in
+                    pickedPlace = (name, lat, lng)
+                }
             } else {
                 Text("You can agree a time in messages after they accept.")
                     .font(.system(size: 12))
@@ -195,6 +201,8 @@ struct DoublesSendChallengeView: View {
                 kind: kind,
                 scheduledFor: includeSchedule ? scheduledFor : nil,
                 locationName: includeSchedule ? locationName : nil,
+                latitude: includeSchedule ? picked(locationName)?.lat : nil,
+                longitude: includeSchedule ? picked(locationName)?.lng : nil,
                 message: message,
                 players: needsLineup ? Array(lineup) : nil
             )
@@ -203,5 +211,10 @@ struct DoublesSendChallengeView: View {
         } catch {
             errorText = DoublesEnrollmentViewModel.message(from: error)
         }
+    }
+
+    private func picked(_ name: String) -> (name: String, lat: Double, lng: Double)? {
+        guard let p = pickedPlace, p.name == name else { return nil }
+        return p
     }
 }

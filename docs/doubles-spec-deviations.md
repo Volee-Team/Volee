@@ -426,17 +426,17 @@ Straightforwardly missing, in the spec's own Phase 1 list.
 |---|---|---|
 | **REQ-E7** — invited partners are notified | ✅ in-app / ⚠️ push | Enqueued and verified. Surfaces in-app; no push until `send-push` is deployed. |
 | **REQ-R3** — drip campaign | ⚠️ | All four stages implemented and idempotent, but **not scheduled**. Turning on a recurring job that messages real users is a product decision, so the migration deliberately doesn't call `cron.schedule`. |
-| **REQ-R4** — "Remind me next season" capture | ⚠️ | The drip covers the reminder; there's still no explicit opt-in list. |
-| **REQ-E4** — track selection (Competitive / Flex / Both) | ❌ | Both are reachable; there's no explicit choice. |
-| **REQ-E12** — Flex-only enrollment | ⚠️ | Flex needs no enrollment, so it works — but there's no notification-preference setup. |
-| **REQ-X2** — "Add Doubles" entry point | ❌ | Currently a `#if DEBUG` row in Settings. **Cannot ship to users as-is.** |
-| **REQ-X6** — Singles → Flex one-tap opt-in | ❌ | No opt-in because no notification pool. |
-| **REQ-E11** — confirmation summary | ⚠️ | Shows ladder, dates, roster. No rules digest, no fee. |
+| **REQ-R4** — "Remind me next season" capture | ✅ | Remind-me list runs from the season tick (§6.2). |
+| **REQ-E4** — track selection (Competitive / Flex / Both) | ✅ | Home card, 2026-09-29 (§6.0c). |
+| **REQ-E12** — Flex-only enrollment | ✅ | Flex alert settings, 2026-09-29 (§6.0c). |
+| **REQ-X2** — "Add Doubles" entry point | ✅ | Home card, Ladder tab switch and Challenges; the DEBUG row is gone. |
+| **REQ-X6** — Singles → Flex one-tap opt-in | ✅ | 2026-09-29 (§6.0c). |
+| **REQ-E11** — confirmation summary | ✅ | Rules digest added 2026-09-29; doubles is free. |
 | **REQ-R5 / E8** — invites expire at close | ✅ | Swept hourly by `doubles_settle_stale_registrations` as well as enforced on read. See §5.1. |
 | **REQ-S1** — three non-overlapping seasons/year | ⚠️ | Schema supports it; nothing enforces the count or non-overlap. |
 | **A team that never confirms strands everyone on it** | ✅ **fixed** | Was: `pending` locked every member out of the season with no way out. Now settled by `doubles_settle_team` — see §5.1. |
 | **REQ-R1** — registration opens one month prior | ⚠️ | Date fields exist; the one-month rule isn't enforced. |
-| **REQ-S3** — prior seasons viewable read-only | ⚠️ | Data is retained; there's no archive UI. |
+| **REQ-S3** — prior seasons viewable read-only | ✅ | Past seasons screen, 2026-09-29. |
 
 ### 5.1 A team that never confirms strands everyone on it — FIXED
 
@@ -557,6 +557,41 @@ Admins also read across the 18+/U18 wall (`2026_09_10_admin_reads_all_brackets.s
   in Settings → Admin now that this exists.
 - `tests/flows/vh.py`: the API helper for multi-user probes now lives in
   the repo.
+
+### 6.0c Builds of 2026-09-29 (the remaining Phase 1 gaps)
+
+`2026_09_29_doubles_prd_gaps.sql`, `2026_09_29_flex_alert_local_time.sql`,
+probe `tests/sql/doubles_prd_gaps.sql` (15 checks).
+
+- **REQ-E4 track choice.** Home asks anyone not on a team "How do you want to
+  play doubles?" (Competitive / Flex / Both), stored in
+  `doubles_flex_prefs.track`. "Not now" hides it on that device.
+- **REQ-E12 Flex alert settings** (`doubles_flex_prefs`): on/off, host levels,
+  kind of match, distance, days, time of day, in the player's time zone.
+  Applied by `doubles_flex_wants()` inside the Flex fan-out. No row = alerts
+  exactly as before. Reached from the track choice and the bell on Flex Play.
+- **REQ-X6** one-tap Flex: choosing Flex opens those settings pre-filled
+  (own level ±0.5, own kind of match + mixed, 25 miles); Save.
+- **REQ-E2c / E3 "Not sure yet."** A sign-up option that starts the player at
+  3.0 with `ntrp_source = 'pending'`: singles works, Flex works, the
+  competitive ladder refuses them until they rate themselves on the doubles
+  screen (`rate_myself`). A NULL NTRP wasn't used because the app treats
+  "has an NTRP" as "is an adult" in ~50 places.
+- **REQ-FC2** from the ladder: a Flex chip on every other team's row picks
+  one of its players and opens the player Flex challenge.
+- **REQ-S3** Past seasons: closed and archived seasons, each ladder's final
+  standings read-only.
+- **REQ-E11** rules digest on the enrolled team card.
+- **Cancel registration** (`doubles_cancel_registration`): the organiser
+  withdraws a pending team, anyone else who accepted can step out.
+- **Invites** can only be answered through `doubles_respond_to_invite`; the
+  direct-update RLS policy that skipped expiry and settlement is gone.
+- **Flex locations** now save the picked map pin (posts and both challenge
+  types).
+- **Flex alert times** are formatted in the recipient's time zone; they were
+  UTC ("12:12am" for an evening match).
+- **Privacy policy** (repo copy): no phone numbers; location with permission;
+  invite hashes. The live Notion page still needs the same edit.
 
 ### 6.1 REQ-C5 — disputes escalate to an admin who doesn't exist
 

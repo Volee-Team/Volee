@@ -22,9 +22,16 @@ import SwiftUI
 struct DoublesLadderView: View {
     let ladder: DoublesLadder
     let userId: UUID
+    /// REQ-S3: a past season's ladder is shown, not played.
+    var readOnly = false
 
     @StateObject private var vm = DoublesLadderViewModel()
     @State private var challengeTarget: DoublesStanding?
+    /// REQ-FC2: the team whose players are offered for a Flex challenge.
+    @State private var flexTeam: DoublesStanding?
+    @State private var flexPlayer: FlexTarget?
+
+    struct FlexTarget: Identifiable { let id: UUID }
 
     var body: some View {
         ZStack {
@@ -67,6 +74,22 @@ struct DoublesLadderView: View {
                 challengeTarget = nil
                 Task { await vm.load(ladderId: ladder.id, userId: userId, seasonId: ladder.season_id) }
             }
+        }
+        .sheet(item: $flexPlayer) { target in
+            DoublesFlexChallengeView(userId: userId, preselectedPlayerId: target.id) {
+                flexPlayer = nil
+            }
+        }
+        .confirmationDialog("Challenge a player to Flex",
+                            isPresented: Binding(get: { flexTeam != nil },
+                                                 set: { if !$0 { flexTeam = nil } }),
+                            titleVisibility: .visible,
+                            presenting: flexTeam) { team in
+            ForEach(vm.sortedRoster(team.team_id).filter { $0.player_id != userId }, id: \.player_id) { m in
+                Button(vm.names[m.player_id] ?? "Player") { flexPlayer = FlexTarget(id: m.player_id) }
+            }
+        } message: { _ in
+            Text("A casual match: no score, no effect on the ladder. You each bring any partner.")
         }
         .alert("Something went wrong",
                isPresented: Binding(get: { vm.errorText != nil },
@@ -210,15 +233,26 @@ struct DoublesLadderView: View {
                     .frame(width: 44, alignment: .trailing)
             }
 
-            if vm.canChallenge(s) {
-                // Singles' ladder rows use the chip style for this exact
-                // action; same chip, doubles role.
-                Button("Challenge") { challengeTarget = s }
-                    .buttonStyle(.voleeChip(.doubles))
-            } else if vm.myTeamId != nil, !vm.isMyTeam(s), vm.hasOpenChallenge(with: s.team_id) {
-                Text("Challenge in progress")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.ochre)
+            if !readOnly {
+                HStack(spacing: 8) {
+                    if vm.canChallenge(s) {
+                        // Singles' ladder rows use the chip style for this exact
+                        // action; same chip, doubles role.
+                        Button("Challenge") { challengeTarget = s }
+                            .buttonStyle(.voleeChip(.doubles))
+                    } else if vm.myTeamId != nil, !vm.isMyTeam(s), vm.hasOpenChallenge(with: s.team_id) {
+                        Text("Challenge in progress")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.ochre)
+                    }
+                    // REQ-FC2: one player on this team, casually. Open to
+                    // anyone, team or not (REQ-FP4).
+                    if !vm.isMyTeam(s) {
+                        Button("Flex") { flexTeam = s }
+                            .buttonStyle(.voleeChip(.doubles))
+                            .accessibilityIdentifier("ladder_flex_\(s.team_id.uuidString)")
+                    }
+                }
             }
         }
         .padding(12)

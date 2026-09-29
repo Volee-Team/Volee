@@ -508,6 +508,14 @@ struct OnboardingView: View {
             case 11: NTRPSourceStep(total: adultTotal, subjectName: subjectName,
                                     onPickedOfficial: { step = 12 },
                                     onPickedSelfRate: { step = 13 },
+                                    onPickedUnrated: {
+                                        // REQ-E2c: "not sure yet". Starts at 3.0 so singles
+                                        // works; 'pending' keeps them off the competitive
+                                        // doubles ladder until they rate themselves (E3).
+                                        if let g = adultGender {
+                                            finishAdult(ntrp: 3.0, source: "pending", gender: g)
+                                        }
+                                    },
                                     onBack: { step = 10 })
             case 12: NTRPNumericStep(total: adultTotal, subjectName: subjectName, ntrpText: $ntrpInput,
                                      onConfirm: { value in
@@ -1961,6 +1969,7 @@ private struct NTRPSourceStep: View {
     }
     var onPickedOfficial: () -> Void
     var onPickedSelfRate: () -> Void
+    var onPickedUnrated: () -> Void = {}
     var onBack: () -> Void
 
     /// Lands on the USTA membership page. Users who tap "get an official
@@ -1999,7 +2008,20 @@ private struct NTRPSourceStep: View {
                         ]
                     ) { onPickedSelfRate() }
 
-                    // 3) Paid USTA rating - last so we're not steering users into the cost.
+                    // 3) Not sure yet (REQ-E2c). Plays singles from 3.0 and Flex
+                    // doubles right away; rates themselves before a doubles team.
+                    SourceCard(
+                        icon: "questionmark.circle",
+                        tint: Theme.sub,
+                        title: "Not sure yet",
+                        subtitle: "Start playing now and rate yourself later.",
+                        bullets: [
+                            "You start at 3.0 and your rating adjusts as you play",
+                            "Rate yourself before joining a doubles team"
+                        ]
+                    ) { onPickedUnrated() }
+
+                    // 4) Paid USTA rating - last so we're not steering users into the cost.
                     Link(destination: ustaURL) {
                         SourceCardBody(
                             icon: "arrow.up.forward.app.fill",

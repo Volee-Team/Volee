@@ -1282,7 +1282,7 @@ private struct DOBStep: View {
                         Text("18+")
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.purple)
-                        Text("→ USTA NTRP leagues (2.5 – 5.0+).")
+                        Text("→ USTA NTRP leagues (2.0 – 5.0+).")
                             .foregroundStyle(Theme.text.opacity(0.8))
                     }
                 }
@@ -1987,7 +1987,7 @@ private struct NTRPSourceStep: View {
                         icon: "checkmark.seal.fill",
                         tint: Theme.purple,
                         title: "I have a USTA rating",
-                        subtitle: "Enter your existing NTRP (2.5–5.0+).",
+                        subtitle: "Enter your existing NTRP (2.0–5.0+).",
                         bullets: []
                     ) { onPickedOfficial() }
 
@@ -2191,7 +2191,7 @@ private struct NTRPNumericStep: View {
                         }
                     }
 
-                Text("Must be 2.5–5.0 in 0.5 steps. Pick 2.5 if you're rated below it, and 5.0 for anything above.")
+                Text("Must be 2.0–5.0 in 0.5 steps. Pick 5.0 for any rating above 5.0.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.78))
                     .multilineTextAlignment(.center)
@@ -2295,7 +2295,7 @@ private struct NTRPDescriptionsStep: View {
 //
 // Shown after the user picks (or types) their NTRP. Mirrors the junior
 // TierResultStep - replaces the 6-tier "Volee Tiers" pill stack with the
-// 6 USTA NTRP buckets (2.5 → 5.0+). Highlights the user's bucket with a
+// 7 USTA NTRP buckets (2.0 → 5.0+). Highlights the user's bucket with a
 // "YOU" badge.
 
 private struct AdultNTRPResultStep: View {
@@ -2312,6 +2312,7 @@ private struct AdultNTRPResultStep: View {
     // Trimmed to the 7-bucket NTRP set (Apr 2026). 5.0 is the ceiling
     // and renders as "5.0+" - anyone above 5.0 lives in this bucket.
     private let buckets: [BucketEntry] = [
+        BucketEntry(value: 2.0, label: "USTA 2.0",  blurb: "Very new"),
         BucketEntry(value: 2.5, label: "USTA 2.5",  blurb: "Beginner with limited consistency"),
         BucketEntry(value: 3.0, label: "USTA 3.0",  blurb: "Developing player, short rallies"),
         BucketEntry(value: 3.5, label: "USTA 3.5",  blurb: "Intermediate, directional control"),

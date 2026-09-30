@@ -146,8 +146,9 @@ final class NTRPTests: XCTestCase {
     }
 
     func testBucketRecomputationFloorsToHalfStep() {
-        // Bucket clamp range is [2.5, 5.0] (doubles PRD REQ-K1, 2026-09-30).
-        // 5.0 is the ceiling ("5.0+").
+        // Bucket clamp range is [2.0, 5.0] now - recalibrated by the
+        // April 2026 NTRP migration when the self-rate set narrowed from
+        // 1.5–7.0 to 2.0–5.0+. 5.0 is the ceiling ("5.0+").
 
         // Within a bucket: 350-399 all → 3.5
         XCTAssertEqual(NTRP.bucket(forRating: 350), 3.5)
@@ -155,23 +156,22 @@ final class NTRPTests: XCTestCase {
         XCTAssertEqual(NTRP.bucket(forRating: 399), 3.5)
         // Crossing into the next bucket: 400 → 4.0
         XCTAssertEqual(NTRP.bucket(forRating: 400), 4.0)
-        // Below the 2.5 floor clamps to 2.5
-        XCTAssertEqual(NTRP.bucket(forRating: 100), 2.5)
-        XCTAssertEqual(NTRP.bucket(forRating: 0),   2.5)
+        // Below the 2.0 floor clamps to 2.0
+        XCTAssertEqual(NTRP.bucket(forRating: 100), 2.0)
+        XCTAssertEqual(NTRP.bucket(forRating: 0),   2.0)
         // Above 5.0 collapses to the 5.0+ ceiling
         XCTAssertEqual(NTRP.bucket(forRating: 1200), 5.0)
         XCTAssertEqual(NTRP.bucket(forRating: 700),  5.0)
     }
 
     func testBucketValidation() {
-        // Bucket set: 2.5, 3.0, 3.5, 4.0, 4.5, 5.0
+        // Apr 2026 bucket set: 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0
         // (5.0 is the ceiling and renders as "5.0+" in the UI.)
-        XCTAssertFalse(NTRP.isValidBucket(2.0), "2.0 is below the 2.5 floor")
-        XCTAssertTrue(NTRP.isValidBucket(2.5))
+        XCTAssertTrue(NTRP.isValidBucket(2.0))
         XCTAssertTrue(NTRP.isValidBucket(3.5))
         XCTAssertTrue(NTRP.isValidBucket(5.0))
         XCTAssertFalse(NTRP.isValidBucket(3.3),  "3.3 is not a 0.5 step")
-        XCTAssertFalse(NTRP.isValidBucket(1.5),  "1.5 is below the 2.5 floor")
+        XCTAssertFalse(NTRP.isValidBucket(1.5),  "1.5 is below the 2.0 floor")
         XCTAssertFalse(NTRP.isValidBucket(5.5),  "5.5 is above the 5.0 ceiling - collapses to 5.0+")
         XCTAssertFalse(NTRP.isValidBucket(7.0),  "7.0 is above the 5.0 ceiling")
     }

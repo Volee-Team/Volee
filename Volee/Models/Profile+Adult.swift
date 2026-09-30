@@ -38,13 +38,11 @@ extension Profile {
 
 enum NTRP {
 
-    /// Valid NTRP bucket values (6 total: 2.5, 3.0, 3.5, 4.0, 4.5, 5.0), per
-    /// the doubles PRD (REQ-K1, John 2026-09-30). The database still allows
-    /// 1.5-7.0, and players rated 2.0 before this keep that rating.
+    /// Valid NTRP bucket values (7 total: 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0).
     /// 5.0 is the ceiling and represents "5.0 and above" - anyone with a
     /// rating ≥ 5.0 lives here. Order matches the descriptions wall a
     /// self-rater scrolls through.
-    static let allBuckets: [Double] = [2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
+    static let allBuckets: [Double] = [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
 
     /// Self-rate buckets the user can pick from the descriptions wall.
     /// Identical to `allBuckets` now that 5.0+ is the ceiling - kept as a
@@ -68,12 +66,12 @@ enum NTRP {
     }
 
     /// Recompute the NTRP bucket from a continuous rating. Floors to the
-    /// nearest 0.5 step and clamps to [2.5, 5.0] so the bucket label always
+    /// nearest 0.5 step and clamps to [2.0, 5.0] so the bucket label always
     /// matches an entry in `allBuckets`. Anything ≥ 5.0 collapses to 5.0
     /// (the "5.0+" bucket).
     static func bucket(forRating rating: Int) -> Double {
         let raw = (Double(rating) / 50.0).rounded(.down) * 0.5
-        return min(5.0, max(2.5, raw))
+        return min(5.0, max(2.0, raw))
     }
 
     /// True if `value` is a valid NTRP bucket (one of `allBuckets`).
@@ -108,7 +106,8 @@ enum NTRPDescriptions {
     /// (bucket value, description) pairs in ascending order. The bucket
     /// value drives the stored `ntrp` column when the user taps a row.
     static let selfRate: [(value: Double, label: String, body: String)] = [
-        (2.5, "2.5", "New or beginner player: can rally slowly but lacks consistency, control, directional intent, and serve reliability"),
+        (2.0, "2.0", "Very new player with minimal experience, learning basic strokes and struggling to sustain a rally"),
+        (2.5, "2.5", "Beginner with limited consistency, can rally slowly but lacks control, directional intent, and serve reliability"),
         (3.0, "3.0", "Developing player who can sustain short rallies with moderate pace, working on consistency, court positioning, and basic strategy"),
         (3.5, "3.5", "Intermediate player with improved consistency and directional control, can rally with pace, use some spin, and demonstrate basic match strategy"),
         (4.0, "4.0", "Solid player with dependable strokes, can control depth and direction, handle pace, and execute point construction with moderate success"),

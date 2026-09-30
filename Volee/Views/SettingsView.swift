@@ -989,9 +989,9 @@ private struct NTRPEditorSheet: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    /// Valid NTRP buckets per the Apr 2026 spec: 2.0 to 5.0 in 0.5
-    /// steps. 5.0 is the ceiling and renders as "5.0+" in the UI.
-    private let buckets: [Double] = [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
+    /// 2.5 to 5.0 in 0.5 steps (doubles PRD REQ-K1). 5.0 is the ceiling
+    /// and renders as "5.0+" in the UI.
+    private let buckets: [Double] = NTRP.allBuckets
 
     @State private var picked: Double
 

@@ -296,6 +296,7 @@ struct DoublesEnrollmentView: View {
                 "Best of three sets; a third set is a 10-point tiebreak.",
                 "One team reports the score and the other confirms. A score nobody confirms counts after 24 hours.",
                 "Standings go by win percentage, then sets and games.",
+                "Pass on a challenge and go a week without a match, and your team drops below the active teams until you play.",
                 "A challenge nobody answers expires after 7 days, or once its proposed time passes.",
                 "Free to play.",
             ], id: \.self) { line in

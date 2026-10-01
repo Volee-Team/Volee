@@ -548,6 +548,7 @@ struct DoublesNotification: Decodable, Identifiable, Hashable, Sendable {
         case "partner_invite", "partner_accepted", "partner_declined": return "person.2.fill"
         case "team_confirmed":                                         return "checkmark.seal.fill"
         case "team_dissolved", "invite_expired":                       return "person.2.slash.fill"
+        case "team_inactive":                                          return "zzz"
         case "challenge_received", "challenge_accepted",
              "challenge_declined":                                     return "figure.tennis"
         case "score_reported", "score_confirmed", "score_disputed":    return "list.clipboard.fill"
@@ -652,8 +653,13 @@ struct DoublesStanding: Decodable, Identifiable, Hashable, Sendable {
     /// REQ-ST3 rank. Ties share a position — the view uses rank(), not
     /// row_number(), so an unbroken tie is visible rather than papered over.
     let position: Int
+    /// Dodged a challenge and hasn't accepted or played a match in a week,
+    /// so it's listed below the active teams (doubles_team_inactive).
+    /// Optional so an older view without the column still decodes.
+    let inactive: Bool?
 
     var id: UUID { team_id }
+    var isInactive: Bool { inactive == true }
 
     var record: String { "\(wins)-\(losses)" }
     var setsRecord: String  { "\(sets_won)-\(sets_lost)" }

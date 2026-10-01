@@ -593,6 +593,27 @@ probe `tests/sql/doubles_prd_gaps.sql` (15 checks).
 - **Privacy policy** (repo copy): no phone numbers; location with permission;
   invite hashes. The live Notion page still needs the same edit.
 
+### 6.0d Decisions of 2026-09-30 (John)
+
+- **Inactive teams (risk F3).** A team that declined a competitive challenge
+  or let one expire, and hasn't accepted or played a match in 7 days, is
+  listed below every active team with an "Inactive" pill. Record untouched;
+  accepting or playing puts it straight back. Teams nobody challenged are
+  never inactive, so REQ-ST5/ST6 hold for them. `doubles_team_inactive`,
+  a trailing `inactive` column on `doubles_standings`, and a daily nudge
+  (`doubles_nudge_inactive_teams`, once a week per team).
+- **Unplayed teams (F11).** Win ratio, wins, then fewer losses, so 0-0 sits
+  below any team with a win and above a winless team with losses.
+- **NTRP range (K1).** Stays 2.0-5.0 in the app; the 2.5 floor was tried and
+  reversed the same day. Column still allows 1.5-7.0.
+- **Drip (R3).** All four stages send (push + in-app) for managed seasons;
+  the 48-hour warning keys off the end of late registration.
+- **REQ-X4 override:** not built, by choice. The rules it points at were
+  never written and it is a sandbagging route.
+- Skipped: D9 sign-up grid, junior doubles. Kids convert at season end.
+  Sandbagger flags alert the admin only. Men's/Women's must be picked.
+  No leaving a team after the edit window.
+
 ### 6.1 REQ-C5 — disputes escalate to an admin who doesn't exist
 
 Both-teams confirmation works. A dispute no longer parks the match: since

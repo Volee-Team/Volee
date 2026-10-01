@@ -210,6 +210,9 @@ struct DoublesLadderView: View {
                         if mine {
                             VoleeMarkerPill(text: "You", solid: true, tint: Theme.doubles)
                         }
+                        if s.isInactive {
+                            VoleeStatusPill(text: "Inactive", tint: Theme.ochre)
+                        }
                     }
                     // Only when the team is actually named — otherwise the
                     // headline already IS the roster and this repeats it.
@@ -231,6 +234,13 @@ struct DoublesLadderView: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.sub)
                     .frame(width: 44, alignment: .trailing)
+            }
+
+            if s.isInactive, mine, !readOnly {
+                Text("Your team passed on a challenge and hasn't played in a week. Accept or play a match to get your spot back.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.ochre)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if !readOnly {

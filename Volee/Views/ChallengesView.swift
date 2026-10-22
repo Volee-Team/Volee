@@ -98,6 +98,8 @@ struct ChallengesView: View {
     // (mirrors the bracket gate). Toggling is one-tap, no opaque slider.
     @State private var openSortOption: OpenSortOption = .soonest
     @State private var skillFilterMine: Bool = false
+    /// Open tab: the one-line explainer, shown on demand from the (i).
+    @State private var showOpenInfo = false
     /// City filter for the Open tab. Empty = "use my home city" (the
     /// default). Set explicitly when the user wants to browse another
     /// city's open challenges - e.g., booking a match before a trip.
@@ -224,6 +226,62 @@ struct ChallengesView: View {
     /// Display label for the City chip - the canonical city name from
     /// the normalize cascade (so "Atlanta, GA" reads as "Atlanta").
     /// Falls back to "City" when nothing's set yet.
+    /// True when any Open-tab filter differs from the default, so the
+    /// Filter icon can show it's narrowing the list.
+    private var openFiltersActive: Bool {
+        guard !skillFilterMine, openSortOption == .soonest else { return true }
+        guard !openBrowseCity.isEmpty else { return false }
+        let me   = LadderView.normalizeCity(myProfile?.city ?? "").lowercased()
+        let here = LadderView.normalizeCity(openBrowseCity).lowercased()
+        return !me.isEmpty && here != me
+    }
+
+    @ViewBuilder
+    private var openListHeader: some View {
+        HStack(spacing: 14) {
+            Text("Available Nearby")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .textCase(.uppercase)
+                .tracking(1.2)
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { showOpenInfo.toggle() }
+            } label: {
+                Image(systemName: showOpenInfo ? "info.circle.fill" : "info.circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.sub)
+            }
+            .accessibilityLabel("What are open challenges?")
+            .accessibilityIdentifier("open_info")
+            Spacer()
+            Menu {
+                Picker("Sort", selection: $openSortOption) {
+                    ForEach(OpenSortOption.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                Toggle("My level only", isOn: $skillFilterMine)
+                Button {
+                    showOpenCityPicker = true
+                } label: {
+                    Label("City: \(activeOpenBrowseCityDisplay)", systemImage: "mappin.and.ellipse")
+                }
+            } label: {
+                Image(systemName: openFiltersActive
+                      ? "line.3.horizontal.decrease.circle.fill"
+                      : "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 17))
+                    .foregroundStyle(openFiltersActive ? Theme.purple : Theme.sub)
+            }
+            .accessibilityLabel("Filter")
+            .accessibilityIdentifier("open_filter")
+            Button { showAlertConfig = true } label: {
+                Image(systemName: alertsEnabled ? "bell.fill" : "bell")
+                    .font(.system(size: 15))
+                    .foregroundStyle(alertsEnabled ? Theme.purple : Theme.sub)
+            }
+        }
+        .padding(.top, 6)
+    }
+
     private var activeOpenBrowseCityDisplay: String {
         let raw = activeOpenBrowseCity
         if raw.isEmpty { return "City" }
@@ -1182,115 +1240,19 @@ struct ChallengesView: View {
                     }
                 }
 
-                // Sort + filter bar - pulled ABOVE the empty-state check
-                // so the My Level toggle stays reachable even when there
-                // are zero posts (or when the filter itself empties the
-                // list). Without this, toggling on a strict filter when
-                // the list was already empty hid the chip and trapped
-                // the user with no way to turn it back off.
-                HStack(spacing: 8) {
-                    // Sort picker
-                    Menu {
-                        ForEach(OpenSortOption.allCases, id: \.self) { opt in
-                            Button {
-                                openSortOption = opt
-                            } label: {
-                                HStack {
-                                    Text(opt.rawValue)
-                                    if openSortOption == opt {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.up.arrow.down")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text(openSortOption.rawValue)
-                                .font(.system(size: 12, weight: .semibold))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .foregroundStyle(Theme.purple)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Theme.purple.opacity(0.10))
-                        .clipShape(Capsule())
-                    }
+                // One header row: title, (i), Filter, bell. It sits ABOVE the
+                // empty-state check so Filter stays reachable when a filter
+                // empties the list (otherwise My Level could trap the user).
+                // Tara/team 2026-10-22: the old explainer box and three filter
+                // pills were too many words before the first match.
+                openListHeader
 
-                    // My Level filter - one-tap toggle that narrows the
-                    // list to posters at the viewer's exact skill level
-                    // (same tier for juniors, same NTRP for adults).
-                    // Replaces the old V-rating-window slider, which
-                    // used a number players didn't recognize.
-                    Button {
-                        skillFilterMine.toggle()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: skillFilterMine
-                                  ? "person.fill.checkmark"
-                                  : "person")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text("My Level")
-                                .font(.system(size: 12, weight: .semibold))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .foregroundStyle(skillFilterMine ? .white : Theme.purple)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(skillFilterMine ? Theme.purple : Theme.purple.opacity(0.10))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.haptic)
-
-                    // City filter - pick a city other than home to scout
-                    // open challenges before a trip. Filled (purple bg,
-                    // white text) when overridden away from the home
-                    // city; light (default chip styling) when showing
-                    // the home city. The chip shows whatever city is
-                    // ACTIVE so the user can tell at a glance which
-                    // city's list they're looking at.
-                    let isBrowsingOther: Bool = {
-                        guard !openBrowseCity.isEmpty else { return false }
-                        let me   = LadderView.normalizeCity(myProfile?.city ?? "").lowercased()
-                        let here = LadderView.normalizeCity(openBrowseCity).lowercased()
-                        return !me.isEmpty && here != me
-                    }()
-                    Button {
-                        showOpenCityPicker = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "mappin.and.ellipse")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text(activeOpenBrowseCityDisplay)
-                                .font(.system(size: 12, weight: .semibold))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .foregroundStyle(isBrowsingOther ? .white : Theme.purple)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(isBrowsingOther ? Theme.purple : Theme.purple.opacity(0.10))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.haptic)
-
-                    Spacer()
-
-                    // Stay on one line even when the city button on the
-                    // left grows (e.g., browsing "Charlotte, NC" instead
-                    // of just the home-city pill). Smaller font + single
-                    // line + minimumScaleFactor lets it shrink slightly
-                    // before truncating - prevents the 3-line wrap Tara
-                    // hit 2026-05-19.
-                    Text("\(othersOpen.count) available")
-                        .font(.system(size: 11))
+                if showOpenInfo {
+                    Text("Anyone at your level can pick these up. Tap Details for the time, place and who posted it.")
+                        .font(.system(size: 12))
                         .foregroundStyle(Theme.sub)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
                         .fixedSize(horizontal: false, vertical: true)
+                        .transition(.opacity)
                 }
 
                 if openChallenges.filter({ $0.from_user != userId }).isEmpty {
@@ -1308,38 +1270,6 @@ struct ChallengesView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
                 } else {
-                    // One-liner explaining what an open challenge IS - the
-                    // tab used to dump straight into a list with no context.
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "info.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.purple.opacity(0.8))
-                            .padding(.top, 2)
-                        Text("Open challenges are matches anyone in your tier can pick up. Tap Details to see the time, location, and who posted it.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.purple.opacity(0.06))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                    HStack {
-                        Text("Available Nearby")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.sub)
-                            .textCase(.uppercase)
-                            .tracking(1.2)
-                        Spacer()
-                        // Tiny alert bell
-                        Button { showAlertConfig = true } label: {
-                            Image(systemName: alertsEnabled ? "bell.fill" : "bell")
-                                .font(.system(size: 15))
-                                .foregroundStyle(alertsEnabled ? Theme.purple : Theme.sub)
-                        }
-                    }
-                    .padding(.top, 6)
 
                     if othersOpen.isEmpty {
                         Text("No challenges match your filters")

@@ -40,7 +40,7 @@ struct FamilyTransferStartSheet: View {
                             Label("Sent", systemImage: "checkmark.circle.fill")
                                 .font(.system(size: 17, weight: .semibold))
                                 .foregroundStyle(Theme.sage)
-                            Text("We emailed \(sentTo) a link to set a password. Once \(memberName) signs in and accepts, the account is theirs and they come off your family plan. You can cancel from Family until then.")
+                            Text("We emailed \(sentTo). To set a password, \(memberName) opens Volee, taps Forgot password, and enters that email. Once they sign in and accept, the account is theirs and they come off your family plan. You can cancel from Family until then.")
                                 .font(.system(size: 14))
                                 .foregroundStyle(Theme.text)
                                 .fixedSize(horizontal: false, vertical: true)

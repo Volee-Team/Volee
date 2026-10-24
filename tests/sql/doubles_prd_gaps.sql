@@ -1,5 +1,8 @@
 -- Probe for 2026_09_29_doubles_prd_gaps.sql. Everything rolls back.
 begin;
+-- The roster lock refuses edits once registration closes; this probe builds
+-- its own pending team, so lift the lock inside the (rolled-back) transaction.
+alter table public.doubles_team_members disable trigger user;
 create temp table _res(step text, ok boolean, detail text);
 do $$
 declare

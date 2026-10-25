@@ -83,6 +83,7 @@ struct LadderView: View {
     @State private var players: [Profile] = []
     /// Server-decided; unlocks the bracket toggle in Browse.
     @State private var isAdmin = false
+    @EnvironmentObject private var seasonManager: SeasonManager
     @State private var sportFilter: String? = "tennis"
     @State private var isLoading = false
     @State private var loadError: String?
@@ -162,26 +163,10 @@ struct LadderView: View {
 
     // MARK: - Season
 
-    // Season 1 started March 1, 2026 - resets every 4 months
-    private var seasonEndDate: Date {
-        let cal = Calendar.current
-        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
-        let now = Date()
-        let monthsElapsed = cal.dateComponents([.month], from: start, to: now).month ?? 0
-        let currentSeason = monthsElapsed / 4
-        return cal.date(byAdding: .month, value: (currentSeason + 1) * 4, to: start)!
-    }
-
-    private var currentSeasonNumber: Int {
-        let cal = Calendar.current
-        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
-        let monthsElapsed = cal.dateComponents([.month], from: start, to: Date()).month ?? 0
-        return (monthsElapsed / 4) + 1
-    }
-
-    private var daysUntilReset: Int {
-        max(0, Calendar.current.dateComponents([.day], from: Date(), to: seasonEndDate).day ?? 0)
-    }
+    // Singles season: from the server (admin-set), see SeasonManager.
+    private var seasonEndDate: Date { seasonManager.seasonEndDate }
+    private var currentSeasonNumber: Int { seasonManager.currentSeasonNumber }
+    private var daysUntilReset: Int { seasonManager.daysRemaining }
 
     // MARK: - Computed
 

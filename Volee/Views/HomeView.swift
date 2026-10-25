@@ -43,6 +43,7 @@ struct HomeView: View {
     /// waiting on my team. Both load AFTER the singles data, off the main
     /// load path, so a slow doubles fetch never delays the screen.
     @StateObject private var doublesVM = DoublesEnrollmentViewModel()
+    @EnvironmentObject private var seasonManager: SeasonManager
     @StateObject private var doublesLadderVM = DoublesLadderViewModel()
     @State private var doublesPollTick = 0
     @State private var doublesRatingTarget: DoublesPendingRating?
@@ -918,25 +919,10 @@ struct HomeView: View {
 
     // MARK: - Season Helpers
 
-    private var seasonEndDate: Date {
-        let cal = Calendar.current
-        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
-        let now = Date()
-        let monthsElapsed = cal.dateComponents([.month], from: start, to: now).month ?? 0
-        let currentSeason = monthsElapsed / 4
-        return cal.date(byAdding: .month, value: (currentSeason + 1) * 4, to: start)!
-    }
-
-    private var currentSeasonNumber: Int {
-        let cal = Calendar.current
-        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
-        let monthsElapsed = cal.dateComponents([.month], from: start, to: Date()).month ?? 0
-        return (monthsElapsed / 4) + 1
-    }
-
-    private var daysUntilReset: Int {
-        max(0, Calendar.current.dateComponents([.day], from: Date(), to: seasonEndDate).day ?? 0)
-    }
+    // Singles season: from the server (admin-set), see SeasonManager.
+    private var seasonEndDate: Date { seasonManager.seasonEndDate }
+    private var currentSeasonNumber: Int { seasonManager.currentSeasonNumber }
+    private var daysUntilReset: Int { seasonManager.daysRemaining }
 
     // MARK: - Combined Season Card
 
@@ -1143,13 +1129,7 @@ struct HomeView: View {
     // MARK: - Computed Properties
 
     /// Start of the current season (for filtering ranked stats)
-    private var seasonStartDate: Date {
-        let cal = Calendar.current
-        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
-        let monthsElapsed = cal.dateComponents([.month], from: start, to: Date()).month ?? 0
-        let currentSeason = monthsElapsed / 4
-        return cal.date(byAdding: .month, value: currentSeason * 4, to: start)!
-    }
+    private var seasonStartDate: Date { seasonManager.seasonStartDate }
 
     /// Only ranked, non-casual matches played in the current season - used
     /// to compute the season W/L tile. Self-logged casual matches are

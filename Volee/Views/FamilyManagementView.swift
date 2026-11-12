@@ -98,7 +98,10 @@ struct FamilyManagementView: View {
                             // comment. Hides the Renew card the moment the
                             // owner's purchase completes, even before the
                             // webhook flips family_groups.subscription_status.
-                            if f.subscription_status == "expired",
+                            // Hidden while billing is off: in free mode nothing is
+                            // read-only and there is nothing on sale to renew.
+                            if Subscription.subscriptionsRequired,
+                               f.subscription_status == "expired",
                                !subscriptions.hasActiveSubscription,
                                isCurrentUserOwner {
                                 renewSubscriptionCard

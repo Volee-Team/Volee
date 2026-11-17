@@ -365,6 +365,8 @@ final class AuthViewModel: ObservableObject {
     #endif
 
     func signOut() async {
+        // Before signOut: deleting the token row needs the session.
+        await InAppNotificationManager.shared.releasePushToken()
         do {
             try await supabase.auth.signOut()
             // Clear the generic AppStorage binding; keep the per-user key so

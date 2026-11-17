@@ -49,11 +49,4 @@ struct ImageRepository {
         return publicURL.absoluteString + "?v=\(version)"
     }
 
-    func getAvatarURL(userId: UUID) -> String {
-        let path = "\(userId.uuidString)/avatar.jpg"
-        if let url = try? supabase.storage.from("avatars").getPublicURL(path: path) {
-            return url.absoluteString
-        }
-        return ""
-    }
 }

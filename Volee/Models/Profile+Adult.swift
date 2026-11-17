@@ -24,14 +24,6 @@ extension Profile {
     /// written, but we never read a profile in that state.)
     var isAdult: Bool { ntrp != nil }
 
-    /// Display label for the NTRP value, e.g. "3.5" or "5.0+". Nil for juniors.
-    /// The 5.0 bucket is rendered as "5.0+" because it's the ceiling - anyone
-    /// at or above 5.0 lives in the same bucket. Use this everywhere we
-    /// render NTRP labels so the "+" suffix stays consistent.
-    var ntrpDisplayValue: String? {
-        guard let n = ntrp else { return nil }
-        return NTRP.label(for: n)
-    }
 }
 
 // MARK: - NTRP ↔ rating math
@@ -43,12 +35,6 @@ enum NTRP {
     /// rating ≥ 5.0 lives here. Order matches the descriptions wall a
     /// self-rater scrolls through.
     static let allBuckets: [Double] = [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
-
-    /// Self-rate buckets the user can pick from the descriptions wall.
-    /// Identical to `allBuckets` now that 5.0+ is the ceiling - kept as a
-    /// distinct symbol so call sites that explicitly want "self-rate options"
-    /// stay readable.
-    static let selfRateBuckets: [Double] = allBuckets
 
     /// Display label for an NTRP bucket value. The 5.0 bucket renders as
     /// "5.0+" so the cap is obvious; everything else is a plain "X.X".
@@ -119,16 +105,6 @@ enum NTRPDescriptions {
 // MARK: - Gender label for adults
 
 extension String {
-    /// Convert a stored `gender` value into the label for the active ladder
-    /// label, taking the user's age category into account.
-    /// Juniors: "Boys" / "Girls". Adults: "Mens" / "Womens".
-    static func adultGenderOption(forJuniorValue junior: String) -> String {
-        switch junior {
-        case "Boys":  return "Mens"
-        case "Girls": return "Womens"
-        default:      return "Mens"
-        }
-    }
 }
 
 // MARK: - Bracket-correct ladder gender for display

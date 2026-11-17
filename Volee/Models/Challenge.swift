@@ -92,11 +92,6 @@ enum MatchFormat: String, CaseIterable, Codable {
     }
 }
 
-enum ChallengeType: String, Codable {
-    case direct = "direct"
-    case open   = "open"
-}
-
 struct Challenge: Codable, Identifiable {
     let id: UUID
     let from_user: UUID
@@ -179,9 +174,6 @@ struct Challenge: Codable, Identifiable {
         return true
     }
 
-    var proposedWinnerId: UUID? { proposed_winner }
-    var proposedById: UUID?     { proposed_by }
-
     var matchFormatEnum: MatchFormat? {
         guard let match_format else { return nil }
         return MatchFormat(rawValue: match_format)
@@ -192,10 +184,6 @@ struct Challenge: Codable, Identifiable {
     /// timing (range matches unlock for scoring after the END, not the start).
     var hasTimeRange: Bool { scheduled_for_end != nil }
 
-    /// Effective end of the match window. Returns scheduled_for_end when set,
-    /// else scheduled_for. Use this for "match has finished" checks instead
-    /// of touching the raw fields directly.
-    var effectiveEndTime: Date? { scheduled_for_end ?? scheduled_for }
 }
 
 // SQL migrations:

@@ -20,7 +20,6 @@ struct SettingsView: View {
     @AppStorage("notifyChallenges") private var notifyChallenges = true
     @AppStorage("notifyScores") private var notifyScores = true
 
-    @State private var showFeedback = false
     @State private var feedbackText = ""
     @State private var feedbackSubmitted = false
     @State private var feedbackSubmitting = false
@@ -956,7 +955,6 @@ struct SettingsView: View {
         feedbackSubmitting = false
     }
 
-
     private func checkNotificationStatus() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         await MainActor.run { notificationStatus = settings.authorizationStatus }
@@ -1138,23 +1136,4 @@ private struct NTRPEditorSheet: View {
 }
 
 // MARK: - Info Row
-
-private struct InfoRow: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            Text(label)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.sub)
-                .frame(width: 64, alignment: .leading)
-            Text(value)
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, 2)
-    }
-}
 

@@ -344,33 +344,6 @@ struct ProfileRepository {
             .execute()
     }
 
-    /// Update tier AND rating in a single call. Used when a player switches
-    /// between Recreational ↔ Competitive variants - they get placed at the
-    /// floor of the new tier (the "bottom of the ladder" UX).
-    func updateTierAndRating(userId: UUID, tier: Int, rating: Int) async throws {
-        struct Update: Encodable, Sendable {
-            let tier: Int
-            let rating: Int
-        }
-        try await supabase
-            .from("profiles")
-            .update(Update(tier: tier, rating: rating))
-            .eq("id", value: userId.uuidString)
-            .execute()
-    }
-
-    /// Variant pair partner: T1↔T2, T3↔T4, T5↔T6. Odd tiers are Recreational,
-    /// even are Competitive - flip parity within the pair.
-    static func variantPartner(of tier: Int) -> Int {
-        tier % 2 == 1 ? tier + 1 : tier - 1
-    }
-
-    /// Floor rating for a tier (the "bottom of the ladder" rating).
-    /// T1=100, T2=200, T3=300, T4=400, T5=500, T6=600.
-    static func tierFloorRating(_ tier: Int) -> Int {
-        (tier - 1) * 100 + 100
-    }
-
     /// Compute tier (1–6) from a V-Rating.
     /// Thresholds: 1=100–199, 2=200–299, 3=300–399, 4=400–499, 5=500–599, 6=600+
     static func tierFromRating(_ rating: Int) -> Int {

@@ -106,10 +106,6 @@ enum DoublesChallengeState: String {
     case confirmed
     case cancelled
 
-    /// States in which a score can still be submitted.
-    var acceptsScore: Bool {
-        self == .accepted || self == .scheduled || self == .played
-    }
 }
 
 enum DoublesMatchStatus: String {
@@ -261,15 +257,6 @@ struct DoublesChallenge: Decodable, Identifiable, Hashable, Sendable {
     var kindEnum: DoublesMatchKind?       { DoublesMatchKind(rawValue: match_kind) }
     var stateEnum: DoublesChallengeState? { DoublesChallengeState(rawValue: state) }
 
-    /// Only the challenged team may accept/decline, and only from `sent`.
-    var awaitingResponse: Bool { stateEnum == .sent }
-
-    /// REQ-FP1: flex matches are never scored.
-    var needsScore: Bool {
-        kindEnum == .competitive && (stateEnum?.acceptsScore ?? false)
-    }
-
-    func isChallenger(teamId: UUID) -> Bool { challenger_team_id == teamId }
 }
 
 // MARK: - Match
@@ -295,12 +282,6 @@ struct DoublesMatch: Decodable, Identifiable, Hashable, Sendable {
     var statusEnum: DoublesMatchStatus? { DoublesMatchStatus(rawValue: status) }
     var wasDefaulted: Bool { default_reason != nil }
 
-    /// True when this user's team still owes a confirmation (REQ-C5). The
-    /// caller supplies whether the viewer reported it, since that requires
-    /// team membership the model doesn't carry.
-    func awaitingMyConfirmation(iReportedIt: Bool) -> Bool {
-        statusEnum == .pendingConfirm && !iReportedIt
-    }
 }
 
 // MARK: - Set score
@@ -417,20 +398,6 @@ struct DoublesFlexRequest: Decodable, Identifiable, Hashable, Sendable {
     var slotsWanted: Int { partner_id == nil ? 3 : 2 }
 }
 
-/// A request this player posted, with the offers on it.
-struct DoublesFlexResponse: Decodable, Identifiable, Hashable, Sendable {
-    let id: UUID
-    let request_id: UUID
-    let responder_id: UUID
-    let partner_id: UUID?
-    let state: String
-    let no_show: Bool
-    let created_at: Date
-
-    var isPending: Bool { state == "interested" }
-    var isAccepted: Bool { state == "accepted" }
-}
-
 /// A Flex match the player is involved in, however they got there.
 ///
 /// Exists because joining someone else's open match used to vanish: the feed
@@ -538,9 +505,6 @@ struct DoublesNotification: Decodable, Identifiable, Hashable, Sendable {
 
     var isUnread: Bool { read_at == nil }
 
-    /// Deep-link target, e.g. "challenge" / "flex" / "partner_invite".
-    var linkType: String? { payload?["type"] }
-
     /// SF Symbol for the row. Falls back to a bell for kinds this build
     /// doesn't know about — the server may learn new ones before the app does.
     var icon: String {
@@ -624,17 +588,6 @@ struct DoublesPendingRating: Decodable, Identifiable, Hashable, Sendable {
     var isFlex: Bool { kind == "flex" }
 }
 
-/// A rating the caller wrote. RLS only ever returns your own — ratings are
-/// private to the rater, and no player-visible aggregate exists in v1.
-struct DoublesMatchRating: Decodable, Identifiable, Hashable, Sendable {
-    let id: UUID
-    let match_id: UUID?
-    let flex_request_id: UUID?
-    let stars: Int
-    let tags: [String]
-    let comment: String?
-}
-
 // MARK: - Standings row (view: public.doubles_standings)
 
 struct DoublesStanding: Decodable, Identifiable, Hashable, Sendable {
@@ -663,7 +616,6 @@ struct DoublesStanding: Decodable, Identifiable, Hashable, Sendable {
 
     var record: String { "\(wins)-\(losses)" }
     var setsRecord: String  { "\(sets_won)-\(sets_lost)" }
-    var gamesRecord: String { "\(games_won)-\(games_lost)" }
 
     var displayName: String { team_name ?? "Unnamed team" }
 }

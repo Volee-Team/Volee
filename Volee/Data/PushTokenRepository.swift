@@ -45,13 +45,4 @@ struct PushTokenRepository {
             .execute()
     }
 
-    /// Remove a token (e.g. on sign-out so stale tokens don't accumulate).
-    func removeToken(userId: UUID, token: String) async throws {
-        try await supabase
-            .from("push_tokens")
-            .delete()
-            .eq("user_id", value: userId.uuidString)
-            .eq("token", value: token)
-            .execute()
-    }
 }

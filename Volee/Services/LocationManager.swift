@@ -33,13 +33,6 @@ final class LocationManager: NSObject {
         manager.requestLocation()
     }
 
-    func startUpdating() {
-        manager.startUpdatingLocation()
-    }
-
-    func stopUpdating() {
-        manager.stopUpdatingLocation()
-    }
 }
 
 extension LocationManager: CLLocationManagerDelegate {

@@ -354,19 +354,6 @@ struct DoublesRepository {
             .value
     }
 
-    /// The caller's own ratings. RLS returns nothing else — ratings are
-    /// private to the rater and there is no player-visible aggregate in v1,
-    /// deliberately: REQ-F2 is out of scope and a per-match average is one
-    /// join from being a per-player one.
-    func fetchMyRatings() async throws -> [DoublesMatchRating] {
-        try await supabase
-            .from("doubles_match_ratings")
-            .select("id,match_id,flex_request_id,stars,tags,comment")
-            .order("created_at", ascending: false)
-            .execute()
-            .value
-    }
-
     // MARK: - Lineups (REQ-C3 subs)
 
     /// Change which two of my team play an unscored match.
@@ -529,16 +516,6 @@ struct DoublesRepository {
             .value
     }
 
-    @discardableResult
-    func cancelFlexChallenge(id: UUID) async throws -> String {
-        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
-        struct Params: Encodable, Sendable { let p_challenge_id: String }
-        return try await supabase
-            .rpc("doubles_flex_challenge_cancel", params: Params(p_challenge_id: id.uuidString))
-            .execute()
-            .value
-    }
-
     // MARK: - Notifications
 
     /// This player's notifications, newest first. RLS scopes it to
@@ -555,10 +532,6 @@ struct DoublesRepository {
             .limit(limit)
             .execute()
             .value
-    }
-
-    func unreadNotificationCount() async throws -> Int {
-        try await fetchNotifications(limit: 100).filter(\.isUnread).count
     }
 
     @discardableResult
@@ -598,16 +571,6 @@ struct DoublesRepository {
         struct Empty: Encodable, Sendable {}
         return try await supabase
             .rpc("doubles_flex_my_matches", params: Empty())
-            .execute()
-            .value
-    }
-
-    func fetchFlexResponses(requestId: UUID) async throws -> [DoublesFlexResponse] {
-        try await supabase
-            .from("doubles_flex_responses")
-            .select()
-            .eq("request_id", value: requestId.uuidString)
-            .order("created_at", ascending: true)
             .execute()
             .value
     }
@@ -670,17 +633,6 @@ struct DoublesRepository {
             .rpc("doubles_flex_respond",
                  params: Params(p_request_id: requestId.uuidString,
                                 p_partner_id: partnerId?.uuidString))
-            .execute()
-            .value
-    }
-
-    /// Manual-approval mode only — the poster picks who fills the match.
-    @discardableResult
-    func approveFlexResponse(responseId: UUID) async throws -> String {
-        defer { NotificationCenter.default.post(name: .challengesChanged, object: nil) }
-        struct Params: Encodable, Sendable { let p_response_id: String }
-        return try await supabase
-            .rpc("doubles_flex_approve", params: Params(p_response_id: responseId.uuidString))
             .execute()
             .value
     }

@@ -20,7 +20,6 @@ struct ConversationView: View {
     @State private var isSending = false
     @State private var sendError: String?
     @State private var pollTimer: Timer?
-    @State private var navigateToProfile = false
 
     /// Messaging gate per CLAUDE.md's safety rule: users can only DM when
     /// they're already friends or have an active match together. We check

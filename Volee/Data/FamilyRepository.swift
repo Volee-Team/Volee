@@ -458,37 +458,6 @@ struct FamilyRepository {
         return response
     }
 
-    /// Add an EXISTING auth user to a family. Used when promoting an
-    /// already-signed-up adult to "parent" of an existing family. Kids
-    /// always go through `addKid` (which provisions a new auth.users row).
-    func addExistingMember(familyId: UUID, userId: UUID, role: String) async throws {
-        struct Insert: Encodable, Sendable {
-            let family_id: String
-            let user_id: String
-            let role: String
-        }
-        try await supabase
-            .from("family_members")
-            .insert(Insert(
-                family_id: familyId.uuidString,
-                user_id: userId.uuidString,
-                role: role
-            ))
-            .execute()
-    }
-
-    /// Remove a member from a family. RLS only lets the owner do this.
-    /// Note: this leaves the auth.users row stranded - a Phase 1c cleanup
-    /// edge function would fully delete it. For MVP an orphaned auth row
-    /// just means the username can't be reused until manual cleanup.
-    func removeMember(familyMemberId: UUID) async throws {
-        try await supabase
-            .from("family_members")
-            .delete()
-            .eq("id", value: familyMemberId.uuidString)
-            .execute()
-    }
-
     // MARK: - Session switching (picker)
 
     /// Look up the auth credentials for a kid the family owner controls.

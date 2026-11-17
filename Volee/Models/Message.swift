@@ -15,7 +15,6 @@ struct Message: Codable, Identifiable {
     let read_at: Date?
     let created_at: Date?
 
-    var isRead: Bool { read_at != nil }
 }
 
 /// Represents a conversation summary (latest message + partner info)

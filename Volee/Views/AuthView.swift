@@ -14,7 +14,6 @@ struct AuthView: View {
     /// on the Sign In tab; sign-up users haven't set a password yet.
     @State private var showForgotPasswordSheet = false
     @State private var showConsentSheet = false
-    @State private var hasAgreedToTermsLocal = false
 
     // Password requirements (kept in sync with Supabase project policy)
     private let minPasswordLength = 8

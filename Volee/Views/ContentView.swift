@@ -137,25 +137,6 @@ struct ContentView: View {
     // that). Both helpers return nil for solo Individual signups
     // so non-family paths stay unaffected.
 
-    /// First-name slice of the owner's typed name. Kept around for
-    /// the KidSetupIntroView personalized headline ("You're all set,
-    /// Noel!"). NOT used as the OnboardingView chip anymore - the
-    /// chip uses the positional "MEMBER 1 OF N" form now.
-    private var familyParentFirstName: String? {
-        guard let full = familySignupDrafts?.parentName else { return nil }
-        let trimmed = full.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return nil }
-        return trimmed.split(separator: " ", maxSplits: 1).first.map(String.init) ?? trimmed
-    }
-
-    /// Total number of members in the family being signed up. Owner
-    /// counts as 1, plus the `kidCount` additional members the user
-    /// chose with the stepper. Drives the "MEMBER N OF M" chip labels.
-    private var familyTotalMembers: Int {
-        guard let drafts = familySignupDrafts else { return 0 }
-        return drafts.kidCount + 1
-    }
-
     /// Top-of-screen chip label for the OWNER's OnboardingView.
     /// Reads "FAMILY MANAGER" rather than the positional "MEMBER 1 OF
     /// N" form (Tara 2026-05-16): the owner is the one who pays and
@@ -889,14 +870,6 @@ struct ContentView: View {
             print("finalizeManagingFamily error:", error)
             #endif
         }
-    }
-
-    /// Auto-pick a username from the kid's name. Lowercase, alphanumeric
-    /// + underscore only, with a 4-digit suffix to avoid collisions on
-    /// common names. The parent can rename later from Settings → Family.
-    /// Extracted to FamilyAutoUsername.suggest so it's unit-testable.
-    private func autoUsername(from name: String) -> String {
-        FamilyAutoUsername.suggest(forName: name)
     }
 
     /// Has this account accepted the "Before You Play" disclosures?

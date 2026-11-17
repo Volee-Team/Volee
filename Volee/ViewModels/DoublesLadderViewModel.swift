@@ -171,11 +171,6 @@ final class DoublesLadderViewModel: ObservableObject {
         return challenges.filter { $0.challenged_team_id == mine && $0.stateEnum == .sent }
     }
 
-    /// Matches this team has agreed to play but not yet scored.
-    var awaitingScore: [DoublesChallenge] {
-        challenges.filter { $0.needsScore }
-    }
-
     /// REQ-C5: only the team that did NOT report may confirm. Returns nil when
     /// there's nothing to confirm, so the view can hide the action rather than
     /// offer one the server will refuse.

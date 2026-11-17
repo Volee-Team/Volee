@@ -83,16 +83,6 @@ final class InAppNotificationManager: ObservableObject {
         }
     }
 
-    /// Remove token on sign-out so stale tokens don't trigger notifications for logged-out users.
-    func deregisterPushToken(userId: UUID) {
-        UNUserNotificationCenter.current().getDeliveredNotifications { _ in }
-        // Retrieve the last known token from UserDefaults (set by AppDelegate listener above)
-        guard let token = UserDefaults.standard.string(forKey: "apns_token_\(userId.uuidString)") else { return }
-        Task {
-            try? await PushTokenRepository().removeToken(userId: userId, token: token)
-        }
-    }
-
     // MARK: - Local Push Notifications
 
     private func requestNotificationPermission() {
@@ -175,10 +165,6 @@ final class InAppNotificationManager: ObservableObject {
         show(icon: "bolt.fill", title: "New Challenge!", message: "\(opponentName) challenged you", color: Theme.purple)
     }
 
-    func notifyChallengeAccepted(by opponentName: String) {
-        show(icon: "checkmark.circle.fill", title: "Challenge Accepted", message: "\(opponentName) accepted your challenge", color: .green)
-    }
-
     func notifyChallengeDeclined(by opponentName: String) {
         show(icon: "xmark.circle.fill", title: "Challenge Declined", message: "\(opponentName) declined your challenge", color: .red)
     }
@@ -206,19 +192,6 @@ final class InAppNotificationManager: ObservableObject {
              title: "Score Disputed",
              message: "\(opponentName) disputed your score. Submit a new one.",
              color: .orange)
-    }
-
-    func notifyRatingUpdate(oldRating: Int, newRating: Int) {
-        let delta = newRating - oldRating
-        let sign = delta >= 0 ? "+" : ""
-        let message = delta >= 0
-            ? "Rating \(sign)\(delta) → \(newRating)"
-            : "Rating \(sign)\(delta) → \(newRating)"
-        let color: Color = delta >= 0 ? .green : .red
-        show(icon: delta >= 0 ? "arrow.up.circle.fill" : "arrow.down.circle.fill",
-             title: delta >= 0 ? "Rating Up!" : "Rating Down",
-             message: message,
-             color: color)
     }
 
     func notifyTierPromotion(newTierName: String) {

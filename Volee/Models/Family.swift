@@ -54,8 +54,6 @@ struct FamilyMember: Codable, Identifiable, Equatable {
     /// defaults to true.
     let is_playing: Bool?
 
-    var isOwner: Bool   { role == "owner" }
-    var isParent: Bool  { role == "parent" }
     var isKid: Bool     { role == "kid" }
     /// Safe accessor: missing column → default true. Use this anywhere
     /// you need to render the "playing vs managing" distinction.

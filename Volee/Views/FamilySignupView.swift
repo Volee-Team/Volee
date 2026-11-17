@@ -23,29 +23,6 @@
 
 import SwiftUI
 
-/// Lightweight model preserved for back-compat with FamilyManagementView
-/// and AddKidSheet (which still use it for the single-kid add path).
-/// FamilySignupView itself no longer produces KidDrafts - the carousel
-/// collects each kid's info one screen at a time and calls addKid
-/// directly per kid.
-struct KidDraft: Identifiable {
-    let id = UUID()
-    var firstName: String = ""
-    var lastName: String  = ""
-    var ballType: String? = nil
-
-    var displayName: String {
-        let f = firstName.trimmingCharacters(in: .whitespaces)
-        let l = lastName.trimmingCharacters(in: .whitespaces)
-        return [f, l].filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
-    var isValid: Bool {
-        !firstName.trimmingCharacters(in: .whitespaces).isEmpty
-        && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-}
-
 struct FamilySignupView: View {
     let planTier: FamilyPlanTier
 

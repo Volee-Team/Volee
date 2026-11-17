@@ -9,7 +9,6 @@ import SwiftUI
 import UserNotifications
 import Supabase
 
-
 struct HomeView: View {
     @ObservedObject var auth: AuthViewModel
     @EnvironmentObject private var notificationManager: InAppNotificationManager
@@ -1125,7 +1124,6 @@ struct HomeView: View {
         )
     }
 
-
     // MARK: - Computed Properties
 
     /// Start of the current season (for filtering ranked stats)
@@ -1174,7 +1172,6 @@ struct HomeView: View {
         }.count
     }
 
-
     private func matchOpponentName(for match: Match) -> String {
         guard let uid = auth.userId else { return "Player" }
         // Self-logged matches store opponent as free text - they don't
@@ -1203,7 +1200,6 @@ struct HomeView: View {
     private func formatted(_ date: Date) -> String {
         VoleeDate.dayAndTime(date)
     }
-
 
     // MARK: - Challenge Actions
 
@@ -2060,55 +2056,7 @@ private struct MatchConfirmedPanel: View {
 
 // MARK: - Tier Pill
 
-private struct TierPill: View {
-    let tier: Int
-
-    private var tierName: String {
-        switch tier {
-        case 1: return "Challenger"
-        case 2: return "Competitor"
-        case 3: return "Advanced"
-        case 4: return "Elite"
-        case 5: return "Performance"
-        case 6: return "National"
-        default: return "Tier \(tier)"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text("T\(tier)")
-                .font(.system(size: 10, weight: .bold))
-            Text(tierName)
-                .font(.system(size: 10, weight: .semibold))
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(.white.opacity(0.2))
-        .clipShape(Capsule())
-    }
-}
-
 // MARK: - V-Rating Pill
-
-private struct VRatingPill: View {
-    let rating: Int
-
-    var body: some View {
-        HStack(spacing: 3) {
-            Text("V")
-                .font(.system(size: 10, weight: .black))
-            Text("\(rating)")
-                .font(.system(size: 10, weight: .bold))
-        }
-        .foregroundStyle(Theme.headerBg)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(Theme.gold)
-        .clipShape(Capsule())
-    }
-}
 
 // MARK: - Home Stat Column
 
@@ -2141,18 +2089,6 @@ private struct HomeGoldDivider: View {
 }
 
 // MARK: - Home Challenge Section Header
-
-private struct HomeChallengeSection: View {
-    let title: String
-    var body: some View {
-        Text(title)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Theme.sub)
-            .textCase(.uppercase)
-            .tracking(1)
-            .padding(.top, 4)
-    }
-}
 
 // MARK: - Home Challenge Row
 

@@ -30,9 +30,4 @@ struct NearbyPlayer: Codable, Identifiable {
     /// root cause of Tara's "I see kids in my friends list" bug).
     var isAdult: Bool { ntrp != nil }
 
-    /// Elo win probability vs this player
-    func winProbability(myRating: Int) -> Double {
-        let diff = Double(myRating - rating)
-        return 1.0 / (1.0 + pow(10.0, -diff / 400.0))
-    }
 }

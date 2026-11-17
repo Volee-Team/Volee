@@ -22,7 +22,6 @@ enum Theme {
     // Chat bubbles and the Auth splash card are not cards and keep their own.
     static let purple   = Color(red: 122/255, green: 84/255, blue: 104/255)  // #7A5468 dark muted mauve - brand / "you"
     static let gold     = Color(red: 184/255, green: 112/255, blue: 90/255)  // #B8705A warm clay - accent / borders
-    static let headerBg = Color(red: 100/255, green: 66/255, blue: 84/255)   // #644254 deeper mauve header
 
     // Base neutrals
     static let bg       = Color(red: 243/255, green: 237/255, blue: 233/255) // #F3EDE9 warm cream (solid fallback)
@@ -77,11 +76,6 @@ enum Theme {
         }
     }
 
-    /// Subtle tier-colored surface tint. Opacity intentionally low so the cream
-    /// still reads through - used to gently mark "your tier" contexts.
-    static func tierTint(for tier: Int, opacity: Double = 0.08) -> Color {
-        TierMeta.color(for: tier).opacity(opacity)
-    }
 }
 
 // MARK: - Card Modifier
@@ -122,15 +116,6 @@ extension View {
         ))
     }
 
-    /// Kills iOS 26's Liquid Glass on the navigation bar and paints it with
-    /// the gradient's TOP color so the nav bar reads as a continuation of
-    /// the page, not a separate cream tray pinned above it. Apply to every
-    /// NavigationStack content that shows a title.
-    func voleeNavBar() -> some View {
-        self
-            .toolbarBackground(Theme.bgGradientTop, for: .navigationBar)
-            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
-    }
 }
 
 // MARK: - Brand wordmark

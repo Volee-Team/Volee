@@ -7,7 +7,6 @@
 
 import SwiftUI
 
-
 // MARK: - Tier Metadata
 
 enum TierMeta {
@@ -62,11 +61,6 @@ enum TierMeta {
         if offset < tierRange / 3 { return "Low" }
         if offset < (tierRange * 2) / 3 { return "Mid" }
         return "High"
-    }
-
-    /// Full display like "Upper Tier 5" or "Mid Tier 3"
-    static func fullLabel(tier: Int, rating: Int) -> String {
-        "\(position(for: rating)) \(name(for: tier))"
     }
 
     /// Short display like "Upper T5" or "Mid T3"
@@ -126,7 +120,6 @@ struct LadderView: View {
 
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
     @State private var filterByAgeGroup = false
-    @State private var filterByTier = true   // default: show only my tier
     @SceneStorage("ladder.genderFilter") private var genderFilter: String?  // "Boys" / "Girls" — defaults to user's own gender, persists for the session
     @State private var showTierInfoSheet = false
 
@@ -1344,117 +1337,7 @@ private struct LadderSearchRow: View {
 
 // MARK: - Tier Eligibility Note
 
-private struct TierEligibilityNote: View {
-    let profile: Profile
-
-    private var tier: Int    { profile.tier ?? 1 }
-    private var tierMin: Int { (tier - 1) * 100 + 100 }
-    private var tierMax: Int { tierMin + 99 }
-    private var isNearTop: Bool    { profile.rating >= tierMax - 14 }
-    private var isNearBottom: Bool { profile.rating <= tierMin + 14 }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "info.circle.fill")
-                .font(.system(size: 16))
-                .foregroundStyle(Theme.purple)
-            Text(noteText)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.text.opacity(0.85))
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.purple.opacity(0.10))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Theme.purple.opacity(0.2), lineWidth: 1)
-        )
-    }
-
-    private var noteText: String {
-        if isNearTop && tier < 6 {
-            return "You're near the top of Tier \(tier). You can challenge Tier \(tier + 1) players."
-        } else if isNearBottom && tier > 1 {
-            return "You're near the bottom of Tier \(tier). You can challenge Tier \(tier - 1) players."
-        } else {
-            return "You can challenge any player in Tier \(tier)."
-        }
-    }
-}
-
 // MARK: - My Rank Card
-
-private struct MyRankCard: View {
-    let profile: Profile
-    let rank: Int
-    let total: Int
-    var accentColor: Color = Theme.purple
-
-    /// For top-3 ranks, override the generic accent with an earthy metallic
-    /// tone so the whole card (circle + tinted bg + border + icon) reads as
-    /// "on the podium" without any emoji.
-    private var effectiveAccent: Color {
-        switch rank {
-        case 1: return Theme.ochre
-        case 2: return Theme.sageMute
-        case 3: return Theme.gold
-        default: return accentColor
-        }
-    }
-
-    private var podiumIcon: String? {
-        switch rank {
-        case 1: return "crown.fill"
-        case 2: return "rosette"
-        case 3: return "rosette"
-        default: return nil
-        }
-    }
-
-    var body: some View {
-        let accent = effectiveAccent
-
-        HStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(accent)
-                    .frame(width: 44, height: 44)
-                Text("#\(rank)")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(profile.display_name)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Text(ordinal(rank) + " of \(total)")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.sub)
-            }
-
-            Spacer()
-
-            // Podium flourish for top 3 - subtle SF Symbol in the metal color
-            // replaces the emoji medal. Reads as tournament-y without clashing.
-            if let symbol = podiumIcon {
-                Image(systemName: symbol)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(accent)
-            }
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(accent.opacity(0.08))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(accent.opacity(0.45), lineWidth: 1.25)
-        )
-    }
-}
 
 // MARK: - Ladder Row (City)
 

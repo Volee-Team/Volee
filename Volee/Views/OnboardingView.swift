@@ -14,24 +14,7 @@ enum BallType: String, CaseIterable {
     case green  = "Green"
     case yellow = "Yellow"
 
-    var emoji: String {
-        switch self {
-        case .orange: return "🟠"
-        case .green:  return "🟢"
-        case .yellow: return "🎾"
-        }
-    }
-
-
     var subtitle: String {
-        switch self {
-        case .orange: return "Recommended up to age 10"
-        case .green:  return "Recommended ages 10–12"
-        case .yellow: return "Recommended ages 12 and up"
-        }
-    }
-
-    var ageRecommendation: String {
         switch self {
         case .orange: return "Recommended up to age 10"
         case .green:  return "Recommended ages 10–12"
@@ -107,24 +90,6 @@ enum MatchExperience: String, CaseIterable {
     }
 }
 
-enum AgeRange: String, CaseIterable {
-    case under18 = "Under 18"
-    case age18to25 = "18–25"
-    case age26to35 = "26–35"
-    case age36to50 = "36–50"
-    case age50plus = "50+"
-
-    var icon: String {
-        switch self {
-        case .under18:   return "person.crop.circle"
-        case .age18to25: return "bolt.fill"
-        case .age26to35: return "flame.fill"
-        case .age36to50: return "star.fill"
-        case .age50plus: return "crown.fill"
-        }
-    }
-}
-
 // MARK: - Tier Result
 
 struct TierResult {
@@ -134,10 +99,6 @@ struct TierResult {
     let ball: BallType
     let description: String
 
-    var tierRatingRange: ClosedRange<Double> {
-        let base = Double((tier - 1) * 100 + 100)
-        return base...(base + 99)
-    }
 }
 
 // MARK: - Tier Calculation
@@ -777,73 +738,6 @@ private struct BallCard: View {
 }
 
 // MARK: - Step 2: Age
-
-private struct AgeStep: View {
-    var subjectName: String? = nil
-    @Binding var selection: AgeRange
-    var onNext: () -> Void
-    var onBack: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            OnboardingHeader(step: 2, total: 6, title: "What's \(SubjectCopy.possessive(subjectName)) age range?", onBack: onBack)
-
-            Spacer()
-
-            VStack(spacing: 14) {
-                ForEach(AgeRange.allCases, id: \.self) { age in
-                    AgeCard(age: age, isSelected: selection == age) {
-                        selection = age
-                    }
-                }
-            }
-            .padding(.horizontal)
-
-            Spacer()
-
-            NextButton(action: onNext)
-                .padding(.horizontal)
-                .padding(.bottom, 40)
-        }
-    }
-}
-
-private struct AgeCard: View {
-    let age: AgeRange
-    let isSelected: Bool
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 16) {
-                Image(systemName: age.icon)
-                    .font(.system(size: 24))
-                    .foregroundStyle(isSelected ? .white : Theme.purple)
-                    .frame(width: 36)
-
-                Text(age.rawValue)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(isSelected ? .white : Theme.text)
-
-                Spacer()
-
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 22))
-                    .foregroundStyle(.white)
-                    .opacity(isSelected ? 1 : 0)
-            }
-            .padding(16)
-            .background(isSelected ? Theme.purple : Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
-            )
-        }
-        .buttonStyle(.haptic)
-        .animation(.spring(duration: 0.25), value: isSelected)
-    }
-}
 
 // MARK: - Step 3: Play Intent
 
@@ -1724,161 +1618,6 @@ private struct TierResultStep: View {
 }
 
 // MARK: - Step 7: Ladder Orientation
-
-private struct LadderOrientationStep: View {
-    let result: TierResult
-    var onContinue: () -> Void
-
-    private struct LadderEntry {
-        let emoji: String
-        let name: String
-        let who: String
-        let color: Color
-        let isUser: Bool
-    }
-
-    // 2026-05-18 (Tara): collapsed 6 ladders -> 3 ball-color ladders.
-    // `isCompetitive` is no longer surfaced - we just pick the row that
-    // matches the player's ball. Internal tier 1-6 still drives where
-    // they actually land on the ladder.
-    private var allLadders: [LadderEntry] {
-        return [
-            LadderEntry(emoji: "🟠", name: "Orange",  who: "Beginner ball - recommended ages under 10",   color: Color(red: 166/255, green:  80/255, blue:  45/255), isUser: result.ball == .orange),
-            LadderEntry(emoji: "🟢", name: "Green",   who: "Intermediate ball - recommended ages 10-12", color: Color(red: 122/255, green: 140/255, blue:  90/255), isUser: result.ball == .green),
-            LadderEntry(emoji: "🎾", name: "Yellow",  who: "Standard ball - all advanced play",   color: Color(red: 161/255, green: 106/255, blue:  46/255), isUser: result.ball == .yellow),
-        ]
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 28) {
-                Spacer(minLength: 12)
-
-                // Header
-                VStack(spacing: 8) {
-                    Image(systemName: "list.number")
-                        .font(.system(size: 44))
-                        .foregroundStyle(Theme.gold)
-
-                    Text("Your Ladder")
-                        .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(Theme.text)
-                        .multilineTextAlignment(.center)
-
-                    Text("Volee has three ball-color ladders. Here's where you fit in.")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.text.opacity(0.80))
-                        .multilineTextAlignment(.center)
-                }
-
-                // 6 Ladders grid
-                VStack(spacing: 8) {
-                    ForEach(allLadders, id: \.name) { ladder in
-                        let isMe = ladder.isUser
-                        HStack(spacing: 14) {
-                            Text(ladder.emoji)
-                                .font(.system(size: 22))
-                                .frame(width: 36)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(ladder.name)
-                                    .font(.system(size: 15, weight: isMe ? .bold : .semibold))
-                                    .foregroundStyle(isMe ? ladder.color : Theme.text)
-                                Text(ladder.who)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(isMe ? ladder.color.opacity(0.8) : Theme.sub)
-                            }
-
-                            Spacer()
-
-                            if isMe {
-                                Text("YOU")
-                                    .font(.system(size: 10, weight: .heavy))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(ladder.color)
-                                    .clipShape(Capsule())
-                            }
-                        }
-                        .padding(12)
-                        .background(isMe ? ladder.color.opacity(0.12) : Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(isMe ? ladder.color.opacity(0.5) : Theme.gold.opacity(0.25), lineWidth: isMe ? 2 : 1)
-                        )
-                    }
-                }
-                .padding(.horizontal)
-
-                // How it works
-                VStack(spacing: 10) {
-                    OrientationCard(
-                        icon: "chart.line.uptrend.xyaxis",
-                        title: "Your Ranking",
-                        detail: "Your ranking moves up when you win and down when you lose. Challenge players in your city to climb the ladder."
-                    )
-                    OrientationCard(
-                        icon: "mappin.circle.fill",
-                        title: "City Rankings",
-                        detail: "Your home city is where ranked matches count. You can browse other cities and challenge players there too - those matches are unranked, great for travel."
-                    )
-                    OrientationCard(
-                        icon: "calendar.badge.clock",
-                        title: "Seasons",
-                        detail: "Ladders run in 4-month seasons. Rankings reset at the end. Your next starting point is based on where you finished."
-                    )
-                }
-                .padding(.horizontal)
-
-                // CTA
-                NextButton(label: "Let's Go!") {
-                    onContinue()
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 32)
-            }
-            .padding()
-        }
-        .background(Theme.bgGradient.ignoresSafeArea())
-    }
-}
-
-private struct OrientationCard: View {
-    let icon: String
-    let title: String
-    let detail: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 22))
-                .foregroundStyle(Theme.purple)
-                .frame(width: 36, height: 36)
-                .background(Theme.purple.opacity(0.10))
-                .clipShape(Circle())
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Text(detail)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.text.opacity(0.88))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
-        )
-    }
-}
 
 // MARK: - Adult Step 1 of 4: Mens / Womens
 

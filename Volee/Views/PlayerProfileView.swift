@@ -22,7 +22,6 @@ struct PlayerProfileView: View {
     @State private var friendship: Friendship?
     @State private var friendshipLoading = false
     @State private var challengeTarget: NearbyPlayer?
-    @State private var showConversation = false
     @State private var showEditProfile = false
     @State private var hasActiveChallenge = false
     @State private var showReportSheet = false

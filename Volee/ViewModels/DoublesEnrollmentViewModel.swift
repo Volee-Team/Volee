@@ -318,7 +318,6 @@ final class DoublesEnrollmentViewModel: ObservableObject {
     }
 }
 
-
 // MARK: - Reading a Stage
 
 extension DoublesEnrollmentViewModel.Stage {
@@ -360,10 +359,4 @@ extension DoublesEnrollmentViewModel.Stage {
         }
     }
 
-    /// Confirmed and on the ladder — the only state with standings and
-    /// challenges behind it.
-    var isEnrolled: Bool {
-        if case .enrolled = self { return true }
-        return false
-    }
 }

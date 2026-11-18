@@ -97,7 +97,7 @@ async function sendApnsPush(
       sound: "default",
       ...(badge !== undefined ? { badge } : {}),
     },
-    ...data,
+    ...Object.fromEntries(Object.entries(data ?? {}).filter(([k]) => k !== "aps")),
   };
 
   // APNs production endpoint - use api.sandbox.push.apple.com for development
@@ -140,6 +140,7 @@ serve(async (req) => {
   //   (b) a signed-in user — the iOS client attaches its access token
   //       automatically via supabase.functions.invoke(), and getUser() rejects
   //       the anon key (which has no associated user).
+  let callerId: string | null = null;
   {
     const expectedSecret = Deno.env.get("PUSH_SHARED_SECRET") ?? "";
     const providedSecret = req.headers.get("x-push-secret") ?? "";
@@ -157,7 +158,7 @@ serve(async (req) => {
           Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
         );
         const { data: { user } } = await authClient.auth.getUser(token);
-        if (user) authorized = true; // a real signed-in user
+        if (user) { authorized = true; callerId = user.id; } // a real signed-in user
       } catch (_e) {
         // fall through to 401
       }
@@ -177,7 +178,9 @@ serve(async (req) => {
     return new Response("Missing APNs environment variables", { status: 500 });
   }
 
-  const { recipientUserId, title, body, data = {}, badge } = await req.json();
+  const parsed = await req.json();
+  const { recipientUserId, title, body } = parsed;
+  let { data = {}, badge } = parsed;
   if (!recipientUserId || !title || !body) {
     return new Response("Missing required fields", { status: 400 });
   }
@@ -187,6 +190,31 @@ serve(async (req) => {
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
   );
+
+  // Audit 2026-11-18: a signed-in user (not the trusted shared-secret caller)
+  // may only send the app's own match-score notices, to the other player of a
+  // challenge they share. No custom data/badge, short body. Server callers
+  // (DB triggers, webhooks) use the shared secret and are unchanged.
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(recipientUserId))) {
+    return new Response("Bad recipient", { status: 400 });
+  }
+  if (callerId) {
+    const ALLOWED_TITLES = new Set(["Score to Confirm", "Score Confirmed!", "Score Disputed"]);
+    if (!ALLOWED_TITLES.has(String(title)) || String(body).length > 200 || recipientUserId === callerId) {
+      return new Response("Forbidden", { status: 403 });
+    }
+    const { data: shared, error: relErr } = await supabase
+      .from("challenges")
+      .select("id")
+      .or(`and(from_user.eq.${callerId},to_user.eq.${recipientUserId}),and(from_user.eq.${recipientUserId},to_user.eq.${callerId})`)
+      .in("status", ["accepted", "scheduled", "score_pending", "completed"])
+      .limit(1);
+    if (relErr || !shared || shared.length === 0) {
+      return new Response("Forbidden", { status: 403 });
+    }
+    data = {};
+    badge = undefined;
+  }
 
   const { data: tokens, error } = await supabase
     .from("push_tokens")

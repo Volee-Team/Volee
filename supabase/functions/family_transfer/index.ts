@@ -67,6 +67,10 @@ Deno.serve(async (req: Request) => {
     const { data: target, error: tErr } = await admin.auth.admin.getUserById(member.user_id);
     if (tErr || !target?.user?.email) return fail("Their login wasn't found.", 404);
     const oldEmail = target.user.email;
+    // Only kid logins this family provisioned (synthetic @kid.volee.local)
+    // can be re-emailed. Defense in depth for the 2026-11-18 audit finding:
+    // never rebind a real person's login just because a family row names them.
+    if (!oldEmail.toLowerCase().endsWith("@kid.volee.local")) return fail("That family member wasn't found.", 404);
 
     const { error: upErr } = await admin.auth.admin.updateUserById(member.user_id, { email, email_confirm: true });
     if (upErr) {

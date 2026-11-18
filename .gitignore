@@ -25,3 +25,6 @@ Packages/
 
 # CocoaPods
 Pods/
+
+# Codex MCP config holds API tokens (same as .mcp.json)
+.codex/

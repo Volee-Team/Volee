@@ -13,7 +13,9 @@
 //   3. x5c[1] is signed by that root, and x5c[0] by x5c[1] (ECDSA over the
 //      DER tbsCertificate, hash per the certificate's signature OID);
 //   4. both are within their validity window now;
-//   5. the JWS signature verifies with x5c[0]'s public key.
+//   5. the JWS signature verifies with x5c[0]'s public key;
+//   6. x5c[0] carries Apple's receipt-signing marker OID and x5c[1] the WWDR
+//      intermediate marker OID (as Apple's own library checks).
 // The caller still checks bundleId / environment / appAppleId in the payload.
 
 const OID_ECDSA_SHA256 = "1.2.840.10045.4.3.2";
@@ -52,7 +54,12 @@ function b64uToBytes(s: string): Uint8Array {
 function b64ToBytes(s: string): Uint8Array { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); }
 function same(a: Uint8Array, b: Uint8Array): boolean { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; }
 
-interface Cert { der: Uint8Array; tbs: Uint8Array; sigOid: string; sig: Uint8Array; spki: Uint8Array; curve: string; notBefore: Date; notAfter: Date }
+interface Cert { der: Uint8Array; tbs: Uint8Array; sigOid: string; sig: Uint8Array; spki: Uint8Array; curve: string; notBefore: Date; notAfter: Date; extOids: string[] }
+
+// Apple marker extensions (what Apple's own App Store Server Library requires):
+// the leaf must be an App Store receipt-signing cert, the intermediate the WWDR CA.
+const OID_APPLE_RECEIPT_SIGNING_LEAF = "1.2.840.113635.100.6.11.1";
+const OID_APPLE_WWDR_INTERMEDIATE = "1.2.840.113635.100.6.2.1";
 
 function parseCert(der: Uint8Array): Cert {
   const cert = tlv(der, 0); const [tbs, sigAlg, sigBits] = children(der, cert);
@@ -62,8 +69,15 @@ function parseCert(der: Uint8Array): Cert {
   const spkiAlg = children(der, spki)[0]; const algKids = children(der, spkiAlg);
   const curve = algKids.length > 1 ? oid(der, algKids[1]) : "";
   const sigRaw = der.subarray(sigBits.start + 1, sigBits.end); // skip unused-bits byte
+  // X.509 v3 extensions live in the [3] (0xa3) element of tbsCertificate.
+  const extOids: string[] = [];
+  const extWrap = tbsKids.find((k) => k.tag === 0xa3);
+  if (extWrap) {
+    const [extSeq] = children(der, extWrap);
+    for (const ext of children(der, extSeq)) extOids.push(oid(der, children(der, ext)[0]));
+  }
   return { der, tbs: der.subarray(tbs.hdr, tbs.end), sigOid: oid(der, children(der, sigAlg)[0]), sig: sigRaw,
-           spki: der.subarray(spki.hdr, spki.end), curve, notBefore: time(der, nb), notAfter: time(der, na) };
+           spki: der.subarray(spki.hdr, spki.end), curve, notBefore: time(der, nb), notAfter: time(der, na), extOids };
 }
 function curveName(o: string): "P-256" | "P-384" | "P-521" {
   if (o === OID_P256) return "P-256"; if (o === OID_P384) return "P-384"; if (o === OID_P521) return "P-521";
@@ -96,6 +110,11 @@ export async function verifyAppleJws(jws: string, trustedRoots: Uint8Array[]): P
   const x5c: string[] = header.x5c ?? []; if (x5c.length !== 3) throw new Error("x5c length " + x5c.length);
   const [leaf, inter, root] = x5c.map((c) => parseCert(b64ToBytes(c)));
   if (!trustedRoots.some((r) => same(r, root.der))) throw new Error("root not trusted");
+  // Audit 2026-11-18: Apple roots also sign developer-obtainable certificates
+  // (e.g. Apple Pay), so chaining to a root is not enough. Require Apple's
+  // App Store marker OIDs on the leaf and intermediate.
+  if (!leaf.extOids.includes(OID_APPLE_RECEIPT_SIGNING_LEAF)) throw new Error("leaf is not an App Store receipt-signing certificate");
+  if (!inter.extOids.includes(OID_APPLE_WWDR_INTERMEDIATE)) throw new Error("intermediate is not Apple WWDR");
   const now = new Date();
   for (const c of [leaf, inter]) if (now < c.notBefore || now > c.notAfter) throw new Error("certificate outside validity");
   if (!(await verifyCertSignedBy(inter, root))) throw new Error("intermediate not signed by root");

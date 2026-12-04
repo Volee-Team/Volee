@@ -22,7 +22,6 @@ struct PlayerProfileView: View {
     @State private var friendship: Friendship?
     @State private var friendshipLoading = false
     @State private var challengeTarget: NearbyPlayer?
-    @State private var showConversation = false
     @State private var showEditProfile = false
     @State private var hasActiveChallenge = false
     @State private var showReportSheet = false
@@ -320,11 +319,11 @@ struct PlayerProfileView: View {
                         }
                         .padding(16)
                         .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                         )
 
                         // MARK: Match History
@@ -402,7 +401,7 @@ struct PlayerProfileView: View {
                                         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                                .stroke(Theme.gold.opacity(0.2), lineWidth: 1)
+                                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                                         )
                                     }
                                 }
@@ -447,8 +446,8 @@ struct PlayerProfileView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.sub.opacity(0.25), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.sub.opacity(0.25), lineWidth: 1))
             }
             .buttonStyle(.haptic)
 

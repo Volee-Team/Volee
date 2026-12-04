@@ -447,6 +447,7 @@ struct ReportMatchView: View {
             VStack(spacing: 0) {
                 VoleeHeader(
                     title: "Report Result",
+                    eyebrow: VoleeFormatEyebrow.singles,
                     leading: { VoleeBackButton { dismiss() } }
                 )
                 ZStack {
@@ -609,8 +610,8 @@ struct ReportMatchView: View {
         }
         .padding(14)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.purple.opacity(0.2), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.purple.opacity(0.2), lineWidth: 1))
     }
 
     // MARK: - Best of 3 format picker (Tara 2026-05-21)
@@ -652,7 +653,7 @@ struct ReportMatchView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     // MARK: - Score Entry
@@ -673,7 +674,7 @@ struct ReportMatchView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     @ViewBuilder
@@ -1074,41 +1075,3 @@ extension ReportMatchView {
 
 // MARK: - Set Input Row
 
-private struct SetInputRow: View {
-    let label: String
-    let hint: String
-    @Binding var mine: String
-    @Binding var theirs: String
-
-    var body: some View {
-        HStack {
-            Text(label)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Theme.text)
-                .frame(width: 52, alignment: .leading)
-
-            Spacer()
-
-            TextField(hint, text: $mine)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.center)
-                .frame(width: 60)
-                .padding(.vertical, 8)
-                .background(Theme.bg)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            Text("–")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(Theme.sub)
-                .frame(width: 20, alignment: .center)
-
-            TextField(hint, text: $theirs)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.center)
-                .frame(width: 60)
-                .padding(.vertical, 8)
-                .background(Theme.bg)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-        }
-    }
-}

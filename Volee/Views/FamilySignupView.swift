@@ -23,29 +23,6 @@
 
 import SwiftUI
 
-/// Lightweight model preserved for back-compat with FamilyManagementView
-/// and AddKidSheet (which still use it for the single-kid add path).
-/// FamilySignupView itself no longer produces KidDrafts - the carousel
-/// collects each kid's info one screen at a time and calls addKid
-/// directly per kid.
-struct KidDraft: Identifiable {
-    let id = UUID()
-    var firstName: String = ""
-    var lastName: String  = ""
-    var ballType: String? = nil
-
-    var displayName: String {
-        let f = firstName.trimmingCharacters(in: .whitespaces)
-        let l = lastName.trimmingCharacters(in: .whitespaces)
-        return [f, l].filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
-    var isValid: Bool {
-        !firstName.trimmingCharacters(in: .whitespaces).isEmpty
-        && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-}
-
 struct FamilySignupView: View {
     let planTier: FamilyPlanTier
 
@@ -83,10 +60,21 @@ struct FamilySignupView: View {
         //   * Playing parent + kids: parent counts as 1 → need ≥ 1 kid.
         //   * Managing parent (free seat, doesn't count): need ≥ 2 kids
         //     to hit the 2-playing-member floor (Tara 2026-05-14).
-        // Without this floor, a managing parent could create a family
-        // with 1 kid - which is functionally an individual plan paid at
-        // family pricing. Not a real family.
-        parentIsPlaying ? 1 : 2
+        // The floor is a PRICING rule: without it a managing parent could
+        // create a family of one kid, which is an individual plan paid at
+        // family rates. That reasoning only holds while there IS a price.
+        //
+        // In free mode it stops being a pricing rule and becomes a made-up
+        // restriction on a perfectly real family -- one parent, one kid
+        // (Kat 07/28: "the current flow starts at 2, forcing me to add two
+        // kids"). So the floor now follows the price.
+        //
+        // If subscriptions come back, manager + 1 kid needs a 1-player
+        // price point, or this floor comes back with them.
+        // Kat 2026-09-15: the three shapes are one adult who plays, one
+        // adult who plays with 1+ kids, and one non-playing manager with
+        // 1+ kids. Manager + 1 kid must always be allowed, billing or not.
+        return 1
     }
 
     private var parentDisplayName: String {
@@ -135,18 +123,26 @@ struct FamilySignupView: View {
                     kidsCountSection
 
                     Button { onSubmit(parentDisplayName, clampedKidCount, parentIsPlaying) } label: {
-                        Text("Continue to Payment")
+                        Text(Subscription.subscriptionsRequired ? "Continue to Payment" : "Continue")
                     }
                     .buttonStyle(.voleePrimary)
                     .disabled(!canContinue)
                     .opacity(canContinue ? 1 : 0.5)
                     .padding(.top, 6)
 
-                    Text("You'll review and confirm payment on the next screen. You can cancel anytime in iOS Settings → Apple ID → Subscriptions")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub.opacity(0.85))
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if Subscription.subscriptionsRequired {
+                        Text("You'll review and confirm payment on the next screen. You can cancel anytime in iOS Settings → Apple ID → Subscriptions")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub.opacity(0.85))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Free — no payment, no subscription. Set up your family and start playing.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub.opacity(0.85))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 16)
@@ -194,26 +190,27 @@ struct FamilySignupView: View {
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Theme.text)
 
-            Text("\(livePrice) selected based on the family below")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.purple)
+            if Subscription.subscriptionsRequired {
+                Text("\(livePrice) selected based on the family below")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.purple)
 
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("PRICING PLANS")
-                    .font(.system(size: 10, weight: .heavy))
-                    .foregroundStyle(Theme.sub)
-                    .tracking(1.2)
-                pricingRow("2 players", price: "$10.99 / mo", emphasize: playingMemberCount == 2)
-                pricingRow("3 players", price: "$14.99 / mo", emphasize: playingMemberCount == 3)
-                pricingRow("4 players", price: "$18.99 / mo", emphasize: playingMemberCount == 4)
-                pricingRow("5 players", price: "$22.99 / mo", emphasize: playingMemberCount == 5)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("PRICING PLANS")
+                        .font(.system(size: 10, weight: .heavy))
+                        .foregroundStyle(Theme.sub)
+                        .tracking(1.2)
+                    pricingRow("2 players", price: "$10.99 / mo", emphasize: playingMemberCount == 2)
+                    pricingRow("3 players", price: "$14.99 / mo", emphasize: playingMemberCount == 3)
+                    pricingRow("4 players", price: "$18.99 / mo", emphasize: playingMemberCount == 4)
+                    pricingRow("5 players", price: "$22.99 / mo", emphasize: playingMemberCount == 5)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
         }
     }
 
@@ -331,11 +328,12 @@ struct FamilySignupView: View {
     /// KidSetupCarousel.
     private var kidsCountSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // "KIDS" → "OTHER MEMBERS" 2026-05-16 (Tara): the family
-            // can be any mix - parents + parents, parents + kids, all
-            // adults, etc. The stepper just collects "how many more
-            // members beyond yourself" - no parent/kid distinction.
-            sectionHeader("OTHER MEMBERS")
+            // "KIDS" → "OTHER MEMBERS" 2026-05-16 (Tara), and back to
+            // kids 2026-09-08: Kat 07/28 (#03/#07) ruled that anyone 18+
+            // needs their own account, and OnboardingView now refuses an
+            // adult DOB in this carousel. So the stepper counts under-18s,
+            // and the label should say so before the parent hits that wall.
+            sectionHeader("KIDS (UNDER 18)")
 
             HStack(spacing: 14) {
                 Button {
@@ -353,7 +351,7 @@ struct FamilySignupView: View {
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Theme.text)
                         .frame(minWidth: 36)
-                    Text(kidCount == 1 ? "other" : "others")
+                    Text(kidCount == 1 ? "kid" : "kids")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.sub)
                 }
@@ -373,7 +371,7 @@ struct FamilySignupView: View {
             .padding(14)
             .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
 
             // Helper text removed 2026-05-16 (Tara): the "Up to 3 kids…"
             // range hint and the "You'll pick each kid's name and

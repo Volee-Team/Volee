@@ -81,6 +81,7 @@ struct RespondToChallengeSheet: View {
             VStack(spacing: 0) {
                 VoleeHeader(
                     title: "Respond",
+                    eyebrow: VoleeFormatEyebrow.singles,
                     leading: { VoleeBackButton { dismiss() } }
                 )
                 ScrollView {
@@ -174,7 +175,7 @@ struct RespondToChallengeSheet: View {
                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     .overlay(
                         RoundedRectangle(cornerRadius: 14)
-                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                            .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                     )
 
                     // Content
@@ -291,8 +292,8 @@ struct RespondToChallengeSheet: View {
                         .lineLimit(2...4)
                         .padding(12)
                         .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
                                 .stroke(customMessage.isEmpty
@@ -323,6 +324,11 @@ struct RespondToChallengeSheet: View {
                     .tracking(1.2)
 
                 MatchReminderPicker(matchDate: matchDate, prefs: $reminderPrefs)
+                if matchDate <= Date() {
+                    Text("Want to play at a new time? Tap Counter to suggest one.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
             }
         }
     }
@@ -351,7 +357,7 @@ struct RespondToChallengeSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14)
-                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                 )
             }
 
@@ -423,8 +429,8 @@ struct RespondToChallengeSheet: View {
                     .lineLimit(2...4)
                     .padding(12)
                     .background(Theme.card)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
                             .stroke(Theme.gold.opacity(0.5), lineWidth: 1)

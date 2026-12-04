@@ -442,46 +442,20 @@ struct FamilyRepository {
         // Pre-accept terms on the parent's device for the new kid so the
         // first time the parent taps the kid tile in the picker, the kid
         // doesn't see a terms-of-service prompt. The parent already
-        // accepted on the family's behalf during their own signup. (If
-        // the kid ever signs in on a DIFFERENT device, that device will
-        // re-prompt - that's fine, expected behaviour.)
+        // accepted on the family's behalf during their own signup.
+        //
+        // Recorded on the KID'S PROFILE as well as locally. It used to be
+        // local-only, with a note saying a different device would re-prompt
+        // and that was "expected" — it isn't, it's the same bug as deleting
+        // the app, and consent belongs to the account. accept_terms permits a
+        // parent to stamp a child in their own family and refuses anyone else.
         UserDefaults.standard.set(
             true,
             forKey: "hasAgreedToTerms_\(response.user_id.uuidString)"
         )
+        try? await ProfileRepository().acceptTerms(for: response.user_id)
 
         return response
-    }
-
-    /// Add an EXISTING auth user to a family. Used when promoting an
-    /// already-signed-up adult to "parent" of an existing family. Kids
-    /// always go through `addKid` (which provisions a new auth.users row).
-    func addExistingMember(familyId: UUID, userId: UUID, role: String) async throws {
-        struct Insert: Encodable, Sendable {
-            let family_id: String
-            let user_id: String
-            let role: String
-        }
-        try await supabase
-            .from("family_members")
-            .insert(Insert(
-                family_id: familyId.uuidString,
-                user_id: userId.uuidString,
-                role: role
-            ))
-            .execute()
-    }
-
-    /// Remove a member from a family. RLS only lets the owner do this.
-    /// Note: this leaves the auth.users row stranded - a Phase 1c cleanup
-    /// edge function would fully delete it. For MVP an orphaned auth row
-    /// just means the username can't be reused until manual cleanup.
-    func removeMember(familyMemberId: UUID) async throws {
-        try await supabase
-            .from("family_members")
-            .delete()
-            .eq("id", value: familyMemberId.uuidString)
-            .execute()
     }
 
     // MARK: - Session switching (picker)

@@ -18,6 +18,13 @@ struct PlanChoiceView: View {
     ///   - .family     → FamilySignupView
     var onChoose: (FamilyPlanTier) -> Void
 
+    /// Escape hatch back to the sign-in screen. A user who already has an
+    /// account can land here (e.g. they signed up by mistake, or want to
+    /// switch accounts) with no other way back to AuthView. ContentView
+    /// wires this to `auth.signOut()`, which flips `session = nil` and
+    /// re-routes the root to AuthView. Default no-op keeps previews happy.
+    var onSignIn: () -> Void = {}
+
     @State private var selected: FamilyPlanTier? = nil
 
     var body: some View {
@@ -36,7 +43,9 @@ struct PlanChoiceView: View {
                         Text("Pick your plan")
                             .font(.voleeWordmark(size: 28))
                             .foregroundStyle(Theme.text)
-                        Text("Monthly auto-renewing subscription. Cancel anytime in iOS Settings → Apple ID → Subscriptions.")
+                        Text(Subscription.subscriptionsRequired
+                             ? "Monthly auto-renewing subscription. Cancel anytime in iOS Settings → Apple ID → Subscriptions."
+                             : "Free — no subscription needed. Just pick how you'll play.")
                             .font(.system(size: 13))
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)
@@ -48,7 +57,7 @@ struct PlanChoiceView: View {
                             tier: .family,
                             title: "Family",
                             badge: "Most popular",
-                            blurb: "Up to 5 players on one subscription",
+                            blurb: "Up to 5 players on one account",
                             details: ["Parent(s) manage all accounts"],
                             tint: Theme.purple
                         )
@@ -74,12 +83,29 @@ struct PlanChoiceView: View {
                     .disabled(selected == nil)
                     .opacity(selected == nil ? 0.5 : 1)
 
-                    Text("Your plan is locked at signup. Cancel anytime in iOS Settings → Apple ID → Subscriptions.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.sub.opacity(0.85))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 28)
+                    if Subscription.subscriptionsRequired {
+                        Text("Your plan is locked at signup. Cancel anytime in iOS Settings → Apple ID → Subscriptions.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.sub.opacity(0.85))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                    }
+
+                    Button {
+                        onSignIn()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("Already have an account?")
+                                .foregroundStyle(Theme.sub)
+                            Text("Sign In")
+                                .foregroundStyle(Theme.purple)
+                                .fontWeight(.semibold)
+                        }
+                        .font(.system(size: 14))
+                    }
+                    .buttonStyle(.haptic)
+                    .padding(.top, 4)
+                    .padding(.bottom, 28)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -118,9 +144,11 @@ struct PlanChoiceView: View {
                     // Use the range label so the Family card shows
                     // "$10.99-18.99 / mo" rather than just the starting
                     // price (Tara 2026-05-14).
-                    Text(tier.displayPriceRange)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(isSelected ? .white : Theme.text)
+                    if Subscription.subscriptionsRequired {
+                        Text(tier.displayPriceRange)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(isSelected ? .white : Theme.text)
+                    }
                 }
                 Text(blurb)
                     .font(.system(size: 13))
@@ -141,9 +169,9 @@ struct PlanChoiceView: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isSelected ? tint : Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(isSelected ? tint : Theme.gold.opacity(0.45),
                             lineWidth: isSelected ? 0 : 1)
             )

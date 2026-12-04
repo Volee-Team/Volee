@@ -110,6 +110,7 @@ struct PostOpenChallengeView: View {
             VStack(spacing: 0) {
                 VoleeHeader(
                     title: "Open Challenge",
+                    eyebrow: VoleeFormatEyebrow.singles,
                     leading: { VoleeBackButton { dismiss() } }
                 )
                 ZStack {
@@ -318,8 +319,8 @@ struct PostOpenChallengeView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Location
@@ -373,8 +374,8 @@ struct PostOpenChallengeView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Schedule (date + time range)
@@ -537,8 +538,8 @@ struct PostOpenChallengeView: View {
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     /// Plain-English version of the time window, e.g. "10:00 AM – 2:00 PM".
@@ -579,8 +580,8 @@ struct PostOpenChallengeView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     // MARK: - Extras
@@ -699,8 +700,8 @@ struct PostOpenChallengeView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     /// Pill chip for the "Who pays?" selector below the guest-fee

@@ -14,24 +14,7 @@ enum BallType: String, CaseIterable {
     case green  = "Green"
     case yellow = "Yellow"
 
-    var emoji: String {
-        switch self {
-        case .orange: return "🟠"
-        case .green:  return "🟢"
-        case .yellow: return "🎾"
-        }
-    }
-
-
     var subtitle: String {
-        switch self {
-        case .orange: return "Recommended up to age 10"
-        case .green:  return "Recommended ages 10–12"
-        case .yellow: return "Recommended ages 12 and up"
-        }
-    }
-
-    var ageRecommendation: String {
         switch self {
         case .orange: return "Recommended up to age 10"
         case .green:  return "Recommended ages 10–12"
@@ -107,24 +90,6 @@ enum MatchExperience: String, CaseIterable {
     }
 }
 
-enum AgeRange: String, CaseIterable {
-    case under18 = "Under 18"
-    case age18to25 = "18–25"
-    case age26to35 = "26–35"
-    case age36to50 = "36–50"
-    case age50plus = "50+"
-
-    var icon: String {
-        switch self {
-        case .under18:   return "person.crop.circle"
-        case .age18to25: return "bolt.fill"
-        case .age26to35: return "flame.fill"
-        case .age36to50: return "star.fill"
-        case .age50plus: return "crown.fill"
-        }
-    }
-}
-
 // MARK: - Tier Result
 
 struct TierResult {
@@ -134,10 +99,6 @@ struct TierResult {
     let ball: BallType
     let description: String
 
-    var tierRatingRange: ClosedRange<Double> {
-        let base = Double((tier - 1) * 100 + 100)
-        return base...(base + 99)
-    }
 }
 
 // MARK: - Tier Calculation
@@ -218,6 +179,17 @@ struct OnboardingView: View {
     /// this false so juniors can still go through.
     var requireAdult: Bool = false
 
+    /// The mirror of `requireAdult`, for anyone being added AS a family
+    /// member. A subordinate seat is for a minor: an 18-year-old needs their
+    /// own account, not a seat under someone else's. When true and the picked
+    /// DOB puts the subject at 18+, Continue stays disabled and the step says
+    /// so by name.
+    ///
+    /// Only the kid-setup call site sets this. The family owner's own
+    /// onboarding uses `requireAdult`, and a solo signup uses neither, so
+    /// juniors can still sign up alone.
+    var requireMinor: Bool = false
+
     /// Called when onboarding is complete with the answers we need to seed
     /// the profile.
     ///
@@ -233,6 +205,68 @@ struct OnboardingView: View {
                      _ ntrp: Double?, _ ntrpSource: String?) -> Void
 
     @State private var step = 0
+
+    /// "Save for later". Onboarding is up to seven steps and every answer used
+    /// to live only in @State, so a force-quit or an iOS memory reclaim sent
+    /// the user back to step 0 with nothing kept. Progress is written on every
+    /// change and restored on the way in.
+    ///
+    /// Keyed by subject as well as user: the family flow runs this same screen
+    /// once per kid, and restoring kid one's answers into kid two's setup
+    /// would be worse than not saving at all.
+    private var draftSubject: String? { subjectName }
+
+    /// True once the restore has run, so the autosave doesn't fire on the
+    /// empty initial state and wipe the very draft it's about to load.
+    @State private var draftLoaded = false
+
+    private var currentDraft: OnboardingDraft {
+        OnboardingDraft(
+            step: step,
+            dateOfBirth: dobConfirmed ? dateOfBirth : nil,
+            dobConfirmed: dobConfirmed,
+            ballType: ballType.rawValue,
+            playIntent: playIntent.rawValue,
+            yearsPlaying: yearsPlaying,
+            tournaments: tournaments.rawValue,
+            matchExperience: matchExperience.rawValue,
+            genderLadder: genderLadder,
+            adultGender: adultGender,
+            ntrpInput: ntrpInput,
+            pickedNTRP: pickedNTRP,
+            pickedNTRPSource: pickedNTRPSource,
+            utrText: utrText
+        )
+    }
+
+    private func restoreDraft() {
+        defer { draftLoaded = true }
+        guard let d = OnboardingDraftStore.load(userId: auth.userId, subject: draftSubject) else { return }
+
+        if let dob = d.dateOfBirth { dateOfBirth = dob; dobConfirmed = d.dobConfirmed }
+        if let v = d.ballType.flatMap(BallType.init(rawValue:))              { ballType = v }
+        if let v = d.playIntent.flatMap(PlayIntent.init(rawValue:))          { playIntent = v }
+        if let v = d.tournaments.flatMap(TournamentFrequency.init(rawValue:)) { tournaments = v }
+        if let v = d.matchExperience.flatMap(MatchExperience.init(rawValue:)) { matchExperience = v }
+        yearsPlaying     = d.yearsPlaying
+        genderLadder     = d.genderLadder
+        adultGender      = d.adultGender
+        ntrpInput        = d.ntrpInput
+        pickedNTRP       = d.pickedNTRP
+        pickedNTRPSource = d.pickedNTRPSource
+        utrText          = d.utrText
+        // Last, so the step restore isn't undone by skipWelcomeIfKidSetup.
+        step = max(d.step, 1)
+    }
+
+    private func saveDraft() {
+        guard draftLoaded else { return }
+        OnboardingDraftStore.save(currentDraft, userId: auth.userId, subject: draftSubject)
+    }
+
+    private func clearDraft() {
+        OnboardingDraftStore.clear(userId: auth.userId, subject: draftSubject)
+    }
 
     /// When subjectName is set (kid-setup-by-parent path), skip the
     /// "Welcome to Volee" splash since the parent has already seen it
@@ -250,7 +284,14 @@ struct OnboardingView: View {
     @State private var yearsPlaying: Int                = 0
     @State private var tournaments: TournamentFrequency = .never
     @State private var matchExperience: MatchExperience = .some
-    @State private var genderLadder: String             = "Boys"
+    // nil until the user explicitly picks. Was defaulted to "Boys", which
+    // meant tapping straight through the gender step silently wrote that
+    // value — and gender decides which ladder you land on, so a wrong guess
+    // puts a player on the wrong ladder entirely. Doubles makes it worse:
+    // team eligibility is gender-scoped (REQ-T5), so a silent default would
+    // block or mis-place competitive registration. Required now: Continue
+    // stays disabled until a choice is made.
+    @State private var genderLadder: String?            = nil
     // Default DOB: January 1 of the current year (Tara 2026-05-16).
     // Lands the wheel at "top of every column" - January, day 1,
     // current year - so the user scrolls DOWN to find their actual
@@ -259,8 +300,19 @@ struct OnboardingView: View {
     // tester DOB; changed because (1) the default felt random and
     // (2) the picker now accepts the default without requiring an
     // interaction (see dobConfirmed below).
+    //
+    // Jan 1 of the CURRENT year until 2026-08-20 -- an infant, which the
+    // new minimum-age rule refuses, so the screen would have opened with
+    // Continue disabled and a red warning already on it. Now Jan 1 of the
+    // youngest year the rule allows: still not random (it IS the rule's
+    // boundary), still no forced interaction, and no error on arrival.
+    //
+    // Worth an opinion from Kat/Tara: whatever this default is, someone
+    // tapping straight through writes it. The boundary is at least a
+    // possible age, where the old default never was.
     @State private var dateOfBirth: Date                = {
-        let comps = DateComponents(year: Calendar.current.component(.year, from: Date()), month: 1, day: 1)
+        let year = Calendar.current.component(.year, from: Date()) - DOBStep.minimumAge
+        let comps = DateComponents(year: year, month: 1, day: 1)
         return Calendar.current.date(from: comps) ?? Date()
     }()
     // Default true (Tara 2026-05-16). Was false to force the user to
@@ -272,7 +324,8 @@ struct OnboardingView: View {
     @State private var utrText: String                  = ""
 
     // Adult answers (used only when DOB indicates 18+)
-    @State private var adultGender: String              = "Mens"
+    // nil until explicitly picked — same reasoning as genderLadder above.
+    @State private var adultGender: String?             = nil
     @State private var ntrpInput: String                = ""
     /// Set after the user picks (or types) their NTRP. Drives the result
     /// summary screen so we can highlight which bucket they're in.
@@ -328,7 +381,29 @@ struct OnboardingView: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: step)
-        .onAppear { skipWelcomeIfKidSetup() }
+        .onAppear {
+            // Restore FIRST: skipWelcomeIfKidSetup only nudges step 0 → 1, so
+            // a restored step further in must not be clobbered by it.
+            restoreDraft()
+            skipWelcomeIfKidSetup()
+        }
+        // Autosave on every answer rather than only on step changes — someone
+        // who quits mid-question keeps what they typed, not just the step they
+        // were on.
+        .onChange(of: step)             { _, _ in saveDraft() }
+        .onChange(of: dateOfBirth)      { _, _ in saveDraft() }
+        .onChange(of: dobConfirmed)     { _, _ in saveDraft() }
+        .onChange(of: ballType)         { _, _ in saveDraft() }
+        .onChange(of: playIntent)       { _, _ in saveDraft() }
+        .onChange(of: yearsPlaying)     { _, _ in saveDraft() }
+        .onChange(of: tournaments)      { _, _ in saveDraft() }
+        .onChange(of: matchExperience)  { _, _ in saveDraft() }
+        .onChange(of: genderLadder)     { _, _ in saveDraft() }
+        .onChange(of: adultGender)      { _, _ in saveDraft() }
+        .onChange(of: ntrpInput)        { _, _ in saveDraft() }
+        .onChange(of: pickedNTRP)       { _, _ in saveDraft() }
+        .onChange(of: pickedNTRPSource) { _, _ in saveDraft() }
+        .onChange(of: utrText)          { _, _ in saveDraft() }
     }
 
     /// Switch over the current step. Pulled out of `body` so the
@@ -342,6 +417,7 @@ struct OnboardingView: View {
             // BEFORE asking ball type so adults can skip the junior funnel.
             case 1: DOBStep(total: juniorTotal, subjectName: subjectName,
                             requireAdult: requireAdult,
+                            requireMinor: requireMinor,
                             dob: $dateOfBirth, confirmed: $dobConfirmed,
                             onNext: {
                                 dobConfirmed = true
@@ -350,30 +426,36 @@ struct OnboardingView: View {
                                 step = isAdultUser ? 10 : 2
                             },
                             onBack: { step = 0 })
-            case 2: BallTypeStep(total: juniorTotal, selection: $ballType,
+            case 2: BallTypeStep(total: juniorTotal, subjectName: subjectName, selection: $ballType,
                                  onNext: { step = 3 }, onBack: { step = 1 })
-            case 3: PlayIntentStep(total: juniorTotal, selection: $playIntent,
+            case 3: PlayIntentStep(total: juniorTotal, subjectName: subjectName, selection: $playIntent,
                                    onNext: { step = 4 }, onBack: { step = 2 })
-            case 4: YearsStep(total: juniorTotal, years: $yearsPlaying,
+            case 4: YearsStep(total: juniorTotal, subjectName: subjectName, years: $yearsPlaying,
                               onNext: { step = 5 }, onBack: { step = 3 })
-            case 5: TournamentStep(total: juniorTotal, selection: $tournaments, onNext: {
+            case 5: TournamentStep(total: juniorTotal, subjectName: subjectName, selection: $tournaments, onNext: {
                 // Yellow players (T5+T6) skip the L/M/H question - their
                 // starting position is set by UTR instead.
                 step = isYellow ? 7 : 6
             }, onBack: { step = 4 })
-            case 6: MatchExperienceStep(total: juniorTotal, selection: $matchExperience,
+            case 6: MatchExperienceStep(total: juniorTotal, subjectName: subjectName, selection: $matchExperience,
                                         onNext: { step = 8 }, onBack: { step = 5 })
-            case 7: UTRStep(total: juniorTotal, utrText: $utrText,
+            case 7: UTRStep(total: juniorTotal, subjectName: subjectName, utrText: $utrText,
                             onNext: { step = 8 }, onBack: { step = 5 })
-            case 8: GenderStep(total: juniorTotal, selection: $genderLadder,
+            case 8: GenderStep(total: juniorTotal, subjectName: subjectName, selection: $genderLadder,
                                onNext: { step = 9 },
                                onBack: { step = isYellow ? 7 : 6 })
             case 9: TierResultStep(result: result,
                                    yearsPlaying: yearsPlaying,
                                    matchExperience: matchExperience,
                                    utr: parsedUTR,
-                                   isYellow: isYellow) { finalVRating in
+                                   isYellow: isYellow,
+                                   subjectName: subjectName) { finalVRating in
+                // Unreachable: step 8 gates Continue on a non-nil selection,
+                // and every path into step 9 passes through it. Bounce back
+                // rather than writing a guessed gender.
+                guard let genderLadder else { step = 8; return }
                 let ag: String? = isYellow ? yellowAgeGroup(forDOB: dateOfBirth) : nil
+                clearDraft()
                 onComplete(result.tier, finalVRating, genderLadder, dateOfBirth, ag, parsedUTR, nil, nil)
             }
                 .overlay(alignment: .topLeading) {
@@ -382,20 +464,28 @@ struct OnboardingView: View {
                         .padding(.top, 8)
                 }
             // Adult NTRP path - entered from step 1 when DOB indicates 18+.
-            case 10: AdultGenderStep(total: adultTotal, selection: $adultGender,
+            case 10: AdultGenderStep(total: adultTotal, subjectName: subjectName, selection: $adultGender,
                                      onNext: { step = 11 }, onBack: { step = 1 })
-            case 11: NTRPSourceStep(total: adultTotal,
+            case 11: NTRPSourceStep(total: adultTotal, subjectName: subjectName,
                                     onPickedOfficial: { step = 12 },
                                     onPickedSelfRate: { step = 13 },
+                                    onPickedUnrated: {
+                                        // REQ-E2c: "not sure yet". Starts at 3.0 so singles
+                                        // works; 'pending' keeps them off the competitive
+                                        // doubles ladder until they rate themselves (E3).
+                                        if let g = adultGender {
+                                            finishAdult(ntrp: 3.0, source: "pending", gender: g)
+                                        }
+                                    },
                                     onBack: { step = 10 })
-            case 12: NTRPNumericStep(total: adultTotal, ntrpText: $ntrpInput,
+            case 12: NTRPNumericStep(total: adultTotal, subjectName: subjectName, ntrpText: $ntrpInput,
                                      onConfirm: { value in
                                          pickedNTRP = value
                                          pickedNTRPSource = "usta_official"
                                          step = 14
                                      },
                                      onBack: { step = 11 })
-            case 13: NTRPDescriptionsStep(total: adultTotal,
+            case 13: NTRPDescriptionsStep(total: adultTotal, subjectName: subjectName,
                                           onPicked: { value in
                                               pickedNTRP = value
                                               pickedNTRPSource = "self_rated"
@@ -407,9 +497,9 @@ struct OnboardingView: View {
             // (case 9) so adults end on the same kind of confirmation screen
             // before profile setup.
             case 14:
-                if let n = pickedNTRP, let src = pickedNTRPSource {
-                    AdultNTRPResultStep(pickedNTRP: n, gender: adultGender) {
-                        finishAdult(ntrp: n, source: src)
+                if let n = pickedNTRP, let src = pickedNTRPSource, let g = adultGender {
+                    AdultNTRPResultStep(pickedNTRP: n, gender: g) {
+                        finishAdult(ntrp: n, source: src, gender: g)
                     }
                     .overlay(alignment: .topLeading) {
                         BackChevron {
@@ -420,8 +510,10 @@ struct OnboardingView: View {
                         .padding(.top, 8)
                     }
                 } else {
-                    // Defensive fallback - should never happen.
-                    Color.clear.onAppear { step = 11 }
+                    // Defensive fallback - should never happen. Route to the
+                    // step that can actually supply the missing value: gender
+                    // (step 10) takes priority, otherwise the rating picker.
+                    Color.clear.onAppear { step = (adultGender == nil) ? 10 : 11 }
                 }
             default: EmptyView()
         }
@@ -431,9 +523,62 @@ struct OnboardingView: View {
         Double(utrText.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    private func finishAdult(ntrp: Double, source: String) {
+    /// `gender` is passed in rather than read off `adultGender` so the
+    /// non-nil unwrap happens once, at the call site in case 14.
+    private func finishAdult(ntrp: Double, source: String, gender: String) {
         let vRating = NTRP.startingRating(forNTRP: ntrp)
-        onComplete(nil, vRating, adultGender, dateOfBirth, nil, nil, ntrp, source)
+        clearDraft()
+        onComplete(nil, vRating, gender, dateOfBirth, nil, nil, ntrp, source)
+    }
+}
+
+// MARK: - Subject copy (kid setup)
+//
+// Kat 07/28: "the language between Member 3 of 3 as the progress and the
+// questions... 'how much... do YOU' is inconsistent/confusing."
+//
+// The DOB step had personalised its title since May; nothing else did. So the
+// flow kept changing who it was addressing -- a header saying MEMBER 3 OF 3
+// above a question asking the parent about their own tennis. These helpers
+// give every step the same two forms, and each step picks the one its
+// sentence needs.
+//
+// `subjectName` is nil on the solo path, which is what keeps the second
+// person for everyone signing themselves up.
+enum SubjectCopy {
+
+    /// "you" → "Alexis"
+    static func subject(_ name: String?) -> String {
+        let n = trimmed(name)
+        return n.isEmpty ? "you" : n
+    }
+
+    /// "your" → "Alexis's".
+    ///
+    /// Chicago keeps the extra s on a name that already ends in one, so
+    /// "Alexis's" rather than "Alexis'" -- which matters more here than it
+    /// sounds, since tennis rosters are full of them.
+    static func possessive(_ name: String?) -> String {
+        let n = trimmed(name)
+        return n.isEmpty ? "your" : "\(n)'s"
+    }
+
+    /// True when we're talking ABOUT someone rather than TO them. Steps use
+    /// this where the whole sentence changes shape, not just a pronoun.
+    static func isThirdPerson(_ name: String?) -> Bool { !trimmed(name).isEmpty }
+
+    private static func trimmed(_ name: String?) -> String {
+        (name ?? "").trimmingCharacters(in: .whitespaces)
+    }
+}
+
+extension String {
+    /// Uppercases only the first character, leaving the rest alone -- so
+    /// "your" becomes "Your" while "Alexis's" stays "Alexis's". `.capitalized`
+    /// would turn that into "Alexis'S".
+    var capitalizedFirst: String {
+        guard let f = first else { return self }
+        return f.uppercased() + dropFirst()
     }
 }
 
@@ -499,13 +644,20 @@ private struct WelcomeStep: View {
 
 private struct BallTypeStep: View {
     let total: Int
+    var subjectName: String? = nil
+
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "What ball does \(SubjectCopy.subject(subjectName)) currently play with?"
+            : "What ball do you currently play with?"
+    }
     @Binding var selection: BallType
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 2, total: total, title: "What ball do you currently play with?", onBack: onBack)
+            OnboardingHeader(step: 2, total: total, title: title, onBack: onBack)
 
             Spacer()
 
@@ -525,7 +677,7 @@ private struct BallTypeStep: View {
                 Image(systemName: "info.circle.fill")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.sub)
-                Text("You won't be able to change your ladder until next season.")
+                Text("\(SubjectCopy.possessive(subjectName).capitalizedFirst) ladder can't change until next season.")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.sub)
             }
@@ -587,83 +739,18 @@ private struct BallCard: View {
 
 // MARK: - Step 2: Age
 
-private struct AgeStep: View {
-    @Binding var selection: AgeRange
-    var onNext: () -> Void
-    var onBack: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            OnboardingHeader(step: 2, total: 6, title: "What's your age range?", onBack: onBack)
-
-            Spacer()
-
-            VStack(spacing: 14) {
-                ForEach(AgeRange.allCases, id: \.self) { age in
-                    AgeCard(age: age, isSelected: selection == age) {
-                        selection = age
-                    }
-                }
-            }
-            .padding(.horizontal)
-
-            Spacer()
-
-            NextButton(action: onNext)
-                .padding(.horizontal)
-                .padding(.bottom, 40)
-        }
-    }
-}
-
-private struct AgeCard: View {
-    let age: AgeRange
-    let isSelected: Bool
-    let onTap: () -> Void
-
-    var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 16) {
-                Image(systemName: age.icon)
-                    .font(.system(size: 24))
-                    .foregroundStyle(isSelected ? .white : Theme.purple)
-                    .frame(width: 36)
-
-                Text(age.rawValue)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(isSelected ? .white : Theme.text)
-
-                Spacer()
-
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 22))
-                    .foregroundStyle(.white)
-                    .opacity(isSelected ? 1 : 0)
-            }
-            .padding(16)
-            .background(isSelected ? Theme.purple : Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.4), lineWidth: isSelected ? 0 : 1)
-            )
-        }
-        .buttonStyle(.haptic)
-        .animation(.spring(duration: 0.25), value: isSelected)
-    }
-}
-
 // MARK: - Step 3: Play Intent
 
 private struct PlayIntentStep: View {
     let total: Int
+    var subjectName: String? = nil
     @Binding var selection: PlayIntent
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 3, total: total, title: "What is your primary goal on Volee?", onBack: onBack)
+            OnboardingHeader(step: 3, total: total, title: "What is \(SubjectCopy.possessive(subjectName)) primary goal on Volee?", onBack: onBack)
 
             Spacer()
 
@@ -732,15 +819,22 @@ private struct IntentCard: View {
 
 private struct YearsStep: View {
     let total: Int
+    var subjectName: String? = nil
     @Binding var years: Int
     var onNext: () -> Void
     var onBack: () -> Void
 
     var label: String { years >= 10 ? "10+ years" : years == 1 ? "1 year" : "\(years) years" }
 
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "How many years has \(SubjectCopy.subject(subjectName)) been playing consistently?"
+            : "How many years have you been playing consistently?"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 4, total: total, title: "How many years have you been playing consistently?", onBack: onBack)
+            OnboardingHeader(step: 4, total: total, title: title, onBack: onBack)
 
             Spacer()
 
@@ -784,13 +878,20 @@ private struct YearsStep: View {
 
 private struct TournamentStep: View {
     let total: Int
+    var subjectName: String? = nil
+
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "How often does \(SubjectCopy.subject(subjectName)) play organized, competitive matches?"
+            : "How often do you play organized, competitive matches?"
+    }
     @Binding var selection: TournamentFrequency
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 5, total: total, title: "How often do you play organized, competitive matches?", onBack: onBack)
+            OnboardingHeader(step: 5, total: total, title: title, onBack: onBack)
 
             Spacer()
 
@@ -851,13 +952,20 @@ private struct FrequencyCard: View {
 
 private struct MatchExperienceStep: View {
     let total: Int
+    var subjectName: String? = nil
+
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "How much match experience does \(SubjectCopy.subject(subjectName)) have?"
+            : "How much match experience do you have?"
+    }
     @Binding var selection: MatchExperience
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 6, total: total, title: "How much match experience do you have?", onBack: onBack)
+            OnboardingHeader(step: 6, total: total, title: title, onBack: onBack)
 
             Spacer()
 
@@ -868,7 +976,7 @@ private struct MatchExperienceStep: View {
                     }
                 }
 
-                Text("This helps us set your starting position on the ladder. It adjusts as you play.")
+                Text("This helps us set \(SubjectCopy.possessive(subjectName)) starting position on the ladder. It adjusts with every match.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.8))
                     .multilineTextAlignment(.center)
@@ -950,6 +1058,9 @@ private struct DOBStep: View {
     /// puts the subject under 18, Continue stays disabled and a small
     /// "must be 18+" callout appears under the picker.
     let requireAdult: Bool
+    /// True when the subject must be UNDER 18 — they're being added as a
+    /// member of someone else's family. See OnboardingView.requireMinor.
+    let requireMinor: Bool
     @Binding var dob: Date
     @Binding var confirmed: Bool
     var onNext: () -> Void
@@ -967,6 +1078,57 @@ private struct DOBStep: View {
     /// callout (the parent of a family plan must be an adult).
     private var subjectIsTooYoung: Bool {
         requireAdult && ageInYears(from: dob) < 18
+    }
+
+    /// The other end of the same rule: a family MEMBER can't be an adult.
+    /// Someone who's 18 gets their own account rather than a seat under a
+    /// parent — they're legally able to agree to the terms themselves, and a
+    /// subordinate seat would leave an adult's data under someone else's
+    /// control.
+    private var subjectIsTooOld: Bool {
+        requireMinor && ageInYears(from: dob) >= 18
+    }
+
+    /// The youngest age Volee will place on a ladder.
+    ///
+    /// Tara removed the picker's date range on 2026-05-16 so the wheel
+    /// stops greying out rows -- which also removed the only thing that
+    /// had been stopping a newborn's birth date. Kat 07/28 registered a
+    /// one-year-old and got them a tier and a ladder record.
+    ///
+    /// Validating instead of re-bounding the wheel keeps both halves:
+    /// the wheel still spins freely (Tara's complaint), and Continue
+    /// refuses (Kat's). 5 is the bottom of red-ball tennis; the youngest
+    /// bracket Volee actually runs is U12.
+    /// Kat + Thomas 2026-09-15: 7. ("Could be convinced of 6.")
+    static let minimumAge = 7
+
+    /// Also catches a birth date in the future, which reads as a negative
+    /// age and is refused by the same rule.
+    private var subjectIsUnderMinimumAge: Bool {
+        ageInYears(from: dob) < Self.minimumAge
+    }
+
+    private var tooYoungToPlayMessage: String {
+        let n = (subjectName ?? "").trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else {
+            return "You need to be at least \(Self.minimumAge) to play on Volee."
+        }
+        return "\(n) needs to be at least \(Self.minimumAge) to play on Volee. Come back in a few seasons."
+    }
+
+    /// The too-old message, in the right person.
+    ///
+    /// Two call sites reach this and they're addressing different people: a
+    /// parent setting up a named kid ("Looks like Alex is 18…"), and a kid
+    /// added earlier now onboarding on their own device, where there IS no
+    /// name and "they" would be talking about the reader in the third person.
+    private var tooOldMessage: String {
+        let n = (subjectName ?? "").trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else {
+            return "Looks like you're 18 — you'll need your own account rather than a spot on a family plan. Ask the account owner to remove you and sign up separately."
+        }
+        return "Looks like \(n) is 18 — they'll need to create their own account. Family members have to be under 18."
     }
 
     private var title: String {
@@ -996,10 +1158,10 @@ private struct DOBStep: View {
                 .tint(Theme.purple)
                 .padding()
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                 )
 
                 VStack(spacing: 4) {
@@ -1045,14 +1207,65 @@ private struct DOBStep: View {
                     )
                     .padding(.horizontal, 8)
                 }
+
+                // The floor, which applies on every path -- solo signup and
+                // family member alike. Nobody is too young to be somebody's
+                // kid; they're too young to be on a ladder.
+                if subjectIsUnderMinimumAge {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.terracotta)
+                        Text(tooYoungToPlayMessage)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.terracotta.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.terracotta.opacity(0.4), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 8)
+                    .accessibilityIdentifier("onboarding_below_minimum_age")
+                }
+
+                // The mirror case: someone being added to a family who turns
+                // out to be an adult.
+                if subjectIsTooOld {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Theme.terracotta)
+                        Text(tooOldMessage)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.terracotta.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(Theme.terracotta.opacity(0.4), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 8)
+                    .accessibilityIdentifier("onboarding_member_too_old")
+                }
             }
             .padding(.horizontal)
 
             Spacer()
 
-            // Disable Continue when not confirmed OR when this is the
-            // family-plan parent and they entered a junior DOB.
-            let canContinue = confirmed && !subjectIsTooYoung
+            // Disable Continue when not confirmed, when this is the family-plan
+            // parent and they entered a junior DOB, or when a family MEMBER
+            // turns out to be an adult.
+            let canContinue = confirmed
+                && !subjectIsTooYoung
+                && !subjectIsTooOld
+                && !subjectIsUnderMinimumAge
             NextButton(action: onNext)
                 .padding(.horizontal)
                 .padding(.bottom, 40)
@@ -1076,13 +1289,14 @@ private struct DOBStep: View {
 
 private struct UTRStep: View {
     let total: Int
+    var subjectName: String? = nil
     @Binding var utrText: String
     var onNext: () -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 6, total: total, title: "What's your UTR?", onBack: onBack)
+            OnboardingHeader(step: 6, total: total, title: "What's \(SubjectCopy.possessive(subjectName)) UTR?", onBack: onBack)
 
             Spacer()
 
@@ -1099,12 +1313,12 @@ private struct UTRStep: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                         )
                 }
                 .padding(.horizontal)
 
-                Text("Your UTR places you on the ladder. Higher UTR = higher starting position. Leave blank if you don't have one - you can add it later.")
+                Text("\(SubjectCopy.possessive(subjectName).capitalizedFirst) UTR sets the starting position on the ladder. Higher UTR = higher start. Leave blank if there isn't one - it can be added later.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.85))
                     .multilineTextAlignment(.center)
@@ -1124,7 +1338,9 @@ private struct UTRStep: View {
 
 private struct GenderStep: View {
     let total: Int
-    @Binding var selection: String
+    var subjectName: String? = nil
+    /// Optional and starts nil — the user must pick before Continue enables.
+    @Binding var selection: String?
     var onNext: () -> Void
     var onBack: () -> Void
 
@@ -1133,7 +1349,9 @@ private struct GenderStep: View {
             OnboardingHeader(
                 step: total,
                 total: total,
-                title: "Which ladder do you play in?",
+                title: SubjectCopy.isThirdPerson(subjectName)
+                    ? "Which ladder does \(SubjectCopy.subject(subjectName)) play in?"
+                    : "Which ladder do you play in?",
                 onBack: onBack
             )
 
@@ -1147,7 +1365,7 @@ private struct GenderStep: View {
                     }
                 }
 
-                Text("This helps us match you with players in the right ladder.")
+                Text("This helps us match \(SubjectCopy.subject(subjectName)) with players in the right ladder.")
                     .font(.caption)
                     .foregroundStyle(Theme.text.opacity(0.75))
                     .multilineTextAlignment(.center)
@@ -1157,7 +1375,7 @@ private struct GenderStep: View {
 
             Spacer()
 
-            NextButton(action: onNext)
+            NextButton(isEnabled: selection != nil, action: onNext)
                 .padding(.horizontal)
                 .padding(.bottom, 40)
         }
@@ -1208,6 +1426,9 @@ private struct TierResultStep: View {
     /// the optional UTR field - they fall through to mid-tier).
     let utr: Double?
     let isYellow: Bool
+    /// Kat 07/28 (#06): the result screen was the last step still saying
+    /// "you" to a parent setting up their kid. Nil on the solo path.
+    var subjectName: String? = nil
     var onContinue: (Int) -> Void
 
     /// Orange Recreational (T1) auto-places by years of experience instead of match experience
@@ -1274,7 +1495,9 @@ private struct TierResultStep: View {
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(Theme.text)
 
-                    Text("Based on your answers, here's where you fit.")
+                    Text(SubjectCopy.isThirdPerson(subjectName)
+                         ? "Based on \(SubjectCopy.possessive(subjectName)) answers, here's where \(SubjectCopy.subject(subjectName)) fits."
+                         : "Based on your answers, here's where you fit.")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.sub)
                         .multilineTextAlignment(.center)
@@ -1306,11 +1529,16 @@ private struct TierResultStep: View {
                             Spacer()
 
                             if isMe {
-                                Text("YOU")
+                                // First name only: the pill is 10-pt and a
+                                // full name would push the tier label off.
+                                Text(SubjectCopy.isThirdPerson(subjectName)
+                                     ? (SubjectCopy.subject(subjectName).split(separator: " ").first.map(String.init) ?? "YOU").uppercased()
+                                     : "YOU")
                                     .font(.system(size: 10, weight: .heavy))
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
+                                    .lineLimit(1)
                                     .background(entry.color)
                                     .clipShape(Capsule())
                             }
@@ -1325,15 +1553,17 @@ private struct TierResultStep: View {
                     }
                 }
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                 )
 
                 // "You are here" callout
                 VStack(spacing: 4) {
-                    Text("You are here")
+                    Text(SubjectCopy.isThirdPerson(subjectName)
+                         ? "\(SubjectCopy.subject(subjectName)) is here"
+                         : "You are here")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.sub)
                         .tracking(0.8)
@@ -1359,10 +1589,14 @@ private struct TierResultStep: View {
                         .foregroundStyle(Theme.purple)
                         .font(.system(size: 16))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Who can you challenge?")
+                        Text(SubjectCopy.isThirdPerson(subjectName)
+                             ? "Who can \(SubjectCopy.subject(subjectName)) challenge?"
+                             : "Who can you challenge?")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Theme.text)
-                        Text("Any player in your age group/ladder. To challenge outside of that, you must send them a friend request first.")
+                        Text(SubjectCopy.isThirdPerson(subjectName)
+                             ? "Any player in \(SubjectCopy.possessive(subjectName)) age group/ladder. To challenge outside of that, \(SubjectCopy.subject(subjectName)) must send them a friend request first."
+                             : "Any player in your age group/ladder. To challenge outside of that, you must send them a friend request first.")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1385,166 +1619,19 @@ private struct TierResultStep: View {
 
 // MARK: - Step 7: Ladder Orientation
 
-private struct LadderOrientationStep: View {
-    let result: TierResult
-    var onContinue: () -> Void
-
-    private struct LadderEntry {
-        let emoji: String
-        let name: String
-        let who: String
-        let color: Color
-        let isUser: Bool
-    }
-
-    // 2026-05-18 (Tara): collapsed 6 ladders -> 3 ball-color ladders.
-    // `isCompetitive` is no longer surfaced - we just pick the row that
-    // matches the player's ball. Internal tier 1-6 still drives where
-    // they actually land on the ladder.
-    private var allLadders: [LadderEntry] {
-        return [
-            LadderEntry(emoji: "🟠", name: "Orange",  who: "Beginner ball - recommended ages under 10",   color: Color(red: 166/255, green:  80/255, blue:  45/255), isUser: result.ball == .orange),
-            LadderEntry(emoji: "🟢", name: "Green",   who: "Intermediate ball - recommended ages 10-12", color: Color(red: 122/255, green: 140/255, blue:  90/255), isUser: result.ball == .green),
-            LadderEntry(emoji: "🎾", name: "Yellow",  who: "Standard ball - all advanced play",   color: Color(red: 161/255, green: 106/255, blue:  46/255), isUser: result.ball == .yellow),
-        ]
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 28) {
-                Spacer(minLength: 12)
-
-                // Header
-                VStack(spacing: 8) {
-                    Image(systemName: "list.number")
-                        .font(.system(size: 44))
-                        .foregroundStyle(Theme.gold)
-
-                    Text("Your Ladder")
-                        .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(Theme.text)
-                        .multilineTextAlignment(.center)
-
-                    Text("Volee has three ball-color ladders. Here's where you fit in.")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.text.opacity(0.80))
-                        .multilineTextAlignment(.center)
-                }
-
-                // 6 Ladders grid
-                VStack(spacing: 8) {
-                    ForEach(allLadders, id: \.name) { ladder in
-                        let isMe = ladder.isUser
-                        HStack(spacing: 14) {
-                            Text(ladder.emoji)
-                                .font(.system(size: 22))
-                                .frame(width: 36)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(ladder.name)
-                                    .font(.system(size: 15, weight: isMe ? .bold : .semibold))
-                                    .foregroundStyle(isMe ? ladder.color : Theme.text)
-                                Text(ladder.who)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(isMe ? ladder.color.opacity(0.8) : Theme.sub)
-                            }
-
-                            Spacer()
-
-                            if isMe {
-                                Text("YOU")
-                                    .font(.system(size: 10, weight: .heavy))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(ladder.color)
-                                    .clipShape(Capsule())
-                            }
-                        }
-                        .padding(12)
-                        .background(isMe ? ladder.color.opacity(0.12) : Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .stroke(isMe ? ladder.color.opacity(0.5) : Theme.gold.opacity(0.25), lineWidth: isMe ? 2 : 1)
-                        )
-                    }
-                }
-                .padding(.horizontal)
-
-                // How it works
-                VStack(spacing: 10) {
-                    OrientationCard(
-                        icon: "chart.line.uptrend.xyaxis",
-                        title: "Your Ranking",
-                        detail: "Your ranking moves up when you win and down when you lose. Challenge players in your city to climb the ladder."
-                    )
-                    OrientationCard(
-                        icon: "mappin.circle.fill",
-                        title: "City Rankings",
-                        detail: "Your home city is where ranked matches count. You can browse other cities and challenge players there too - those matches are unranked, great for travel."
-                    )
-                    OrientationCard(
-                        icon: "calendar.badge.clock",
-                        title: "Seasons",
-                        detail: "Ladders run in 4-month seasons. Rankings reset at the end. Your next starting point is based on where you finished."
-                    )
-                }
-                .padding(.horizontal)
-
-                // CTA
-                NextButton(label: "Let's Go!") {
-                    onContinue()
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 32)
-            }
-            .padding()
-        }
-        .background(Theme.bgGradient.ignoresSafeArea())
-    }
-}
-
-private struct OrientationCard: View {
-    let icon: String
-    let title: String
-    let detail: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 22))
-                .foregroundStyle(Theme.purple)
-                .frame(width: 36, height: 36)
-                .background(Theme.purple.opacity(0.10))
-                .clipShape(Circle())
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Text(detail)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.text.opacity(0.88))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
-        )
-    }
-}
-
 // MARK: - Adult Step 1 of 4: Mens / Womens
 
 private struct AdultGenderStep: View {
     let total: Int
-    @Binding var selection: String
+    var subjectName: String? = nil
+
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "Which ladder does \(SubjectCopy.subject(subjectName)) play in?"
+            : "Which ladder do you play in?"
+    }
+    /// Optional and starts nil — the user must pick before Continue enables.
+    @Binding var selection: String?
     var onNext: () -> Void
     var onBack: () -> Void
 
@@ -1552,7 +1639,7 @@ private struct AdultGenderStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 2, total: total, title: "Which ladder do you play in?", onBack: onBack)
+            OnboardingHeader(step: 2, total: total, title: title, onBack: onBack)
 
             Spacer()
 
@@ -1594,7 +1681,7 @@ private struct AdultGenderStep: View {
 
             Spacer()
 
-            NextButton(action: onNext)
+            NextButton(isEnabled: selection != nil, action: onNext)
                 .padding(.horizontal)
                 .padding(.bottom, 40)
         }
@@ -1609,8 +1696,19 @@ private struct AdultGenderStep: View {
 
 private struct NTRPSourceStep: View {
     let total: Int
+    var subjectName: String? = nil
+
+    /// "rate yourself" has no clean third-person form ("rate themselves"
+    /// reads as the kid doing it), so the sentence changes shape rather
+    /// than swapping a word.
+    private var title: String {
+        SubjectCopy.isThirdPerson(subjectName)
+            ? "How should \(SubjectCopy.subject(subjectName)) be rated?"
+            : "How do you want to rate yourself?"
+    }
     var onPickedOfficial: () -> Void
     var onPickedSelfRate: () -> Void
+    var onPickedUnrated: () -> Void = {}
     var onBack: () -> Void
 
     /// Lands on the USTA membership page. Users who tap "get an official
@@ -1619,7 +1717,7 @@ private struct NTRPSourceStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 3, total: total, title: "How do you want to rate yourself?", onBack: onBack)
+            OnboardingHeader(step: 3, total: total, title: title, onBack: onBack)
 
             ScrollView {
                 VStack(spacing: 14) {
@@ -1635,7 +1733,9 @@ private struct NTRPSourceStep: View {
                     // 2) Self-rate (free) - second so the cheap path is right under "I already have one".
                     SourceCard(
                         icon: "person.fill.questionmark",
-                        tint: Theme.teal,
+                        // sage: the free, positive path. Was teal, which now
+                        // belongs to doubles (Theme.doubles).
+                        tint: Theme.sage,
                         title: "Self-rate",
                         subtitle: nil,
                         bullets: [
@@ -1647,7 +1747,20 @@ private struct NTRPSourceStep: View {
                         ]
                     ) { onPickedSelfRate() }
 
-                    // 3) Paid USTA rating - last so we're not steering users into the cost.
+                    // 3) Not sure yet (REQ-E2c). Plays singles from 3.0 and Flex
+                    // doubles right away; rates themselves before a doubles team.
+                    SourceCard(
+                        icon: "questionmark.circle",
+                        tint: Theme.sub,
+                        title: "Not sure yet",
+                        subtitle: "Start playing now and rate yourself later.",
+                        bullets: [
+                            "You start at 3.0 and your rating adjusts as you play",
+                            "Rate yourself before joining a doubles team"
+                        ]
+                    ) { onPickedUnrated() }
+
+                    // 4) Paid USTA rating - last so we're not steering users into the cost.
                     Link(destination: ustaURL) {
                         SourceCardBody(
                             icon: "arrow.up.forward.app.fill",
@@ -1752,7 +1865,7 @@ private struct SourceCardBody: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -1761,6 +1874,7 @@ private struct SourceCardBody: View {
 
 private struct NTRPNumericStep: View {
     let total: Int
+    var subjectName: String? = nil
     @Binding var ntrpText: String
     var onConfirm: (Double) -> Void
     var onBack: () -> Void
@@ -1775,7 +1889,7 @@ private struct NTRPNumericStep: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 4, total: total, title: "What's your USTA NTRP?", onBack: onBack)
+            OnboardingHeader(step: 4, total: total, title: "What's \(SubjectCopy.possessive(subjectName)) USTA NTRP?", onBack: onBack)
 
             Spacer()
 
@@ -1850,12 +1964,13 @@ private struct NTRPNumericStep: View {
 
 private struct NTRPDescriptionsStep: View {
     let total: Int
+    var subjectName: String? = nil
     var onPicked: (Double) -> Void
     var onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            OnboardingHeader(step: 4, total: total, title: "Pick the one that fits you.", onBack: onBack)
+            OnboardingHeader(step: 4, total: total, title: "Pick the one that fits \(SubjectCopy.subject(subjectName)).", onBack: onBack)
 
             ScrollView {
                 VStack(spacing: 12) {
@@ -1883,7 +1998,7 @@ private struct NTRPDescriptionsStep: View {
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                                    .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                             )
                         }
                         .buttonStyle(.haptic)
@@ -2017,10 +2132,10 @@ private struct AdultNTRPResultStep: View {
                     }
                 }
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                 )
 
                 // "You are here" callout
@@ -2137,10 +2252,15 @@ private struct OnboardingHeader: View {
 
 private struct NextButton: View {
     var label: String = "Continue"
+    /// Steps that require an explicit choice pass `false` until the user has
+    /// made one, so tapping through can't silently accept a default.
+    var isEnabled: Bool = true
     var action: () -> Void
 
     var body: some View {
         Button(label, action: action)
             .buttonStyle(.voleePrimary)
+            .disabled(!isEnabled)
+            .opacity(isEnabled ? 1 : 0.5)
     }
 }

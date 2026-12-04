@@ -56,6 +56,16 @@ struct PaywallView: View {
     // App Store Connect → Subscriptions → Offer Codes.
     @State private var showRedeemCode = false
 
+    // HARD PAYMENT GATE (2026-06-19). True only once the user completes a
+    // real paid action ON THIS SCREEN: a verified Subscribe purchase or a
+    // successful offer-code redemption. onPurchased() never fires unless
+    // this is true AND a verified entitlement exists (see advanceIfEarned
+    // + PaywallGate). This is what closes the two reported holes:
+    //   1. Redeem -> X out -> walk into registration free.
+    //   2. A device carrying a stale / background entitlement auto-advancing.
+    // Neither sets didAttemptPaidAction, so neither can move past the wall.
+    @State private var didAttemptPaidAction = false
+
     // Promo-code text field removed 2026-06-01 — Apple Review 3.1.1
     // rejected an in-app code-entry field that wasn't backed by
     // Apple's own offer-code system, even when the field only logged
@@ -230,17 +240,61 @@ struct PaywallView: View {
         .offerCodeRedemption(isPresented: $showRedeemCode) { result in
             switch result {
             case .success:
+                // The sheet COMPLETING is not access: the entitlement lands
+                // asynchronously via Transaction.updates. Mark the paid
+                // action, then advance only once a verified entitlement
+                // actually exists (immediately if it already landed, else
+                // via the guarded onChange below). This is what makes a
+                // successful promo code auto-advance into onboarding.
+                didAttemptPaidAction = true
                 Task {
                     await subscriptions.refreshEntitlements()
                     if let uid = userId {
                         await subscriptions.refreshServerFamilyStatus(for: uid)
                     }
-                    if subscriptions.hasActiveSubscription { onPurchased() }
+                    advanceIfEarned()
                 }
             case .failure(let error):
-                purchaseError = "Couldn't redeem code: \(error.localizedDescription)"
+                // A cancelled / X-ed-out redemption grants nothing and must
+                // never advance. didAttemptPaidAction stays false. Surface
+                // an error only for a real failure, not the user backing out.
+                if !Self.isRedemptionCancellation(error) {
+                    purchaseError = "Couldn't redeem code: \(error.localizedDescription)"
+                }
             }
         }
+        // Catches an entitlement that lands a moment AFTER a redemption or
+        // purchase returns. Guarded through advanceIfEarned(): a stale
+        // entitlement on appear, a background Transaction.updates, or an
+        // X-ed-out sheet can NEVER walk a user past the paywall, because
+        // none of them set didAttemptPaidAction.
+        .onChange(of: subscriptions.hasActiveSubscription) { _, _ in
+            advanceIfEarned()
+        }
+    }
+
+    /// The single chokepoint that moves the signup flow past the paywall.
+    /// Fires onPurchased() iff BOTH a real paid action happened on this
+    /// screen AND a verified entitlement now exists. Idempotent:
+    /// onPurchased just flips hasPurchased, so repeat calls are harmless.
+    private func advanceIfEarned() {
+        if PaywallGate.shouldAdvance(
+            didAttemptPaidAction: didAttemptPaidAction,
+            isEntitled: subscriptions.hasActiveSubscription
+        ) {
+            onPurchased()
+        }
+    }
+
+    /// True when an offer-code redemption failure is just the user
+    /// dismissing Apple's sheet, not a real error worth surfacing.
+    private static func isRedemptionCancellation(_ error: Error) -> Bool {
+        if let skError = error as? StoreKitError, case .userCancelled = skError {
+            return true
+        }
+        let ns = error as NSError
+        return ns.code == 2 // SKError.paymentCancelled
+            || ns.localizedDescription.lowercased().contains("cancel")
     }
 
     /// Apple Guideline 3.1.1 — restore existing StoreKit entitlements.
@@ -258,12 +312,14 @@ struct PaywallView: View {
             if let uid = userId {
                 await SubscriptionManager.shared.refreshServerFamilyStatus(for: uid)
             }
-            // If the sync brought a valid entitlement, flow naturally
-            // continues — the user can now tap Subscribe (which will
-            // detect the existing entitlement) OR the gates simply
-            // pass without another purchase.
+            await SubscriptionManager.shared.refreshEntitlements()
+            // Restore is a deliberate user action (Apple REQUIRES this
+            // button). Only treat it as a paid action, and only advance,
+            // when the sync actually brought back a verified entitlement.
+            // No entitlement found -> stay on the wall, nothing bypasses.
             if SubscriptionManager.shared.hasActiveSubscription {
-                onPurchased()
+                didAttemptPaidAction = true
+                advanceIfEarned()
             }
         } catch {
             purchaseError = "Couldn't restore purchases: \(error.localizedDescription)"
@@ -333,8 +389,8 @@ struct PaywallView: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         .padding(.horizontal, 18)
     }
 
@@ -399,19 +455,23 @@ struct PaywallView: View {
             switch outcome {
             case .success:
                 Haptics.notification(.success)
+                // A .success outcome only comes back AFTER a verified
+                // Transaction (SubscriptionManager.purchase inserts the
+                // productID into purchasedProductIDs before returning, so
+                // hasActiveSubscription is now true). DEBUG sim builds set
+                // the same entitlement in the mock; RELEASE never runs the
+                // mock. Mark the paid action and advance through the same
+                // gate as redemption.
+                didAttemptPaidAction = true
                 // Apple Review 2.1(a) 2026-06-04: force-refresh server
                 // family status BEFORE handing control back. Sandbox
-                // webhooks can lag, so we trust the local entitlement
-                // (which Apple just confirmed via the verified
-                // Transaction in subscriptions.purchase) — but we also
-                // pull the server side so step-2 of isActive resolves
-                // consistently across processes. This combined with
-                // HomeView's @ObservedObject on SubscriptionManager
-                // makes the expired banner disappear instantly.
+                // webhooks can lag, so we trust the local entitlement, but
+                // we also pull the server side so step-2 of isActive
+                // resolves consistently across processes.
                 if let uid = userId {
                     await subscriptions.refreshServerFamilyStatus(for: uid)
                 }
-                onPurchased()
+                advanceIfEarned()
             case .userCancelled:
                 // Silent - user dismissed the Apple Pay sheet. No
                 // error, no spinner, no onPurchased callback.
@@ -430,5 +490,24 @@ struct PaywallView: View {
             print("[PaywallView] purchase error:", error)
             #endif
         }
+    }
+}
+
+/// Pure, unit-tested decision for whether the paywall may advance into
+/// registration. Extracted so the rule is pinned by a test
+/// (VoleeTests/PaywallGateTests) and can't be loosened by accident.
+///
+/// THE RULE: advancing requires BOTH
+///   1. a real paid action taken on the paywall screen this session
+///      (a verified Subscribe purchase, a successful offer-code
+///      redemption, or a restore that brought back an entitlement), AND
+///   2. a verified active entitlement existing right now.
+///
+/// Either alone is not enough. A stale / background / pre-existing
+/// entitlement (condition 2 without 1) cannot advance. A cancelled or
+/// X-ed-out sheet (condition 1 without 2) cannot advance.
+enum PaywallGate {
+    static func shouldAdvance(didAttemptPaidAction: Bool, isEntitled: Bool) -> Bool {
+        didAttemptPaidAction && isEntitled
     }
 }

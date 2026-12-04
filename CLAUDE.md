@@ -2,6 +2,35 @@
 
 iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage + Realtime + RPC). Image loading via Kingfisher.
 
+## Start here (every thread)
+
+**Read `HANDOFF.md` first.** Active branch: `37-doubles` (`main` is stale; see HANDOFF).
+
+### Commands
+| Task | Command | Touches production? |
+|---|---|---|
+| Build (dev) | `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build` | No |
+| Unit tests | same with `test -only-testing:VoleeTests -parallel-testing-enabled NO` | No |
+| UI tests (`VoleeUITests`) | same with `test`; erase the simulator first | **Yes**: sign in to the live project with test accounts |
+| Lint / typecheck | No linter is set up. Typecheck = a Swift build; edge functions: `deno check supabase/functions/<name>/index.ts` | No |
+| SQL regression probes | `supabase db query --linked -f tests/sql/<probe>.sql` (read-only by convention) | Reads production |
+| Flow scripts | `python3 tests/flows/*.py` | **Yes**: writes live data as test accounts |
+| Migrations | add `supabase/migrations/YYYY_MM_DD_name.sql`, then `supabase db query --linked -f <file>` | **Yes** |
+| Seeds | `supabase/seed/*.sql`, `scripts/seed-*.sql` | **Yes**: if run with `--linked` |
+| Edge function deploy | `supabase functions deploy <name>` (respects `supabase/config.toml`) | **Yes** |
+| App release | Xcode archive, then export/upload to App Store Connect (team `FBJXDTHTN4`) | **Yes** |
+
+There is no separate staging project: the linked Supabase project is production.
+
+### Secrets: never open, print or commit
+`.mcp.json`, `.codex/`, `Local.xcconfig`, and the Supabase function secrets (Dashboard → Edge Functions → Secrets: Apple keys, `PUSH_SHARED_SECRET`). The publishable/anon key in `Volee/SupabaseClient.swift` is public by design. The Supabase CLI token lives in the macOS Keychain.
+
+### Ask John first
+- Any write to production: migrations, `supabase db query --linked` that changes data, seeds, `tests/flows/*`, function deploys, secrets, auth settings.
+- Every commit and every push. Never force-push. Never merge to `main` without a yes.
+- App Store Connect / TestFlight uploads and releases.
+- Product or policy decisions (Tara decides those): pricing, age rules, copy shown to users, what minors can see.
+
 ---
 
 ## ⚠️ Testing & Verification Protocol - READ FIRST
@@ -10,7 +39,7 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 
 ### Required artifacts by change type
 
-* **SQL / RPC changes** - call the function via `mcp__supabase__execute_sql` with realistic args **and the boundary cases the user would hit** (start of window, end of window, empty input, the exact data from the bug report). Show the result. Apply via `mcp__supabase__apply_migration` - never ask the user to run SQL. Drop a permanent regression probe in `tests/sql/` so the same check runs in future audits.
+* **SQL / RPC changes** - call the function via `mcp__supabase__execute_sql` with realistic args **and the boundary cases the user would hit** (start of window, end of window, empty input, the exact data from the bug report). Show the result. Apply migrations only after John says yes (see "Ask John first"). Drop a permanent regression probe in `tests/sql/` so the same check runs in future audits.
 * **Pure Swift logic** - add an XCTest in `VoleeTests/`. Run with `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test`. Test target uses synchronized groups; new files in `VoleeTests/` auto-compile. Tests are fast (sub-second) - there's no excuse not to write one when you change a model, helper, or extension.
 * **UI flow changes** - build → install on the booted simulator (`iPhone 17 Pro` is what's currently booted; `iPhone 17` is also installed) → launch → `xcrun simctl io <UDID> screenshot /tmp/volee-shots/<name>.png` → read the PNG back and visually verify. For multi-step flows, screenshot each step.
 * **Data model changes** - `SELECT` from the live DB after the change to confirm the column shape and existing rows still decode. Add a Profile-decoding test in `VoleeTests/SmokeTests.swift` for any new column.
@@ -73,7 +102,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 * **`public.challenges`** - all match data. Open matches use `challenge_type = 'open'`. The legacy `open_challenges` table exists with 0 rows and is unused.
 * **`challenges.status`** values: `pending`, `accepted`, `declined`, `completed`, `counter_offered`, `cancelled`, `score_pending`, `no_show`.
 * **`profiles.no_show_count`** - integer default 0, incremented via `increment_no_show` RPC.
-* **SQL is applied directly via `mcp__supabase__apply_migration`.** Never ask the user to run SQL manually. Save canonical copies to `supabase/rpc/` or `supabase/migrations/` after applying.
+* **SQL is applied to production only after John says yes** (see "Ask John first"). Save the canonical copy in `supabase/migrations/` before applying.
 
 ---
 
@@ -327,6 +356,14 @@ Settings → Family Plan for an Individual user shows ONE "Switch to Family (com
 
 Every gate calls `Subscription.isActive(forUserId:)` and surfaces `Subscription.expiredBody` on fail. Resubscribe CTA opens `PaywallView` directly.
 
+### Paywall hard gate (2026-06-19 — security fix)
+The signup paywall (`PaywallView`, rendered inline by `ContentView.newUserFlow` while `!hasPurchased`) may advance into registration ONLY through `PaywallGate.shouldAdvance(didAttemptPaidAction:isEntitled:)`, which requires BOTH:
+1. `didAttemptPaidAction` — a real paid action taken on this screen this session (verified Subscribe purchase, successful offer-code redemption, or a Restore that brought back an entitlement), AND
+2. a verified active entitlement (`SubscriptionManager.hasActiveSubscription`).
+This closed two holes: (a) tap Redeem → X out → walk into registration free, and (b) a device carrying a stale / background entitlement auto-advancing via the old blanket `.onChange`. The rule is pinned by `VoleeTests/PaywallGateTests`. A successful redemption auto-advances (entitlement lands async via `Transaction.updates`, caught by the guarded `.onChange`). The `#if DEBUG` sim mock now also sets a local entitlement so DEBUG testing stays consistent; RELEASE never runs the mock, so the live flow still demands a real Apple transaction. **Do not reintroduce an unguarded `.onChange(hasActiveSubscription) { onPurchased() }` — that is the bypass.**
+
+**Known remaining hole (v1.1, Phase 3):** `Subscription.isActive` defaults to ALLOW when a user has no `family_groups` row, so an Individual buyer who cancels in Apple Settings keeps access. Fix belongs at the webhook layer (write `subscription_status='expired'` keyed by `user_id`). See `SubscriptionStatus.swift` header.
+
 ### Cache + refresh rules (Tara 2026-05-20 bug fix)
 - `AuthViewModel.signIn()` refreshes `SubscriptionManager.serverFamilyStatus` so sign-out+sign-in pulls fresh server status (cache TTL is 5 min otherwise).
 - `AuthViewModel.loadSession()` also refreshes on launch.
@@ -349,7 +386,7 @@ Flow: user taps "Forgot password?" on Sign In → enters email → Supabase send
 - **Reset page**: `web/reset-password/index.html`. Hosted on Netlify at `https://stalwart-klepon-719450.netlify.app` (claimed under Alex's Netlify account, no password gate, no expiration).
 - **Supabase Site URL** (Dashboard → Auth → URL Configuration): `https://stalwart-klepon-719450.netlify.app/`
 - **Email template** (Dashboard → Auth → Emails → "Reset Password"): uses `{{ .SiteURL }}?token_hash={{ .TokenHash }}&type=recovery` — NOT `{{ .ConfirmationURL }}`. The token_hash form survives email prefetchers (which were burning the one-time-use token before the user even tapped).
-- **iOS side**: `AuthViewModel.requestPasswordReset(emailOrUsername:)` calls `supabase.auth.resetPasswordForEmail`. No in-app code entry — link goes directly to web page.
+- **iOS side**: `AuthViewModel.requestPasswordReset(emailOrUsername:)` calls `supabase.auth.resetPasswordForEmail` for email input; username input goes through the `password-reset` edge function (`request`, then `complete` with the 6-digit code), so the email never reaches the client. No in-app code entry — link goes directly to web page.
 
 ---
 
@@ -379,7 +416,7 @@ Override the device pair: `./scripts/run-two-sims.sh "iPhone 17" "iPhone 16e"`.
 
 ## Auth
 
-* Sign-in field accepts **email or username**. Username is resolved server-side via `get_email_for_username` RPC, then the email is handed to `supabase.auth.signIn`.
+* Sign-in field accepts **email or username**. Email → `supabase.auth.signIn` directly. Username → the `sign-in` edge function (2026-09-24), which resolves the email with the service role and returns only session tokens; the client calls `auth.setSession`. **Never call `get_email_for_username` from the client** — it returns emails and is meant to be service_role only (revoke migration `2026_09_24_get_email_for_username_service_role_only.sql`, probe `tests/sql/get_email_for_username_not_public.sql`). Both `sign-in` and `password-reset` MUST deploy with `verify_jwt = false` (callers are signed out); verify with `curl -X POST <url> -d '{}'` → 400, not 401.
 * Sign-up requires email, **username (min 3 chars, unique)**, and password. Username gets written to `profiles.username` (citext, unique) immediately after the auth account is created.
 * `bootstrapped` flag on `AuthViewModel` is what `ContentView` waits on before showing AuthView - kills the launch flash.
 * Splash shown during bootstrap: `LaunchAnimationView` (mauve background, ball bounces 3× into the V wordmark, ~1.55s). ContentView waits for BOTH bootstrap-complete AND animation-complete before showing the next view.
@@ -530,7 +567,7 @@ Volee/
     └── functions/           Edge functions
 ```
 
-Active development: `21-more-updates` branch. `main` = deployable.
+Active development: `37-doubles` branch. `main` is stale (see HANDOFF.md).
 
 ---
 
@@ -539,6 +576,6 @@ Active development: `21-more-updates` branch. `main` = deployable.
 * Tone: senior CS professor. Direct, no fluff, no product pitches.
 * Respond to numbered feedback (`1)`, `2)`, ...) with the same numbered structure - drop nothing.
 * Before touching any DB query: check live schema via MCP or read `supabase/schema/`.
-* Apply SQL via `mcp__supabase__apply_migration` - never ask user to run SQL manually.
+* Apply SQL only after John says yes; never ask John to run SQL by hand.
 * After any schema change: update the relevant `supabase/schema/` or `supabase/rpc/` file.
 * When in doubt about a column or RPC signature: query the live DB, don't guess.

@@ -14,7 +14,6 @@ struct AuthView: View {
     /// on the Sign In tab; sign-up users haven't set a password yet.
     @State private var showForgotPasswordSheet = false
     @State private var showConsentSheet = false
-    @State private var hasAgreedToTermsLocal = false
 
     // Password requirements (kept in sync with Supabase project policy)
     private let minPasswordLength = 8
@@ -185,6 +184,30 @@ struct AuthView: View {
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
+
+                            // Invite code (optional). A friend's six-character
+                            // code from their invite text; claiming it makes
+                            // you friends the moment your profile exists.
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("INVITE CODE (OPTIONAL)")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.sub)
+                                    .tracking(1.2)
+
+                                TextField("Did a friend invite you? Enter their code", text: $auth.inviteCode)
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Theme.text)
+                                    .textInputAutocapitalization(.characters)
+                                    .autocorrectionDisabled()
+                                    .padding(14)
+                                    .background(Theme.bg)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(Theme.gold.opacity(0.4), lineWidth: 1)
+                                    )
+                                    .accessibilityIdentifier("auth_invite_code")
+                            }
                         }
 
                         // Password
@@ -328,9 +351,12 @@ struct AuthView: View {
                 Task {
                     await auth.signUp()
                     // Save per-user agreement immediately after account creation
-                    // so ContentView won't show PrivacyConsentView again for this user
+                    // so ContentView won't show PrivacyConsentView again for this
+                    // user — locally for speed, and on the profile so it isn't
+                    // lost when the app is deleted.
                     if let uid = auth.userId {
                         UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
+                        try? await ProfileRepository().acceptTerms()
                     }
                 }
             } onCancel: {
@@ -684,13 +710,11 @@ private struct SignUpConsentSheet: View {
     @State private var agreedToTerms = false
     @State private var agreedToAge = false
     @State private var agreedToConduct = false
-    /// Singles-only acknowledgement (Tara 2026-05-16). Mirrors the
-    /// banner already shown at the top of the EULA in Settings → Legal.
-    /// Surfaced here at signup so new users know up front they're
-    /// joining a singles-only product.
-    @State private var agreedToSinglesOnly = false
+    // Singles-only acknowledgement removed 2026-08-20 (Kat D3). It was
+    // added 2026-05-16 when singles was the whole product; doubles now
+    // ships, so asking someone to confirm the opposite is just false.
 
-    private var canContinue: Bool { agreedToTerms && agreedToAge && agreedToConduct && agreedToSinglesOnly }
+    private var canContinue: Bool { agreedToTerms && agreedToAge && agreedToConduct }
 
     var body: some View {
         NavigationStack {
@@ -734,12 +758,6 @@ private struct SignUpConsentSheet: View {
                             title: "Community Standards",
                             description: "I agree to treat all players with respect. Zero tolerance for harassment or unsportsmanlike conduct.",
                             isChecked: $agreedToConduct
-                        )
-                        ConsentCheckRow(
-                            icon: "figure.tennis",
-                            title: "Singles Only",
-                            description: "I understand Volee currently supports singles matches only.",
-                            isChecked: $agreedToSinglesOnly
                         )
 
                         // Tiny link to the hosted Privacy Policy. Notion URL

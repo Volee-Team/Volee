@@ -53,6 +53,18 @@ struct SendChallengeView: View {
 
     private let repo = ChallengeRepository()
 
+    /// Direct challenges REQUIRE a location (CLAUDE.md → Challenges - Direct:
+    /// "Time AND location are required to send a direct challenge. Block the
+    /// send button until both are filled."). Time always has a default
+    /// (`scheduledDate` = tomorrow), so location is the only field that can be
+    /// missing. `locationText` is set both when the user types and when they
+    /// pick a place from `InlineLocationSearch`, so a non-empty trimmed value
+    /// is the single source of truth for "location filled". Open challenges
+    /// (PostOpenChallengeView) keep location optional — this gate is direct-only.
+    private var hasLocation: Bool {
+        !locationText.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     enum BallsOption: String, CaseIterable {
         case illBring   = "I'll bring"
         case bringOwn   = "Bring own"
@@ -64,6 +76,7 @@ struct SendChallengeView: View {
             VStack(spacing: 0) {
                 VoleeHeader(
                     title: "Challenge",
+                    eyebrow: VoleeFormatEyebrow.singles,
                     leading: { VoleeBackButton { dismiss() } }
                 )
 
@@ -168,9 +181,19 @@ struct SendChallengeView: View {
                             }
                         }
                         .buttonStyle(.voleePrimary)
-                        .disabled(isSending)
-                        .opacity(isSending ? 0.6 : 1.0)
+                        .disabled(isSending || !hasLocation)
+                        .opacity((isSending || !hasLocation) ? 0.6 : 1.0)
                         .padding(.top, 4)
+
+                        // Spell out why the button is dimmed so the user isn't
+                        // left guessing (location is the only required field
+                        // that can be empty — time defaults to tomorrow).
+                        if !hasLocation {
+                            Text("Add a location to send")
+                                .font(.footnote)
+                                .foregroundStyle(Theme.sub)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                        }
                     }
                     .padding()
                 }
@@ -307,7 +330,7 @@ struct SendChallengeView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     // MARK: - Location Section
@@ -347,7 +370,7 @@ struct SendChallengeView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     // MARK: - Extras Section
@@ -455,7 +478,7 @@ struct SendChallengeView: View {
         }
         .padding()
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
     /// "Who pays?" chip - matches PostOpenChallengeView.payerChip

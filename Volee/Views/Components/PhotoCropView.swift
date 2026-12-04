@@ -33,8 +33,6 @@ struct PhotoCropView: View {
     private var displayedHeight: CGFloat { image.size.height * fitScale * scale }
 
     // Max offset so the crop area is always covered
-    private var maxOffsetX: CGFloat { max(0, (displayedWidth  - cropSize) / 2) }
-    private var maxOffsetY: CGFloat { max(0, (displayedHeight - cropSize) / 2) }
 
     @State private var isCropping = false
 

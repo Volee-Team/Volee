@@ -20,7 +20,6 @@ struct SettingsView: View {
     @AppStorage("notifyChallenges") private var notifyChallenges = true
     @AppStorage("notifyScores") private var notifyScores = true
 
-    @State private var showFeedback = false
     @State private var feedbackText = ""
     @State private var feedbackSubmitted = false
     @State private var feedbackSubmitting = false
@@ -39,6 +38,8 @@ struct SettingsView: View {
     // owner?" check + by ladder-related sections that branch on adult vs
     // junior).
     @State private var profile: Profile?
+    /// Settings → Admin (John 2026-09-10). Server decides; false for everyone else.
+    @State private var isAdmin = false
 
     // Family plan sheet + picker
     @State private var showFamilySheet = false
@@ -86,6 +87,7 @@ struct SettingsView: View {
                     familyPlanSection
                     notificationsSection
                     privacyAndSafetySection
+                    if isAdmin { adminSection }
                     signOutSection
                     Spacer(minLength: 100)
                 }
@@ -98,6 +100,7 @@ struct SettingsView: View {
         .task { await checkNotificationStatus() }
         .task { await loadUsername() }
         .task { await loadProfile() }
+        .task { isAdmin = (try? await AdminRepository().isAdmin()) ?? false }
         .alert("Notifications Disabled", isPresented: $showNotificationDeniedAlert) {
             Button("OK", role: .cancel) { }
         } message: {
@@ -640,8 +643,8 @@ struct SettingsView: View {
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         .animation(.easeInOut, value: notifyNearbyMatches)
     }
@@ -756,6 +759,12 @@ struct SettingsView: View {
         .buttonStyle(.haptic)
     }
 
+    // The "Doubles (beta)" section that lived here from 2026-08-11 to
+    // 2026-08-26 was a holding place while REQ-X2 waited on a decision about
+    // where doubles belongs. Decided (John): woven into the tabs. Home has the
+    // team card, Ladder has a Singles/Doubles switch, Challenges carries the
+    // matches and Flex Play, and notifications share the singles badges.
+
     private var privacyAndSafetySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(icon: "lock.shield.fill", title: "Privacy & Safety")
@@ -781,9 +790,34 @@ struct SettingsView: View {
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    // MARK: - Admin Section
+
+    private var adminSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(icon: "wrench.and.screwdriver.fill", title: "Admin")
+            NavigationLink {
+                AdminView()
+            } label: {
+                HStack {
+                    Text("Seasons, alerts, sandbagger flags")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.sub.opacity(0.6))
+                }
+                .padding(14)
+                .voleeCard()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings_admin")
+        }
     }
 
     // MARK: - Sign Out Section
@@ -845,8 +879,8 @@ struct SettingsView: View {
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         // First-step confirm. Generic warning + cancel default.
         .alert("Delete your account?", isPresented: $showDeleteAccountConfirm) {
@@ -855,7 +889,7 @@ struct SettingsView: View {
                 showDeleteAccountFinalConfirm = true
             }
         } message: {
-            Text("This permanently removes your profile, matches, family, and any kid accounts you created. This can't be undone")
+            Text("This permanently removes your profile, matches, family, and any kid accounts you created. This can't be undone. Deleting your account does not cancel your subscription: to stop billing, also cancel in iOS Settings, Apple ID, Subscriptions.")
         }
         // Second-step "really really" confirm.
         .alert("Are you sure?", isPresented: $showDeleteAccountFinalConfirm) {
@@ -920,7 +954,6 @@ struct SettingsView: View {
         }
         feedbackSubmitting = false
     }
-
 
     private func checkNotificationStatus() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
@@ -1103,23 +1136,4 @@ private struct NTRPEditorSheet: View {
 }
 
 // MARK: - Info Row
-
-private struct InfoRow: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            Text(label)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.sub)
-                .frame(width: 64, alignment: .leading)
-            Text(value)
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, 2)
-    }
-}
 

@@ -98,7 +98,7 @@ struct LegalView: View {
                             .background(Theme.card)
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                             .overlay(RoundedRectangle(cornerRadius: 14)
-                                .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         }
                         .buttonStyle(.haptic)
                     }
@@ -146,35 +146,10 @@ struct LegalDocumentView: View {
                         }
                     }
 
-                    // Singles-only notice - only on the EULA doc.
-                    // Surfaced here so anyone reading the rules sees
-                    // the current scope of the product up front.
-                    if document == .eula {
-                        HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "figure.tennis")
-                                .font(.system(size: 18))
-                                .foregroundStyle(Theme.purple)
-                                .padding(.top, 2)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Singles only")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(Theme.text)
-                                Text("Volee currently supports singles matches only.")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Theme.sub)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.purple.opacity(0.10))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Theme.purple.opacity(0.30), lineWidth: 1)
-                        )
-                    }
+                    // The "Singles only" notice that sat here was removed
+                    // 2026-08-20 (Kat D3). Doubles ships, so the statement
+                    // was false -- and false is worse on the EULA screen
+                    // than anywhere else in the app.
 
                     Text(document.body)
                         .font(.system(size: 14))

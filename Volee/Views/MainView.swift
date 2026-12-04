@@ -9,6 +9,10 @@ import SwiftUI
 import Combine
 
 struct MainView: View {
+    /// How often the recipient-side badge/notification poll runs. See the
+    /// `.task` loop below for why this is 10s and not 30s.
+    static let badgePollSeconds: Int = 10
+
     @ObservedObject var auth: AuthViewModel
     @EnvironmentObject private var blockManager: BlockManager
     @State private var hasSeenTutorial = true  // default true to prevent flash
@@ -31,6 +35,7 @@ struct MainView: View {
     /// tutorial bracket selection in the fullScreenCover below.
     @State private var myRating: Int? = nil
     @State private var myIsAdult: Bool? = nil
+    @State private var myPollsDoubles = false
     // Per-challenge ID diffs. We track sets (not just counts) so we can fire a
     // banner the moment a NEW challenge arrives or a score I proposed gets
     // disputed by the opponent - without firing on the very first poll after
@@ -62,7 +67,17 @@ struct MainView: View {
     private let challengeRepo = ChallengeRepository()
     private let messageRepo = MessageRepository()
     private let profileRepo = ProfileRepository()
+    private let familyRepo = FamilyRepository()
     private let friendshipRepo = FriendshipRepository()
+    private let doublesRepo = DoublesRepository()
+    /// Doubles notifications already bannered. The server keeps read state,
+    /// but a poll can land before the mark-read round-trip completes and the
+    /// same row would banner twice.
+    @State private var banneredDoublesNotificationIds: Set<UUID> = []
+    @State private var transferPending: FamilyTransferPending?
+    /// A junior whose season ended after they turned 18 picks an NTRP level
+    /// before anything else (2026_09_25_junior_to_adult_at_season_end.sql).
+    @State private var adultTransitionDue = false
 
     // Per-tab reset tokens. When the user switches AWAY from a tab, that tab's
     // token is bumped. The next time the user returns, SwiftUI sees a new .id
@@ -136,32 +151,7 @@ struct MainView: View {
                 // unmounted by the "Setting up your family..." screen.
                 // The fullScreenCover's `set` callback (below) writes the
                 // flag when the user actually dismisses the tutorial.
-                Task {
-                    if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
-                        playerDisplayName = profile.display_name
-                        myRating = profile.rating
-                        myIsAdult = profile.isAdult
-                        // Managing parents don't get the tutorial. They
-                        // have no tennis identity → the ladder/challenge
-                        // content doesn't apply, and the junior-flavoured
-                        // tier explainer (TutorialRatingPage) would
-                        // otherwise show because `myIsAdult` is false
-                        // for a managing parent (ntrp is nil too).
-                        // Persist the seen flag so the cover never
-                        // presents.
-                        if profile.is_managing_parent == true {
-                            hasSeenTutorial = true
-                            UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
-                        } else {
-                            // Non-managing user: NOW it's safe to read
-                            // the persisted flag and possibly present the
-                            // cover. Reading earlier (synchronously in
-                            // onAppear) caused the managing-parent flash.
-                            let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
-                            hasSeenTutorial = seen
-                        }
-                    }
-                }
+                Task { await loadProfileAndGateTutorial(uid: uid) }
                 Task { await blockManager.load(userId: uid) }
             }
             Task { await refreshBadges() }
@@ -171,6 +161,34 @@ struct MainView: View {
             // launches arrive before MainView's onReceive is wired.
             consumePendingDeepLink()
         }
+        .task(id: auth.userId) {
+            // Defect 03b: a member signing in with the email their family
+            // manager gave them is shown "this account is yours now" first.
+            transferPending = try? await FamilyTransferRepository().pending()
+            // The transfer screen asks for NTRP itself when it's due.
+            if transferPending == nil {
+                adultTransitionDue = (try? await AdultTransitionRepository().status())?.due ?? false
+            }
+        }
+        .fullScreenCover(item: $transferPending) { pending in
+            FamilyTransferAcceptView(pending: pending) {
+                transferPending = nil
+                NotificationCenter.default.post(name: .challengesChanged, object: nil)
+            }
+        }
+        .fullScreenCover(isPresented: $adultTransitionDue) {
+            AdultTransitionView {
+                adultTransitionDue = false
+                if let uid = auth.userId { Task { await loadProfileAndGateTutorial(uid: uid) } }
+                NotificationCenter.default.post(name: .challengesChanged, object: nil)
+            }
+            .interactiveDismissDisabled()
+        }
+        .task(id: auth.userId) {
+            // A code typed at sign-up is claimed here, on the first launch
+            // that has a profile (MainView only renders once one exists).
+            if let uid = auth.userId { await InviteRepository().claimPendingIfAny(userId: uid) }
+        }
         .onChange(of: auth.userId) { _, uid in
             // Mirror the .onAppear rule: defer the hasSeenTutorial flip
             // until profile load confirms non-managing, otherwise a
@@ -178,20 +196,7 @@ struct MainView: View {
             // shows the tutorial cover. Default stays `true` between
             // sign-ins so we never flash.
             guard let uid else { return }
-            Task {
-                if let profile = try? await profileRepo.fetchMyProfile(userId: uid) {
-                    playerDisplayName = profile.display_name
-                    myRating = profile.rating
-                    myIsAdult = profile.isAdult
-                    if profile.is_managing_parent == true {
-                        hasSeenTutorial = true
-                        UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
-                    } else {
-                        let seen = UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)")
-                        hasSeenTutorial = seen
-                    }
-                }
-            }
+            Task { await loadProfileAndGateTutorial(uid: uid) }
             Task { await blockManager.load(userId: uid) }
         }
         .onChange(of: requestedTab) { _, t in
@@ -231,7 +236,15 @@ struct MainView: View {
         .task {
             while !Task.isCancelled {
                 await refreshBadges()
-                try? await Task.sleep(for: .seconds(30))
+                // Recipient-side notifications (incoming challenge / score /
+                // DM) have NO local trigger — the sender's device refreshes
+                // instantly via .challengesChanged, but the recipient only
+                // learns of a new row when this poll runs. 30s made it feel
+                // like "only the sender gets notified" (tester report
+                // 2026-06-20). 10s closes that gap. For a beta the extra read
+                // load is negligible; if this app scales, replace the poll
+                // with Supabase Realtime (subscribe → call refreshBadges()).
+                try? await Task.sleep(for: .seconds(Self.badgePollSeconds))
             }
         }
         // Also refresh immediately when app comes back to foreground
@@ -263,6 +276,8 @@ struct MainView: View {
                     return 2  // Challenges
                 case "friend_request", "friend_accepted", "message":
                     return 3  // Friends/Social
+                case "doubles":
+                    return 0  // Home — the team card and Action Required
                 case "score_confirmed", "rating_update":
                     return 0  // Home - recent results live here
                 default:
@@ -304,6 +319,91 @@ struct MainView: View {
         }
     }
 
+    /// Challenges sent TO one of my teams that nobody has answered — the
+    /// doubles half of "pending received". Two reads, the second only for
+    /// someone actually on a team.
+    private func doublesIncomingChallengeCount(uid: UUID) async -> Int {
+        guard let memberships = try? await doublesRepo.fetchMyMemberships(userId: uid) else { return 0 }
+        let myTeams = Set(memberships.filter { $0.statusEnum == .accepted }.map(\.team_id))
+        guard !myTeams.isEmpty,
+              let challenges = try? await doublesRepo.fetchChallenges(forTeamIds: Array(myTeams))
+        else { return 0 }
+        return challenges.filter { myTeams.contains($0.challenged_team_id) && $0.stateEnum == .sent }.count
+    }
+
+    /// Loads the profile and decides whether the tutorial cover presents.
+    ///
+    /// Shared by `.onAppear` and `.onChange(of: auth.userId)`, which held
+    /// two copies of this before 2026-08-20 -- the family-member rule below
+    /// would have had to be written into both.
+    ///
+    /// Tutorial gating is INTENTIONALLY deferred until the profile has
+    /// loaded. Otherwise a managing parent sees the cover flash for ~200ms
+    /// between the synchronous UserDefaults read (false for a brand-new
+    /// account) and the async fetch confirming is_managing_parent=true
+    /// (Tara 2026-05-17 bug report). `hasSeenTutorial` defaults to `true`
+    /// so we never flash; it is only ever flipped to false down here.
+    ///
+    /// We also do NOT pre-mark the tutorial seen. An earlier version did,
+    /// "to prevent re-showing on crash during tutorial", but that raced the
+    /// family signup flow: ContentView routes briefly to MainView between
+    /// hasProfile=true and finalizingFamily=true, so .onAppear fired and
+    /// pre-set the flag, then the cover never got a chance to present
+    /// before MainView was unmounted by "Setting up your family...". The
+    /// fullScreenCover's `set` callback writes the flag when the user
+    /// actually dismisses.
+    @MainActor
+    private func loadProfileAndGateTutorial(uid: UUID) async {
+        guard let profile = try? await profileRepo.fetchMyProfile(userId: uid) else { return }
+        playerDisplayName = profile.display_name
+        myRating = profile.rating
+        myIsAdult = profile.isAdult
+        myPollsDoubles = profile.canPlayDoubles
+
+        // Managing parents don't get the tutorial. They have no tennis
+        // identity → the ladder/challenge content doesn't apply, and the
+        // junior-flavoured tier explainer (TutorialRatingPage) would
+        // otherwise show because `myIsAdult` is false for a managing
+        // parent (ntrp is nil too).
+        if profile.is_managing_parent == true {
+            markTutorialSeen(uid)
+            return
+        }
+
+        // Already dismissed it: nothing else to work out.
+        if UserDefaults.standard.bool(forKey: "hasSeenTutorial_\(uid.uuidString)") {
+            hasSeenTutorial = true
+            return
+        }
+
+        // The cover WOULD present, so it's worth one read to find out
+        // whether this is somebody's kid. Kat 07/28: drop the tour from
+        // the family flow -- a parent who has just built three profiles
+        // back to back does not want eight more screens per child, and
+        // they have already seen the tour on their own account.
+        //
+        // Non-owner members only: a playing OWNER is doing their own
+        // signup and still gets it. This costs one query at most a couple
+        // of times per account, since either branch persists the flag.
+        if await isSubordinateFamilyMember(uid: uid) {
+            markTutorialSeen(uid)
+        } else {
+            hasSeenTutorial = false
+        }
+    }
+
+    /// True when this user is on a family plan but doesn't own it.
+    private func isSubordinateFamilyMember(uid: UUID) async -> Bool {
+        guard let family = try? await familyRepo.myFamily(userId: uid) else { return false }
+        return family.owner_id != uid
+    }
+
+    @MainActor
+    private func markTutorialSeen(_ uid: UUID) {
+        hasSeenTutorial = true
+        UserDefaults.standard.set(true, forKey: "hasSeenTutorial_\(uid.uuidString)")
+    }
+
     /// Cold-launch deep-link drain. AppDelegate writes the notification's
     /// `type` to UserDefaults("pendingDeepLinkType") so we can route AFTER
     /// MainView is on screen. NotificationCenter.post in AppDelegate is
@@ -319,6 +419,8 @@ struct MainView: View {
                 return 2
             case "friend_request", "friend_accepted", "message":
                 return 3
+            case "doubles":
+                return 0  // Home — the team card and Action Required
             case "score_confirmed", "rating_update":
                 return 0
             default:
@@ -368,6 +470,14 @@ struct MainView: View {
             // fire when the current user accepts an INCOMING request.
             async let acceptedFriendsFetch = friendshipRepo.fetchMyAcceptedOutgoingRequests(userId: uid)
 
+            // Doubles (REQ-X2, John 2026-08-26: "one notification system").
+            // Adults only — v1 is an adult bracket, and a junior's poll would
+            // be three queries every ten seconds to learn nothing.
+            let pollsDoubles = myPollsDoubles
+            async let doublesInvitesFetch = pollsDoubles ? doublesRepo.fetchPendingInvites(userId: uid) : []
+            async let doublesNotesFetch   = pollsDoubles ? doublesRepo.fetchNotifications(limit: 50) : []
+            async let doublesIncomingFetch = pollsDoubles ? doublesIncomingChallengeCount(uid: uid) : 0
+
             let challenges = try await challengesFetch
 
             // ----- Bottom-tab Challenges badge -----
@@ -404,7 +514,15 @@ struct MainView: View {
             }.count
 
             let actionRequired  = pendingReceived + counterOffersToMe + scoreToConfirm
-            pendingBadgeCount   = actionRequired
+
+            // A team invite and a challenge to my team are both "things
+            // waiting on me", which is exactly what the bottom badge counts.
+            let doublesInvites  = (try? await doublesInvitesFetch)?.count ?? 0
+            let doublesIncoming = await doublesIncomingFetch
+            // Invites are answered on Home, not in the Challenges tab, so they
+            // count on the app icon but not on the tab (the tab badge would
+            // point at a list that can't show them).
+            pendingBadgeCount   = actionRequired + doublesIncoming
 
             // The old generic "New Activity - You have N actions waiting"
             // notification was removed 2026-05-19 (Tara): each action
@@ -485,7 +603,36 @@ struct MainView: View {
             }
             previousAcceptedFriendsCount = acceptedFriendsCount
 
-            notificationManager.updateBadge(count: pendingBadgeCount + newUnread + pendingFriendRequests)
+            notificationManager.updateBadge(count: pendingBadgeCount + doublesInvites + newUnread + pendingFriendRequests)
+
+            // ----- Doubles banners -----
+            // The server writes a row for every doubles event (invite, accept,
+            // challenge, score, Flex) and tracks read state, so unlike the
+            // singles diffs above there is no first-poll gate: an unread row
+            // IS a new event, including anything that arrived while the app
+            // was closed. Capped so a long absence surfaces the latest three
+            // rather than a minute of banners; everything is marked read
+            // either way, since the inbox those rows used to live in is gone.
+            let doublesNotes = (try? await doublesNotesFetch) ?? []
+            let unreadNotes  = doublesNotes
+                .filter { $0.isUnread && !banneredDoublesNotificationIds.contains($0.id) }
+                .sorted { $0.created_at > $1.created_at }
+            // Only what was actually shown is marked read; the rest banner on
+            // the next polls, so a week away drains rather than vanishes.
+            let shown = Array(unreadNotes.prefix(3))
+            if !shown.isEmpty {
+                for n in shown {
+                    notificationManager.show(icon: n.icon, title: n.title, message: n.body, color: Theme.doubles)
+                    notificationManager.scheduleLocalNotification(
+                        title: n.title,
+                        body: n.body,
+                        identifier: "doubles_\(n.id.uuidString)",
+                        type: "doubles"
+                    )
+                }
+                banneredDoublesNotificationIds.formUnion(shown.map(\.id))
+                try? await doublesRepo.markNotificationsRead(ids: shown.map(\.id))
+            }
 
             // ----- Per-challenge banners (new challenge / score disputed) -----
             // Diff against the IDs we saw on the previous poll. Skip the first

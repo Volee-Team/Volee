@@ -251,6 +251,39 @@ struct ProfileRepository {
             .execute()
     }
 
+    // MARK: - "Before You Play" disclosures
+
+    /// Records acceptance for the signed-in account, or for a child in the
+    /// caller's own family — which is what the family signup flow does, since
+    /// the parent accepts on the kid's behalf and the kid is never the one
+    /// signed in. The server refuses any other target.
+    ///
+    /// Idempotent: the FIRST acceptance is the one kept, so calling again
+    /// never rewrites when they actually agreed.
+    func acceptTerms(for userId: UUID? = nil) async throws {
+        struct Params: Encodable, Sendable { let p_for_user: String? }
+        _ = try await supabase
+            .rpc("accept_terms", params: Params(p_for_user: userId?.uuidString))
+            .execute()
+    }
+
+    /// Whether this account has accepted, straight from the server.
+    ///
+    /// Used only when the local cache says "no" — a reinstall wipes
+    /// UserDefaults, and without asking the server we'd show the disclosures
+    /// to someone who accepted months ago.
+    func hasAcceptedTerms(userId: UUID) async throws -> Bool {
+        struct Row: Decodable { let terms_accepted_at: Date? }
+        let rows: [Row] = try await supabase
+            .from("profiles")
+            .select("terms_accepted_at")
+            .eq("id", value: userId.uuidString)
+            .limit(1)
+            .execute()
+            .value
+        return rows.first?.terms_accepted_at != nil
+    }
+
     func searchPlayers(query: String) async throws -> [Profile] {
         // Match display_name OR username (Tara 2026-05-17 bug report:
         // usernames weren't searchable, so picking a username and then
@@ -309,33 +342,6 @@ struct ProfileRepository {
             .update(Update(pending_ntrp: value))
             .eq("id", value: userId.uuidString)
             .execute()
-    }
-
-    /// Update tier AND rating in a single call. Used when a player switches
-    /// between Recreational ↔ Competitive variants - they get placed at the
-    /// floor of the new tier (the "bottom of the ladder" UX).
-    func updateTierAndRating(userId: UUID, tier: Int, rating: Int) async throws {
-        struct Update: Encodable, Sendable {
-            let tier: Int
-            let rating: Int
-        }
-        try await supabase
-            .from("profiles")
-            .update(Update(tier: tier, rating: rating))
-            .eq("id", value: userId.uuidString)
-            .execute()
-    }
-
-    /// Variant pair partner: T1↔T2, T3↔T4, T5↔T6. Odd tiers are Recreational,
-    /// even are Competitive - flip parity within the pair.
-    static func variantPartner(of tier: Int) -> Int {
-        tier % 2 == 1 ? tier + 1 : tier - 1
-    }
-
-    /// Floor rating for a tier (the "bottom of the ladder" rating).
-    /// T1=100, T2=200, T3=300, T4=400, T5=500, T6=600.
-    static func tierFloorRating(_ tier: Int) -> Int {
-        (tier - 1) * 100 + 100
     }
 
     /// Compute tier (1–6) from a V-Rating.

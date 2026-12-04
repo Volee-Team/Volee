@@ -244,7 +244,7 @@ final class LadderSortTests: XCTestCase {
     }
 }
 
-// MARK: - Card tint (regression for the color-coding spec)
+// (Card washes were removed 2026-09-08 — John: "cream cards, one pill".)
 //
 // Pending = terracotta (red), accepted = teal (blue), score_pending = ochre,
 // counter_offered = gold, completed = sage (green), score_disputed = terracotta.
@@ -290,31 +290,11 @@ final class ChallengeCardTintTests: XCTestCase {
         )
     }
 
-    func testPendingTintIsTerracotta() {
-        XCTAssertEqual(challenge(status: "pending").cardTint.fill, Theme.terracotta.opacity(0.07))
-    }
 
-    func testAcceptedTintIsTeal() {
-        XCTAssertEqual(challenge(status: "accepted").cardTint.fill, Theme.teal.opacity(0.07))
-    }
 
-    func testCompletedTintIsSage() {
-        XCTAssertEqual(challenge(status: "completed").cardTint.fill, Theme.sage.opacity(0.07))
-    }
 
-    func testCounterOfferedTintIsGold() {
-        XCTAssertEqual(challenge(status: "counter_offered").cardTint.fill, Theme.gold.opacity(0.07))
-    }
 
-    func testScorePendingTintIsOchre() {
-        XCTAssertEqual(challenge(status: "score_pending").cardTint.fill, Theme.ochre.opacity(0.07))
-    }
 
-    func testScoreDisputedBeatsCompleted() {
-        let c = challenge(status: "completed", scoreDisputedAt: Date())
-        XCTAssertEqual(c.cardTint.fill, Theme.terracotta.opacity(0.07),
-                       "Disputed status must visually beat completed")
-    }
 }
 
 // MARK: - Same-ladder friend-gate bypass (Tara 2026-05-17)
@@ -1867,5 +1847,61 @@ final class PendingNTRPEncodingTests: XCTestCase {
         let json = String(data: data, encoding: .utf8) ?? ""
         XCTAssertEqual(json, "{}",
                        "If this ever produces 'pending_ntrp:null', the Swift behavior changed and we can simplify setPendingNTRP.")
+    }
+}
+
+// MARK: - Doubles auto-confirm copy (PRD F7, 2026-09-09)
+
+final class DoublesAutoConfirmCopyTests: XCTestCase {
+    func testCountsDownFromReportedAt() {
+        let now = Date()
+        let reported = now.addingTimeInterval(-3 * 3600)
+        XCTAssertEqual(DoublesChallengeCard.autoConfirmLine(reportedAt: reported, mine: true, now: now),
+                       "Confirms automatically in 21 hours.")
+        XCTAssertEqual(DoublesChallengeCard.autoConfirmLine(reportedAt: reported, mine: false, now: now),
+                       "Confirms automatically in 21 hours if you don't respond.")
+    }
+
+    func testPastDeadlineAndMissingTimestamp() {
+        let now = Date()
+        XCTAssertEqual(DoublesChallengeCard.autoConfirmLine(reportedAt: now.addingTimeInterval(-25 * 3600), mine: true, now: now),
+                       "Confirms automatically any minute now.")
+        XCTAssertEqual(DoublesChallengeCard.autoConfirmLine(reportedAt: nil, mine: false, now: now),
+                       "Confirms automatically after 24 hours if you don't respond.")
+    }
+}
+
+// MARK: - Doubles score rules (REQ-M1/M3, 2026-09-09) — mirrors doubles_report_score
+
+final class DoublesScoreRuleTests: XCTestCase {
+    private func problem(_ g: (Int, Int), tb: (Int, Int)? = nil, mtb: Bool = false, index: Int = 0) -> String? {
+        DoublesReportScoreView.setProblem(index: index, games: g, tiebreak: tb, isMatchTiebreak: mtb)
+    }
+
+    func testOrdinarySets() {
+        XCTAssertNil(problem((6, 4)))
+        XCTAssertNil(problem((4, 6)))
+        XCTAssertNil(problem((7, 5)))
+        XCTAssertNil(problem((6, 0)))
+        XCTAssertNotNil(problem((6, 5)))
+        XCTAssertNotNil(problem((60, 4)))
+        XCTAssertNotNil(problem((6, 6)))
+        XCTAssertNotNil(problem((8, 6)))
+    }
+
+    func testTiebreakSets() {
+        XCTAssertNotNil(problem((7, 6)), "7-6 needs points")
+        XCTAssertNil(problem((7, 6), tb: (7, 5)))
+        XCTAssertNil(problem((6, 7), tb: (5, 7)))
+        XCTAssertNotNil(problem((7, 6), tb: (7, 6)), "not two clear")
+        XCTAssertNotNil(problem((7, 6), tb: (5, 7)), "wrong side won the tiebreak")
+        XCTAssertNil(problem((7, 6), tb: (12, 10)))
+    }
+
+    func testMatchTiebreak() {
+        XCTAssertNil(problem((10, 8), mtb: true, index: 2))
+        XCTAssertNil(problem((13, 11), mtb: true, index: 2))
+        XCTAssertNotNil(problem((9, 7), mtb: true, index: 2))
+        XCTAssertNotNil(problem((10, 9), mtb: true, index: 2))
     }
 }

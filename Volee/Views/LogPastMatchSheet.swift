@@ -58,6 +58,7 @@ struct LogPastMatchSheet: View {
             VStack(spacing: 0) {
                 VoleeHeader(
                     title: isEdit ? "Edit Friendly Match" : "Log a Friendly Match",
+                    eyebrow: VoleeFormatEyebrow.singles,
                     leading: { VoleeBackButton { dismiss() } }
                 )
 
@@ -126,9 +127,9 @@ struct LogPastMatchSheet: View {
         }
         .padding(12)
         .background(Theme.gold.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .stroke(Theme.gold.opacity(0.30), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     private var opponentField: some View {
@@ -269,9 +270,9 @@ struct LogPastMatchSheet: View {
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Theme.gold.opacity(0.25), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         }
     }
 

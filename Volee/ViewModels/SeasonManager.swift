@@ -7,88 +7,62 @@ import Foundation
 import Combine
 import Supabase
 
-/// Tracks season transitions and triggers server-side resets when a new season starts.
+/// The current singles season, as set by admins on the admin website
+/// (`singles_seasons`, read through `current_singles_season()`).
 ///
-/// Season cadence: Season 1 started March 1 2026 - new season every 4 months.
+/// Until the server answers (or if it can't be reached) it falls back to the
+/// original calendar: Season 1 began March 1 2026, a new one every 4 months.
 ///
-/// Required Supabase RPC (run once in SQL editor):
-///
-///   CREATE OR REPLACE FUNCTION perform_season_reset()
-///   RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$
-///   BEGIN
-///     -- Archive current ratings (optional: insert into season_history)
-///     -- Reset every player to base rating and tier 1
-///     UPDATE profiles
-///     SET rating = 100, tier = 1;
-///   END;
-///   $$;
-///   -- Only allow admins / service role to call this directly:
-///   REVOKE EXECUTE ON FUNCTION perform_season_reset() FROM PUBLIC;
-///   GRANT  EXECUTE ON FUNCTION perform_season_reset() TO service_role;
-///
-/// The function is called from the server (e.g. a Supabase Edge Function on a cron)
-/// OR from the app when a season transition is detected (see note below).
-///
-/// NOTE: For the beta, the app detects the season number change client-side and
-/// calls the RPC once via the first user who opens the app after the season ends.
-/// For production, move this to a server-side cron job.
-
+/// This used to call `perform_season_reset` when it noticed a new season.
+/// That soft-reset every player's rating from whichever phone opened first,
+/// using its own month maths; it's server/admin-only now (2026-10-24) and the
+/// app no longer calls it.
 @MainActor
 final class SeasonManager: ObservableObject {
 
-    @Published var currentSeasonNumber: Int
-    @Published var seasonEndDate: Date
-    @Published var daysRemaining: Int  = 0
-    @Published var didJustReset: Bool  = false
+    @Published private(set) var currentSeasonNumber: Int
+    @Published private(set) var seasonStartDate: Date
+    @Published private(set) var seasonEndDate: Date
+    @Published var didJustReset: Bool = false
 
-    private let seasonResetKey = "lastResetSeasonNumber"
+    var daysRemaining: Int {
+        max(0, Calendar.current.dateComponents([.day], from: Date(), to: seasonEndDate).day ?? 0)
+    }
 
     init() {
         currentSeasonNumber = SeasonManager.computeSeasonNumber()
+        seasonStartDate     = SeasonManager.computeSeasonStartDate()
         seasonEndDate       = SeasonManager.computeSeasonEndDate()
     }
 
-    // MARK: - Public
-
-    /// Call on app launch / foreground. Resets the ladder if a new season has started.
-    func checkForSeasonReset() async {
-        let now = computedSeasonNumber
-        let last = UserDefaults.standard.integer(forKey: seasonResetKey)
-
-        daysRemaining = max(0, Calendar.current.dateComponents(
-            [.day], from: Date(), to: Self.computeSeasonEndDate()
-        ).day ?? 0)
-
-        // 0 means key was never set - don't reset on first launch
-        guard last != 0, now > last else {
-            if last == 0 {
-                UserDefaults.standard.set(now, forKey: seasonResetKey)
-            }
-            return
-        }
-
-        // New season detected - run the server-side reset once
-        do {
-            try await supabase
-                .rpc("perform_season_reset")
-                .execute()
-            UserDefaults.standard.set(now, forKey: seasonResetKey)
-            currentSeasonNumber = now
-            seasonEndDate = Self.computeSeasonEndDate()
-            didJustReset = true
-            #if DEBUG
-            print("[Season] Season \(now) started - ladder reset complete.")
-            #endif
-        } catch {
-            #if DEBUG
-            print("[Season] Reset RPC failed: \(error.localizedDescription)")
-            #endif
-        }
+    private struct Current: Decodable {
+        let number: Int
+        let starts_on: String
+        let ends_on: String
     }
 
-    // MARK: - Season Arithmetic
+    /// Call on launch and when the app comes forward.
+    func refresh() async {
+        guard let c: Current = try? await supabase.rpc("current_singles_season").execute().value,
+              let start = Self.day(c.starts_on), let end = Self.day(c.ends_on) else { return }
+        currentSeasonNumber = c.number
+        seasonStartDate = start
+        seasonEndDate = end
+    }
 
-    private var computedSeasonNumber: Int { SeasonManager.computeSeasonNumber() }
+    /// Kept for the launch hook in VoleeApp; now only refreshes.
+    func checkForSeasonReset() async { await refresh() }
+
+    private static func day(_ s: String) -> Date? {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f.date(from: s)
+    }
+
+    // MARK: - Fallback calendar
 
     static func computeSeasonNumber() -> Int {
         let cal  = Calendar.current
@@ -97,11 +71,17 @@ final class SeasonManager: ObservableObject {
         return max(1, (monthsElapsed / 4) + 1)
     }
 
+    static func computeSeasonStartDate() -> Date {
+        let cal  = Calendar.current
+        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
+        let monthsElapsed = cal.dateComponents([.month], from: start, to: Date()).month ?? 0
+        return cal.date(byAdding: .month, value: (monthsElapsed / 4) * 4, to: start)!
+    }
+
     static func computeSeasonEndDate() -> Date {
         let cal  = Calendar.current
         let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
         let monthsElapsed = cal.dateComponents([.month], from: start, to: Date()).month ?? 0
-        let currentSeason = monthsElapsed / 4
-        return cal.date(byAdding: .month, value: (currentSeason + 1) * 4, to: start)!
+        return cal.date(byAdding: .month, value: ((monthsElapsed / 4) + 1) * 4, to: start)!
     }
 }

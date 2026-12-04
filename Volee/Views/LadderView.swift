@@ -7,7 +7,6 @@
 
 import SwiftUI
 
-
 // MARK: - Tier Metadata
 
 enum TierMeta {
@@ -64,11 +63,6 @@ enum TierMeta {
         return "High"
     }
 
-    /// Full display like "Upper Tier 5" or "Mid Tier 3"
-    static func fullLabel(tier: Int, rating: Int) -> String {
-        "\(position(for: rating)) \(name(for: tier))"
-    }
-
     /// Short display like "Upper T5" or "Mid T3"
     static func shortLabel(tier: Int, rating: Int) -> String {
         "\(position(for: rating)) T\(tier)"
@@ -81,6 +75,9 @@ struct LadderView: View {
     @ObservedObject var auth: AuthViewModel
 
     @State private var players: [Profile] = []
+    /// Server-decided; unlocks the bracket toggle in Browse.
+    @State private var isAdmin = false
+    @EnvironmentObject private var seasonManager: SeasonManager
     @State private var sportFilter: String? = "tennis"
     @State private var isLoading = false
     @State private var loadError: String?
@@ -123,9 +120,24 @@ struct LadderView: View {
 
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
     @State private var filterByAgeGroup = false
-    @State private var filterByTier = true   // default: show only my tier
     @SceneStorage("ladder.genderFilter") private var genderFilter: String?  // "Boys" / "Girls" — defaults to user's own gender, persists for the session
     @State private var showTierInfoSheet = false
+
+    // Singles/Doubles (REQ-X2, John 2026-08-26). A ranked list has to be one
+    // or the other, so this is a switch, not a merge. SceneStorage for the
+    // same reason as browseCity: switching tabs and coming back should land
+    // where you were.
+    enum LadderMode: String { case singles, doubles }
+    @SceneStorage("ladder.mode") private var ladderModeRaw: String?
+    private var ladderMode: LadderMode { LadderMode(rawValue: ladderModeRaw ?? "") ?? .singles }
+    /// Doubles v1 is an adult bracket, so juniors never see the switch —
+    /// showing it and then explaining it doesn't apply would be worse.
+    private var showsFormatSwitch: Bool { myProfile?.canPlayDoubles == true }
+    @StateObject private var doublesVM = DoublesEnrollmentViewModel()
+    /// Pushes the team screen from the "not on a team" strip. A binding so
+    /// the pop back can trigger a reload — the strip has to notice that a
+    /// registration just happened.
+    @State private var showDoublesTeam = false
 
     // Friendship gate (Apr 2026 policy):
     //   - Adult ↔ adult: open, no friendship required
@@ -144,26 +156,10 @@ struct LadderView: View {
 
     // MARK: - Season
 
-    // Season 1 started March 1, 2026 - resets every 4 months
-    private var seasonEndDate: Date {
-        let cal = Calendar.current
-        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
-        let now = Date()
-        let monthsElapsed = cal.dateComponents([.month], from: start, to: now).month ?? 0
-        let currentSeason = monthsElapsed / 4
-        return cal.date(byAdding: .month, value: (currentSeason + 1) * 4, to: start)!
-    }
-
-    private var currentSeasonNumber: Int {
-        let cal = Calendar.current
-        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
-        let monthsElapsed = cal.dateComponents([.month], from: start, to: Date()).month ?? 0
-        return (monthsElapsed / 4) + 1
-    }
-
-    private var daysUntilReset: Int {
-        max(0, Calendar.current.dateComponents([.day], from: Date(), to: seasonEndDate).day ?? 0)
-    }
+    // Singles season: from the server (admin-set), see SeasonManager.
+    private var seasonEndDate: Date { seasonManager.seasonEndDate }
+    private var currentSeasonNumber: Int { seasonManager.currentSeasonNumber }
+    private var daysUntilReset: Int { seasonManager.daysRemaining }
 
     // MARK: - Computed
 
@@ -251,13 +247,20 @@ struct LadderView: View {
     /// kept only because the CityBrowserSheet binding signature still uses it;
     /// it's effectively dead.
     private var activeAdult: Bool {
-        myProfile?.isAdult ?? false
+        // Admins only (John 2026-09-10): the console needs to see every
+        // ladder, orange through yellow. RLS lets an admin read across the
+        // wall (2026_09_10_admin_reads_all_brackets.sql); for anyone else
+        // browseAdult is ignored exactly as before.
+        if isAdmin, let b = browseAdult { return b }
+        return myProfile?.isAdult ?? false
     }
 
-    /// Always false - cross-bracket browsing is forbidden by the safety rule.
-    /// Kept as a property so any caller (banner, pill, rank suppression) reads
-    /// `false` and renders the same-bracket experience unconditionally.
-    private var isBrowsingOtherBracket: Bool { false }
+    /// False for everyone but an admin who has flipped the bracket toggle.
+    /// Every caller (banner, pill, rank suppression) reads this, so a
+    /// non-admin still gets the same-bracket experience unconditionally.
+    private var isBrowsingOtherBracket: Bool {
+        isAdmin && browseAdult != nil && browseAdult != (myProfile?.isAdult ?? false)
+    }
 
     /// Is the user browsing a gender ladder other than their own?
     /// Each gender has its own independent ladder - cross-gender matches don't affect ranking.
@@ -393,6 +396,15 @@ struct LadderView: View {
                     .buttonStyle(.haptic)
                 })
 
+                if showsFormatSwitch {
+                    formatSwitch
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
+                }
+
+                if showsFormatSwitch && ladderMode == .doubles {
+                    doublesLadderContent
+                } else {
                 // Combined info card
                 ladderInfoCard
                     .padding(.horizontal, 18)
@@ -420,8 +432,22 @@ struct LadderView: View {
                         ladderContent
                     }
                 }
+                }
             }
             .background(Theme.bgGradient.ignoresSafeArea())
+            .navigationDestination(isPresented: $showDoublesTeam) {
+                if let uid = userId { DoublesEnrollmentView(userId: uid) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .challengesChanged)) { _ in
+                if ladderMode == .doubles, let uid = userId { Task { await doublesVM.load(userId: uid) } }
+            }
+            .onChange(of: showDoublesTeam) { _, presented in
+                // Coming back from the team screen: they may have just
+                // registered, and the strip above the ladder must notice.
+                if !presented, let uid = userId {
+                    Task { await doublesVM.load(userId: uid) }
+                }
+            }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { playerId in
                 PlayerProfileView(playerId: playerId, auth: auth)
@@ -508,6 +534,7 @@ struct LadderView: View {
                 myNTRP: myProfile?.ntrp,
                 myIsAdult: myProfile?.isAdult ?? false,
                 myYellowAgeGroup: myProfile?.yellowAgeGroup,
+                allowBracketSwitch: isAdmin,
                 browseCity: $browseCity,
                 browseTier: $browseTier,
                 browseNTRP: $browseNTRP,
@@ -519,6 +546,133 @@ struct LadderView: View {
         .sheet(isPresented: $showTierInfoSheet) {
             TierInfoSheet(currentTier: browseTier ?? myProfile?.tier ?? 1)
         }
+        .task { isAdmin = (try? await AdminRepository().isAdmin()) ?? false }
+    }
+
+    // MARK: - Singles / Doubles (REQ-X2)
+
+    /// Same pill styling as the Challenges tab's Upcoming/Open/Past strip, so
+    /// the two tabs read as one system.
+    private var formatSwitch: some View {
+        HStack(spacing: 8) {
+            ForEach([LadderMode.singles, .doubles], id: \.rawValue) { mode in
+                let on = ladderMode == mode
+                // Selected state takes the colour of the side it selects.
+                let tint = mode == .doubles ? Theme.doubles : Theme.purple
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { ladderModeRaw = mode.rawValue }
+                } label: {
+                    Text(mode == .singles ? "Singles" : "Doubles")
+                        .font(.system(size: 13, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? tint : Theme.sub)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(on ? tint.opacity(0.10) : Theme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.haptic)
+                .accessibilityIdentifier("ladder_mode_\(mode.rawValue)")
+            }
+        }
+    }
+
+    /// The doubles side of the tab. The standings view is the one that used
+    /// to be pushed from the hub, embedded rather than rewritten; what's new
+    /// is the strip above it for a player with no team, which is the second
+    /// place (after Home) doubles gets discovered.
+    @ViewBuilder
+    private var doublesLadderContent: some View {
+        ZStack {
+            Theme.bgGradient.ignoresSafeArea()
+
+            if let uid = userId {
+                switch doublesVM.stage {
+                case .loading:
+                    ProgressView("Loading doubles…")
+                        .foregroundStyle(Theme.sub)
+
+                case .failed(let message):
+                    doublesNotice(icon: "exclamationmark.triangle",
+                                  title: "Couldn't load doubles",
+                                  detail: message)
+
+                case .ineligible(let reason, let fixHint):
+                    doublesNotice(icon: "person.2.slash", title: reason, detail: fixHint)
+
+                case .registrationClosed(let seasonName):
+                    doublesNotice(icon: "calendar.badge.clock",
+                                  title: "Registration is closed",
+                                  detail: seasonName.map { "\($0) is already under way. We'll let you know when the next season opens." }
+                                      ?? "There's no doubles season open right now.")
+
+                default:
+                    if let ladder = doublesVM.stage.ladder {
+                        VStack(spacing: 0) {
+                            if doublesVM.stage.team == nil {
+                                doublesRegisterStrip
+                                    .padding(.horizontal, 16)
+                                    .padding(.top, 10)
+                            }
+                            DoublesLadderView(ladder: ladder, userId: uid)
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            if let uid = userId { await doublesVM.load(userId: uid) }
+        }
+    }
+
+    /// "You're not on a team" — with the way in, and the price (Kat D4).
+    private var doublesRegisterStrip: some View {
+        Button { showDoublesTeam = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.2.badge.plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.doubles)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("You're not on a team yet")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text("Register with friends — free.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                }
+                Spacer()
+                Text("Register")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Theme.doubles)
+                    .clipShape(Capsule())
+            }
+            .padding(12)
+            .voleeCard(border: Theme.doubles, opacity: 0.35)
+        }
+        .buttonStyle(.haptic)
+        .accessibilityIdentifier("ladder_doubles_register")
+    }
+
+    private func doublesNotice(icon: String, title: String, detail: String?) -> some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 36))
+                .foregroundStyle(Theme.sub.opacity(0.5))
+            Text(title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(.center)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.sub)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Combined Info Card
@@ -789,16 +943,21 @@ struct LadderView: View {
             ForEach(list) { player in
                 let rank = (sortedAll.firstIndex(where: { $0.id == player.id }) ?? 0) + 1
                 // Row card stays full-width; the Challenge chip overlays on
-                // the trailing edge. The row's internal Spacer guarantees
-                // the chip lands on empty space, not on content. The chip
-                // is a real Button so taps on it fire its action; taps
-                // anywhere else on the row hit the NavigationLink underneath.
+                // the trailing edge. A Spacer does NOT keep the chip clear of
+                // the content the way this used to claim - a Spacer only takes
+                // what's left over, so a long name plus an Inactive pill
+                // collapsed it to nothing and the chip drew straight on top
+                // (Kat 2026-08-19, "Karen Daniels Lynch"). The row reserves
+                // the chip's footprint instead. The chip is a real Button so
+                // taps on it fire its action; taps anywhere else on the row
+                // hit the NavigationLink underneath.
                 ZStack(alignment: .trailing) {
                     NavigationLink(value: player.id) {
                         LadderRow(
                             player: player,
                             rank: rank,
-                            isMe: player.id == userId
+                            isMe: player.id == userId,
+                            reserveChipSpace: player.id != userId
                         )
                     }
                     .buttonStyle(.haptic)
@@ -1000,7 +1159,8 @@ struct LadderView: View {
                                 LadderSearchRow(
                                     profile: profile,
                                     isMe: profile.id == userId,
-                                    showChevron: profile.id == userId
+                                    showChevron: profile.id == userId,
+                                    reserveChipSpace: profile.id != userId
                                 )
                             }
                             .buttonStyle(.haptic)
@@ -1095,9 +1255,9 @@ private struct LadderSearchBar: View {
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 14)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
@@ -1111,6 +1271,8 @@ private struct LadderSearchRow: View {
     /// Hidden when a Challenge chip overlays this row, so the two affordances
     /// don't stack on top of each other on the trailing edge.
     var showChevron: Bool = true
+    /// Reserves the overlaid chip's footprint - same reason as LadderRow's.
+    var reserveChipSpace: Bool = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -1121,6 +1283,7 @@ private struct LadderSearchRow: View {
                     Text(profile.display_name)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Theme.text)
+                        .lineLimit(1)
                     if isMe {
                         Text("You")
                             .font(.system(size: 11, weight: .semibold))
@@ -1150,19 +1313,23 @@ private struct LadderSearchRow: View {
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 8)
 
             if showChevron {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.sub)
+            } else if reserveChipSpace {
+                InlineChallengeChip { }
+                    .hidden()
+                    .accessibilityHidden(true)
             }
         }
         .padding(14)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
@@ -1170,117 +1337,7 @@ private struct LadderSearchRow: View {
 
 // MARK: - Tier Eligibility Note
 
-private struct TierEligibilityNote: View {
-    let profile: Profile
-
-    private var tier: Int    { profile.tier ?? 1 }
-    private var tierMin: Int { (tier - 1) * 100 + 100 }
-    private var tierMax: Int { tierMin + 99 }
-    private var isNearTop: Bool    { profile.rating >= tierMax - 14 }
-    private var isNearBottom: Bool { profile.rating <= tierMin + 14 }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "info.circle.fill")
-                .font(.system(size: 16))
-                .foregroundStyle(Theme.purple)
-            Text(noteText)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.text.opacity(0.85))
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.purple.opacity(0.10))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Theme.purple.opacity(0.2), lineWidth: 1)
-        )
-    }
-
-    private var noteText: String {
-        if isNearTop && tier < 6 {
-            return "You're near the top of Tier \(tier). You can challenge Tier \(tier + 1) players."
-        } else if isNearBottom && tier > 1 {
-            return "You're near the bottom of Tier \(tier). You can challenge Tier \(tier - 1) players."
-        } else {
-            return "You can challenge any player in Tier \(tier)."
-        }
-    }
-}
-
 // MARK: - My Rank Card
-
-private struct MyRankCard: View {
-    let profile: Profile
-    let rank: Int
-    let total: Int
-    var accentColor: Color = Theme.purple
-
-    /// For top-3 ranks, override the generic accent with an earthy metallic
-    /// tone so the whole card (circle + tinted bg + border + icon) reads as
-    /// "on the podium" without any emoji.
-    private var effectiveAccent: Color {
-        switch rank {
-        case 1: return Theme.ochre
-        case 2: return Theme.sageMute
-        case 3: return Theme.gold
-        default: return accentColor
-        }
-    }
-
-    private var podiumIcon: String? {
-        switch rank {
-        case 1: return "crown.fill"
-        case 2: return "rosette"
-        case 3: return "rosette"
-        default: return nil
-        }
-    }
-
-    var body: some View {
-        let accent = effectiveAccent
-
-        HStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(accent)
-                    .frame(width: 44, height: 44)
-                Text("#\(rank)")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(profile.display_name)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Text(ordinal(rank) + " of \(total)")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.sub)
-            }
-
-            Spacer()
-
-            // Podium flourish for top 3 - subtle SF Symbol in the metal color
-            // replaces the emoji medal. Reads as tournament-y without clashing.
-            if let symbol = podiumIcon {
-                Image(systemName: symbol)
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(accent)
-            }
-        }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(accent.opacity(0.08))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(accent.opacity(0.45), lineWidth: 1.25)
-        )
-    }
-}
 
 // MARK: - Ladder Row (City)
 
@@ -1288,6 +1345,10 @@ private struct LadderRow: View {
     let player: Profile
     let rank: Int
     let isMe: Bool
+    /// Reserves the trailing Challenge chip's footprint. The chip is an
+    /// OVERLAY (see rankListNew), so it contributes nothing to this row's
+    /// layout - without the reserve the name and tags expand underneath it.
+    var reserveChipSpace: Bool = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1295,34 +1356,47 @@ private struct LadderRow: View {
 
             AvatarView(url: player.avatar_url, size: 30, name: player.display_name)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(player.display_name)
                         .font(.system(size: 14, weight: isMe ? .bold : .semibold))
                         .foregroundStyle(isMe ? Theme.purple : Theme.text)
                         .lineLimit(1)
                     if isMe {
-                        Text("YOU")
-                            .font(.system(size: 9, weight: .heavy))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Theme.purple)
-                            .clipShape(Capsule())
+                        VoleeMarkerPill(text: "You", solid: true, tint: Theme.purple)
                     }
-                    // Inactive pill - renders only when the player has
-                    // been idle for >= 4 weeks (matches the server-side
-                    // activity-decay grace window). Lets viewers spot
-                    // ghost accounts at the top of the ladder without
-                    // wasting a challenge on them.
-                    InactivePill(weeks: player.inactiveWeeks)
                 }
-                if let utr = player.utr {
-                    UTRPill(utr: utr)
+
+                // Tags get their own line instead of competing with the name
+                // for one. Kat 2026-08-19: stacked, so a long name can't
+                // squeeze them into wrapping or push them under the chip.
+                //
+                // Inactive renders only when the player has been idle for
+                // >= 4 weeks (matching the server-side activity-decay grace
+                // window), letting viewers spot ghost accounts at the top of
+                // the ladder without wasting a challenge on them. Compact
+                // here: the week count is detail a list row doesn't need,
+                // and the profile page still carries it.
+                if player.utr != nil || player.isInactive {
+                    HStack(spacing: 6) {
+                        if let utr = player.utr {
+                            UTRPill(utr: utr)
+                        }
+                        InactivePill(weeks: player.inactiveWeeks, compact: true)
+                    }
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 8)
+
+            if reserveChipSpace {
+                // A real chip, hidden. Reserving with the component itself
+                // rather than a hardcoded width keeps the two in step if the
+                // chip's label or padding ever change.
+                InlineChallengeChip { }
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -1428,6 +1502,9 @@ private struct CityBrowserSheet: View {
     /// non-yellow profiles. Used as the default when they drill into
     /// T5 / T6 in the tier picker.
     let myYellowAgeGroup: String?
+    /// Admins only: shows the 18+ / Under 18 toggle. Off for everyone else,
+    /// where the hard rule (Tara 2026-05-04) keeps the brackets apart.
+    var allowBracketSwitch: Bool = false
     @Binding var browseCity: String?
     @Binding var browseTier: Int?
     @Binding var browseNTRP: Double?
@@ -1525,10 +1602,11 @@ private struct CityBrowserSheet: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         // 🚨 Hard rule (Tara 2026-05-04, see CLAUDE.md): 18+
-                        // and U18 NEVER see each other. The 2-segment bracket
-                        // toggle that briefly existed here is intentionally
-                        // removed - `stagedAdult` is locked to the user's own
-                        // bracket from .onAppear and never changes.
+                        // and U18 NEVER see each other. The bracket toggle
+                        // appears for ADMINS ONLY (John 2026-09-10) so the
+                        // console can browse every ladder; for everyone else
+                        // `stagedAdult` is locked to their own bracket.
+                        if allowBracketSwitch { bracketSection }
 
                         // Filter rows - settings-style, uniform, all on Theme.card
                         // with chevron + value. Each opens a focused picker.
@@ -1570,10 +1648,9 @@ private struct CityBrowserSheet: View {
                 // Apply button - filters don't take effect until this is tapped.
                 Button {
                     browseCity = stagedCity
-                    // Bracket override is permanently nil - the cross-bracket
-                    // toggle was removed (see CLAUDE.md). stagedAdult always
-                    // equals myIsAdult.
-                    browseAdult = nil
+                    // nil = my own bracket. Only an admin can stage the other
+                    // one; for everyone else this is always nil.
+                    browseAdult = (allowBracketSwitch && stagedAdult != myIsAdult) ? stagedAdult : nil
                     if stagedAdult {
                         browseNTRP = stagedNTRP
                         // Clear any stale yellow age-group when switching
@@ -1979,7 +2056,7 @@ private struct BrowseCityPickerSheet: View {
                             ForEach(filteredCities, id: \.self) { city in
                                 CityBrowserRow(
                                     icon: "mappin.circle.fill",
-                                    iconColor: Theme.teal,
+                                    iconColor: Theme.purple,
                                     title: city,
                                     isSelected: selected == city
                                 ) {

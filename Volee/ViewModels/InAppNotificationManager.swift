@@ -66,31 +66,57 @@ final class InAppNotificationManager: ObservableObject {
 
     // MARK: - Remote Push Registration
 
-    /// Call after user signs in to register this device for remote push notifications.
+    /// The account this phone's pushes currently go to. Read by the single
+    /// token observer, so a token that arrives later is never filed under
+    /// an account that has since signed out or switched away.
+    private var pushUserId: UUID?
+    private var tokenObserver: NSObjectProtocol?
+    private static let tokenKey = "apns_device_token"
+
+    /// Last APNs token this phone was given (tokens are per app install,
+    /// not per user).
+    private var deviceToken: String? {
+        get { UserDefaults.standard.string(forKey: Self.tokenKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.tokenKey) }
+    }
+
+    /// Call after user signs in (or a family switch lands) to send this
+    /// user's pushes to this phone.
     func registerForRemotePushNotifications(userId: UUID) {
+        pushUserId = userId
+        if tokenObserver == nil {
+            tokenObserver = NotificationCenter.default.addObserver(
+                forName: .didReceiveAPNSToken, object: nil, queue: .main
+            ) { note in
+                guard let token = note.userInfo?["token"] as? String else { return }
+                MainActor.assumeIsolated {
+                    let manager = InAppNotificationManager.shared
+                    manager.deviceToken = token
+                    guard manager.pushUserId != nil else { return }
+                    Task { try? await PushTokenRepository().claim(token: token) }
+                }
+            }
+        }
+        // Hand the known token over right away; iOS also re-delivers it
+        // (possibly rotated) after registerForRemoteNotifications below.
+        if let token = deviceToken {
+            Task { try? await PushTokenRepository().claim(token: token) }
+        }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
             DispatchQueue.main.async {
                 UIApplication.shared.registerForRemoteNotifications()
             }
-            // Listen for the token that AppDelegate receives
-            NotificationCenter.default.addObserver(forName: .didReceiveAPNSToken, object: nil, queue: .main) { note in
-                guard let token = note.userInfo?["token"] as? String else { return }
-                Task {
-                    try? await PushTokenRepository().upsertToken(userId: userId, token: token)
-                }
-            }
         }
     }
 
-    /// Remove token on sign-out so stale tokens don't trigger notifications for logged-out users.
-    func deregisterPushToken(userId: UUID) {
-        UNUserNotificationCenter.current().getDeliveredNotifications { _ in }
-        // Retrieve the last known token from UserDefaults (set by AppDelegate listener above)
-        guard let token = UserDefaults.standard.string(forKey: "apns_token_\(userId.uuidString)") else { return }
-        Task {
-            try? await PushTokenRepository().removeToken(userId: userId, token: token)
-        }
+    /// Call BEFORE signing out, while the session is still valid, so this
+    /// phone stops getting the user's pushes.
+    func releasePushToken() async {
+        let uid = pushUserId
+        pushUserId = nil
+        guard let uid, let token = deviceToken else { return }
+        try? await PushTokenRepository().release(userId: uid, token: token)
     }
 
     // MARK: - Local Push Notifications
@@ -162,6 +188,8 @@ final class InAppNotificationManager: ObservableObject {
             return "Friend"
         case "message":
             return "Message"
+        case "doubles":
+            return "Doubles"
         default:
             return nil
         }
@@ -171,10 +199,6 @@ final class InAppNotificationManager: ObservableObject {
 
     func notifyNewChallenge(from opponentName: String) {
         show(icon: "bolt.fill", title: "New Challenge!", message: "\(opponentName) challenged you", color: Theme.purple)
-    }
-
-    func notifyChallengeAccepted(by opponentName: String) {
-        show(icon: "checkmark.circle.fill", title: "Challenge Accepted", message: "\(opponentName) accepted your challenge", color: .green)
     }
 
     func notifyChallengeDeclined(by opponentName: String) {
@@ -204,19 +228,6 @@ final class InAppNotificationManager: ObservableObject {
              title: "Score Disputed",
              message: "\(opponentName) disputed your score. Submit a new one.",
              color: .orange)
-    }
-
-    func notifyRatingUpdate(oldRating: Int, newRating: Int) {
-        let delta = newRating - oldRating
-        let sign = delta >= 0 ? "+" : ""
-        let message = delta >= 0
-            ? "Rating \(sign)\(delta) → \(newRating)"
-            : "Rating \(sign)\(delta) → \(newRating)"
-        let color: Color = delta >= 0 ? .green : .red
-        show(icon: delta >= 0 ? "arrow.up.circle.fill" : "arrow.down.circle.fill",
-             title: delta >= 0 ? "Rating Up!" : "Rating Down",
-             message: message,
-             color: color)
     }
 
     func notifyTierPromotion(newTierName: String) {

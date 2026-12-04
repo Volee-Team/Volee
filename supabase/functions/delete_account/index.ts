@@ -86,6 +86,12 @@ Deno.serve(async (req: Request) => {
     if (members) {
       for (const m of members) {
         if (m.user_id === userId) continue; // skip caller, handled in step 3
+        // Only delete kid logins this family provisioned (synthetic
+        // @kid.volee.local email). Never delete a real person's account just
+        // because a family row names them (2026-11-18 audit finding).
+        if (m.role !== "kid") continue;
+        const { data: dep } = await admin.auth.admin.getUserById(m.user_id);
+        if (!dep?.user?.email?.toLowerCase().endsWith("@kid.volee.local")) continue;
         const { error: delErr } = await admin.auth.admin.deleteUser(m.user_id);
         if (!delErr) {
           purgedDependents.push(m.user_id);

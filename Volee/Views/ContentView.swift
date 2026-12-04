@@ -28,6 +28,11 @@ struct ContentView: View {
     @State private var checking = false
     @State private var checkError: String? = nil
     @State private var hasAgreedToTerms = false
+    /// False until we KNOW whether this account accepted — the local cache
+    /// says nothing after a reinstall, and showing the disclosures while the
+    /// server is still answering would flash them at someone who accepted
+    /// long ago.
+    @State private var termsResolved = false
 
     // Passed from onboarding → profile setup. Either the junior fields
     // (tier, vRating, ageGroup, utr) are set, or the adult fields (ntrp,
@@ -82,6 +87,11 @@ struct ContentView: View {
     /// names are captured up front (Tara 2026-05-13: "no more going back
     /// to set up ur kids"). Stays non-nil until all kids are saved so
     /// the carousel can resume if the user backgrounds the app.
+    ///
+    /// Backgrounding, yes -- but this is @State, so it does NOT survive the
+    /// process dying, which is what stranded six families. The durable copy
+    /// lives in FamilySignupProgressStore and is restored by
+    /// resumeFamilySignupIfNeeded() on launch.
     @State private var familySignupDrafts: (parentName: String, kidCount: Int, parentIsPlaying: Bool)? = nil
     /// How many kids have been fully set up + persisted so far. Drives
     /// the KidSetupCarousel position. When this hits drafts.kidCount we
@@ -104,6 +114,14 @@ struct ContentView: View {
     /// account and kid account"). Flag is per-family-signup so going
     /// through signup again (different session) re-shows it.
     @State private var kidSetupIntroShown: Bool = false
+    /// Set only by resumeFamilySignupIfNeeded. Shows the carousel's "Finish
+    /// later" exit, which the first-run flow deliberately doesn't have (Tara
+    /// 2026-05-13: "no more going back to set up ur kids").
+    ///
+    /// A resumed parent needs one. Dropping someone into a wizard they didn't
+    /// open, with no way out, would be a worse bug than the one being fixed --
+    /// and Add Kid in Settings → Family is now the way back.
+    @State private var resumedFamilySignup: Bool = false
 
     private let repo = ProfileRepository()
     private let familyRepo = FamilyRepository()
@@ -118,25 +136,6 @@ struct ContentView: View {
     // managed sub-accounts, but the user never has to think about
     // that). Both helpers return nil for solo Individual signups
     // so non-family paths stay unaffected.
-
-    /// First-name slice of the owner's typed name. Kept around for
-    /// the KidSetupIntroView personalized headline ("You're all set,
-    /// Noel!"). NOT used as the OnboardingView chip anymore - the
-    /// chip uses the positional "MEMBER 1 OF N" form now.
-    private var familyParentFirstName: String? {
-        guard let full = familySignupDrafts?.parentName else { return nil }
-        let trimmed = full.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return nil }
-        return trimmed.split(separator: " ", maxSplits: 1).first.map(String.init) ?? trimmed
-    }
-
-    /// Total number of members in the family being signed up. Owner
-    /// counts as 1, plus the `kidCount` additional members the user
-    /// chose with the stepper. Drives the "MEMBER N OF M" chip labels.
-    private var familyTotalMembers: Int {
-        guard let drafts = familySignupDrafts else { return 0 }
-        return drafts.kidCount + 1
-    }
 
     /// Top-of-screen chip label for the OWNER's OnboardingView.
     /// Reads "FAMILY MANAGER" rather than the positional "MEMBER 1 OF
@@ -162,13 +161,20 @@ struct ContentView: View {
             } else if auth.session == nil {
                 // Not logged in - show auth screen
                 AuthView(auth: auth)
+            } else if !termsResolved {
+                // Still asking the server. Deliberately NOT the consent screen:
+                // see `termsResolved`.
+                ProgressView()
             } else if !hasAgreedToTerms {
                 // Require privacy/safety consent before anything else
                 PrivacyConsentView {
-                    if let uid = auth.userId {
-                        UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
-                    }
                     hasAgreedToTerms = true
+                    if let uid = auth.userId {
+                        // Local cache first so the next launch is instant, then
+                        // the server so it survives deleting the app.
+                        UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
+                        Task { try? await ProfileRepository().acceptTerms() }
+                    }
                 }
             } else {
                 // Proceed with profile flow
@@ -283,9 +289,7 @@ struct ContentView: View {
         }
         .task {
             await auth.loadSession()
-            if let uid = auth.userId {
-                hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
-            }
+            await resolveTerms(for: auth.userId)
             await refreshHasProfile()
             await refreshHasFamily()
         }
@@ -299,11 +303,9 @@ struct ContentView: View {
             // that's about to flip back.
             hasFamily = nil
             checkError = nil
-            if let uid = newId {
-                hasAgreedToTerms = UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)")
-            } else {
-                hasAgreedToTerms = false
-            }
+            hasAgreedToTerms = false
+            termsResolved = false
+            Task { await resolveTerms(for: newId) }
             // Suppress the cold-launch picker for the rest of this scene.
             // The cold-launch picker is for users coming back to the app
             // (true cold launch). Any auth.userId change AFTER bootstrap
@@ -356,9 +358,17 @@ struct ContentView: View {
     @ViewBuilder
     private var newUserFlow: some View {
         if chosenPlan == nil {
-            PlanChoiceView { plan in
+            PlanChoiceView(onChoose: { plan in
                 chosenPlan = plan
-            }
+            }, onSignIn: {
+                // User already has an account — drop back to AuthView.
+                // signOut() flips auth.session = nil, which re-routes the
+                // root to AuthView. Clear any half-entered new-user state.
+                chosenPlan = nil
+                familySignupDrafts = nil
+                FamilySignupProgressStore.clear(userId: auth.userId)
+                Task { await auth.signOut() }
+            })
         } else if let plan = chosenPlan, plan.allowsKids, familySignupDrafts == nil {
             FamilySignupView(
                 planTier: plan,
@@ -368,9 +378,20 @@ struct ContentView: View {
                 onSubmit: { name, kidCount, parentIsPlaying in
                     familySignupDrafts = (name, kidCount, parentIsPlaying)
                     kidsCompleted = 0
+                    // Durable from here on: everything after this point can
+                    // be interrupted by the app dying mid-carousel.
+                    FamilySignupProgressStore.save(
+                        FamilySignupProgress(parentName: name,
+                                             kidCount: kidCount,
+                                             parentIsPlaying: parentIsPlaying),
+                        userId: auth.userId
+                    )
                 }
             )
-        } else if !hasPurchased {
+        } else if Subscription.subscriptionsRequired && !hasPurchased {
+            // Free mode (Subscription.subscriptionsRequired == false) skips
+            // this branch entirely, so the flow falls through PlanChoice →
+            // onboarding with no paywall. Flip the flag to bring it back.
             PaywallView(
                 planTier: chosenPlan ?? .individual,
                 // Member count = playing parent (if any) + kid count.
@@ -391,6 +412,7 @@ struct ContentView: View {
                 onBack: {
                     if familySignupDrafts != nil {
                         familySignupDrafts = nil
+                        FamilySignupProgressStore.clear(userId: auth.userId)
                     } else {
                         chosenPlan = nil
                     }
@@ -476,7 +498,20 @@ struct ContentView: View {
                 parentName: drafts.parentName,
                 auth: auth,
                 onKidSaved: { handleKidSaved() },
-                onError: { msg in finalizeError = msg }
+                onError: { msg in finalizeError = msg },
+                // Kat 2026-09-15: "need a button that says 'save and continue
+                // later'." Always offered. The progress record is kept and
+                // snoozed for a day, so the next launch after that resumes
+                // here; Settings → Family → Add a kid works in the meantime.
+                onFinishLater: {
+                    FamilySignupProgressStore.snooze(userId: auth.userId)
+                    familySignupDrafts = nil
+                    kidsCompleted = 0
+                    resumedFamilySignup = false
+                    parentProfileComplete = false
+                    kidSetupIntroShown = false
+                    hasProfile = true
+                }
             )
             // Force a fresh view identity per kid so SwiftUI does not
             // accidentally carry the previous kid's form @State across
@@ -560,7 +595,11 @@ struct ContentView: View {
 
                     Button("Continue anyway") {
                         // User has waited too long; let them into the app.
-                        // They can re-add kids later from Settings → Family.
+                        // They can re-add kids later from Settings → Family
+                        // -- true again since 2026-08-26, when Add Kid came
+                        // back. It had been removed on 05-16, which quietly
+                        // made this comment a lie for three months.
+                        FamilySignupProgressStore.clear(userId: auth.userId)
                         familySignupDrafts = nil
                         kidsCompleted = 0
                         hasProfile = true
@@ -581,12 +620,73 @@ struct ContentView: View {
     /// commits, clear the drafts + flip the routing state so the user
     /// lands on MainView.
     @MainActor
+    /// Puts a parent back into the kid carousel when the app died part-way
+    /// through it.
+    ///
+    /// `familySignupDrafts` is @State, so process death loses all knowledge
+    /// that a carousel was running: the parent's own profile is complete, so
+    /// the next launch routes to MainView and the family is left short. That
+    /// stranded six families before FamilySignupProgressStore existed.
+    ///
+    /// HOW FAR WE GOT COMES FROM THE DATABASE, not from a counter. A saved
+    /// counter can be wrong in both directions -- a kid that committed a
+    /// moment before the crash would be created twice, and a kid added from
+    /// another device would be missed. Counting the rows is right by
+    /// construction and makes this self-healing: if the family is already
+    /// full, there is nothing to resume and the record deletes itself.
+    ///
+    /// Only for the OWNER, and only once their own setup is finished. Dying
+    /// before that point leaves no family row at all -- nothing is stranded,
+    /// and signup simply starts over.
+    private func resumeFamilySignupIfNeeded(uid: UUID, profileComplete: Bool) async {
+        guard familySignupDrafts == nil,        // not already mid-flow
+              profileComplete,
+              let progress = FamilySignupProgressStore.load(userId: uid)
+        else { return }
+
+        // A failed lookup is not a reason to clear the record -- offline at
+        // launch would silently throw the resume away. Leave it and retry on
+        // the next check.
+        guard let family = try? await familyRepo.myFamily(userId: uid),
+              family.owner_id == uid,
+              let members = try? await familyRepo.members(familyId: family.id)
+        else { return }
+
+        let kidsCreated = members.filter { $0.member.isKid }.count
+        guard kidsCreated < progress.kidCount else {
+            FamilySignupProgressStore.clear(userId: uid)
+            return
+        }
+
+        // Re-enter newUserFlow at the carousel. Every earlier branch has to
+        // be stepped over deliberately or it matches first:
+        //   chosenPlan       - nil would land on PlanChoiceView
+        //   hasPurchased     - stops the paywall re-appearing if billing
+        //                      returns, since they already got past it
+        //   parentProfile…   - the carousel's gate, and it also keeps the
+        //                      managing-parent branch from re-running
+        //                      finalizeManagingFamily and duplicating rows
+        //   kidSetupIntro…   - skip the "You're all set!" intermission,
+        //                      which reads as nonsense on a resume
+        chosenPlan = .family
+        hasPurchased = true
+        parentProfileComplete = true
+        kidSetupIntroShown = true
+        kidsCompleted = kidsCreated
+        familySignupDrafts = (progress.parentName, progress.kidCount, progress.parentIsPlaying)
+        needsProfileSetup = false
+        needsKidOnboarding = false
+        resumedFamilySignup = true
+        hasProfile = false
+    }
+
     private func handleKidSaved() {
         kidsCompleted += 1
         guard let drafts = familySignupDrafts, kidsCompleted >= drafts.kidCount else {
             return
         }
         // All kids saved.
+        FamilySignupProgressStore.clear(userId: auth.userId)
         familySignupDrafts = nil
         kidsCompleted = 0
         hasProfile = true
@@ -609,7 +709,10 @@ struct ContentView: View {
     /// updates the existing profile row instead of inserting a new one.
     @ViewBuilder
     private var kidOnboardingFlow: some View {
-        OnboardingView(auth: auth) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
+        // requireMinor here too, not just in the signup carousel. A kid added
+        // later through Family Management sets their DOB on THIS screen, so
+        // without it an adult could still take a family seat by the back door.
+        OnboardingView(auth: auth, requireMinor: true) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
             pendingTier = tier
             pendingVRating = vRating
             pendingGender = gender
@@ -672,6 +775,7 @@ struct ContentView: View {
             // familySignupDrafts when the last kid commits.
             if drafts.kidCount == 0 {
                 familySignupDrafts = nil
+                FamilySignupProgressStore.clear(userId: uid)
             }
         } catch {
             finalizeError = "\(error.localizedDescription) - tap Retry, or Continue anyway to add kids from Settings later."
@@ -753,6 +857,7 @@ struct ContentView: View {
             //    Otherwise we're done: clear drafts and route into MainView.
             if drafts.kidCount == 0 {
                 familySignupDrafts = nil
+                FamilySignupProgressStore.clear(userId: uid)
                 hasProfile = true
                 needsProfileSetup = false
                 needsKidOnboarding = false
@@ -767,12 +872,42 @@ struct ContentView: View {
         }
     }
 
-    /// Auto-pick a username from the kid's name. Lowercase, alphanumeric
-    /// + underscore only, with a 4-digit suffix to avoid collisions on
-    /// common names. The parent can rename later from Settings → Family.
-    /// Extracted to FamilyAutoUsername.suggest so it's unit-testable.
-    private func autoUsername(from name: String) -> String {
-        FamilyAutoUsername.suggest(forName: name)
+    /// Has this account accepted the "Before You Play" disclosures?
+    ///
+    /// UserDefaults first, because it's instant and right almost every time.
+    /// When it says no we have to ask the server rather than believe it: iOS
+    /// deletes UserDefaults along with the app, so "no" is also what a
+    /// reinstall looks like — and that was the bug. A second device is the
+    /// same story.
+    ///
+    /// A failed lookup leaves this UNRESOLVED rather than assuming no. Showing
+    /// the disclosures again because the network hiccuped is the exact
+    /// annoyance being fixed; the screen retries on the next launch.
+    private func resolveTerms(for uid: UUID?) async {
+        guard let uid else {
+            hasAgreedToTerms = false
+            termsResolved = true
+            return
+        }
+
+        if UserDefaults.standard.bool(forKey: "hasAgreedToTerms_\(uid.uuidString)") {
+            hasAgreedToTerms = true
+            termsResolved = true
+            return
+        }
+
+        do {
+            let accepted = try await ProfileRepository().hasAcceptedTerms(userId: uid)
+            if accepted {
+                // Re-seed the cache so this round trip happens once per install.
+                UserDefaults.standard.set(true, forKey: "hasAgreedToTerms_\(uid.uuidString)")
+            }
+            hasAgreedToTerms = accepted
+            termsResolved = true
+        } catch {
+            hasAgreedToTerms = false
+            termsResolved = false
+        }
     }
 
     private func refreshHasProfile() async {
@@ -825,6 +960,10 @@ struct ContentView: View {
             } else {
                 needsKidOnboarding = false
             }
+
+            // Runs AFTER hasProfile is set, because it may override it.
+            await resumeFamilySignupIfNeeded(uid: uid, profileComplete: displayNameSet)
+
             checkError = nil
         } catch {
             hasProfile = false
@@ -987,6 +1126,14 @@ private struct KidSetupCarousel: View {
     let auth: AuthViewModel
     var onKidSaved: () -> Void
     var onError: (String) -> Void
+    /// Non-nil only when the parent was RESUMED into this carousel by
+    /// resumeFamilySignupIfNeeded, rather than arriving through signup.
+    ///
+    /// First-run signup deliberately has no way out (Tara 2026-05-13: "no
+    /// more going back to set up ur kids"), and that stays. But someone
+    /// dropped back in here by a relaunch never chose to be here, and a
+    /// wizard you didn't open with no exit is worse than the bug this fixes.
+    var onFinishLater: (() -> Void)? = nil
 
     /// Two-stage flow per kid. Tara 2026-05-16 (v2) reordering: NAME
     /// FIRST, then DOB + onboarding. Lets the OnboardingView prompt
@@ -1066,7 +1213,12 @@ private struct KidSetupCarousel: View {
             OnboardingView(
                 auth: auth,
                 subjectName: kidLabel,
-                memberLabel: "MEMBER \(kidIndex + 2) OF \(kidCount + 1)"
+                memberLabel: "MEMBER \(kidIndex + 2) OF \(kidCount + 1)",
+                // A family seat is for a minor. Someone who's already 18 can
+                // agree to the terms themselves and shouldn't have their
+                // account under a parent's control, so the DOB step blocks it
+                // and names them.
+                requireMinor: true
             ) { tier, vRating, gender, dob, ageGroup, utr, ntrp, ntrpSource in
                 pendingTier = tier
                 pendingVRating = vRating
@@ -1156,7 +1308,15 @@ private struct KidSetupCarousel: View {
                 .disabled(!canAdvance)
                 .opacity(canAdvance ? 1 : 0.5)
                 .padding(.horizontal, 18)
-                .padding(.bottom, 8)
+                .padding(.bottom, onFinishLater == nil ? 8 : 2)
+
+                if let onFinishLater {
+                    Button("Save and continue later") { onFinishLater() }
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.sub)
+                        .buttonStyle(.haptic)
+                        .padding(.bottom, 8)
+                }
             }
             .padding(.top, 10)
             .background(.ultraThinMaterial)

@@ -70,6 +70,26 @@ struct ChallengesView: View {
     // Toast
     @State private var toast: ToastData? = nil
 
+    // Doubles in the same list (REQ-X2, John 2026-08-26: "same list,
+    // badged"). The enrollment model finds my ladder; the ladder model holds
+    // my team's challenges. Rows render through DoublesChallengeCard and
+    // report intent back here, so this view owns the sheets — it already
+    // owns a dozen for singles, and a second set of @State inside the card
+    // would have to be kept in step with these.
+    @StateObject private var doublesVM = DoublesEnrollmentViewModel()
+    @StateObject private var doublesLadderVM = DoublesLadderViewModel()
+    /// The doubles chain is ~12 queries; on the silent poll it runs every
+    /// third time. Writes post .challengesChanged and reload it directly.
+    @State private var doublesPollTick = 0
+    @State private var doublesWorking: UUID?
+    @State private var doublesScoreTarget: DoublesChallenge?
+    @State private var doublesLineupTarget: DoublesChallenge?
+    @State private var doublesRatingTarget: DoublesPendingRating?
+    /// Set rows per challenge id, so a confirming team sees the score they're
+    /// being asked to agree to rather than confirming blind.
+    @State private var doublesReportedSets: [UUID: [DoublesMatchSet]] = [:]
+    @State private var doublesError: String?
+
     // Open challenges sort/filter. The old V-rating-window slider was
     // removed (players don't think in points). The new `skillFilterMine`
     // toggle is a single bool - when ON, the list narrows to posters at
@@ -78,6 +98,8 @@ struct ChallengesView: View {
     // (mirrors the bracket gate). Toggling is one-tap, no opaque slider.
     @State private var openSortOption: OpenSortOption = .soonest
     @State private var skillFilterMine: Bool = false
+    /// Open tab: the one-line explainer, shown on demand from the (i).
+    @State private var showOpenInfo = false
     /// City filter for the Open tab. Empty = "use my home city" (the
     /// default). Set explicitly when the user wants to browse another
     /// city's open challenges - e.g., booking a match before a trip.
@@ -204,6 +226,62 @@ struct ChallengesView: View {
     /// Display label for the City chip - the canonical city name from
     /// the normalize cascade (so "Atlanta, GA" reads as "Atlanta").
     /// Falls back to "City" when nothing's set yet.
+    /// True when any Open-tab filter differs from the default, so the
+    /// Filter icon can show it's narrowing the list.
+    private var openFiltersActive: Bool {
+        guard !skillFilterMine, openSortOption == .soonest else { return true }
+        guard !openBrowseCity.isEmpty else { return false }
+        let me   = LadderView.normalizeCity(myProfile?.city ?? "").lowercased()
+        let here = LadderView.normalizeCity(openBrowseCity).lowercased()
+        return !me.isEmpty && here != me
+    }
+
+    @ViewBuilder
+    private var openListHeader: some View {
+        HStack(spacing: 14) {
+            Text("Available Nearby")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.sub)
+                .textCase(.uppercase)
+                .tracking(1.2)
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { showOpenInfo.toggle() }
+            } label: {
+                Image(systemName: showOpenInfo ? "info.circle.fill" : "info.circle")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.sub)
+            }
+            .accessibilityLabel("What are open challenges?")
+            .accessibilityIdentifier("open_info")
+            Spacer()
+            Menu {
+                Picker("Sort", selection: $openSortOption) {
+                    ForEach(OpenSortOption.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                Toggle("My level only", isOn: $skillFilterMine)
+                Button {
+                    showOpenCityPicker = true
+                } label: {
+                    Label("City: \(activeOpenBrowseCityDisplay)", systemImage: "mappin.and.ellipse")
+                }
+            } label: {
+                Image(systemName: openFiltersActive
+                      ? "line.3.horizontal.decrease.circle.fill"
+                      : "line.3.horizontal.decrease.circle")
+                    .font(.system(size: 17))
+                    .foregroundStyle(openFiltersActive ? Theme.purple : Theme.sub)
+            }
+            .accessibilityLabel("Filter")
+            .accessibilityIdentifier("open_filter")
+            Button { showAlertConfig = true } label: {
+                Image(systemName: alertsEnabled ? "bell.fill" : "bell")
+                    .font(.system(size: 15))
+                    .foregroundStyle(alertsEnabled ? Theme.purple : Theme.sub)
+            }
+        }
+        .padding(.top, 6)
+    }
+
     private var activeOpenBrowseCityDisplay: String {
         let raw = activeOpenBrowseCity
         if raw.isEmpty { return "City" }
@@ -300,11 +378,17 @@ struct ChallengesView: View {
                 // Upcoming is the combined Pending+Accepted tab - pendingChallenges
                 // drive the red badge because they're the ones that need action.
                 HStack(spacing: 8) {
-                    let totalPendingCount = pendingChallenges.count
+                    // Doubles adds what needs MY team's answer, mirroring the
+                    // singles definition of the number. A pending challenge I
+                    // SENT is waiting on them, not me, so it stays out of the
+                    // count — the same rule the tab-bar badge in MainView uses;
+                    // the two numbers disagreed until 2026-09-08 (pill 2, tab 1).
+                    let singlesNeedingMe = pendingChallenges.filter(isReceivedChallenge).count
+                    let totalPendingCount = singlesNeedingMe + doublesReceived.count
                     ForEach(Array([
                         ("Upcoming", totalPendingCount),
                         ("Open",     openBadgeCount),
-                        ("Past",     scorePendingBadgeCount)
+                        ("Past",     scorePendingBadgeCount + doublesScoresToConfirm.count)
                     ].enumerated()), id: \.offset) { index, item in
                         let (label, count) = item
                         Button {
@@ -367,11 +451,43 @@ struct ChallengesView: View {
                             .padding(.top, 8)
                             .padding(.bottom, 4)
 
+                            // Flex Play is the doubles equivalent of an open
+                            // challenge — "find someone to play" — so it lives
+                            // where that already happens (John 2026-08-26).
+                            if myProfile?.canPlayDoubles == true, let uid = userId {
+                                NavigationLink {
+                                    DoublesFlexView(userId: uid)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: "bolt.horizontal.fill")
+                                            .font(.system(size: 14, weight: .semibold))
+                                        Text("Flex doubles — casual, no scores")
+                                            .font(.system(size: 14, weight: .semibold))
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundStyle(Theme.sub)
+                                    }
+                                    .foregroundStyle(Theme.doubles)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 11)
+                                    .background(Theme.doubles.opacity(0.10))
+                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                        .stroke(Theme.doubles.opacity(0.30), lineWidth: 1))
+                                }
+                                .buttonStyle(.haptic)
+                                .accessibilityIdentifier("challenges_flex_play")
+                                .padding(.horizontal, 18)
+                                .padding(.bottom, 4)
+                            }
+
                             openTabContent
                         }
-                    } else if selectedTab == 0 && pendingChallenges.isEmpty && acceptedChallenges.isEmpty && loadError == nil {
+                    } else if selectedTab == 0 && pendingChallenges.isEmpty && acceptedChallenges.isEmpty
+                                && doublesPending.isEmpty && doublesUpcoming.isEmpty && loadError == nil {
                         emptyState(icon: "calendar", message: "No upcoming matches")
-                    } else if selectedTab == 2 && pastChallenges.isEmpty && loadError == nil {
+                    } else if selectedTab == 2 && pastChallenges.isEmpty && doublesPast.isEmpty && loadError == nil {
                         emptyState(icon: "clock", message: "No past challenges yet")
                     } else {
                         ScrollView {
@@ -386,10 +502,10 @@ struct ChallengesView: View {
                                 switch selectedTab {
                                 case 0:
                                     // Combined: pending (needs response) above accepted (locked in)
-                                    if !pendingChallenges.isEmpty {
+                                    if !pendingChallenges.isEmpty || !doublesPending.isEmpty {
                                         pendingTabContent
                                     }
-                                    if !acceptedChallenges.isEmpty {
+                                    if !acceptedChallenges.isEmpty || !doublesUpcoming.isEmpty {
                                         acceptedTabContent
                                     }
                                 case 2: pastTabContent
@@ -419,6 +535,11 @@ struct ChallengesView: View {
             }
         }
         .task { await loadChallenges() }
+        .onReceive(NotificationCenter.default.publisher(for: .challengesChanged)) { _ in
+            // A doubles write anywhere (this tab, Home, the team screen)
+            // lands here; the doubles reload is deliberately ungated.
+            Task { await loadChallenges(); await loadDoubles() }
+        }
         .task {
             // Background poll - picks up new incoming challenges every 20s
             // Pauses while PostOpenChallengeView is open to prevent form resets.
@@ -532,7 +653,178 @@ struct ChallengesView: View {
                 }
             )
         }
+        .sheet(item: $doublesScoreTarget) { c in
+            DoublesReportScoreView(
+                challenge: c,
+                iAmChallenger: c.challenger_team_id == doublesLadderVM.myTeamId,
+                opponentNames: doublesOpponentNames(for: c),
+                myTeamNames: doublesLadderVM.myTeamId.map { doublesLadderVM.rosterNames(for: $0) } ?? "Your team",
+                opponentShortNames: doublesOpponentShortNames(for: c),
+                myTeamShortNames: doublesLadderVM.myTeamId.map { doublesLadderVM.rosterShortNames(for: $0) } ?? "Your team"
+            ) {
+                doublesScoreTarget = nil
+                doublesPollTick += 1
+        if doublesPollTick % 3 == 1 { Task { await loadDoubles() } }
+            }
+        }
+        .sheet(item: $doublesLineupTarget) { c in
+            DoublesLineupSheet(vm: doublesLadderVM, challenge: c) { picked in
+                doublesLineupTarget = nil
+                doublesAct(c, .accept, players: picked)
+            } onCancel: {
+                doublesLineupTarget = nil
+            }
+        }
+        .sheet(item: $doublesRatingTarget) { pending in
+            DoublesRateMatchView(pending: pending) {
+                doublesPollTick += 1
+        if doublesPollTick % 3 == 1 { Task { await loadDoubles() } }
+            }
+        }
+        .alert("Couldn't do that",
+               isPresented: Binding(get: { doublesError != nil },
+                                    set: { if !$0 { doublesError = nil } })) {
+            Button("OK", role: .cancel) { doublesError = nil }
+        } message: {
+            // The server's own wording — these RPCs raise player-readable text.
+            Text(doublesError ?? "")
+        }
         .toast($toast)
+    }
+
+    // MARK: - Doubles (REQ-X2)
+
+    /// Doubles challenges bucketed the way singles are: needing my team's
+    /// answer, waiting on theirs, agreed and upcoming, or history. Each list
+    /// is sorted on its own; within a section singles rows come first and
+    /// doubles rows follow, each badged.
+    private var doublesAll: [DoublesChallenge] { doublesLadderVM.challenges }
+
+    private var doublesReceived: [DoublesChallenge] {
+        guard let mine = doublesLadderVM.myTeamId else { return [] }
+        return doublesAll
+            .filter { $0.stateEnum == .sent && $0.challenged_team_id == mine }
+            .sorted { $0.sortDate < $1.sortDate }
+    }
+
+    private var doublesSent: [DoublesChallenge] {
+        guard let mine = doublesLadderVM.myTeamId else { return [] }
+        return doublesAll
+            .filter { $0.stateEnum == .sent && $0.challenger_team_id == mine }
+            .sorted { $0.sortDate < $1.sortDate }
+    }
+
+    private var doublesPending: [DoublesChallenge] { doublesReceived + doublesSent }
+
+    private var doublesUpcoming: [DoublesChallenge] {
+        doublesAll
+            .filter { $0.isUpcoming && $0.stateEnum != .sent }
+            .sorted { $0.sortDate < $1.sortDate }
+    }
+
+    private var doublesPast: [DoublesChallenge] {
+        doublesAll
+            .filter { !$0.isUpcoming }
+            .sorted { $0.sortDate > $1.sortDate }
+    }
+
+    /// Reported by the other team, waiting on mine (REQ-C5).
+    private var doublesScoresToConfirm: [DoublesChallenge] {
+        guard let uid = userId else { return [] }
+        return doublesAll.filter { doublesLadderVM.matchAwaitingMyConfirmation($0, userId: uid) != nil }
+    }
+
+    @ViewBuilder
+    private func doublesRows(_ list: [DoublesChallenge]) -> some View {
+        if let uid = userId {
+            ForEach(list) { c in
+                DoublesChallengeCard(
+                    vm: doublesLadderVM,
+                    challenge: c,
+                    userId: uid,
+                    showsFormatBadge: true,
+                    busy: doublesWorking == c.id,
+                    reportedSets: doublesReportedSets[c.id] ?? [],
+                    onAccept: {
+                        // A pair has no lineup to pick. Anything bigger does
+                        // (REQ-C3).
+                        if (doublesLadderVM.myTeamId.map { doublesLadderVM.rosterCount(for: $0) } ?? 2) > 2 {
+                            doublesLineupTarget = c
+                        } else {
+                            doublesAct(c, .accept)
+                        }
+                    },
+                    onDecline: { doublesAct(c, .decline) },
+                    onCancel: { doublesAct(c, .cancel) },
+                    onReportScore: { doublesScoreTarget = c },
+                    onConfirm: { m in doublesSettle(m, confirm: true) },
+                    onDispute: { m in doublesSettle(m, confirm: false) },
+                    onRate: { doublesRatingTarget = $0 }
+                )
+            }
+        }
+    }
+
+    private func doublesOpponentTeamId(for c: DoublesChallenge) -> UUID? {
+        guard let mine = doublesLadderVM.myTeamId else { return nil }
+        return c.challenger_team_id == mine ? c.challenged_team_id : c.challenger_team_id
+    }
+
+    private func doublesOpponentNames(for c: DoublesChallenge) -> String {
+        guard let other = doublesOpponentTeamId(for: c) else { return "Opponent" }
+        return doublesLadderVM.rosterNames(for: other)
+    }
+
+    private func doublesOpponentShortNames(for c: DoublesChallenge) -> String {
+        guard let other = doublesOpponentTeamId(for: c) else { return "Opponent" }
+        return doublesLadderVM.rosterShortNames(for: other)
+    }
+
+    /// Adults only: doubles v1 is an adult bracket, and a junior's load would
+    /// be three queries every poll to learn "ineligible".
+    private func loadDoubles() async {
+        guard let uid = userId, myProfile?.canPlayDoubles == true else { return }
+        await doublesVM.load(userId: uid)
+        guard let ladder = doublesVM.stage.ladder else { return }
+        await doublesLadderVM.load(ladderId: ladder.id, userId: uid, seasonId: ladder.season_id)
+
+        // Pull the set rows for anything I'm being asked to confirm.
+        var loaded: [UUID: [DoublesMatchSet]] = [:]
+        for c in doublesLadderVM.challenges {
+            if let match = doublesLadderVM.matchAwaitingMyConfirmation(c, userId: uid),
+               let sets = try? await DoublesRepository().fetchSets(matchId: match.id) {
+                loaded[c.id] = sets
+            }
+        }
+        doublesReportedSets = loaded
+    }
+
+    private func doublesAct(_ c: DoublesChallenge,
+                            _ action: DoublesRepository.ChallengeAction,
+                            players: [UUID]? = nil) {
+        doublesWorking = c.id
+        Task {
+            defer { doublesWorking = nil }
+            do {
+                try await DoublesRepository().respondToChallenge(challengeId: c.id, action: action, players: players)
+                await loadDoubles()
+            } catch {
+                doublesError = DoublesEnrollmentViewModel.message(from: error)
+            }
+        }
+    }
+
+    private func doublesSettle(_ match: DoublesMatch, confirm: Bool) {
+        doublesWorking = match.challenge_id
+        Task {
+            defer { doublesWorking = nil }
+            do {
+                try await DoublesRepository().settleScore(matchId: match.id, confirm: confirm)
+                await loadDoubles()
+            } catch {
+                doublesError = DoublesEnrollmentViewModel.message(from: error)
+            }
+        }
     }
 
     // MARK: - Pending Tab
@@ -542,7 +834,7 @@ struct ChallengesView: View {
         let received = pendingChallenges.filter { isReceivedChallenge($0) }
         let sent = pendingChallenges.filter { !isReceivedChallenge($0) }
 
-        if !received.isEmpty {
+        if !received.isEmpty || !doublesReceived.isEmpty {
             challengeSection("Received")
             ForEach(received) { c in
                 let acceptCB: (() -> Void)? = c.isCounterOffered ? { Task { await acceptCounter(c) } } : nil
@@ -580,9 +872,10 @@ struct ChallengesView: View {
                 }
                 .buttonStyle(.haptic)
             }
+            doublesRows(doublesReceived)
         }
 
-        if !sent.isEmpty {
+        if !sent.isEmpty || !doublesSent.isEmpty {
             challengeSection("Sent")
             ForEach(sent) { c in
                 if c.isCounterOffered {
@@ -623,12 +916,12 @@ struct ChallengesView: View {
                         .padding(.horizontal, 14)
                         .padding(.top, -4)
                         .background(
-                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
+                            UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14)
                                 .fill(Theme.gold.opacity(0.06))
                         )
                         .overlay(
-                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
-                                .stroke(Theme.gold.opacity(0.3), lineWidth: 1)
+                            UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14)
+                                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                         )
                     }
                 } else {
@@ -681,16 +974,17 @@ struct ChallengesView: View {
                         .padding(.bottom, 10)
                         .padding(.top, 4)
                         .background(
-                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
+                            UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14)
                                 .fill(Theme.purple.opacity(0.06))
                         )
                         .overlay(
-                            UnevenRoundedRectangle(bottomLeadingRadius: 16, bottomTrailingRadius: 16)
+                            UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14)
                                 .stroke(Theme.purple.opacity(0.25), lineWidth: 1)
                         )
                     }
                 }
             }
+            doublesRows(doublesSent)
         }
     }
 
@@ -700,7 +994,7 @@ struct ChallengesView: View {
     private var acceptedTabContent: some View {
         // Header only shown when pending exists too - keeps the single-bucket
         // case clean (no redundant "Confirmed" label sitting alone at top).
-        if !pendingChallenges.isEmpty {
+        if !pendingChallenges.isEmpty || !doublesPending.isEmpty {
             challengeSection("Confirmed")
         }
         ForEach(acceptedChallenges) { c in
@@ -726,6 +1020,7 @@ struct ChallengesView: View {
             }
             .buttonStyle(.haptic)
         }
+        doublesRows(doublesUpcoming)
     }
 
     // MARK: - Past Tab
@@ -790,7 +1085,8 @@ struct ChallengesView: View {
                     ChallengeRow(
                         challenge: c,
                         opponentName: opponentName(for: c),
-                        isReceived: c.to_user == userId
+                        isReceived: c.to_user == userId,
+                        pastMode: true
                     )
                 }
                 .buttonStyle(.haptic)
@@ -815,7 +1111,8 @@ struct ChallengesView: View {
                     ChallengeRow(
                         challenge: c,
                         opponentName: opponentName(for: c),
-                        isReceived: c.to_user == userId
+                        isReceived: c.to_user == userId,
+                        pastMode: true
                     )
                 }
                 .buttonStyle(.haptic)
@@ -867,11 +1164,17 @@ struct ChallengesView: View {
                     ChallengeRow(
                         challenge: c,
                         opponentName: opponentName(for: c),
-                        isReceived: c.to_user == userId
+                        isReceived: c.to_user == userId,
+                        pastMode: true
                     )
                 }
                 .buttonStyle(.haptic)
             }
+        }
+
+        if !doublesPast.isEmpty {
+            challengeSection("Doubles")
+            doublesRows(doublesPast)
         }
     }
 
@@ -937,115 +1240,19 @@ struct ChallengesView: View {
                     }
                 }
 
-                // Sort + filter bar - pulled ABOVE the empty-state check
-                // so the My Level toggle stays reachable even when there
-                // are zero posts (or when the filter itself empties the
-                // list). Without this, toggling on a strict filter when
-                // the list was already empty hid the chip and trapped
-                // the user with no way to turn it back off.
-                HStack(spacing: 8) {
-                    // Sort picker
-                    Menu {
-                        ForEach(OpenSortOption.allCases, id: \.self) { opt in
-                            Button {
-                                openSortOption = opt
-                            } label: {
-                                HStack {
-                                    Text(opt.rawValue)
-                                    if openSortOption == opt {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.up.arrow.down")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text(openSortOption.rawValue)
-                                .font(.system(size: 12, weight: .semibold))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .foregroundStyle(Theme.purple)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Theme.purple.opacity(0.10))
-                        .clipShape(Capsule())
-                    }
+                // One header row: title, (i), Filter, bell. It sits ABOVE the
+                // empty-state check so Filter stays reachable when a filter
+                // empties the list (otherwise My Level could trap the user).
+                // Tara/team 2026-10-22: the old explainer box and three filter
+                // pills were too many words before the first match.
+                openListHeader
 
-                    // My Level filter - one-tap toggle that narrows the
-                    // list to posters at the viewer's exact skill level
-                    // (same tier for juniors, same NTRP for adults).
-                    // Replaces the old V-rating-window slider, which
-                    // used a number players didn't recognize.
-                    Button {
-                        skillFilterMine.toggle()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: skillFilterMine
-                                  ? "person.fill.checkmark"
-                                  : "person")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text("My Level")
-                                .font(.system(size: 12, weight: .semibold))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .foregroundStyle(skillFilterMine ? .white : Theme.purple)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(skillFilterMine ? Theme.purple : Theme.purple.opacity(0.10))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.haptic)
-
-                    // City filter - pick a city other than home to scout
-                    // open challenges before a trip. Filled (purple bg,
-                    // white text) when overridden away from the home
-                    // city; light (default chip styling) when showing
-                    // the home city. The chip shows whatever city is
-                    // ACTIVE so the user can tell at a glance which
-                    // city's list they're looking at.
-                    let isBrowsingOther: Bool = {
-                        guard !openBrowseCity.isEmpty else { return false }
-                        let me   = LadderView.normalizeCity(myProfile?.city ?? "").lowercased()
-                        let here = LadderView.normalizeCity(openBrowseCity).lowercased()
-                        return !me.isEmpty && here != me
-                    }()
-                    Button {
-                        showOpenCityPicker = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "mappin.and.ellipse")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text(activeOpenBrowseCityDisplay)
-                                .font(.system(size: 12, weight: .semibold))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .foregroundStyle(isBrowsingOther ? .white : Theme.purple)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(isBrowsingOther ? Theme.purple : Theme.purple.opacity(0.10))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.haptic)
-
-                    Spacer()
-
-                    // Stay on one line even when the city button on the
-                    // left grows (e.g., browsing "Charlotte, NC" instead
-                    // of just the home-city pill). Smaller font + single
-                    // line + minimumScaleFactor lets it shrink slightly
-                    // before truncating - prevents the 3-line wrap Tara
-                    // hit 2026-05-19.
-                    Text("\(othersOpen.count) available")
-                        .font(.system(size: 11))
+                if showOpenInfo {
+                    Text("Anyone at your level can pick these up. Tap Details for the time, place and who posted it.")
+                        .font(.system(size: 12))
                         .foregroundStyle(Theme.sub)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
                         .fixedSize(horizontal: false, vertical: true)
+                        .transition(.opacity)
                 }
 
                 if openChallenges.filter({ $0.from_user != userId }).isEmpty {
@@ -1063,38 +1270,6 @@ struct ChallengesView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
                 } else {
-                    // One-liner explaining what an open challenge IS - the
-                    // tab used to dump straight into a list with no context.
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "info.circle.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.purple.opacity(0.8))
-                            .padding(.top, 2)
-                        Text("Open challenges are matches anyone in your tier can pick up. Tap Details to see the time, location, and who posted it.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.sub)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.purple.opacity(0.06))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                    HStack {
-                        Text("Available Nearby")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.sub)
-                            .textCase(.uppercase)
-                            .tracking(1.2)
-                        Spacer()
-                        // Tiny alert bell
-                        Button { showAlertConfig = true } label: {
-                            Image(systemName: alertsEnabled ? "bell.fill" : "bell")
-                                .font(.system(size: 15))
-                                .foregroundStyle(alertsEnabled ? Theme.purple : Theme.sub)
-                        }
-                    }
-                    .padding(.top, 6)
 
                     if othersOpen.isEmpty {
                         Text("No challenges match your filters")
@@ -1179,6 +1354,9 @@ struct ChallengesView: View {
                 myProfile = try? await profileRepo.fetchMyProfile(userId: uid)
             }
             if let url = myProfile?.avatar_url { cachedAvatarUrl = url }
+            // Doubles rides after the singles load, never on it.
+            doublesPollTick += 1
+        if doublesPollTick % 3 == 1 { Task { await loadDoubles() } }
             challenges = try await repo.fetchMyChallenges(userId: uid)
 
             // Also load open challenges
@@ -1481,10 +1659,10 @@ private struct SelfLoggedMatchRow: View {
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -1535,20 +1713,12 @@ private struct CompletedChallengeRow: View {
 
                 Spacer()
 
-                // "Ladder Match" badge for ranked results. For unranked
-                // results we render NOTHING - per Tara 2026-05-11 there
-                // is no "Unranked" label anymore, the absence of the
-                // chip is the signal that a match was off-ladder.
-                if isRanked {
-                    Text("Ladder Match")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.purple)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Theme.purple.opacity(0.12))
-                        .clipShape(Capsule())
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                // Ladder movement sits top-right, where every other row keeps
+                // its pill (John 2026-09-08). Ranked results only; an unranked
+                // match renders nothing here — per Tara 2026-05-11 there is no
+                // "Unranked" label, absence is the signal.
+                if isRanked, let rankChange = myRankChange {
+                    LadderPositionBadge(before: rankChange.before, after: rankChange.after)
                 }
             }
 
@@ -1582,19 +1752,9 @@ private struct CompletedChallengeRow: View {
             }
 
             // Row 4: Ladder position change (only if ranked and data available)
-            if isRanked, let rankChange = myRankChange {
-                LadderPositionBadge(before: rankChange.before, after: rankChange.after)
-            }
         }
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(challenge.cardTint.fill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(challenge.cardTint.border, lineWidth: 1)
-        )
+        .voleeCard()
     }
 
     private var myRankChange: (before: Int, after: Int)? {
@@ -1618,21 +1778,16 @@ private struct LadderPositionBadge: View {
     private var changed: Bool  { after != before }
 
     var body: some View {
-        HStack(spacing: 5) {
-            // Ladder emoji - see the matching note in HomeView; the SF
-            // Symbol named "ladder" doesn't exist on iOS, so we render the
-            // 🪜 character instead.
-            Text("🪜")
-                .font(.system(size: 11))
+        HStack(spacing: 4) {
             if changed {
                 Image(systemName: improved ? "arrow.up" : "arrow.down")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
             }
             Text(ordinal(before) + " → " + ordinal(after))
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
         .foregroundStyle(improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub)
         .background((improved ? Theme.sage : changed ? Theme.terracotta : Theme.sub).opacity(0.12))
         .clipShape(Capsule())
@@ -1656,6 +1811,9 @@ private struct ChallengeRow: View {
     var onCounterAgain: (() -> Void)? = nil
     /// When true, bottom corners are squared off to connect to a footer button below
     var hasFooter: Bool = false
+    /// Past tab: the message is history, the score is what matters
+    /// (John 2026-09-08).
+    var pastMode: Bool = false
 
     /// "Fast4 vs. John D." - falls back to just "vs. John D." if no format set.
     private var titleLabel: String {
@@ -1682,7 +1840,7 @@ private struct ChallengeRow: View {
                 StatusBadge(challenge: challenge)
             }
 
-            if let message = challenge.message, !message.isEmpty {
+            if !pastMode, let message = challenge.message, !message.isEmpty {
                 Text(message)
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.text.opacity(0.8))
@@ -1698,6 +1856,12 @@ private struct ChallengeRow: View {
                 }
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Theme.sub)
+            }
+
+            if pastMode, let score = challenge.proposed_score, !score.isEmpty {
+                Text(score)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Theme.sub)
             }
 
             // Counter offer details
@@ -1773,19 +1937,21 @@ private struct ChallengeRow: View {
             }
         }
         .padding(14)
+        // The card rule (14 / clay 0.5), with the bottom squared off when a
+        // footer button hangs beneath. Plain cream: state is the pill's job.
         .background(
             UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: hasFooter ? 0 : 16,
-                bottomTrailingRadius: hasFooter ? 0 : 16, topTrailingRadius: 16, style: .continuous
+                topLeadingRadius: 14, bottomLeadingRadius: hasFooter ? 0 : 14,
+                bottomTrailingRadius: hasFooter ? 0 : 14, topTrailingRadius: 14, style: .continuous
             )
-            .fill(challenge.cardTint.fill)
+            .fill(Theme.card)
         )
         .overlay(
             UnevenRoundedRectangle(
-                topLeadingRadius: 16, bottomLeadingRadius: hasFooter ? 0 : 16,
-                bottomTrailingRadius: hasFooter ? 0 : 16, topTrailingRadius: 16, style: .continuous
+                topLeadingRadius: 14, bottomLeadingRadius: hasFooter ? 0 : 14,
+                bottomTrailingRadius: hasFooter ? 0 : 14, topTrailingRadius: 14, style: .continuous
             )
-            .stroke(challenge.cardTint.border, lineWidth: 1)
+            .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -1847,7 +2013,7 @@ private struct StatusBadge: View {
 private func matchupLabel(myRating: Int, theirRating: Int) -> (String, Color) {
     let diff = abs(myRating - theirRating)
     if diff <= 30 { return ("Great Match", Theme.sage) }
-    if diff <= 60 { return ("Competitive", Theme.teal) }
+    if diff <= 60 { return ("Competitive", Theme.purple) }
     if diff <= 100 { return ("Challenging", Theme.ochre) }
     return ("Skill Gap", Theme.terracotta)
 }
@@ -2036,12 +2202,12 @@ private struct OpenChallengeCard: View {
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Theme.card)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.gold.opacity(0.45), lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1.5)
         )
     }
 }

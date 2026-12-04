@@ -59,6 +59,7 @@ struct SocialView: View {
     /// Tara 2026-05-19: message notifs were dumping users on the
     /// Nearby sub-tab instead of the actual conversation.
     @State private var showConversations: Bool = false
+    @State private var showInviteFriends = false
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
 
     private let friendshipRepo = FriendshipRepository()
@@ -73,6 +74,14 @@ struct SocialView: View {
                 // Custom header - messages + profile in top right (no Liquid Glass)
                 VoleeHeader(title: "Friends", trailing: {
                     HStack(spacing: 14) {
+                        // Invite people who aren't on Volee yet (2026-09-11).
+                        Button { showInviteFriends = true } label: {
+                            Image(systemName: "person.crop.circle.badge.plus")
+                                .font(.system(size: 17))
+                                .foregroundStyle(Theme.purple)
+                        }
+                        .accessibilityLabel("Invite friends")
+                        .accessibilityIdentifier("friends_invite")
                         // Button + navigationDestination(isPresented:)
                         // instead of NavigationLink so a deep-link
                         // listener can programmatically open messages
@@ -168,6 +177,7 @@ struct SocialView: View {
             }
             // Programmatic push for message deep-links + the bubble
             // button in the header. Bound to showConversations.
+            .sheet(isPresented: $showInviteFriends) { InviteFriendsView() }
             .navigationDestination(isPresented: $showConversations) {
                 if let uid = auth.userId {
                     ConversationListView(auth: auth, myUserId: uid)
@@ -397,6 +407,14 @@ struct SocialView: View {
                 Text("No players found")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.sub)
+                // Kat D10 (2026-09-15): offer your phone contacts here.
+                Button {
+                    showInviteFriends = true
+                } label: {
+                    Label("Invite from your contacts", systemImage: "person.crop.circle.badge.plus")
+                }
+                .buttonStyle(.voleeTinted(.doubles))
+                .padding(.top, 4)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -814,9 +832,9 @@ private struct NearbyPlayerCard: View {
         }
         .padding(14)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
@@ -863,9 +881,9 @@ private struct FriendRow: View {
         }
         .padding(14)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
@@ -938,9 +956,9 @@ private struct SentRequestRow: View {
         }
         .padding(14)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
@@ -988,9 +1006,9 @@ private struct FriendRequestRow: View {
         }
         .padding(14)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
@@ -1020,9 +1038,9 @@ private struct NearbySearchBar: View {
         }
         .padding(12)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 14)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
@@ -1072,9 +1090,9 @@ private struct SearchResultRow: View {
         }
         .padding(14)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }

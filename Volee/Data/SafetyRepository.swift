@@ -121,17 +121,6 @@ struct SafetyRepository {
             .execute()
     }
 
-    /// Everyone the current user has blocked.
-    func fetchMyBlocks(userId: UUID) async throws -> [Block] {
-        return try await supabase
-            .from("blocks")
-            .select()
-            .eq("blocker_id", value: userId.uuidString)
-            .order("created_at", ascending: false)
-            .execute()
-            .value
-    }
-
     /// All block rows involving the current user - both directions. Used to
     /// compute the "hide this user from everywhere" set (union of people I
     /// blocked and people who blocked me).

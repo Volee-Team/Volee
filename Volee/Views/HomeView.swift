@@ -9,7 +9,6 @@ import SwiftUI
 import UserNotifications
 import Supabase
 
-
 struct HomeView: View {
     @ObservedObject var auth: AuthViewModel
     @EnvironmentObject private var notificationManager: InAppNotificationManager
@@ -38,6 +37,15 @@ struct HomeView: View {
     /// hard-isolation rule (CLAUDE.md). Adults have ntrp set, juniors don't.
     @State private var posterIsAdult: [UUID: Bool] = [:]
     @State private var openChallenges: [Challenge] = []
+    /// Doubles on Home (REQ-X2). The enrollment model answers "what's my
+    /// team state", the ladder model supplies standings and the challenges
+    /// waiting on my team. Both load AFTER the singles data, off the main
+    /// load path, so a slow doubles fetch never delays the screen.
+    @StateObject private var doublesVM = DoublesEnrollmentViewModel()
+    @EnvironmentObject private var seasonManager: SeasonManager
+    @StateObject private var doublesLadderVM = DoublesLadderViewModel()
+    @State private var doublesPollTick = 0
+    @State private var doublesRatingTarget: DoublesPendingRating?
     @State private var loading = true
     @State private var loadError: String?
     @AppStorage("myAvatarUrl") private var cachedAvatarUrl: String = ""
@@ -179,6 +187,15 @@ struct HomeView: View {
                             // MARK: Combined Season Card
                             combinedSeasonCard(profile: profile)
 
+                            // MARK: Doubles track choice (REQ-E4 / X6)
+                            // Anyone not on a team yet, until they choose.
+                            if let uid = auth.userId, doublesVM.stage.team == nil {
+                                DoublesTrackCard(userId: uid)
+                            }
+
+                            // MARK: Doubles team
+                            doublesTeamSection
+
                             // MARK: Error
                             if let err = loadError {
                                 Text(err)
@@ -187,7 +204,7 @@ struct HomeView: View {
                             }
 
                             // MARK: Action Required
-                            let actionCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count + cancelledByOpponent.count
+                            let actionCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count + cancelledByOpponent.count + doublesActionCount
                             if actionCount > 0 {
                                 actionRequiredSection
                             }
@@ -363,9 +380,9 @@ struct HomeView: View {
                                 .padding(.vertical, 28)
                                 .padding(.horizontal, 16)
                                 .background(Theme.card)
-                                .clipShape(RoundedRectangle(cornerRadius: 16))
-                                .overlay(RoundedRectangle(cornerRadius: 16)
-                                    .stroke(Theme.gold.opacity(0.25), lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14)
+                                    .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                                 .padding(.top, 8)
                             }
 
@@ -411,6 +428,14 @@ struct HomeView: View {
                 PlayerProfileView(playerId: playerId, auth: auth)
             }
             .task { await loadData() }
+            .onReceive(NotificationCenter.default.publisher(for: .challengesChanged)) { _ in
+                Task { await loadData(showSpinner: false) }
+            }
+            .sheet(item: $doublesRatingTarget) { pending in
+                DoublesRateMatchView(pending: pending) {
+                    Task { await doublesVM.loadPendingRatings() }
+                }
+            }
             .task {
                 // Poll for new challenges/scores every 20 seconds while view is active
                 while !Task.isCancelled {
@@ -523,8 +548,8 @@ struct HomeView: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
 
                 // Primary CTA - open the management sheet inline so the
                 // parent doesn't have to dig into Settings → Family.
@@ -563,7 +588,7 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity)
                     .background(Theme.card)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.35), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                 }
                 .buttonStyle(.haptic)
 
@@ -582,7 +607,7 @@ struct HomeView: View {
 
     @ViewBuilder
     private var actionRequiredSection: some View {
-        let totalCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count + cancelledByOpponent.count
+        let totalCount = pendingReceived.count + scoreConfirmations.count + counterOffersToMe.count + scoreEntryNeeded.count + cancelledByOpponent.count + doublesActionCount
         VStack(alignment: .leading, spacing: 10) {
             actionRequiredHeader(count: totalCount)
             actionRequiredCancelled
@@ -590,14 +615,15 @@ struct HomeView: View {
             actionRequiredPending
             actionRequiredConfirmations
             actionRequiredCounters
+            actionRequiredDoubles
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Theme.purple.opacity(0.06))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .stroke(Theme.purple.opacity(0.25), lineWidth: 1.5)
         )
     }
@@ -766,27 +792,136 @@ struct HomeView: View {
         }
     }
 
+    // MARK: - Doubles (REQ-X2)
+
+    /// Items on the doubles side that need this player to do something:
+    /// an invite to answer, a challenge to my team to answer, a score to
+    /// confirm. Mirrors the singles definition of "action required".
+    private var doublesActionCount: Int {
+        var n = 0
+        if case .inviteReceived = doublesVM.stage { n += 1 }
+        n += doublesLadderVM.incomingPending.count
+        n += doublesScoresToConfirm.count
+        n += doublesVM.pendingRatings.count
+        return n
+    }
+
+    private var doublesScoresToConfirm: [DoublesChallenge] {
+        guard let uid = auth.userId else { return [] }
+        return doublesLadderVM.challenges.filter {
+            doublesLadderVM.matchAwaitingMyConfirmation($0, userId: uid) != nil
+        }
+    }
+
+    /// The card, or nothing. Hidden for juniors, unrated adults, a closed
+    /// season with no team, and while loading — Home is a feed, not a place
+    /// to explain why a feature doesn't apply.
+    @ViewBuilder
+    private var doublesTeamSection: some View {
+        if let uid = auth.userId, DoublesTeamCard.showsCard(for: doublesVM.stage) {
+            let myStanding = doublesLadderVM.standings.first { $0.team_id == doublesLadderVM.myTeamId }
+            let next = doublesLadderVM.challenges
+                .filter { ($0.stateEnum == .accepted || $0.stateEnum == .scheduled) && $0.scheduled_for.map { $0 > Date() } ?? false }
+                .sorted { ($0.scheduled_for ?? .distantFuture) < ($1.scheduled_for ?? .distantFuture) }
+                .first
+            NavigationLink {
+                DoublesEnrollmentView(userId: uid)
+            } label: {
+                DoublesTeamCard(
+                    stage: doublesVM.stage,
+                    userId: uid,
+                    standing: myStanding,
+                    nextMatch: next,
+                    nextOpponent: next.map { doublesOpponentNames(for: $0) },
+                    name: { doublesVM.name(for: $0) }
+                )
+            }
+            .buttonStyle(.haptic)
+            .accessibilityIdentifier("home_doubles_card")
+        }
+    }
+
+    /// Doubles rows inside the Action Required box. An invite opens the team
+    /// screen, where accepting lives; challenges and scores go to the
+    /// Challenges tab, where the doubles rows carry their own buttons.
+    @ViewBuilder
+    private var actionRequiredDoubles: some View {
+        if let uid = auth.userId, case .inviteReceived(let team, _, _) = doublesVM.stage {
+            NavigationLink {
+                DoublesEnrollmentView(userId: uid)
+            } label: {
+                ActionRequiredRowLabel(
+                    icon: "person.2.fill",
+                    color: Theme.doubles,
+                    title: "\(doublesVM.name(for: team.created_by)) invited you to a doubles team",
+                    subtitle: team.name ?? "Doubles team",
+                    actionLabel: "View"
+                )
+            }
+            .buttonStyle(.haptic)
+        }
+        ForEach(doublesLadderVM.incomingPending) { c in
+            ActionRequiredRow(
+                icon: "person.2.fill",
+                color: Theme.doubles,
+                title: "\(doublesOpponentNames(for: c)) challenged your team",
+                subtitle: c.scheduled_for.map { "Doubles · " + formatted($0) } ?? "Doubles",
+                actionLabel: "View"
+            ) {
+                requestedTab = 2
+            }
+        }
+        ForEach(doublesScoresToConfirm) { c in
+            ActionRequiredRow(
+                icon: "flag.checkered",
+                color: Theme.gold,
+                title: "Confirm doubles score vs \(doublesOpponentNames(for: c))",
+                subtitle: "They reported a result",
+                actionLabel: "Review"
+            ) {
+                requestedTab = 2
+            }
+        }
+        ForEach(doublesVM.pendingRatings.prefix(3)) { p in
+            ActionRequiredRow(
+                icon: "star.bubble.fill",
+                color: Theme.gold,
+                title: p.title ?? "Rate your match",
+                subtitle: p.isFlex ? "Flex doubles" : "Doubles",
+                actionLabel: "Rate"
+            ) {
+                doublesRatingTarget = p
+            }
+        }
+    }
+
+    private func doublesOpponentNames(for c: DoublesChallenge) -> String {
+        guard let mine = doublesLadderVM.myTeamId else { return "Opponent" }
+        let other = c.challenger_team_id == mine ? c.challenged_team_id : c.challenger_team_id
+        return doublesLadderVM.rosterNames(for: other)
+    }
+
+    /// Runs after the singles load so the screen never waits on it. Adults
+    /// only: doubles v1 is an adult bracket, and a junior's load would be
+    /// three queries to learn "ineligible" every poll.
+    private func loadDoubles(_ uid: UUID) async {
+        guard profile?.canPlayDoubles == true else { return }
+        await doublesVM.load(userId: uid)
+        // REQ-F1: pending ratings surface here for everyone, including a
+        // Flex-only player with no ladder, who otherwise never reaches the
+        // team screen where the prompt used to live.
+        await doublesVM.loadPendingRatings()
+        if let ladder = doublesVM.stage.ladder {
+            await doublesLadderVM.load(ladderId: ladder.id, userId: uid, seasonId: ladder.season_id)
+        }
+    }
+
     // MARK: - Season Helpers
 
-    private var seasonEndDate: Date {
-        let cal = Calendar.current
-        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
-        let now = Date()
-        let monthsElapsed = cal.dateComponents([.month], from: start, to: now).month ?? 0
-        let currentSeason = monthsElapsed / 4
-        return cal.date(byAdding: .month, value: (currentSeason + 1) * 4, to: start)!
-    }
-
-    private var currentSeasonNumber: Int {
-        let cal = Calendar.current
-        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
-        let monthsElapsed = cal.dateComponents([.month], from: start, to: Date()).month ?? 0
-        return (monthsElapsed / 4) + 1
-    }
-
-    private var daysUntilReset: Int {
-        max(0, Calendar.current.dateComponents([.day], from: Date(), to: seasonEndDate).day ?? 0)
-    }
+    // Singles season: from the server (admin-set), see SeasonManager.
+    private var seasonEndDate: Date { seasonManager.seasonEndDate }
+    private var currentSeasonNumber: Int { seasonManager.currentSeasonNumber }
+    private var daysUntilReset: Int { seasonManager.daysRemaining }
 
     // MARK: - Combined Season Card
 
@@ -839,6 +974,11 @@ struct HomeView: View {
                         .foregroundStyle(Theme.purple)
                 }
                 .buttonStyle(.haptic)
+                // An SF Symbol with no label is invisible to VoiceOver and
+                // unaddressable in UI tests, which left automation guessing at
+                // "the last hittable button" and tapping a tab instead.
+                .accessibilityLabel("Settings")
+                .accessibilityIdentifier("settings_button")
             }
 
             // Avatar + name. Not tappable - see comment on
@@ -937,7 +1077,7 @@ struct HomeView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "mappin.circle.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(Theme.teal)
+                        .foregroundStyle(Theme.purple)
                     Text(city)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.text)
@@ -984,17 +1124,10 @@ struct HomeView: View {
         )
     }
 
-
     // MARK: - Computed Properties
 
     /// Start of the current season (for filtering ranked stats)
-    private var seasonStartDate: Date {
-        let cal = Calendar.current
-        let start = DateComponents(calendar: cal, year: 2026, month: 3, day: 1).date!
-        let monthsElapsed = cal.dateComponents([.month], from: start, to: Date()).month ?? 0
-        let currentSeason = monthsElapsed / 4
-        return cal.date(byAdding: .month, value: currentSeason * 4, to: start)!
-    }
+    private var seasonStartDate: Date { seasonManager.seasonStartDate }
 
     /// Only ranked, non-casual matches played in the current season - used
     /// to compute the season W/L tile. Self-logged casual matches are
@@ -1039,7 +1172,6 @@ struct HomeView: View {
         }.count
     }
 
-
     private func matchOpponentName(for match: Match) -> String {
         guard let uid = auth.userId else { return "Player" }
         // Self-logged matches store opponent as free text - they don't
@@ -1068,7 +1200,6 @@ struct HomeView: View {
     private func formatted(_ date: Date) -> String {
         VoleeDate.dayAndTime(date)
     }
-
 
     // MARK: - Challenge Actions
 
@@ -1334,6 +1465,14 @@ struct HomeView: View {
             #endif
         }
         loading = false
+
+        // Doubles rides after, never on, the main load — and on the silent
+        // 20 s poll only every third time: the chain is ~12 queries, and the
+        // change notifications now cover this player's own actions.
+        doublesPollTick += 1
+        if showSpinner || doublesPollTick % 3 == 1 {
+            Task { await loadDoubles(uid) }
+        }
     }
 }
 
@@ -1380,9 +1519,9 @@ private struct ActionRequiredRow: View {
         }
         .padding(10)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 14)
                 .stroke(color.opacity(0.2), lineWidth: 1)
         )
     }
@@ -1427,9 +1566,9 @@ private struct ActionRequiredRowLabel: View {
         }
         .padding(10)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 14)
                 .stroke(color.opacity(0.2), lineWidth: 1)
         )
     }
@@ -1662,8 +1801,8 @@ struct ScoreConfirmationSheet: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(12)
                 .background(Theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
             }
             .padding(.horizontal, 20)
 
@@ -1688,9 +1827,9 @@ struct ScoreConfirmationSheet: View {
             }
             .padding(12)
             .background(Theme.gold.opacity(0.12))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12)
-                .stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1))
             .padding(.horizontal, 20)
 
             VStack(spacing: 12) {
@@ -1917,55 +2056,7 @@ private struct MatchConfirmedPanel: View {
 
 // MARK: - Tier Pill
 
-private struct TierPill: View {
-    let tier: Int
-
-    private var tierName: String {
-        switch tier {
-        case 1: return "Challenger"
-        case 2: return "Competitor"
-        case 3: return "Advanced"
-        case 4: return "Elite"
-        case 5: return "Performance"
-        case 6: return "National"
-        default: return "Tier \(tier)"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text("T\(tier)")
-                .font(.system(size: 10, weight: .bold))
-            Text(tierName)
-                .font(.system(size: 10, weight: .semibold))
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(.white.opacity(0.2))
-        .clipShape(Capsule())
-    }
-}
-
 // MARK: - V-Rating Pill
-
-private struct VRatingPill: View {
-    let rating: Int
-
-    var body: some View {
-        HStack(spacing: 3) {
-            Text("V")
-                .font(.system(size: 10, weight: .black))
-            Text("\(rating)")
-                .font(.system(size: 10, weight: .bold))
-        }
-        .foregroundStyle(Theme.headerBg)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(Theme.gold)
-        .clipShape(Capsule())
-    }
-}
 
 // MARK: - Home Stat Column
 
@@ -1998,18 +2089,6 @@ private struct HomeGoldDivider: View {
 }
 
 // MARK: - Home Challenge Section Header
-
-private struct HomeChallengeSection: View {
-    let title: String
-    var body: some View {
-        Text(title)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Theme.sub)
-            .textCase(.uppercase)
-            .tracking(1)
-            .padding(.top, 4)
-    }
-}
 
 // MARK: - Home Challenge Row
 
@@ -2051,7 +2130,7 @@ private struct HomeChallengeRow: View {
             HStack(spacing: 6) {
                 Image(systemName: "mappin.circle.fill")
                     .font(.system(size: 12))
-                    .foregroundStyle(locationLabel == nil ? Theme.sub.opacity(0.5) : Theme.teal)
+                    .foregroundStyle(locationLabel == nil ? Theme.sub.opacity(0.5) : Theme.purple)
                 if let loc = locationLabel {
                     Text(loc)
                         .font(.system(size: 13, weight: .medium))
@@ -2124,14 +2203,7 @@ private struct HomeChallengeRow: View {
             }
         }
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(challenge.cardTint.fill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(challenge.cardTint.border, lineWidth: 1)
-        )
+        .voleeCard()
     }
 
     private func relativeTime(to date: Date) -> String {
@@ -2274,7 +2346,7 @@ private struct HomeOpenChallengeRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Theme.gold.opacity(0.25), lineWidth: 1)
+                .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
         )
     }
 }
@@ -2324,10 +2396,12 @@ struct HomeInfoChip: View {
 struct SectionHeader: View {
     let title: String
     var body: some View {
-        Text(title)
+        // Uppercased in the string, not via .textCase, so the accessibility
+        // label (what VoiceOver reads and the UI tests match) is the same
+        // text the eye sees.
+        Text(title.uppercased())
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Theme.sub)
-            .textCase(.uppercase)
             .tracking(1.2)
             .padding(.top, 6)
     }

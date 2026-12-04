@@ -273,6 +273,29 @@ struct MatchReminderPicker: View {
     @Binding var prefs: ReminderPrefs
 
     var body: some View {
+        if matchDate <= Date() {
+            // Five greyed "Already passed" rows read as broken buttons.
+            // Say it once instead.
+            HStack(spacing: 12) {
+                Image(systemName: "bell.slash")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Theme.sub)
+                Text("This match time has already passed, so there's nothing to remind you about.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+        } else {
+            rows
+        }
+    }
+
+    private var rows: some View {
         VStack(spacing: 0) {
             presetRow(label: "2 days before",
                       isOn: $prefs.twoDays,
@@ -304,13 +327,16 @@ struct MatchReminderPicker: View {
             })
             Divider().padding(.leading, 52)
 
+            // Custom stays open while the match is ahead: the default (an
+            // hour before) may have passed, but any time before the match works.
             presetRow(label: "Custom",
-                      isOn: $prefs.custom,
+                      isOn: customBinding,
                       fireDate: prefs.customDate,
+                      enabled: true,
                       picker: {
                 DatePicker("",
                            selection: $prefs.customDate,
-                           in: ...matchDate,
+                           in: Date()...matchDate,
                            displayedComponents: [.date, .hourAndMinute])
                     .labelsHidden()
             })
@@ -320,14 +346,30 @@ struct MatchReminderPicker: View {
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
+    /// Turning Custom on with a time already behind us moves it halfway to
+    /// the match (at most an hour before), so it can actually fire.
+    private var customBinding: Binding<Bool> {
+        Binding(
+            get: { prefs.custom },
+            set: { on in
+                if on && prefs.customDate <= Date() {
+                    let lead = min(3600, matchDate.timeIntervalSinceNow / 2)
+                    prefs.customDate = matchDate.addingTimeInterval(-lead)
+                }
+                prefs.custom = on
+            }
+        )
+    }
+
     @ViewBuilder
     private func presetRow<P: View>(
         label: String,
         isOn: Binding<Bool>,
         fireDate: Date,
+        enabled: Bool? = nil,
         @ViewBuilder picker: () -> P
     ) -> some View {
-        let isFuture = fireDate > Date()
+        let isFuture = enabled ?? (fireDate > Date())
         let selected = isOn.wrappedValue
 
         VStack(spacing: 0) {
@@ -343,8 +385,9 @@ struct MatchReminderPicker: View {
                         Text(label)
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(isFuture ? Theme.text : Theme.sub)
-                        Text(isFuture
+                        Text(fireDate > Date()
                              ? VoleeDate.dayAndTime(fireDate)
+                             : isFuture ? "Pick a time"
                              : "Already passed")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.sub)

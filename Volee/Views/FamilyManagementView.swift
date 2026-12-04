@@ -37,13 +37,35 @@ struct FamilyManagementView: View {
     /// 2026-05-20.
     @State private var showPaywall = false
 
-    // Add-kid sheet state
-    // Post-signup "Add Kid" affordance removed 2026-05-16 (Tara): kids
-    // can only be added during signup, since signup is where the
-    // family-size pricing tier is locked in. AddKidSheet struct is kept
-    // below as dead code so v1.1 can re-introduce it (along with a
-    // mid-subscription billing path that re-prices the family).
-    // @State private var showAddKidSheet = false
+    // Add-kid sheet state.
+    //
+    // Removed 2026-05-16 (Tara): "it should ONLY be at sign up since
+    // that's when you're doing the payment" -- kids were locked at signup
+    // because signup is where the family-size pricing tier is locked in.
+    //
+    // Restored 2026-08-26, gated on that same condition actually holding.
+    // Two things forced it:
+    //
+    //   1. If the parent closes the app part-way through the signup
+    //      carousel, no kid was ever written -- addKid only fires after
+    //      the kid's onboarding finishes. The family exists with zero
+    //      kids and, with no Add Kid button, no way to ever create one.
+    //      Six families are in that state right now, four of them real
+    //      users, the oldest since 2026-07-05.
+    //   2. The lock is a PRICING rule and nobody is paying.
+    //      Subscription.subscriptionsRequired is false, so it was
+    //      guarding a tier that never gets charged.
+    //
+    // When billing returns this hides itself again, and re-enabling it
+    // properly needs the mid-subscription re-pricing path Tara described.
+    // Fixing the carousel so it can't strand a family in the first place
+    // is separate -- this is the way out for anyone already stuck.
+    @State private var showAddKidSheet = false
+    /// Defect 03b: members old enough for their own account, and transfers
+    /// waiting on them. Owner only; empty for everyone else.
+    @State private var transferSlots: [UUID: FamilyTransferSlot] = [:]
+    @State private var transferTarget: FamilyMemberSlot?
+    @State private var transferError: String?
     //
     // Tara 2026-05-20: remove-kid affordance also removed for v1.
     // Same reason - the price is locked at signup based on member
@@ -76,7 +98,10 @@ struct FamilyManagementView: View {
                             // comment. Hides the Renew card the moment the
                             // owner's purchase completes, even before the
                             // webhook flips family_groups.subscription_status.
-                            if f.subscription_status == "expired",
+                            // Hidden while billing is off: in free mode nothing is
+                            // read-only and there is nothing on sale to renew.
+                            if Subscription.subscriptionsRequired,
+                               f.subscription_status == "expired",
                                !subscriptions.hasActiveSubscription,
                                isCurrentUserOwner {
                                 renewSubscriptionCard
@@ -90,13 +115,14 @@ struct FamilyManagementView: View {
                                 householdLoginCard
                             }
                             membersCard
+                            // Owner-only, and only while the pricing rule
+                            // that removed it isn't in force. See the
+                            // showAddKidSheet comment.
+                            if isCurrentUserOwner, canAddKid {
+                                addMemberCard
+                            }
                             // Non-owner kids still see the "Switch to
-                            // parent" CTA. Owners no longer see an Add
-                            // Kid button - kids are locked at signup
-                            // (Tara 2026-05-16: "take away the whole
-                            // add kid feature for now, it should ONLY
-                            // be at sign up since that when you're doing
-                            // the payment").
+                            // parent" CTA.
                             if !isCurrentUserOwner {
                                 switchToParentCard
                             }
@@ -119,11 +145,24 @@ struct FamilyManagementView: View {
             .background(Theme.bgGradient.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
-            // .sheet(isPresented: $showAddKidSheet) removed 2026-05-16
-            // along with the addMemberCard entry point. See the comment
-            // on showAddKidSheet at the top of the file for the v1.1
-            // reintroduction path.
-            //
+            .task { await loadTransfers() }
+            .sheet(item: $transferTarget) { slot in
+                FamilyTransferStartSheet(memberName: slot.profile.display_name, memberId: slot.member.id) {
+                    Task { await loadTransfers() }
+                }
+            }
+            .alert("Couldn't do that",
+                   isPresented: Binding(get: { transferError != nil }, set: { if !$0 { transferError = nil } })) {
+                Button("OK", role: .cancel) { transferError = nil }
+            } message: { Text(transferError ?? "") }
+            .sheet(isPresented: $showAddKidSheet) {
+                if let f = family, let uid = auth.userId {
+                    AddKidSheet(familyId: f.id, ownerId: uid) {
+                        showAddKidSheet = false
+                        Task { await load() }
+                    }
+                }
+            }
             // Family picker - surfaced from switchToParentCard when a kid
             // wants to bounce back to the parent account. Picker handles
             // the actual sign-out + AuthView routing internally. Wrapped
@@ -185,7 +224,7 @@ struct FamilyManagementView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
     }
 
     private func statusLine(_ f: FamilyGroup) -> String {
@@ -285,8 +324,8 @@ struct FamilyManagementView: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.3), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         }
     }
 
@@ -312,6 +351,7 @@ struct FamilyManagementView: View {
         // open the picker so you can switch into that profile. Was
         // previously a static row with no tap target. Tapping your
         // OWN row is a no-op (you're already that profile).
+        VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 12) {
             Button {
                 guard !isMe else { return }
@@ -342,10 +382,48 @@ struct FamilyManagementView: View {
             // as Add Kid (pricing tier locked at signup, can't add or
             // drop a paid seat mid-cycle).
         }
+            transferStrip(slot)
+        }
         .padding(10)
         .background(Theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.3), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
+    }
+
+    /// Defect 03b. Under a member's row once they're within 30 days of 18:
+    /// offer the hand-over, or show that one is waiting on them.
+    @ViewBuilder
+    private func transferStrip(_ slot: FamilyMemberSlot) -> some View {
+        if let t = transferSlots[slot.member.id] {
+            HStack(spacing: 8) {
+                if let pendingId = t.pending_id {
+                    Text("Waiting for them to accept at \(t.pending_email ?? "their email")")
+                        .font(.system(size: 12)).foregroundStyle(Theme.sub)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Cancel") {
+                        Task {
+                            do { try await FamilyTransferRepository().cancel(transferId: pendingId); await loadTransfers() }
+                            catch { transferError = error.localizedDescription }
+                        }
+                    }
+                    .buttonStyle(.voleeChip(.destructive))
+                } else if t.transferable {
+                    Text("Old enough for their own account")
+                        .font(.system(size: 12)).foregroundStyle(Theme.sub)
+                    Spacer()
+                    Button("Hand it over") { transferTarget = slot }
+                        .buttonStyle(.voleeChip(.neutral))
+                        .accessibilityIdentifier("family_transfer_start")
+                }
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private func loadTransfers() async {
+        let slots = (try? await FamilyTransferRepository().overview()) ?? []
+        transferSlots = Dictionary(uniqueKeysWithValues: slots.map { ($0.member_id, $0) })
     }
 
     /// Card shown to a kid in place of the Add Kid button. Explains why
@@ -379,14 +457,57 @@ struct FamilyManagementView: View {
             .frame(maxWidth: .infinity)
             .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
         }
         .buttonStyle(.haptic)
     }
 
-    // addMemberCard, canAddKid, capReachedMessage all dropped
-    // 2026-05-16 along with the Add Kid sheet. Kids are locked at
-    // signup. Owner-only remove-kid affordance lives inside memberRow.
+    /// Restored 2026-08-26 with addMemberCard. The DB trigger is the real
+    /// source of truth (tests/sql/family_members_cap.sql); this only keeps
+    /// the button from offering something the server will refuse.
+    ///
+    /// Cap is 5 PLAYING members. A managing owner takes a free seat and
+    /// doesn't count, so they get 5 kids; a playing owner gets 4. Matches
+    /// FamilySignupView.maxKids.
+    private var canAddKid: Bool {
+        // Billing locks the family size at signup. While it's off there is
+        // no tier to lock, and stranded families need a way back.
+        guard !Subscription.subscriptionsRequired else { return false }
+        let playing = members.filter { $0.member.isPlaying }.count
+        return playing < 5
+    }
+
+    private var addMemberCard: some View {
+        Button { showAddKidSheet = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.badge.plus")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.purple)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Add a kid")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.text)
+                    Text("They'll sign in by tapping their tile — no password.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sub)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.sub)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14)
+                .stroke(Theme.purple.opacity(0.4), lineWidth: 1))
+        }
+        .buttonStyle(.haptic)
+    }
+
+    // Owner-only remove-kid affordance lives inside memberRow.
 
     /// True when the currently signed-in user owns this family. Drives
     /// the remove-kid affordance inside memberRow (server-side gated
@@ -438,10 +559,10 @@ struct FamilyManagementView: View {
                     .padding(.vertical, 12)
                     .background(Theme.card)
                     .foregroundStyle(Theme.purple)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(Theme.gold.opacity(0.35), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(Theme.gold.opacity(0.5), lineWidth: 1)
                     )
             }
             .disabled(true)
@@ -529,8 +650,8 @@ private struct AddKidSheet: View {
                                 .autocorrectionDisabled()
                                 .padding(12)
                                 .background(Theme.card)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                         }
 
                         labeled("USERNAME") {
@@ -540,8 +661,8 @@ private struct AddKidSheet: View {
                                     .autocorrectionDisabled()
                                     .padding(12)
                                     .background(Theme.card)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.gold.opacity(0.4), lineWidth: 1))
+                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.gold.opacity(0.5), lineWidth: 1))
                                 Text("3+ chars, letters/numbers/underscore only. They'll use this if they ever sign in on a different device.")
                                     .font(.system(size: 11))
                                     .foregroundStyle(Theme.sub.opacity(0.85))

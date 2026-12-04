@@ -11,13 +11,10 @@ struct PrivacyConsentView: View {
     @State private var agreedToTerms = false
     @State private var agreedToAge = false
     @State private var agreedToConduct = false
-    /// Singles-only acknowledgement (Tara 2026-05-16). Mirrors the
-    /// row in SignUpConsentSheet so existing users on a fresh install
-    /// see the same gate as new signups.
-    @State private var agreedToSinglesOnly = false
+    // Singles-only acknowledgement removed 2026-08-20 (Kat D3) - see AuthView.
 
     private var canContinue: Bool {
-        agreedToTerms && agreedToAge && agreedToConduct && agreedToSinglesOnly
+        agreedToTerms && agreedToAge && agreedToConduct
     }
 
     var body: some View {
@@ -42,6 +39,12 @@ struct PrivacyConsentView: View {
                             .foregroundStyle(Theme.sub)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 12)
+
+                        // Kat D3 (2026-09-15): "Should we put 'free app' here?"
+                        // Yes — while nothing is paywalled, say so up front.
+                        if !Subscription.subscriptionsRequired {
+                            VoleeStatusPill(text: "Volee is free — no subscription", tint: Theme.sage)
+                        }
                     }
                     .padding(.top, 40)
 
@@ -67,13 +70,6 @@ struct PrivacyConsentView: View {
                             description: "I agree to treat all players with respect. Volee has a zero-tolerance policy for harassment, hate speech, or unsportsmanlike conduct. Violations may result in account removal.",
                             isChecked: $agreedToConduct
                         )
-
-                        ConsentCheckRow(
-                            icon: "figure.tennis",
-                            title: "Singles Only",
-                            description: "I understand Volee currently supports singles matches only.",
-                            isChecked: $agreedToSinglesOnly
-                        )
                     }
 
                     // Tiny link to the hosted Privacy Policy. Notion URL
@@ -96,7 +92,7 @@ struct PrivacyConsentView: View {
                         .multilineTextAlignment(.leading)
                         .padding(14)
                         .background(Theme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                     // Continue Button
                     Button("I Agree - Let's Play", action: onAgreed)

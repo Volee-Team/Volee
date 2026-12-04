@@ -247,9 +247,9 @@ struct FamilyPickerView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .background(isSelected ? Theme.purple.opacity(0.10) : Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(isSelected ? Theme.purple : Theme.gold.opacity(0.3),
                             lineWidth: isSelected ? 2 : 1)
             )

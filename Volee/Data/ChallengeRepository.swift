@@ -37,13 +37,6 @@ struct ChallengeRepository {
         let rating_window: Int?  // open-challenge skill restriction (V-rating points; nil = unrestricted)
     }
 
-    private struct CounterOfferUpdate: Encodable, Sendable {
-        let status: String
-        let counter_offer_date: Date
-        let counter_offer_message: String?
-        let counter_offer_location: String?
-    }
-
     private struct AcceptCounterUpdate: Encodable, Sendable {
         let status: String
         let scheduled_for: Date
@@ -346,69 +339,6 @@ struct ChallengeRepository {
             .execute()
             .value
         return !rows.isEmpty
-    }
-
-    /// Open challenges filtered for a specific viewer. Two gates:
-    ///   1. **Bracket** (Tara hard rule, see CLAUDE.md): the viewer must
-    ///      share the poster's bracket (adult ↔ adult or junior ↔ junior).
-    ///      Cross-bracket posts are dropped, no exceptions.
-    ///   2. **Rating window**: posts with `rating_window` set are hidden
-    ///      from viewers whose rating differs from the poster's by more
-    ///      than that many points. Posts without a window pass.
-    /// The viewer always sees their own posts (regardless of either gate).
-    ///
-    /// We do all of this client-side so the raw rating number never leaks
-    /// through a server-side query the way it would via RLS.
-    ///
-    /// Defaults `viewerIsAdult` to nil to keep older callers compiling
-    /// while they migrate; callers that pass nil get the rating-window
-    /// gate only and the bracket gate is skipped (legacy behavior). New
-    /// call sites should always pass `viewerIsAdult` explicitly.
-    func fetchOpenChallengesVisibleTo(
-        viewerId: UUID,
-        viewerRating: Int,
-        viewerIsAdult: Bool? = nil
-    ) async throws -> [Challenge] {
-        let challenges = try await fetchOpenChallenges()
-
-        // Collect every poster id we need profile data for: bracket gate
-        // needs ALL posters (except the viewer themselves); rating-window
-        // only needs windowed posters. We always do the bigger fetch when
-        // bracket gating is on, since both filters reuse the same map.
-        let needBracketGate = viewerIsAdult != nil
-        let needPosterIds: Set<UUID>
-        if needBracketGate {
-            needPosterIds = Set(
-                challenges.compactMap { c -> UUID? in
-                    c.from_user == viewerId ? nil : c.from_user
-                }
-            )
-        } else {
-            needPosterIds = Set(
-                challenges.compactMap { c -> UUID? in
-                    guard c.rating_window != nil, c.from_user != viewerId else { return nil }
-                    return c.from_user
-                }
-            )
-        }
-
-        guard !needPosterIds.isEmpty else { return challenges }
-        let posterProfiles = try await ProfileRepository()
-            .fetchProfiles(ids: Array(needPosterIds))
-
-        return challenges.filter { c in
-            // Always show your own posts.
-            if c.from_user == viewerId { return true }
-            // Bracket gate first - fails closed when poster is missing.
-            if let viewerIsAdult {
-                guard let p = posterProfiles[c.from_user] else { return false }
-                if p.isAdult != viewerIsAdult { return false }
-            }
-            // Rating-window gate.
-            guard let window = c.rating_window else { return true }
-            guard let posterRating = posterProfiles[c.from_user]?.rating else { return true }
-            return abs(posterRating - viewerRating) <= window
-        }
     }
 
     // MARK: - Actions

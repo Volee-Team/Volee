@@ -14,7 +14,6 @@ struct MessageInsert: Encodable {
     let body: String
 }
 
-
 struct MessageRepository {
 
     func sendMessage(fromUser: UUID, toUser: UUID, body: String) async throws {
@@ -49,14 +48,6 @@ struct MessageRepository {
             .rpc("get_conversations", params: params)
             .execute()
             .value
-    }
-
-    func markAsRead(messageId: UUID) async throws {
-        try await supabase
-            .from("messages")
-            .update(["read_at": ISO8601DateFormatter().string(from: Date())])
-            .eq("id", value: messageId.uuidString)
-            .execute()
     }
 
     func markConversationAsRead(userId: UUID, fromUser: UUID) async throws {

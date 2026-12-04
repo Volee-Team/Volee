@@ -40,7 +40,7 @@ final class CoreAppDemoCapture: XCTestCase {
     func testCaptureCoreApp() throws {
         let app = XCUIApplication()
         app.launchEnvironment["VOLEE_UI_TEST_EMAIL"] = "marcus.reed@volee.test"
-        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = "VoleeTest2026!"
+        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = TestCredentials.password
         app.launch()
 
         XCTAssertTrue(app.buttons["tab_Home"].waitForExistence(timeout: 30),

@@ -91,7 +91,7 @@ final class DoublesDemoCapture: XCTestCase {
 
     func testCaptureSignupFlow() throws {
         let app = XCUIApplication()
-        signIn(app, email: "jonah.frye@volee.test", password: "VoleeTest2026!")
+        signIn(app, email: "jonah.frye@volee.test", password: TestCredentials.password)
         openDoubles(app)
 
         // 1 — enrollment card: Winter 2027, ladder already selected
@@ -136,7 +136,7 @@ final class DoublesDemoCapture: XCTestCase {
     ///
     func testCaptureTeamBuilding() throws {
         let app = XCUIApplication()
-        signIn(app, email: "jonah.frye@volee.test", password: "VoleeTest2026!")
+        signIn(app, email: "jonah.frye@volee.test", password: TestCredentials.password)
         openDoubles(app)
 
         shot(app, 20, "team-enrollment-card")
@@ -215,7 +215,7 @@ final class DoublesDemoCapture: XCTestCase {
     /// open, so the roster is NOT locked yet and Edit team should be offered.
     func testCaptureEditTeam() throws {
         let app = XCUIApplication()
-        signIn(app, email: "marcus.reed@volee.test", password: "VoleeTest2026!")
+        signIn(app, email: "marcus.reed@volee.test", password: TestCredentials.password)
         openDoubles(app)
 
         let edit = app.buttons["doubles_edit_team"]
@@ -249,7 +249,7 @@ final class DoublesDemoCapture: XCTestCase {
     /// upserts rather than duplicating.
     func testCaptureRateMyMatch() throws {
         let app = XCUIApplication()
-        signIn(app, email: "marcus.reed@volee.test", password: "VoleeTest2026!")
+        signIn(app, email: "marcus.reed@volee.test", password: TestCredentials.password)
         openDoubles(app)
 
         // Assert on the card's own header rather than an identifier: the
@@ -317,7 +317,7 @@ final class DoublesDemoCapture: XCTestCase {
     /// they go through the same tab badges and banner as singles.
     func testCaptureLadderAndPlay() throws {
         let app = XCUIApplication()
-        signIn(app, email: "marcus.reed@volee.test", password: "VoleeTest2026!")
+        signIn(app, email: "marcus.reed@volee.test", password: TestCredentials.password)
         openDoubles(app)
 
         shot(app, 40, "team-screen")

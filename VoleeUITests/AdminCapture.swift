@@ -22,7 +22,7 @@ final class AdminCapture: XCTestCase {
     func testCaptureAdmin() throws {
         let app = XCUIApplication()
         app.launchEnvironment["VOLEE_UI_TEST_EMAIL"] = ProcessInfo.processInfo.environment["VOLEE_ADMIN_EMAIL"] ?? "admin@volee.test"
-        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = "VoleeTest2026!"
+        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = TestCredentials.password
         app.launch()
         XCTAssertTrue(app.buttons["tab_Home"].waitForExistence(timeout: 30),
                       "Never signed in — check the auth rate limit before blaming the seed")

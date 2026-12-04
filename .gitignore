@@ -28,3 +28,6 @@ Pods/
 
 # Codex MCP config holds API tokens (same as .mcp.json)
 .codex/
+
+# Shared password for the @volee.test accounts (local only; see HANDOFF.md)
+tests/.test_password

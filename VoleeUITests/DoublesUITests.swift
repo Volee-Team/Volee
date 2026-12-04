@@ -6,8 +6,8 @@
 //
 //  Uses the throwaway accounts seeded for doubles development:
 //
-//      marcus.reed@volee.test / VoleeTest2026!   ("Marcus Reed")
-//      danny.cole@volee.test / VoleeTest2026!   ("Danny Cole")
+//      marcus.reed@volee.test / <shared test password: tests/.test_password>   ("Marcus Reed")
+//      danny.cole@volee.test / <shared test password: tests/.test_password>   ("Danny Cole")
 //
 //  Both are adults, Mens, NTRP 3.5, Honolulu — a legal pair — and are
 //  registered as a confirmed team on the "TEST — Doubles Preview" season.
@@ -36,7 +36,7 @@ extension XCUIApplication {
         launchEnvironment["VOLEE_UI_TEST_EMAIL"] =
             bravo ? "danny.cole@volee.test" : "marcus.reed@volee.test"
         launchEnvironment["VOLEE_UI_TEST_PWD"] =
-            bravo ? "VoleeTest2026!" : "VoleeTest2026!"
+            bravo ? TestCredentials.password : TestCredentials.password
         launch()
     }
 }

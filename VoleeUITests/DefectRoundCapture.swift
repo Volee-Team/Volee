@@ -22,7 +22,7 @@ final class DefectRoundCapture: XCTestCase {
     func testCaptureDefectRound() throws {
         let app = XCUIApplication()
         app.launchEnvironment["VOLEE_UI_TEST_EMAIL"] = "marcus.reed@volee.test"
-        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = "VoleeTest2026!"
+        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = TestCredentials.password
         app.launch()
         XCTAssertTrue(app.buttons["tab_Home"].waitForExistence(timeout: 30),
                       "Never signed in — check the auth rate limit before blaming the seed")

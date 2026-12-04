@@ -38,7 +38,7 @@
 --   supabase db query --linked "update public.doubles_seasons set state='active' where name='Fall 2026'; update public.doubles_ladders set state='active' where state='open';"
 --
 -- ---------------------------------------------------------------------------
--- The accounts, all with the same password: VoleeTest2026!
+-- The accounts, all with the same password: the shared test password (tests/.test_password; replace __VOLEE_TEST_PASSWORD__ before running)
 -- ---------------------------------------------------------------------------
 --   jonah.frye@volee.test     3.5 M   captain 1 — registers first
 --   marcus.reed@volee.test    3.5 M   captain 2
@@ -127,7 +127,7 @@ begin
       phone_change, phone_change_token, reauthentication_token
     ) values (
       v_id,'00000000-0000-0000-0000-000000000000','authenticated','authenticated',
-      rec.email, extensions.crypt('VoleeTest2026!', extensions.gen_salt('bf')),
+      rec.email, extensions.crypt('__VOLEE_TEST_PASSWORD__', extensions.gen_salt('bf')),
       now(),now(),now(),
       jsonb_build_object('provider','email','providers',jsonb_build_array('email')),
       '{}'::jsonb,false,false,'','','','','','','','');

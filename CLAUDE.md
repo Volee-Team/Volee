@@ -11,7 +11,7 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 |---|---|---|
 | Build (dev) | `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build` | No |
 | Unit tests | same with `test -only-testing:VoleeTests -parallel-testing-enabled NO` | No |
-| UI tests (`VoleeUITests`) | same with `test`; erase the simulator first | **Yes**: sign in to the live project with test accounts |
+| UI tests (`VoleeUITests`) | `TEST_RUNNER_VOLEE_TEST_PASSWORD="$(cat tests/.test_password)"` + the same command with `test`; erase the simulator first (Mac only) | **Yes**: sign in to the live project with test accounts |
 | Lint / typecheck | No linter is set up. Typecheck = a Swift build; edge functions: `deno check supabase/functions/<name>/index.ts` | No |
 | SQL regression probes | `supabase db query --linked -f tests/sql/<probe>.sql` (read-only by convention) | Reads production |
 | Flow scripts | `python3 tests/flows/*.py` | **Yes**: writes live data as test accounts |
@@ -23,7 +23,7 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 There is no separate staging project: the linked Supabase project is production.
 
 ### Secrets: never open, print or commit
-`.mcp.json`, `.codex/`, `Local.xcconfig`, and the Supabase function secrets (Dashboard → Edge Functions → Secrets: Apple keys, `PUSH_SHARED_SECRET`). The publishable/anon key in `Volee/SupabaseClient.swift` is public by design. The Supabase CLI token lives in the macOS Keychain.
+`.mcp.json`, `.codex/`, `Local.xcconfig`, `tests/.test_password`, and the Supabase function secrets (Dashboard → Edge Functions → Secrets: Apple keys, `PUSH_SHARED_SECRET`). The publishable/anon key in `Volee/SupabaseClient.swift` is public by design. The Supabase CLI token lives in the macOS Keychain.
 
 ### Ask John first
 - Any write to production: migrations, `supabase db query --linked` that changes data, seeds, `tests/flows/*`, function deploys, secrets, auth settings.

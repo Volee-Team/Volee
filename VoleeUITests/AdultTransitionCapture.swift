@@ -17,7 +17,7 @@ final class AdultTransitionCapture: XCTestCase {
     func testMoveUp() throws {
         let app = XCUIApplication()
         app.launchEnvironment["VOLEE_UI_TEST_EMAIL"] = "owen.pike@volee.test"
-        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = "VoleeTest2026!"
+        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = TestCredentials.password
         app.launch()
         let title = app.staticTexts["Welcome to the adult ladders"]
         XCTAssertTrue(title.waitForExistence(timeout: 40), "No adult transition screen")

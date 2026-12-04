@@ -56,7 +56,7 @@ Then run from Xcode.
 
 ### The accounts
 
-**Every password is `VoleeTest2026!`**
+**Every password is the shared test password (in `tests/.test_password`, not committed)**
 
 Inviting non-members (2026-09-11): Friends tab → person-plus icon, or the empty state in Register for Doubles. On a simulator Messages isn't available, so the text goes to the share sheet instead. A friend enters your code in the **Invite code** field on Sign Up; you're friends immediately.
 

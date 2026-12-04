@@ -41,12 +41,12 @@ device ones** — the status bar reads a tidy 9:41 with full signal.
 
 | Login | Password | Who |
 |---|---|---|
-| `marcus.reed@volee.test` | `VoleeTest2026!` | **Main account** — Court Reporters, top of the ladder |
-| `jonah.frye@volee.test` | `VoleeTest2026!` | **Unenrolled** — for the signup demo |
-| `owen.pike@volee.test` | `VoleeTest2026!` | Deuce Dealers |
-| `theo.vance@volee.test` | `VoleeTest2026!` | Deuce Dealers |
-| `chris.nolan@volee.test` | `VoleeTest2026!` | 5.0 — the ineligible-partner example |
-| `jonah.frye@volee.test` | `VoleeTest2026!` | **Never on a team, five friends** — the 2–4 team demo |
+| `marcus.reed@volee.test` | the shared test password (in `tests/.test_password`, not committed) | **Main account** — Court Reporters, top of the ladder |
+| `jonah.frye@volee.test` | the shared test password (in `tests/.test_password`, not committed) | **Unenrolled** — for the signup demo |
+| `owen.pike@volee.test` | the shared test password (in `tests/.test_password`, not committed) | Deuce Dealers |
+| `theo.vance@volee.test` | the shared test password (in `tests/.test_password`, not committed) | Deuce Dealers |
+| `chris.nolan@volee.test` | the shared test password (in `tests/.test_password`, not committed) | 5.0 — the ineligible-partner example |
+| `jonah.frye@volee.test` | the shared test password (in `tests/.test_password`, not committed) | **Never on a team, five friends** — the 2–4 team demo |
 | `test18489@volee.test` | *(yours)* | Ad Court Kings |
 
 ---

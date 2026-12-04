@@ -20,7 +20,7 @@ final class FamilyTransferCapture: XCTestCase {
     func testCaptureTransfer() throws {
         let app = XCUIApplication()
         app.launchEnvironment["VOLEE_UI_TEST_EMAIL"] = "xferprobe@volee.test"
-        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = "VoleeTest2026!"
+        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = TestCredentials.password
         app.launch()
         let accept = app.buttons["transfer_accept"]
         XCTAssertTrue(accept.waitForExistence(timeout: 40), "Accept screen never appeared")

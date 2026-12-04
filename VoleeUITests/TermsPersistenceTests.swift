@@ -20,7 +20,7 @@ final class TermsPersistenceTests: XCTestCase {
 
     private func signIn(_ app: XCUIApplication, email: String) {
         app.launchEnvironment["VOLEE_UI_TEST_EMAIL"] = email
-        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = "VoleeTest2026!"
+        app.launchEnvironment["VOLEE_UI_TEST_PWD"]   = TestCredentials.password
         app.launch()
     }
 

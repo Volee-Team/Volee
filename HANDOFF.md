@@ -32,5 +32,5 @@ Volee is an iOS app ("Volee Tennis") for local tennis ladders, with singles, dou
 ## From John's local notes (not elsewhere in the repo)
 - Password and reset emails go through Google Workspace SMTP (`team@voleeapp.com`, 30 per hour). Reset codes are 6 digits.
 - UI tests: use `-parallel-testing-enabled NO`, and erase the simulator first, because the Keychain session survives uninstall. Live auth rate-limits back-to-back sign-ins.
-- Test accounts are `*@volee.test`. None of them are admins any more (removed 2026-11-18). Their shared password is in `tests/flows/vh.py`; it was committed in the past *(rotate it if the repo is ever shared more widely)*.
+- Test accounts are `*@volee.test`, none of them admins (removed 2026-11-18). Their shared password was rotated 2026-12-04 and lives only in `tests/.test_password` (gitignored, on John's Mac). Cloud threads can't sign in as test users.
 - `.codex/` and `.mcp.json` hold tokens and are gitignored.

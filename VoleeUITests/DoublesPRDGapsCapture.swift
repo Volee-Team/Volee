@@ -22,7 +22,7 @@ final class DoublesPRDGapsCapture: XCTestCase {
     private func launch(_ email: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["VOLEE_UI_TEST_EMAIL"] = email
-        app.launchEnvironment["VOLEE_UI_TEST_PWD"] = "VoleeTest2026!"
+        app.launchEnvironment["VOLEE_UI_TEST_PWD"] = TestCredentials.password
         app.launch()
         XCTAssertTrue(app.buttons["tab_Home"].waitForExistence(timeout: 40), "Never signed in")
         return app

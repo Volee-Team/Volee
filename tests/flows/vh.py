@@ -7,10 +7,12 @@ documented in docs/doubles-testing-guide.md; the key below is the public
 
     import sys; sys.path.insert(0, "tests/flows"); from vh import *
 """
-import requests, time, json, datetime as dt
+import os, requests, time, json, datetime as dt
 URL = "https://nkkgpoohmndngvivttdc.supabase.co"
 KEY = "sb_publishable_UIFcRTrzrhEPpY-wflXhAg_3LAsbqej"
-PWD = "VoleeTest2026!"
+# Shared test-account password: never committed. Set VOLEE_TEST_PASSWORD or keep it in
+# tests/.test_password (gitignored).
+PWD = os.environ.get("VOLEE_TEST_PASSWORD") or open(os.path.join(os.path.dirname(__file__), "..", ".test_password")).read().strip()
 H = {"apikey": KEY, "Content-Type": "application/json"}
 tok, uid, results = {}, {}, []
 

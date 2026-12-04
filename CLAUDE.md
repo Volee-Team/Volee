@@ -2,6 +2,35 @@
 
 iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage + Realtime + RPC). Image loading via Kingfisher.
 
+## Start here (every thread)
+
+**Read `HANDOFF.md` first.** Active branch: `37-doubles` (`main` is stale; see HANDOFF).
+
+### Commands
+| Task | Command | Touches production? |
+|---|---|---|
+| Build (dev) | `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build` | No |
+| Unit tests | same with `test -only-testing:VoleeTests -parallel-testing-enabled NO` | No |
+| UI tests (`VoleeUITests`) | same with `test`; erase the simulator first | **Yes**: sign in to the live project with test accounts |
+| Lint / typecheck | No linter is set up. Typecheck = a Swift build; edge functions: `deno check supabase/functions/<name>/index.ts` | No |
+| SQL regression probes | `supabase db query --linked -f tests/sql/<probe>.sql` (read-only by convention) | Reads production |
+| Flow scripts | `python3 tests/flows/*.py` | **Yes**: writes live data as test accounts |
+| Migrations | add `supabase/migrations/YYYY_MM_DD_name.sql`, then `supabase db query --linked -f <file>` | **Yes** |
+| Seeds | `supabase/seed/*.sql`, `scripts/seed-*.sql` | **Yes**: if run with `--linked` |
+| Edge function deploy | `supabase functions deploy <name>` (respects `supabase/config.toml`) | **Yes** |
+| App release | Xcode archive, then export/upload to App Store Connect (team `FBJXDTHTN4`) | **Yes** |
+
+There is no separate staging project: the linked Supabase project is production.
+
+### Secrets: never open, print or commit
+`.mcp.json`, `.codex/`, `Local.xcconfig`, and the Supabase function secrets (Dashboard → Edge Functions → Secrets: Apple keys, `PUSH_SHARED_SECRET`). The publishable/anon key in `Volee/SupabaseClient.swift` is public by design. The Supabase CLI token lives in the macOS Keychain.
+
+### Ask John first
+- Any write to production: migrations, `supabase db query --linked` that changes data, seeds, `tests/flows/*`, function deploys, secrets, auth settings.
+- Every commit and every push. Never force-push. Never merge to `main` without a yes.
+- App Store Connect / TestFlight uploads and releases.
+- Product or policy decisions (Tara decides those): pricing, age rules, copy shown to users, what minors can see.
+
 ---
 
 ## ⚠️ Testing & Verification Protocol - READ FIRST
@@ -10,7 +39,7 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 
 ### Required artifacts by change type
 
-* **SQL / RPC changes** - call the function via `mcp__supabase__execute_sql` with realistic args **and the boundary cases the user would hit** (start of window, end of window, empty input, the exact data from the bug report). Show the result. Apply via `mcp__supabase__apply_migration` - never ask the user to run SQL. Drop a permanent regression probe in `tests/sql/` so the same check runs in future audits.
+* **SQL / RPC changes** - call the function via `mcp__supabase__execute_sql` with realistic args **and the boundary cases the user would hit** (start of window, end of window, empty input, the exact data from the bug report). Show the result. Apply migrations only after John says yes (see "Ask John first"). Drop a permanent regression probe in `tests/sql/` so the same check runs in future audits.
 * **Pure Swift logic** - add an XCTest in `VoleeTests/`. Run with `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test`. Test target uses synchronized groups; new files in `VoleeTests/` auto-compile. Tests are fast (sub-second) - there's no excuse not to write one when you change a model, helper, or extension.
 * **UI flow changes** - build → install on the booted simulator (`iPhone 17 Pro` is what's currently booted; `iPhone 17` is also installed) → launch → `xcrun simctl io <UDID> screenshot /tmp/volee-shots/<name>.png` → read the PNG back and visually verify. For multi-step flows, screenshot each step.
 * **Data model changes** - `SELECT` from the live DB after the change to confirm the column shape and existing rows still decode. Add a Profile-decoding test in `VoleeTests/SmokeTests.swift` for any new column.
@@ -73,7 +102,7 @@ Always check `supabase/schema/` and `supabase/rpc/` before writing SQL or Swift 
 * **`public.challenges`** - all match data. Open matches use `challenge_type = 'open'`. The legacy `open_challenges` table exists with 0 rows and is unused.
 * **`challenges.status`** values: `pending`, `accepted`, `declined`, `completed`, `counter_offered`, `cancelled`, `score_pending`, `no_show`.
 * **`profiles.no_show_count`** - integer default 0, incremented via `increment_no_show` RPC.
-* **SQL is applied directly via `mcp__supabase__apply_migration`.** Never ask the user to run SQL manually. Save canonical copies to `supabase/rpc/` or `supabase/migrations/` after applying.
+* **SQL is applied to production only after John says yes** (see "Ask John first"). Save the canonical copy in `supabase/migrations/` before applying.
 
 ---
 
@@ -538,7 +567,7 @@ Volee/
     └── functions/           Edge functions
 ```
 
-Active development: `21-more-updates` branch. `main` = deployable.
+Active development: `37-doubles` branch. `main` is stale (see HANDOFF.md).
 
 ---
 
@@ -547,6 +576,6 @@ Active development: `21-more-updates` branch. `main` = deployable.
 * Tone: senior CS professor. Direct, no fluff, no product pitches.
 * Respond to numbered feedback (`1)`, `2)`, ...) with the same numbered structure - drop nothing.
 * Before touching any DB query: check live schema via MCP or read `supabase/schema/`.
-* Apply SQL via `mcp__supabase__apply_migration` - never ask user to run SQL manually.
+* Apply SQL only after John says yes; never ask John to run SQL by hand.
 * After any schema change: update the relevant `supabase/schema/` or `supabase/rpc/` file.
 * When in doubt about a column or RPC signature: query the live DB, don't guess.

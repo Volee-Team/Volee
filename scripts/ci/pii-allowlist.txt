@@ -1,0 +1,13 @@
+# Personal email addresses allowed in tracked files, as the sha256 of the
+# lowercased address (so this file is not another copy of it):
+#   printf %s ADDRESS | tr A-Z a-z | sha256sum
+# Add one only when the address is meant to be there, and say where and why.
+
+# REVIEW_HANDOFF.md: Apple's App Review account, named so nobody deletes it.
+fc1c3d438e097a55b2bbd60a38fcf3f8292460ea7f7f45879d4d07d9ba9886d2
+# VoleeTests/SmokeTests.swift: a made-up address in FamilyKidEmailTests.
+ac63227f09590a0c4383daa7c0008cf9e15f9ca219e02bdb92523b9693ec3c30
+# supabase/migrations/2026_09_10_admin_console.sql: John's own address on the admin allow-list.
+dcec61b1bd4050b06403ad6273d081bdb00fffcf1e3f5c22ebdc0d2db2947031
+# Volee/Views/LegalContent.swift: the published DMCA agent contact.
+d14708ac6d49e2de7b8ce9301ce40308392862567a8d3cd5bb1f1e4b5fbb1717

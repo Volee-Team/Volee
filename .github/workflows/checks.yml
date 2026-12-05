@@ -1,0 +1,66 @@
+# CI for the iOS app. Runs on every PR and every push to main.
+#
+# What it runs (the repo has no Node; this is the Swift equivalent):
+#   install    = resolve Swift packages (Package.resolved is committed)
+#   typecheck  = the Swift compile itself, plus `deno check` on edge functions
+#   lint       = `deno lint` on edge functions (no Swift linter is set up)
+#   tests      = VoleeTests unit tests on a simulator (no UI tests: those
+#                sign in to production with test accounts)
+#   build      = unsigned Release build for a real device
+#
+# No secrets are used. Local.xcconfig is gitignored, so CI writes an empty one.
+# macOS minutes are billed at $0.062/min on private repos, so PR runs cancel
+# when a newer commit lands, and there is a hard timeout.
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Edge functions typecheck
+        run: deno check supabase/functions/*/index.ts
+
+      - name: Edge functions lint
+        run: deno lint supabase/functions
+
+      - name: Install (resolve Swift packages)
+        run: |
+          touch Local.xcconfig
+          xcodebuild -version
+          xcodebuild -project Volee.xcodeproj -scheme Volee -resolvePackageDependencies
+
+      - name: Unit tests (VoleeTests)
+        run: |
+          set -o pipefail
+          xcodebuild -project Volee.xcodeproj -scheme Volee \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -only-testing:VoleeTests -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            test
+
+      - name: Production build (Release, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project Volee.xcodeproj -scheme Volee \
+            -configuration Release -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            build

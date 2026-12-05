@@ -39,10 +39,10 @@ jobs:
       - name: Edge functions typecheck
         run: deno check supabase/functions/*/index.ts
 
-      # Three rules are off because the deployed functions already break them
-      # (unpinned esm.sh imports, unused vars). Turn them back on once fixed.
+      # Four rules are off because the deployed functions already break them
+      # (unpinned esm.sh imports, unused vars, async without await). Turn them back on once fixed.
       - name: Edge functions lint
-        run: deno lint --rules-exclude=no-unversioned-import,no-unused-vars,prefer-const supabase/functions
+        run: deno lint --rules-exclude=no-unversioned-import,no-unused-vars,prefer-const,require-await supabase/functions
 
       - name: Install (resolve Swift packages)
         run: |

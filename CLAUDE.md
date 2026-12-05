@@ -12,7 +12,8 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 | Build (dev) | `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build` | No |
 | Unit tests | same with `test -only-testing:VoleeTests -parallel-testing-enabled NO` | No |
 | UI tests (`VoleeUITests`) | `TEST_RUNNER_VOLEE_TEST_PASSWORD="$(cat tests/.test_password)"` + the same command with `test`; erase the simulator first (Mac only) | **Yes**: sign in to the live project with test accounts |
-| Lint / typecheck | No linter is set up. Typecheck = a Swift build; edge functions: `deno check supabase/functions/<name>/index.ts` | No |
+| Lint / typecheck | No Swift linter. Typecheck = a Swift build; edge functions: `deno check` and `deno lint` (see `.github/workflows/checks.yml`) | No |
+| CI | GitHub Actions `checks` on every PR and push to `main`: edge function check/lint, `VoleeTests`, unsigned Release build. macOS minutes are billed | No |
 | SQL regression probes | `supabase db query --linked -f tests/sql/<probe>.sql` (read-only by convention) | Reads production |
 | Flow scripts | `python3 tests/flows/*.py` | **Yes**: writes live data as test accounts |
 | Migrations | add `supabase/migrations/YYYY_MM_DD_name.sql`, then `supabase db query --linked -f <file>` | **Yes** |
@@ -25,9 +26,16 @@ There is no separate staging project: the linked Supabase project is production.
 ### Secrets: never open, print or commit
 `.mcp.json`, `.codex/`, `Local.xcconfig`, `tests/.test_password`, and the Supabase function secrets (Dashboard → Edge Functions → Secrets: Apple keys, `PUSH_SHARED_SECRET`). The publishable/anon key in `Volee/SupabaseClient.swift` is public by design. The Supabase CLI token lives in the macOS Keychain.
 
+### How changes ship (John 2026-12-05)
+- Every change goes through a PR. Never push straight to `main`. Never force-push.
+- Never ask John to review or merge PRs. Before merging any substantial PR, run an independent code review with a fresh agent that didn't write the code, then fix what it finds.
+- Every fix comes with a test that would have caught the bug.
+- Merge yourself once the `checks` workflow is green and the review is clean, then confirm the production deploy succeeded. Merging to `main` deploys nothing by itself in this repo, so confirm the `checks` run on `main` passed; app releases and Supabase deploys are separate steps (below).
+- Routine steps don't need John's OK: reseeding demo data, rerunning checks, rebasing.
+- Only ask John about product decisions, real user data, irreversible changes, security risks, or money.
+
 ### Ask John first
-- Any write to production: migrations, `supabase db query --linked` that changes data, seeds, `tests/flows/*`, function deploys, secrets, auth settings.
-- Every commit and every push. Never force-push. Never merge to `main` without a yes.
+- Any write to production: migrations, `supabase db query --linked` that changes data, seeds, `tests/flows/*`, function deploys, secrets, auth settings. (Production is real user data; there is no staging.)
 - App Store Connect / TestFlight uploads and releases.
 - Product or policy decisions (Tara decides those): pricing, age rules, copy shown to users, what minors can see.
 

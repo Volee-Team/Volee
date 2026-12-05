@@ -4,7 +4,7 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 
 ## Start here (every thread)
 
-**Read `HANDOFF.md` first.** Active branch: `37-doubles` (`main` is stale; see HANDOFF).
+**Read `HANDOFF.md` first.** Active branch: `main` (the only working branch).
 
 ### Commands
 | Task | Command | Touches production? |
@@ -567,7 +567,7 @@ Volee/
     └── functions/           Edge functions
 ```
 
-Active development: `37-doubles` branch. `main` is stale (see HANDOFF.md).
+Active development: `main` branch (the only working branch).
 
 ---
 

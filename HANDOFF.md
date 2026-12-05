@@ -6,7 +6,7 @@ Context that isn't in the code or CLAUDE.md. Items marked *(guess)* are unverifi
 Volee is an iOS app ("Volee Tennis") for local tennis ladders, with singles, doubles, Flex play and family accounts for juniors. Since 2026-11-10 it is owned by **Volee LLC** (Apple team `FBJXDTHTN4`, bundle `com.John-Dsouza.volee`). John builds it; Tara decides product and policy.
 
 ## Decisions and why
-- **Active branch is `37-doubles`; `main` is about 124 commits behind** (last updated 2026-06-16). Merging it into `main` is an open question.
+- **`main` is the only working branch.** As of 2026-12-04, `37-doubles` points to the same commit (`0f00de4`) and is no longer used.
 - **Billing is off** (`Subscription.subscriptionsRequired = false`) because the paywall cost about 75% of signups. The StoreKit code is kept for later.
 - Doubles decisions from 2026-09-30, don't re-ask: a kid becomes an adult at season end; a sandbagger flag is an admin alert only; players pick Men's or Women's; players can't leave a team after the edit window; 0-0 teams rank above winless teams.
 - **Seasons and admin** run from the static admin site (`Volee-Team/volee-admin`, GitHub Pages), using `admin_*` RPCs gated by `app_is_admin()`.

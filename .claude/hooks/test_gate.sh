@@ -25,6 +25,7 @@ cat > "$T/bin/gh" <<'GH'
 case "$2" in
   */pulls/*) echo abc123 ;;
   */check-runs*) printf '%b' "${CHECKS:-}" ;;
+  */actions/runs*) printf '%b' "${WORKFLOW-completed\tsuccess\n}" ;;
 esac
 GH
 chmod +x "$T/bin/gh"
@@ -66,7 +67,28 @@ run "cd to main repo then bare push"   refuse "/" "cd $M && git push"
 run "message mentioning push main"     allow  "$W" "git commit -m 'never git push origin main'"
 run "branch named main-fix"            allow  "$W" "git push origin main-fix"
 
+run "multi-line push to main"          refuse "$W" $'git add -A\ngit push origin main'
+run "multi-line force push"            refuse "$W" $'git status\ngit push --force origin work'
+run "heredoc only mentions it"         allow  "$W" $'git commit -F - <<\'EOF\'\nnever git push origin main\nEOF\ngit push origin claude/x'
+run "bash -c push main"                refuse "$W" 'bash -c "git push origin main"'
+run "if/then push main"                refuse "$W" 'if true; then git push origin main; fi'
+run "brace group push main"            refuse "$W" '{ git push origin main; }'
+run "--git-dir push main"              refuse "$W" "git --git-dir .git push origin main"
+run "HEAD:heads/main"                  refuse "$W" "git push origin HEAD:heads/main"
+
 echo "merges"
+run "multi-line gh pr merge, red"      refuse "$W" $'echo hi\ngh pr merge 41' CHECKS="$RED"
+run "gh -R pr merge, red"              refuse "$W" "gh -R Volee-Team/Volee pr merge 41" CHECKS="$RED"
+run "checks green, workflow running"   refuse "$W" "gh pr merge 41" CHECKS="$GREEN" WORKFLOW='in_progress\t\n'
+run "checks green, no workflow run"    refuse "$W" "gh pr merge 41" CHECKS="$GREEN" WORKFLOW=''
+run "checks green, workflow failed"    refuse "$W" "gh pr merge 41" CHECKS="$GREEN" WORKFLOW='completed\tfailure\n'
+run "gh api --method=PATCH main"       refuse "$W" "gh api --method=PATCH repos/o/r/git/refs/heads/main -f sha=x"
+run "gh api -XPATCH main"              refuse "$W" "gh api -XPATCH repos/o/r/git/refs/heads/main -f sha=x"
+run "gh api fields imply POST on main" refuse "$W" "gh api repos/o/r/git/refs/heads/main -f sha=x"
+run "gh api merges endpoint"           refuse "$W" "gh api repos/o/r/merges -f base=main -f head=work"
+run "graphql mergePullRequest"         refuse "$W" "gh api graphql -f query='mutation{mergePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}'"
+run "PATCH main-fix ref"               allow  "$W" "gh api -X PATCH repos/o/r/git/refs/heads/main-fix -f sha=x"
+run "GET is-merged"                    allow  "$W" "gh api repos/Volee-Team/Volee/pulls/41/merge" CHECKS="$RED"
 run "gh pr merge, all green"           allow  "$W" "gh pr merge 41 --squash" CHECKS="$GREEN"
 run "gh pr merge, one red"             refuse "$W" "gh pr merge 41 --squash" CHECKS="$RED"
 run "gh pr merge, pending"             refuse "$W" "gh pr merge 41" CHECKS="$PENDING"

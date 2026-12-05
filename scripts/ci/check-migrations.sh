@@ -36,7 +36,7 @@ while IFS=$'\t' read -r status a b; do
   echo "::error::$a was changed ($status${b:+ -> $b}). A committed migration may already be on production: add a new migration instead of editing it."
   FAIL=1
 done < <(git diff --name-status -M100% --diff-filter=MDR "$BASE"...HEAD -- "$DIR/" supabase/migrations_archive/)
-# Type changes and copies over an existing name count as edits too.
+# A type change (file to symlink) counts as an edit too.
 while IFS=$'\t' read -r status a; do
   [ -n "$status" ] || continue
   echo "::error::$a was changed ($status). Add a new migration instead."; FAIL=1

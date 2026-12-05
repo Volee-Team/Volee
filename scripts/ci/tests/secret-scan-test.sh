@@ -44,6 +44,9 @@ run_case "escaped PEM in JSON"        red   cfg.json "{\"k\":\"-----BEGIN $P----
 run_case "PEM header stripped in code" green f.ts "const b = pem.replace(/-----BEGIN $P-----/, \"\");"
 run_case "Supabase access token"      red   c.toml "token = \"sbp_$hex40\""
 run_case "Supabase secret key"        red   c.ts "k = 'sb_secret_abcdefghijkl'"
+run_case "settings.local.json tracked" red   .claude/settings.local.json "{}"
+run_case "Stripe live key"            red   c.ts "k = 'sk_live_$alnum36'"
+run_case "OpenAI project key"         red   c.py "k = 'sk-proj-abc_DEF-ghi_JKL-mno_PQR'"
 run_case "GitHub token"               red   c.sh "T=ghp_$alnum36"
 run_case "hosted DB password"         red   c.sh "postgresql://postgres.ref:hunter2hunter2@aws-0-us-east-1.pooler.supabase.com:6543/postgres"
 run_case "local DB URL allowed"       green c.sh "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
@@ -55,6 +58,8 @@ run_case "SSN"                        red   n.txt "ssn 123-45-6789"
 run_case "routing number"             red   n.txt "Routing number: 061000104"
 run_case "personal email"             red   n.txt "contact someone.real@gmail.com"
 run_case "allow-listed email"         green n.txt "alex@gmail.com"
+run_case "email ending a sentence"     red   n.txt "Write to someone.real@gmail.com."
+run_case "subdomain is not a personal email" green n.txt "ops@me.company.com"
 run_case "work email allowed"         green n.txt "team@voleeapp.com"
 
 [ $FAILS -eq 0 ] && echo "secret-scan: every check goes red on its fixture." || exit 1

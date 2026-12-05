@@ -1,6 +1,6 @@
 # Personal email addresses allowed in tracked files, as the sha256 of the
 # lowercased address (so this file is not another copy of it):
-#   printf %s ADDRESS | tr A-Z a-z | sha256sum
+#   printf %s ADDRESS | tr A-Z a-z | shasum -a 256
 # Add one only when the address is meant to be there, and say where and why.
 
 # REVIEW_HANDOFF.md: Apple's App Review account, named so nobody deletes it.

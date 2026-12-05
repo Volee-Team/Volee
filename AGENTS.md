@@ -38,7 +38,7 @@ When validating a feature, deliberately try the things a tester will do that you
 
 1. **Never give false confidence.** If you haven't tested the user-visible behavior, say so explicitly. The phrase "build clean" alone is not a green light. Phrases like "this should work" or "I think this fixes it" are red flags - replace with "I verified by..." or "I haven't verified yet - want me to test before declaring done?"
 2. **Reproduce before fixing.** When a tester reports a bug, the first move is to reproduce it (SQL probe, screenshot, log). Only then write the fix.
-3. **Apply migrations yourself.** Use `mcp__supabase__apply_migration`. After applying, save a canonical copy to `supabase/migrations/<date>_<name>.sql` and update `supabase/schema/` if the change is structural.
+3. **Apply migrations yourself.** Use `mcp__supabase__apply_migration`. After applying, save a canonical copy to `supabase/migrations/YYYYMMDDHHMMSS_<name>.sql` and update `supabase/schema/` if the change is structural.
 4. **Ask clarifying questions before building anything non-trivial.** If a feature request has open questions - UX choice, edge case behavior, what to call something, whether to gate by gender/age/tier, paid vs free - STOP and ask before writing code. A 60-second clarification beats half a day of rework.
 5. **Trust the tester's exact words.** If a tester says "I picked 1:00 and it failed," the bug is in the 1:00 path, not in their understanding. Investigate the data, not the user.
 6. **Don't ship without a screenshot or SQL probe in the response.** Show the artifact in the message that declares the work done. Anything less is asking the user to take it on faith.

@@ -46,6 +46,13 @@ jobs:
       - name: The rebuilt database has the production shape
         run: bash scripts/ci/check-baseline-shape.sh
 
+      # Grant, attack and race probes (tests/sql/, the ones marked runs-in: ci).
+      - name: Run the probes
+        run: bash tests/run-probes.sh
+
+      - name: The probes can fail (each rule broken in a rolled-back transaction)
+        run: bash tests/probe-mutations.sh
+
       - name: Diagnostics on failure
         if: failure()
         run: |

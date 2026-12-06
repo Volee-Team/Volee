@@ -1,0 +1,18 @@
+-- buckets
+Initialising login role...
+┌─────────┬─────────┬────────┐
+│   id    │  name   │ public │
+├─────────┼─────────┼────────┤
+│ Avatars │ Avatars │ true   │
+│ avatars │ avatars │ true   │
+└─────────┴─────────┴────────┘
+-- policies
+Initialising login role...
+┌───────────────────────────────────┬────────┬─────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────┐
+│            policyname             │  cmd   │      roles      │                                              qual                                               │                                           with_check                                            │
+├───────────────────────────────────┼────────┼─────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Anyone can view avatars           │ SELECT │ {public}        │ (bucket_id = 'avatars'::text)                                                                   │ NULL                                                                                            │
+│ Avatars are public                │ SELECT │ {public}        │ (bucket_id = 'avatars'::text)                                                                   │ NULL                                                                                            │
+│ Users can upload their own avatar │ INSERT │ {authenticated} │ NULL                                                                                            │ ((bucket_id = 'avatars'::text) AND (lower((storage.foldername(name))[1]) = (auth.uid())::text)) │
+│ Users can update their own avatar │ UPDATE │ {authenticated} │ ((bucket_id = 'avatars'::text) AND (lower((storage.foldername(name))[1]) = (auth.uid())::text)) │ ((bucket_id = 'avatars'::text) AND (lower((storage.foldername(name))[1]) = (auth.uid())::text)) │
+└───────────────────────────────────┴────────┴─────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────┘

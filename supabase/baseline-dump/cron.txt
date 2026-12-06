@@ -1,0 +1,13 @@
+Initialising login role...
+┌───────────────────────────────────┬──────────────┐
+│              jobname              │   schedule   │
+├───────────────────────────────────┼──────────────┤
+│ weekly_activity_decay             │ 0 23 * * 0   │
+│ auto_accept_stale_scores          │ */10 * * * * │
+│ doubles_settle_registrations      │ 7 * * * *    │
+│ doubles_auto_confirm_stale_scores │ */10 * * * * │
+│ doubles_season_tick               │ 15 9 * * *   │
+│ family_kids_turning_18            │ 30 9 * * *   │
+│ doubles_expire_stale_challenges   │ */30 * * * * │
+│ doubles_nudge_inactive_teams      │ 0 16 * * *   │
+└───────────────────────────────────┴──────────────┘

@@ -27,3 +27,10 @@ verify_jwt = false
 
 [functions.password-reset]
 verify_jwt = false
+
+# Matches production (found by scripts/smoke/prod-smoke.sh, 2026-12-06): the
+# admin web page calls this from a browser, and the function refuses anyone
+# app_is_admin() says no to (403). Deploying it with the default
+# verify_jwt = true would change what production does.
+[functions.storekit_history]
+verify_jwt = false

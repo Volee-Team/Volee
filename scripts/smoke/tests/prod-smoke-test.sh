@@ -28,6 +28,7 @@ edge_ok() {
     n=$(basename "$d"); case $n in _*) continue;; esac
     case $n in
       storekit_notifications|sign-in|password-reset) code=400 ;;
+      storekit_history) code=403 ;;
       *) code=401 ;;
     esac
     [ $first = 1 ] || printf ','; first=0
@@ -62,5 +63,6 @@ run_case "edge function open"             red   '"POST /functions/v1/delete_acco
 run_case "edge not deployed"              red   '"POST /functions/v1/delete_account":[404,{}]'
 run_case "webhook verify_jwt flipped on"  red   '"POST /functions/v1/storekit_notifications":[401,{}]'
 run_case "API down"                       red   '"GET /rest/v1/":[503,{}]'
+run_case "admin fn loses own check"      red   '"POST /functions/v1/storekit_history":[200,{}]'
 
 exit $FAILS

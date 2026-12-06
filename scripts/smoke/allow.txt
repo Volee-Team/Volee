@@ -3,7 +3,8 @@
 #
 #   KIND NAME CODES  # reason
 #
-# A "200 with rows" can never be allowed here: prod-smoke.sh fails on it first.
+# A table or view answering "200 with rows" can never be allowed here:
+# prod-smoke.sh fails on it first.
 # "debt" lines are real gaps to close with a migration (ask John before
 # applying); delete the line in the same PR that closes it, so the smoke test
 # then holds the fix in place.

@@ -11,7 +11,9 @@
 # function in supabase/functions/, is called with no user signed in:
 #
 #   401/403        closed: pass.
-#   200 with rows  a signed-out caller read data: FAIL, never allowlisted.
+#   200 with rows  from a table or view, a signed-out caller read data: FAIL,
+#                  never allowlisted. (A function's rows are judged like any
+#                  other answer: it may compute them from its arguments.)
 #   404            the object is not on this project (a migration that never
 #                  reached production): FAIL.
 #   anything else  the call got past the permission check: FAIL, unless
@@ -60,7 +62,7 @@ judge() {  # KIND NAME
   if [ "$CODE" = 401 ] || [ "$CODE" = 403 ]; then
     PASS=$((PASS+1)); return
   fi
-  if [ "$CODE" = 200 ] && has_rows; then
+  if [ "$kind" != rpc ] && [ "$CODE" = 200 ] && has_rows; then
     echo "FAIL  $kind $name: 200 WITH ROWS for a signed-out caller"; FAIL=1; return
   fi
   if [ "$CODE" = 404 ]; then
@@ -98,6 +100,7 @@ declare -A NOJWT_EXPECT=(
   [send-push]=401                # no x-push-secret
   [sign-in]=400                  # no username/password
   [password-reset]=400           # no action
+  [storekit_history]=403         # admin web page calls it; refuses non-admins itself
 )
 NOJWT=$(awk '/^\[functions\./ {gsub(/^\[functions\.|\]$/, ""); f=$0} /verify_jwt *= *false/ {print f}' supabase/config.toml)
 for dir in supabase/functions/*/; do

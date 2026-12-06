@@ -1,0 +1,37 @@
+# Production smoke test: every public table, view, function and edge function
+# on the LIVE project, called signed out with the app's public key, must be
+# refused. Catches "the migration went up but the permission didn't".
+# Read-only, Linux only, no secrets. See scripts/smoke/prod-smoke.sh.
+name: prod-smoke
+
+on:
+  schedule:
+    - cron: "23 11 * * *"   # 06:23 New York (EST), daily
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/smoke/**
+      - supabase/migrations/**
+      - supabase/functions/**
+      - supabase/config.toml
+      - .github/workflows/prod-smoke.yml
+
+concurrency:
+  group: prod-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: The smoke test can fail (against a local mock, never production)
+        run: bash scripts/smoke/tests/prod-smoke-test.sh
+      - name: Every public object a migration creates is in targets.txt
+        run: python3 scripts/smoke/check-targets.py
+      - name: Signed-out calls to the live project are refused
+        run: bash scripts/smoke/prod-smoke.sh

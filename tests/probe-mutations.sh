@@ -63,9 +63,18 @@ mutate "get_email_for_username opened to signed-out callers" grants_signed_out_a
   "get_email_for_username: no client role can run it" \
   "grant execute on function public.get_email_for_username(citext) to anon;"
 
-mutate "a new function left with Postgres's default PUBLIC execute" grants_signed_out_and_signed_in.sql \
+mutate "a migration grants a new function to PUBLIC" grants_signed_out_and_signed_in.sql \
   "anon executes only username_available" \
-  "create function public.probe_mutation_fn() returns int language sql as 'select 1';"
+  "create function public.probe_mutation_fn() returns int language sql as 'select 1';
+   grant execute on function public.probe_mutation_fn() to public;"
+
+mutate "a table left with an anon grant" grants_signed_out_and_signed_in.sql \
+  "anon has no table or view privilege" \
+  "grant select on public.profiles to anon;"
+
+mutate "the PUBLIC execute default restored" new_objects_start_closed.sql \
+  "a new function is not executable signed out" \
+  "alter default privileges for role postgres grant execute on functions to public;"
 
 mutate "row level security switched off on push_tokens" grants_signed_out_and_signed_in.sql \
   "every table a client role can touch has row level security" \

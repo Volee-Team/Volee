@@ -8,6 +8,10 @@
 # "debt" lines are real gaps to close with a migration (ask John before
 # applying); delete the line in the same PR that closes it, so the smoke test
 # then holds the fix in place.
+#
+# All "debt" lines below are closed by supabase/migrations/
+# 20261206214500_close_signed_out_grants.sql. Delete them once it is applied
+# to production (the smoke test then answers 401 for each).
 
 # Intended: called before an account exists.
 rpc username_available 200  # sign-up checks a username before the account exists

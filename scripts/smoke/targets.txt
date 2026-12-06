@@ -82,7 +82,7 @@ rpc doubles_flex_create_request {"p_scheduled_for":"2000-01-01T00:00:00Z","p_par
 rpc doubles_flex_feed {"p_limit":0}
 rpc doubles_flex_my_matches {}
 rpc doubles_flex_respond {"p_request_id":"00000000-0000-0000-0000-000000000000","p_partner_id":"00000000-0000-0000-0000-000000000000"}
-rpc doubles_flex_wants {"p_player":"00000000-0000-0000-0000-000000000000","p_request":""}
+rpc doubles_flex_wants {"p_player":"00000000-0000-0000-0000-000000000000","p_request":"(,,,,,,,,,,,,,,,,,,)"}
 rpc doubles_friend_candidates {"p_ladder_id":"00000000-0000-0000-0000-000000000000"}
 rpc doubles_has_season_reminder {}
 rpc doubles_is_team_member {"p_team_id":"00000000-0000-0000-0000-000000000000","p_user":"00000000-0000-0000-0000-000000000000"}

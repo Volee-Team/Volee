@@ -52,8 +52,8 @@ table storekit_events 200  # debt: anon table grant, RLS returns no rows
 # check auth.uid() and raise), so they answer 200 or a 400 error. Fix:
 # REVOKE EXECUTE ... FROM PUBLIC, anon, and ALTER DEFAULT PRIVILEGES so new
 # functions start closed (Postgres grants PUBLIC execute by default).
-rpc accept_counter_challenge 400  # debt: raises 'not a participant' signed out
-rpc counter_challenge 400  # debt: raises 'not a participant' signed out
+rpc accept_counter_challenge 405  # debt: anon can execute; it tries an UPDATE, which the smoke test's read-only GET stops (25006)
+rpc counter_challenge 405  # debt: anon can execute; it tries an UPDATE, which the smoke test's read-only GET stops (25006)
 rpc current_singles_season 200,400  # debt: anon can execute; returns nothing private signed out
 rpc generate_invite_code 200,400  # debt: anon can execute; returns nothing private signed out
 rpc get_conversations 200,400  # debt: anon can execute; returns nothing private signed out

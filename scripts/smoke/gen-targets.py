@@ -38,8 +38,14 @@ def split_top(s):
     return out
 
 
+TABLE_COLS = {}  # table name -> column count, for row-typed arguments
+
+
 def placeholder(typ):
     t = typ.lower().replace('"', "")
+    if t.startswith("public.") and t[7:] in TABLE_COLS:
+        # A row of the table: "(,,,)" is a row of NULLs, one per column.
+        return "(" + "," * (TABLE_COLS[t[7:]] - 1) + ")"
     if t.endswith("[]"):
         return []
     if "uuid" in t:
@@ -82,6 +88,9 @@ def args_json(argstr):
 
 def main(path):
     s = open(path).read()
+    for m in re.finditer(r'^CREATE TABLE (?:IF NOT EXISTS )?"public"\."([^"]+)" \((.*?)\n\);', s, re.M | re.S):
+        cols = [c for c in m.group(2).split(",\n") if not c.strip().startswith("CONSTRAINT")]
+        TABLE_COLS[m.group(1)] = len(cols)
     # Extension functions (PostGIS, citext) are not in a schema dump, so
     # every function here is ours.
     lines = []

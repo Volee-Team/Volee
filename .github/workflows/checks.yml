@@ -2,7 +2,8 @@
 #
 # Linux (cheap) runs on every event:
 #   static     secret scan, migration rules, the tests of those checks and
-#              of the local merge gate, and deno check/lint on edge functions
+#              of the local merge gate, deno check/lint on edge functions,
+#              and the edge function tests (tests/functions/)
 # macOS (about 10x the price of Linux) runs only when Swift or project files
 # changed (the `changes` job decides):
 #   ios        resolve Swift packages, VoleeTests unit tests, unsigned
@@ -64,6 +65,16 @@ jobs:
       # (unpinned esm.sh imports, unused vars, async without await). Turn them back on once fixed.
       - name: Edge functions lint
         run: deno lint --rules-exclude=no-unversioned-import,no-unused-vars,prefer-const,require-await supabase/functions
+
+      # Every handler against a fake Supabase, APNs and Apple (tests/functions/harness.ts).
+      - name: Edge function tests
+        run: |
+          deno lint tests/functions
+          bash tests/functions/run.sh
+
+      # Each mutation breaks one rule in a copy of the functions and expects red.
+      - name: The edge function tests can fail
+        run: bash tests/functions/mutations.sh
 
   changes:
     runs-on: ubuntu-latest

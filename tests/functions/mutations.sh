@@ -30,10 +30,7 @@ mutate "sign-in hands back the email" sign-in/index.ts \
   'return Response.json({ access_token: s.access_token, refresh_token: s.refresh_token, email });' \
   sign_in_test.ts
 mutate "password reset tells unknown usernames apart" password-reset/index.ts \
-  'return Response.json({ ok: true });
-  }' \
-  'return Response.json({ ok: !!email });
-  }' \
+  'if (email) {' 'if (true) {' \
   password_reset_test.ts
 mutate "send-push lets a player send any title" send-push/index.ts \
   '!ALLOWED_TITLES.has(String(title)) || ' '' send_push_test.ts

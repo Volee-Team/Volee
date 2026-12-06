@@ -69,7 +69,7 @@ Deno.test("forged or wrong notifications: 401, no subscription change, no event 
     ["leaf without the App Store marker", await notification({}, noLeafMarker)],
     ["intermediate without the WWDR marker", await notification({}, noWwdrMarker)],
     ["payload swapped after signing", tampered],
-    ["another app's bundle", await notification({ bundle: "com.other.app" })],
+    ["another app's bundle", await notification({ bundle: "com.other.app", txBundle: "com.test.volee" })],
     ["transaction for another bundle", await notification({ txBundle: "com.other.app" })],
     ["transaction signed by a stranger", await notification({}, trusted, stranger)],
     ["Production for another app id", await notification({ appAppleId: 999 })],

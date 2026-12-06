@@ -297,9 +297,11 @@ function subscriptionStatusFor(notificationType: string, subtype?: string): stri
     case "REVOKE":
     case "GRACE_PERIOD_EXPIRED":
     case "REFUND":
-    case "REFUND_DECLINED":
       return "expired";
 
+    // Apple declined the customer's refund request: the subscription stands
+    // (it used to map to "expired" and cut off a paying subscriber).
+    case "REFUND_DECLINED":
     case "PRICE_INCREASE":
     case "RENEWAL_EXTENDED":
     case "RENEWAL_EXTENSION":

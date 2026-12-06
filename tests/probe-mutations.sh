@@ -53,6 +53,7 @@ mutate "DMs open to anyone signed in (no match/friend/bracket gate)" attack_priv
 mutate "signed out may create profiles" attack_privilege_lines.sql \
   "signed out created no profile" \
   "grant insert on public.profiles to anon;
+   grant execute on function public.generate_invite_code() to anon;  -- the insert trigger calls it
    create policy probe_mutation on public.profiles for insert to anon with check (true);"
 
 mutate "a view that skips row level security, readable when signed in" grants_signed_out_and_signed_in.sql \

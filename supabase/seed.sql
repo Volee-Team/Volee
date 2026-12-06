@@ -1,12 +1,14 @@
--- Local and CI seed. Fake accounts only: never run against production
+-- Local and CI seed. Adults use the app's adult ladder values (Mens/Womens,
+-- rating = NTRP x 100); juniors use Boys/Girls and their tier's rating.
+-- Fake accounts only: never run against production
 -- (`supabase db reset` applies it to the LOCAL database; nothing here uses
 -- --linked). Every account signs in locally with the password
 -- 'volee-local-seed', which is not a secret.
 --
 -- Fixed ids so probes and tests can name them. Ages are relative to the day
 -- the seed runs, so the brackets never drift:
---   adult_a  11111111-0000-4000-8000-000000000001  Atlanta, Boys,  30, NTRP 3.5
---   adult_b  11111111-0000-4000-8000-000000000002  Atlanta, Girls, 25, NTRP 3.5
+--   adult_a  11111111-0000-4000-8000-000000000001  Atlanta, Mens,   30, NTRP 3.5
+--   adult_b  11111111-0000-4000-8000-000000000002  Atlanta, Womens, 25, NTRP 3.5
 --   junior_a 22222222-0000-4000-8000-000000000001  Atlanta, Boys,  14, T5 (16U)
 --   junior_b 22222222-0000-4000-8000-000000000002  Atlanta, Boys,  15, T5 (16U)
 --   junior_c 22222222-0000-4000-8000-000000000003  Charlotte, Girls, 10, T1
@@ -33,10 +35,10 @@ select gen_random_uuid(), u.id, u.id::text,
 from auth.users u where u.email like '%@volee.test';
 
 insert into public.profiles (id, display_name, username, sport, city, gender,
-                             date_of_birth, tier, rating, ntrp, terms_accepted_at)
+                             date_of_birth, tier, rating, ntrp, ntrp_source, terms_accepted_at)
 values
-  ('11111111-0000-4000-8000-000000000001', 'Adult A',  'adult_a',  'tennis', 'Atlanta',   'Boys',  current_date - interval '30 years', null, 400, 3.5, now()),
-  ('11111111-0000-4000-8000-000000000002', 'Adult B',  'adult_b',  'tennis', 'Atlanta',   'Girls', current_date - interval '25 years', null, 400, 3.5, now()),
-  ('22222222-0000-4000-8000-000000000001', 'Junior A', 'junior_a', 'tennis', 'Atlanta',   'Boys',  current_date - interval '14 years', 5, 450, null, now()),
-  ('22222222-0000-4000-8000-000000000002', 'Junior B', 'junior_b', 'tennis', 'Atlanta',   'Boys',  current_date - interval '15 years', 5, 460, null, now()),
-  ('22222222-0000-4000-8000-000000000003', 'Junior C', 'junior_c', 'tennis', 'Charlotte', 'Girls', current_date - interval '10 years', 1, 150, null, now());
+  ('11111111-0000-4000-8000-000000000001', 'Adult A',  'adult_a',  'tennis', 'Atlanta',   'Mens',  current_date - interval '30 years', null, 350, 3.5, 'self_rated', now()),
+  ('11111111-0000-4000-8000-000000000002', 'Adult B',  'adult_b',  'tennis', 'Atlanta',   'Womens', current_date - interval '25 years', null, 350, 3.5, 'self_rated', now()),
+  ('22222222-0000-4000-8000-000000000001', 'Junior A', 'junior_a', 'tennis', 'Atlanta',   'Boys',  current_date - interval '14 years', 5, 450, null, null, now()),
+  ('22222222-0000-4000-8000-000000000002', 'Junior B', 'junior_b', 'tennis', 'Atlanta',   'Boys',  current_date - interval '15 years', 5, 460, null, null, now()),
+  ('22222222-0000-4000-8000-000000000003', 'Junior C', 'junior_c', 'tennis', 'Charlotte', 'Girls', current_date - interval '10 years', 1, 150, null, null, now());

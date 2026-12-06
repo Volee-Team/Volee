@@ -1,3 +1,6 @@
+-- Part of the baseline. NEVER apply to the linked (production) project: it
+-- already has these. See 20261206000000_baseline_from_production.sql.
+--
 -- Storage buckets and policies on production as of 2026-12-05, which
 -- `supabase db dump` leaves out (storage is a managed schema). Read from
 -- storage.buckets and pg_policies on the live project; structure only.

@@ -1,3 +1,34 @@
+-- BASELINE: production's schema (structure only, no rows), taken with
+-- `supabase db dump --linked` on 2026-12-05 (Postgres 17.6).
+--
+-- NEVER APPLY THIS TO THE LINKED (PRODUCTION) PROJECT. Production already has
+-- this schema. It exists so `supabase db reset` can rebuild a LOCAL / CI
+-- database. Do not run `supabase db push` in this repo: production's
+-- migration history does not list this file, so a push would try to replay
+-- it there. (Recording it as applied on production is a production write and
+-- waits for John: supabase migration repair --status applied 20261206000000 20261206000001 --linked.)
+--
+-- Left out by db dump, on purpose or by design:
+--   pg_cron jobs (8 on production: weekly_activity_decay, auto_accept_stale_scores,
+--     doubles_settle_registrations, doubles_auto_confirm_stale_scores,
+--     doubles_season_tick, family_kids_turning_18, doubles_expire_stale_challenges,
+--     doubles_nudge_inactive_teams). Their cron.schedule calls live in
+--     supabase/migrations_archive/. Nothing is scheduled locally.
+--   Vault secret push_shared_secret. doubles_push_dispatch() skips sending
+--     without it. Never put the real secret in a local vault: the function
+--     posts to the production send-push URL.
+--   Storage buckets and policies: see 20261206000001_baseline_storage.sql.
+--
+-- The local Supabase image grants anon/authenticated/service_role ALL on every
+-- new object in public by default, and pg_dump only writes grants relative to
+-- Postgres's own defaults. Without the three lines below, a rebuilt database
+-- hands anon functions and tables production keeps private (found in review,
+-- 2026-12-06). The dump's own ALTER DEFAULT PRIVILEGES block near the end puts
+-- production's defaults back.
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated, service_role;
+
 
 
 

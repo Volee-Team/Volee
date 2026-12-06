@@ -16,6 +16,7 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 | CI | GitHub Actions `checks` on every PR and push to `main`. Linux job `static`: secret scan, migration rules (`scripts/ci/`), edge function check/lint. macOS job `ios` (`VoleeTests`, unsigned Release build) runs only when `Volee*/` or the Xcode project changed, because macOS minutes cost about 10x | No |
 | Local merge gate | `.claude/hooks/gate.py` (PreToolUse on Bash) refuses pushes to `main`, force pushes, and PR merges while any check is not green. Tests: `bash .claude/hooks/test_gate.sh` | No |
 | SQL regression probes | `supabase db query --linked -f tests/sql/<probe>.sql` (read-only by convention) | Reads production |
+| Production smoke test | `bash scripts/smoke/prod-smoke.sh` (nightly in `.github/workflows/prod-smoke.yml`; known exceptions in `scripts/smoke/allow.txt`; regenerate `targets.txt` with `scripts/smoke/gen-targets.py` from a schema dump) | Reads production, signed out |
 | Flow scripts | `python3 tests/flows/*.py` | **Yes**: writes live data as test accounts |
 | Migrations | add `supabase/migrations/YYYYMMDDHHMMSS_name.sql` (UTC time, lowercase name; CI refuses the old `YYYY_MM_DD_` form and any edit to a committed migration), then `supabase db query --linked -f <file>` | **Yes** |
 | Seeds | `supabase/seed/*.sql`, `scripts/seed-*.sql` | **Yes**: if run with `--linked` |

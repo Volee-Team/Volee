@@ -1,0 +1,66 @@
+# Known exceptions for scripts/smoke/prod-smoke.sh: objects a signed-out
+# caller is NOT refused on (401/403), with the status they answer and why.
+#
+#   KIND NAME CODES  # reason
+#
+# A "200 with rows" can never be allowed here: prod-smoke.sh fails on it first.
+# "debt" lines are real gaps to close with a migration (ask John before
+# applying); delete the line in the same PR that closes it, so the smoke test
+# then holds the fix in place.
+
+# Intended: called before an account exists.
+rpc username_available 200  # sign-up checks a username before the account exists
+
+# Debt: Supabase's default grants give anon SELECT/INSERT/UPDATE/DELETE on every
+# table. RLS hides every row (each policy needs auth.uid()), so a signed-out
+# read answers 200 with an empty list instead of 401. Fix: REVOKE ALL ON these
+# tables FROM anon, and ALTER DEFAULT PRIVILEGES so new tables start closed.
+table blocks 200  # debt: anon table grant, RLS returns no rows
+table challenges 200  # debt: anon table grant, RLS returns no rows
+table doubles_challenges 200  # debt: anon table grant, RLS returns no rows
+table doubles_flex_challenges 200  # debt: anon table grant, RLS returns no rows
+table doubles_flex_prefs 200  # debt: anon table grant, RLS returns no rows
+table doubles_flex_requests 200  # debt: anon table grant, RLS returns no rows
+table doubles_flex_responses 200  # debt: anon table grant, RLS returns no rows
+table doubles_ladders 200  # debt: anon table grant, RLS returns no rows
+table doubles_match_ratings 200  # debt: anon table grant, RLS returns no rows
+table doubles_match_sets 200  # debt: anon table grant, RLS returns no rows
+table doubles_matches 200  # debt: anon table grant, RLS returns no rows
+table doubles_notifications 200  # debt: anon table grant, RLS returns no rows
+table doubles_seasons 200  # debt: anon table grant, RLS returns no rows
+table doubles_team_members 200  # debt: anon table grant, RLS returns no rows
+table doubles_teams 200  # debt: anon table grant, RLS returns no rows
+table family_groups 200  # debt: anon table grant, RLS returns no rows
+table family_members 200  # debt: anon table grant, RLS returns no rows
+table feedback 200  # debt: anon table grant, RLS returns no rows
+table friendships 200  # debt: anon table grant, RLS returns no rows
+table matches 200  # debt: anon table grant, RLS returns no rows
+table messages 200  # debt: anon table grant, RLS returns no rows
+table open_challenges 200  # debt: anon table grant, RLS returns no rows
+table player_locations 200  # debt: anon table grant, RLS returns no rows
+table profiles 200  # debt: anon table grant, RLS returns no rows
+table promo_code_submissions 200  # debt: anon table grant, RLS returns no rows
+table push_tokens 200  # debt: anon table grant, RLS returns no rows
+table reports 200  # debt: anon table grant, RLS returns no rows
+table season_history 200  # debt: anon table grant, RLS returns no rows
+table singles_seasons 200  # debt: anon table grant, RLS returns no rows
+table storekit_events 200  # debt: anon table grant, RLS returns no rows
+
+# Debt: functions anon can execute because PUBLIC/anon EXECUTE was never
+# revoked. None of them reads private data signed out (pure math, or they
+# check auth.uid() and raise), so they answer 200 or a 400 error. Fix:
+# REVOKE EXECUTE ... FROM PUBLIC, anon, and ALTER DEFAULT PRIVILEGES so new
+# functions start closed (Postgres grants PUBLIC execute by default).
+rpc accept_counter_challenge 400  # debt: raises 'not a participant' signed out
+rpc counter_challenge 400  # debt: raises 'not a participant' signed out
+rpc current_singles_season 200,400  # debt: anon can execute; returns nothing private signed out
+rpc generate_invite_code 200,400  # debt: anon can execute; returns nothing private signed out
+rpc get_conversations 200,400  # debt: anon can execute; returns nothing private signed out
+rpc glicko2_f 200,400  # debt: anon can execute; returns nothing private signed out
+rpc glicko2_glickman_worked_example_test 200,400  # debt: anon can execute; returns nothing private signed out
+rpc glicko2_update_after_period 200,400  # debt: anon can execute; returns nothing private signed out
+rpc is_family_member 200,400  # debt: anon can execute; returns nothing private signed out
+rpc ml_glicko_prob 200,400  # debt: anon can execute; returns nothing private signed out
+rpc ml_inflate_rd 200,400  # debt: anon can execute; returns nothing private signed out
+rpc ml_score_games 200,400  # debt: anon can execute; returns nothing private signed out
+rpc yellow_age_group 200,400  # debt: anon can execute; returns nothing private signed out

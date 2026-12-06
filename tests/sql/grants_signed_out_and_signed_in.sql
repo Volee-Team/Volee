@@ -5,7 +5,8 @@
 -- public schema, checked against the rules, not against the code:
 --
 -- 1. anon may execute username_available (sign-up checks a name before the
---    account exists) and nothing else: no table, view or sequence privilege,
+--    account exists) and current_singles_season (the app reads the season at
+--    launch, before sign-in), and nothing else: no table, view or sequence privilege,
 --    no other function. (Closed by 20261206214500_close_signed_out_grants.)
 -- 2. get_email_for_username returns emails, so only service_role may run it
 --    (CLAUDE.md, Auth). apply_activity_decay and perform_season_reset are cron
@@ -24,7 +25,7 @@
 --
 -- Expected: every row reads PASS.
 
-with anon_ok_functions(name) as (values ('username_available')),
+with anon_ok_functions(name) as (values ('username_available'), ('current_singles_season')),
 -- Functions the app calls signed in that used to be open to anon too: the
 -- migration that closed them must not have taken them from authenticated.
 signed_in_functions(name) as (values
@@ -82,13 +83,16 @@ results(check_name, ok, detail) as (
          (select string_agg(s.name, ', ') from signed_in_functions s where not exists (
            select 1 from fns f where f.proname = s.name and has_function_privilege('authenticated', f.oid, 'EXECUTE')))
   union all
-  select 'anon executes only username_available',
+  select 'anon executes only the allowed functions',
          not exists (select 1 from anon_fn where proname not in (select name from anon_ok_functions)),
          (select string_agg(distinct proname, ', ') from anon_fn
            where proname not in (select name from anon_ok_functions))
   union all
   select 'anon can still run username_available (sign-up needs it)',
          exists (select 1 from anon_fn where proname = 'username_available'), null
+  union all
+  select 'anon can still run current_singles_season (launch needs it)',
+         exists (select 1 from anon_fn where proname = 'current_singles_season'), null
   -- 2. service-only functions
   union all
   select 'get_email_for_username: no client role can run it',

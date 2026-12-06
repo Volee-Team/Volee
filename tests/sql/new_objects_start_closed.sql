@@ -23,6 +23,9 @@ union all
 select case when not has_function_privilege('anon', 'public.probe_new_fn()', 'EXECUTE')
             then 'PASS' else 'FAIL' end, 'a new function is not executable signed out'
 union all
+select case when not has_table_privilege('authenticated', 'public.probe_new_table', 'TRUNCATE,REFERENCES,TRIGGER')
+            then 'PASS' else 'FAIL' end, 'a new table gives signed-in players no TRUNCATE'
+union all
 select case when not has_sequence_privilege('anon', 'public.probe_new_seq', 'USAGE,SELECT,UPDATE')
             then 'PASS' else 'FAIL' end, 'a new sequence gives anon nothing';
 

@@ -67,13 +67,21 @@ mutate "get_email_for_username opened to signed-out callers" grants_signed_out_a
   "grant execute on function public.get_email_for_username(citext) to anon;"
 
 mutate "a migration grants a new function to PUBLIC" grants_signed_out_and_signed_in.sql \
-  "anon executes only username_available" \
+  "anon executes only the allowed functions" \
   "create function public.probe_mutation_fn() returns int language sql as 'select 1';
    grant execute on function public.probe_mutation_fn() to public;"
 
 mutate "a table left with an anon grant" grants_signed_out_and_signed_in.sql \
   "anon has no table or view privilege" \
   "grant select on public.profiles to anon;"
+
+mutate "signed-in players may truncate a table" grants_signed_out_and_signed_in.sql \
+  "no client role can TRUNCATE (skips row level security)" \
+  "grant truncate on public.profiles to authenticated;"
+
+mutate "new tables give signed-in players TRUNCATE again" new_objects_start_closed.sql \
+  "a new table gives signed-in players no TRUNCATE" \
+  "alter default privileges for role postgres in schema public grant truncate on tables to authenticated;"
 
 mutate "the PUBLIC execute default restored" new_objects_start_closed.sql \
   "a new function is not executable signed out" \

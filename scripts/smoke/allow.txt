@@ -15,6 +15,7 @@
 
 # Intended: called before an account exists.
 rpc username_available 200  # sign-up checks a username before the account exists
+rpc current_singles_season 200,400  # the app reads the season at launch, before sign-in
 
 # Debt: Supabase's default grants give anon SELECT/INSERT/UPDATE/DELETE on every
 # table. RLS hides every row (each policy needs auth.uid()), so a signed-out
@@ -58,7 +59,6 @@ table storekit_events 200  # debt: anon table grant, RLS returns no rows
 # functions start closed (Postgres grants PUBLIC execute by default).
 rpc accept_counter_challenge 405  # debt: anon can execute; it tries an UPDATE, which the smoke test's read-only GET stops (25006)
 rpc counter_challenge 405  # debt: anon can execute; it tries an UPDATE, which the smoke test's read-only GET stops (25006)
-rpc current_singles_season 200,400  # debt: anon can execute; returns nothing private signed out
 rpc generate_invite_code 200,400  # debt: anon can execute; returns nothing private signed out
 rpc get_conversations 200,400  # debt: anon can execute; returns nothing private signed out
 rpc glicko2_f 200,400  # debt: anon can execute; returns nothing private signed out

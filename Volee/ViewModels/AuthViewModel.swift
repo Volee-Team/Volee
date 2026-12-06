@@ -349,7 +349,7 @@ final class AuthViewModel: ObservableObject {
     func quickTestSignUp() async {
         let random = Int.random(in: 10000...99999)
         let testEmail = "test\(random)@volee.test"
-        let testPassword = "test123456"
+        let testPassword = "test123456" // secret-scan: allow (DEBUG-only throwaway account)
         email = testEmail
         password = testPassword
         username = "test\(random)"

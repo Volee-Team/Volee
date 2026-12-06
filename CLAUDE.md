@@ -12,10 +12,12 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 | Build (dev) | `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build` | No |
 | Unit tests | same with `test -only-testing:VoleeTests -parallel-testing-enabled NO` | No |
 | UI tests (`VoleeUITests`) | `TEST_RUNNER_VOLEE_TEST_PASSWORD="$(cat tests/.test_password)"` + the same command with `test`; erase the simulator first (Mac only) | **Yes**: sign in to the live project with test accounts |
-| Lint / typecheck | No linter is set up. Typecheck = a Swift build; edge functions: `deno check supabase/functions/<name>/index.ts` | No |
+| Lint / typecheck | No Swift linter. Typecheck = a Swift build; edge functions: `deno check` and `deno lint` (see `.github/workflows/checks.yml`) | No |
+| CI | GitHub Actions `checks` on every PR and push to `main`. Linux job `static`: secret scan, migration rules (`scripts/ci/`), edge function check/lint. macOS job `ios` (`VoleeTests`, unsigned Release build) runs only when `Volee*/` or the Xcode project changed, because macOS minutes cost about 10x | No |
+| Local merge gate | `.claude/hooks/gate.py` (PreToolUse on Bash) refuses pushes to `main`, force pushes, and PR merges while any check is not green. Tests: `bash .claude/hooks/test_gate.sh` | No |
 | SQL regression probes | `supabase db query --linked -f tests/sql/<probe>.sql` (read-only by convention) | Reads production |
 | Flow scripts | `python3 tests/flows/*.py` | **Yes**: writes live data as test accounts |
-| Migrations | add `supabase/migrations/YYYY_MM_DD_name.sql`, then `supabase db query --linked -f <file>` | **Yes** |
+| Migrations | add `supabase/migrations/YYYYMMDDHHMMSS_name.sql` (UTC time, lowercase name; CI refuses the old `YYYY_MM_DD_` form and any edit to a committed migration), then `supabase db query --linked -f <file>` | **Yes** |
 | Seeds | `supabase/seed/*.sql`, `scripts/seed-*.sql` | **Yes**: if run with `--linked` |
 | Edge function deploy | `supabase functions deploy <name>` (respects `supabase/config.toml`) | **Yes** |
 | App release | Xcode archive, then export/upload to App Store Connect (team `FBJXDTHTN4`) | **Yes** |
@@ -25,9 +27,16 @@ There is no separate staging project: the linked Supabase project is production.
 ### Secrets: never open, print or commit
 `.mcp.json`, `.codex/`, `Local.xcconfig`, `tests/.test_password`, and the Supabase function secrets (Dashboard → Edge Functions → Secrets: Apple keys, `PUSH_SHARED_SECRET`). The publishable/anon key in `Volee/SupabaseClient.swift` is public by design. The Supabase CLI token lives in the macOS Keychain.
 
+### How changes ship (John 2026-12-05)
+- Every change goes through a PR. Never push straight to `main`. Never force-push.
+- Never ask John to review or merge PRs. Before merging any substantial PR, run an independent code review with a fresh agent that didn't write the code, then fix what it finds.
+- Every fix comes with a test that would have caught the bug.
+- Merge yourself once the `checks` workflow is green and the review is clean, then confirm the production deploy succeeded. Merging to `main` deploys nothing by itself in this repo, so confirm the `checks` run on `main` passed; app releases and Supabase deploys are separate steps (below).
+- Routine steps don't need John's OK: reseeding demo data, rerunning checks, rebasing.
+- Only ask John about product decisions, real user data, irreversible changes, security risks, or money.
+
 ### Ask John first
-- Any write to production: migrations, `supabase db query --linked` that changes data, seeds, `tests/flows/*`, function deploys, secrets, auth settings.
-- Every commit and every push. Never force-push. Never merge to `main` without a yes.
+- Any write to production: migrations, `supabase db query --linked` that changes data, seeds, `tests/flows/*`, function deploys, secrets, auth settings. (Production is real user data; there is no staging.)
 - App Store Connect / TestFlight uploads and releases.
 - Product or policy decisions (Tara decides those): pricing, age rules, copy shown to users, what minors can see.
 
@@ -67,7 +76,7 @@ When validating a feature, deliberately try the things a tester will do that you
 
 1. **Never give false confidence.** If you haven't tested the user-visible behavior, say so explicitly. The phrase "build clean" alone is not a green light. Phrases like "this should work" or "I think this fixes it" are red flags - replace with "I verified by..." or "I haven't verified yet - want me to test before declaring done?"
 2. **Reproduce before fixing.** When a tester reports a bug, the first move is to reproduce it (SQL probe, screenshot, log). Only then write the fix.
-3. **Apply migrations yourself.** Use `mcp__supabase__apply_migration`. After applying, save a canonical copy to `supabase/migrations/<date>_<name>.sql` and update `supabase/schema/` if the change is structural.
+3. **Apply migrations yourself.** Use `mcp__supabase__apply_migration`. After applying, save a canonical copy to `supabase/migrations/YYYYMMDDHHMMSS_<name>.sql` and update `supabase/schema/` if the change is structural.
 4. **Ask clarifying questions before building anything non-trivial.** If a feature request has open questions - UX choice, edge case behavior, what to call something, whether to gate by gender/age/tier, paid vs free - STOP and ask before writing code. A 60-second clarification beats half a day of rework.
 5. **Trust the tester's exact words.** If a tester says "I picked 1:00 and it failed," the bug is in the 1:00 path, not in their understanding. Investigate the data, not the user.
 6. **Don't ship without a screenshot or SQL probe in the response.** Show the artifact in the message that declares the work done. Anything less is asking the user to take it on faith.

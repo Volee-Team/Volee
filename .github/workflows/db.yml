@@ -50,6 +50,9 @@ jobs:
       - name: Run the probes
         run: bash tests/run-probes.sh
 
+      - name: The probes can fail (each rule broken in a rolled-back transaction)
+        run: bash tests/probe-mutations.sh
+
       - name: Diagnostics on failure
         if: failure()
         run: |

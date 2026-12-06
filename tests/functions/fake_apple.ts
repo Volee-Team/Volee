@@ -14,8 +14,10 @@ async function openssl(dir: string, ...args: string[]) {
 }
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 
-export async function makeChain(opts: { leafMarker?: boolean; interMarker?: boolean } = {}): Promise<Chain> {
-  const { leafMarker = true, interMarker = true } = opts;
+// expiredLeaf: the leaf's validity ended in 2020 (signed with `openssl ca`,
+// which, unlike `x509 -req`, takes explicit dates).
+export async function makeChain(opts: { leafMarker?: boolean; interMarker?: boolean; expiredLeaf?: boolean } = {}): Promise<Chain> {
+  const { leafMarker = true, interMarker = true, expiredLeaf = false } = opts;
   const dir = await Deno.makeTempDir({ prefix: "fake-apple-" });
   try {
     await Deno.writeTextFile(`${dir}/ext.cnf`, [
@@ -28,6 +30,18 @@ export async function makeChain(opts: { leafMarker?: boolean; interMarker?: bool
     await openssl(dir, "req", "-x509", "-new", "-key", "root.key", "-subj", "/CN=Fake Apple Root", "-days", "2", "-sha256", "-out", "root.pem");
     for (const [k, ca] of [["inter", "root"], ["leaf", "inter"]]) {
       await openssl(dir, "req", "-new", "-key", `${k}.key`, "-subj", `/CN=Fake ${k}`, "-out", `${k}.csr`);
+      if (k === "leaf" && expiredLeaf) {
+        await Deno.writeTextFile(`${dir}/index.txt`, "");
+        await Deno.writeTextFile(`${dir}/serial`, "02\n");
+        await Deno.writeTextFile(`${dir}/ca.cnf`, [
+          "[ca]", "default_ca=d", "[d]", "database=index.txt", "new_certs_dir=.", "serial=serial",
+          "policy=p", "default_md=sha256", "unique_subject=no", "[p]", "commonName=supplied", "",
+        ].join("\n"));
+        await openssl(dir, "ca", "-batch", "-notext", "-config", "ca.cnf", "-cert", "inter.pem", "-keyfile", "inter.key",
+          "-in", "leaf.csr", "-startdate", "20200101000000Z", "-enddate", "20200102000000Z",
+          "-extfile", "ext.cnf", "-extensions", "leaf", "-out", "leaf.pem");
+        continue;
+      }
       await openssl(dir, "x509", "-req", "-in", `${k}.csr`, "-CA", `${ca}.pem`, "-CAkey", `${ca}.key`, "-set_serial", "1",
         "-days", "2", "-sha256", "-extfile", "ext.cnf", "-extensions", k, "-out", `${k}.pem`);
     }

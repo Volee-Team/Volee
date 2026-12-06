@@ -8,19 +8,25 @@
 //   appAccountToken: renewals active, expiry/refund/revoke expired.
 // - A notification already processed changes nothing the second time.
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { calls, loadFunction, post, route, rows, type Route } from "./harness.ts";
+import { calls, loadFunction, post, route, rows, type Route, test } from "./harness.ts";
 import { makeChain, signJws, type Chain } from "./fake_apple.ts";
 
 const trusted = await makeChain();
 const stranger = await makeChain();                       // valid chain, root we don't trust
 const noLeafMarker = await makeChain({ leafMarker: false }); // e.g. an Apple Pay cert under a real root
 const noWwdrMarker = await makeChain({ interMarker: false });
+const expired = await makeChain({ expiredLeaf: true });
+// The real attack: Apple's root is public, so an attacker can put it in x5c[2]
+// with their own intermediate and leaf (carrying the marker OIDs).
+const underOurRoot: Chain = { ...stranger, x5c: [stranger.x5c[0], stranger.x5c[1], trusted.x5c[2]] };
+// Our real intermediate, but a leaf it never signed.
+const foreignLeaf: Chain = { ...stranger, x5c: [stranger.x5c[0], trusted.x5c[1], trusted.x5c[2]] };
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 
 const handler = await loadFunction("storekit_notifications", {
   APPLE_BUNDLE_ID: "com.test.volee",
   APPLE_APP_APPLE_ID: "123456789",
-  APPLE_ROOT_CA_B64: [trusted, noLeafMarker, noWwdrMarker].map((c) => b64(c.rootDer)).join(","),
+  APPLE_ROOT_CA_B64: [trusted, noLeafMarker, noWwdrMarker, expired].map((c) => b64(c.rootDer)).join(","),
 });
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
@@ -49,7 +55,7 @@ function world(processed = false): Route[] {
 const statusWrites = () => calls.filter((c) => c.method === "PATCH" && c.url.pathname === "/rest/v1/family_groups");
 const anyEventWrite = () => calls.some((c) => c.url.pathname === "/rest/v1/storekit_events" && c.method !== "GET");
 
-Deno.test("a verified renewal marks the owner's family active", async () => {
+test("a verified renewal marks the owner's family active", async () => {
   route(...world());
   const r = await handler(post({ signedPayload: await notification() }));
   assertEquals(r.status, 200);
@@ -60,7 +66,7 @@ Deno.test("a verified renewal marks the owner's family active", async () => {
   assert(calls.some((c) => c.method === "PATCH" && c.url.pathname === "/rest/v1/storekit_events"), "marked processed");
 });
 
-Deno.test("forged or wrong notifications: 401, no subscription change, no event row", async () => {
+test("forged or wrong notifications: 401, no subscription change, no event row", async () => {
   const base = await notification({ type: "DID_RENEW" });
   const [h, , s] = base.split(".");
   const tampered = `${h}.${(await notification({ token: "22222222-2222-4222-8222-222222222222" })).split(".")[1]}.${s}`;
@@ -68,6 +74,9 @@ Deno.test("forged or wrong notifications: 401, no subscription change, no event 
     ["signed under a root we don't trust", await notification({}, stranger)],
     ["leaf without the App Store marker", await notification({}, noLeafMarker)],
     ["intermediate without the WWDR marker", await notification({}, noWwdrMarker)],
+    ["attacker's intermediate presented under our root", await notification({}, underOurRoot)],
+    ["leaf our intermediate never signed", await notification({}, foreignLeaf)],
+    ["leaf certificate expired", await notification({}, expired)],
     ["payload swapped after signing", tampered],
     ["another app's bundle", await notification({ bundle: "com.other.app", txBundle: "com.test.volee" })],
     ["transaction for another bundle", await notification({ txBundle: "com.other.app" })],
@@ -84,13 +93,13 @@ Deno.test("forged or wrong notifications: 401, no subscription change, no event 
   }
 });
 
-Deno.test("Sandbox doesn't need the app id", async () => {
+test("Sandbox doesn't need the app id", async () => {
   route(...world());
   assertEquals((await handler(post({ signedPayload: await notification({ env: "Sandbox", appAppleId: 0 }) }))).status, 200);
   assertEquals(statusWrites().length, 1);
 });
 
-Deno.test("each event type sets the status Apple's meaning calls for", async () => {
+test("each event type sets the status Apple's meaning calls for", async () => {
   const expect: [string, string | undefined, string | null][] = [
     ["SUBSCRIBED", "INITIAL_BUY", "active"], ["DID_RENEW", undefined, "active"], ["OFFER_REDEEMED", undefined, "active"],
     ["DID_FAIL_TO_RENEW", "GRACE_PERIOD", "active"], ["DID_FAIL_TO_RENEW", undefined, "expired"],
@@ -108,7 +117,7 @@ Deno.test("each event type sets the status Apple's meaning calls for", async () 
   }
 });
 
-Deno.test("no status change without a known product or an account token", async () => {
+test("no status change without a known product or an account token", async () => {
   for (const o of [{ product: "com.volee.student" }, { token: null }] as Opts[]) {
     route(...world());
     assertEquals((await handler(post({ signedPayload: await notification(o) }))).status, 200);
@@ -116,7 +125,7 @@ Deno.test("no status change without a known product or an account token", async 
   }
 });
 
-Deno.test("Apple retrying a processed notification changes nothing", async () => {
+test("Apple retrying a processed notification changes nothing", async () => {
   route(...world(true));
   const r = await handler(post({ signedPayload: await notification({ type: "EXPIRED" }) }));
   assertEquals((await r.json()).duplicate, true);
@@ -124,7 +133,7 @@ Deno.test("Apple retrying a processed notification changes nothing", async () =>
   assert(!anyEventWrite());
 });
 
-Deno.test("bad requests", async () => {
+test("bad requests", async () => {
   route(...world());
   assertEquals((await handler(post({}))).status, 400);
   assertEquals((await handler(post("not json"))).status, 400);

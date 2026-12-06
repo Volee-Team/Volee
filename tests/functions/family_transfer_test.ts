@@ -3,7 +3,7 @@
 // a kid login the family provisioned (@kid.volee.local), only once they're
 // transferable by age, and a failed record puts the old login back.
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { calls, json, loadFunction, post, route, rows, type Route } from "./harness.ts";
+import { calls, json, loadFunction, post, route, rows, type Route, rowsWhere, test } from "./harness.ts";
 
 const handler = await loadFunction("family_transfer");
 const OWNER = "11111111-1111-4111-8111-111111111111";
@@ -22,8 +22,8 @@ function world(w: World = {}): Route[] {
     transfer = { owner_id: OWNER, status: "pending" } } = w;
   return [
     { method: "GET", path: "/auth/v1/user", respond: () => json({ id: caller, aud: "authenticated" }) },
-    { method: "GET", path: "/rest/v1/family_members", respond: rows([{ id: "m1", family_id: FAM, user_id: KID, role }]) },
-    { method: "GET", path: "/rest/v1/family_groups", respond: rows([{ id: FAM, owner_id: OWNER }]) },
+    { method: "GET", path: "/rest/v1/family_members", respond: rowsWhere({ id: "eq.m1" }, [{ id: "m1", family_id: FAM, user_id: KID, role }]) },
+    { method: "GET", path: "/rest/v1/family_groups", respond: rowsWhere({ id: `eq.${FAM}` }, [{ id: FAM, owner_id: OWNER }]) },
     { method: "POST", path: "/rest/v1/rpc/family_member_transferable", respond: () => json(transferable) },
     { method: "POST", path: "/rest/v1/rpc/auth_email_taken", respond: () => json(taken) },
     { method: "GET", path: "/rest/v1/family_transfers", respond: (req) =>
@@ -43,7 +43,7 @@ const emailChanges = () => calls.filter((c) => c.method === "PUT" && c.url.pathn
 const start = (extra: Record<string, unknown> = {}) =>
   post({ action: "start", member_id: "m1", email: "Kid.Real@Example.com ", ...extra }, auth);
 
-Deno.test("start: the owner hands the kid login to their real email", async () => {
+test("start: the owner hands the kid login to their real email", async () => {
   route(...world());
   const r = await handler(start());
   assertEquals([r.status, await r.json()], [200, { transfer_id: "t-new", email: "kid.real@example.com", reset_email_sent: true }]);
@@ -53,7 +53,7 @@ Deno.test("start: the owner hands the kid login to their real email", async () =
   assertEquals(JSON.parse(calls.find((c) => c.url.pathname === "/auth/v1/recover")!.body).email, "kid.real@example.com");
 });
 
-Deno.test("start: refused without changing any login", async () => {
+test("start: refused without changing any login", async () => {
   const cases: [string, World, Record<string, unknown>, number][] = [
     ["not the owner", { caller: STRANGER }, {}, 403],
     ["a parent, not a kid", { role: "parent" }, {}, 404],
@@ -72,13 +72,13 @@ Deno.test("start: refused without changing any login", async () => {
   }
 });
 
-Deno.test("start: if the transfer can't be recorded, the old login comes back", async () => {
+test("start: if the transfer can't be recorded, the old login comes back", async () => {
   route(...world({ insertFails: true }));
   assertEquals((await handler(start())).status, 500);
   assertEquals(emailChanges(), ["kid.real@example.com", "kidname@kid.volee.local"]);
 });
 
-Deno.test("cancel: the owner puts the old login back", async () => {
+test("cancel: the owner puts the old login back", async () => {
   route(...world());
   const r = await handler(post({ action: "cancel", transfer_id: "t1" }, auth));
   assertEquals([r.status, await r.json()], [200, { cancelled: true }]);
@@ -88,7 +88,7 @@ Deno.test("cancel: the owner puts the old login back", async () => {
   assertEquals(upd.url.searchParams.get("id"), "eq.t1");
 });
 
-Deno.test("cancel: refused for a stranger or a settled transfer", async () => {
+test("cancel: refused for a stranger or a settled transfer", async () => {
   for (const [w, status] of [[{ caller: STRANGER }, 403], [{ transfer: { owner_id: OWNER, status: "accepted" } }, 404]] as [World, number][]) {
     route(...world(w));
     assertEquals((await handler(post({ action: "cancel", transfer_id: "t1" }, auth))).status, status);
@@ -97,7 +97,7 @@ Deno.test("cancel: refused for a stranger or a settled transfer", async () => {
   }
 });
 
-Deno.test("no session, bad body, unknown action", async () => {
+test("no session, bad body, unknown action", async () => {
   route(...world());
   assertEquals((await handler(post({ action: "start" }))).status, 401);
   assertEquals((await handler(post("not json", auth))).status, 400);

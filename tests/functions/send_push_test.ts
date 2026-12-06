@@ -4,7 +4,7 @@
 //   player of a challenge they share, with no custom data or badge.
 // - Every push goes to APNs with a valid ES256 token for our team and topic.
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { calls, json, loadFunction, route, type Route } from "./harness.ts";
+import { calls, json, loadFunction, route, type Route, test } from "./harness.ts";
 
 const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
 const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", keys.privateKey));
@@ -39,7 +39,7 @@ const notice = { recipientUserId: THEM, title: "Score to Confirm", body: "Confir
 
 const b64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
-Deno.test("no secret and no session: refused, nothing sent", async () => {
+test("no secret and no session: refused, nothing sent", async () => {
   for (const headers of [{}, { "x-push-secret": "wrong" }, { "x-push-secret": "" }, { Authorization: "Basic abc" }] as Record<string, string>[]) {
     route(tokens(["t1"]), apns());
     assertEquals((await handler(req(notice, headers))).status, 401, JSON.stringify(headers));
@@ -47,13 +47,13 @@ Deno.test("no secret and no session: refused, nothing sent", async () => {
   }
 });
 
-Deno.test("the anon key (no user) is refused", async () => {
+test("the anon key (no user) is refused", async () => {
   route(user(null), tokens(["t1"]), apns());
   assertEquals((await handler(req(notice, { Authorization: "Bearer anon-key-for-tests" }))).status, 401);
   assertEquals(pushes().length, 0);
 });
 
-Deno.test("server caller: every token gets a push with a valid APNs token", async () => {
+test("server caller: every token gets a push with a valid APNs token", async () => {
   route(tokens(["tokA", "tokB"]), apns());
   const r = await handler(req({ recipientUserId: THEM, title: "New Challenge!", body: "Ace challenged you", data: { type: "challenge", aps: { badge: 99 } }, badge: 3 }, { "x-push-secret": SECRET }));
   assertEquals([r.status, await r.json()], [200, { sent: 2, total: 2 }]);
@@ -74,27 +74,29 @@ Deno.test("server caller: every token gets a push with a valid APNs token", asyn
   assert(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, keys.publicKey, b64url(s), new TextEncoder().encode(`${h}.${c}`)), "APNs JWT signature");
 });
 
-Deno.test("a failed token doesn't stop the others and isn't counted", async () => {
+test("a failed token doesn't stop the others and isn't counted", async () => {
   let n = 0;
   route(tokens(["bad", "good"]), { method: "POST", path: /^api\.push\.apple\.com/, respond: () => new Response("", { status: n++ === 0 ? 400 : 200 }) });
   assertEquals(await (await handler(req(notice, { "x-push-secret": SECRET }))).json(), { sent: 1, total: 2 });
 });
 
-Deno.test("no tokens: nothing sent", async () => {
+test("no tokens: nothing sent", async () => {
   route(tokens([]));
   assertEquals(await (await handler(req(notice, { "x-push-secret": SECRET }))).json(), { sent: 0, reason: "no_tokens" });
 });
 
-Deno.test("signed-in player: a score notice to their opponent goes out without data or badge", async () => {
+test("signed-in player: a score notice to their opponent goes out without data or badge", async () => {
   route(user(ME), shared(1), tokens(["tokA"]), apns());
   const r = await handler(req({ ...notice, data: { type: "phish", url: "https://evil" }, badge: 9 }, { Authorization: "Bearer USERJWT" }));
   assertEquals([r.status, await r.json()], [200, { sent: 1, total: 1 }]);
   assertEquals(JSON.parse(pushes()[0].body), { aps: { alert: { title: "Score to Confirm", body: "Confirm the score." }, sound: "default" } });
   const q = calls.find((c) => c.url.pathname === "/rest/v1/challenges")!.url.searchParams;
   assertEquals(q.get("or"), `(and(from_user.eq.${ME},to_user.eq.${THEM}),and(from_user.eq.${THEM},to_user.eq.${ME}))`);
+  // Only a match that's on (or done): a pending or declined challenge doesn't count.
+  assertEquals(q.get("status"), "in.(accepted,scheduled,score_pending,completed)");
 });
 
-Deno.test("signed-in player: anything else is refused before APNs", async () => {
+test("signed-in player: anything else is refused before APNs", async () => {
   const cases: [string, unknown, Route[]][] = [
     ["custom title", { ...notice, title: "You won a prize" }, [shared(1)]],
     ["long body", { ...notice, body: "x".repeat(201) }, [shared(1)]],
@@ -109,7 +111,7 @@ Deno.test("signed-in player: anything else is refused before APNs", async () => 
   }
 });
 
-Deno.test("bad requests", async () => {
+test("bad requests", async () => {
   route(tokens(["t"]), apns());
   assertEquals((await handler(req({ ...notice, recipientUserId: "not-a-uuid" }, { "x-push-secret": SECRET }))).status, 400);
   assertEquals((await handler(req({ recipientUserId: THEM, title: "t" }, { "x-push-secret": SECRET }))).status, 400);

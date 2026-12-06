@@ -2,7 +2,7 @@
 // Rules (supabase/functions/sign-in/index.ts header, CLAUDE.md Auth):
 // unknown user and wrong password look identical; the email never leaves.
 import { assertEquals, assert } from "jsr:@std/assert@1";
-import { calls, json, loadFunction, post, route } from "./harness.ts";
+import { calls, json, loadFunction, post, route, test } from "./harness.ts";
 
 const handler = await loadFunction("sign-in");
 const EMAIL = "real.person@example.com";
@@ -18,14 +18,14 @@ const token = (status: number) => ({
     : json({ error: "invalid_grant" }, status),
 });
 
-Deno.test("right password returns only the two tokens", async () => {
+test("right password returns only the two tokens", async () => {
   route(lookup(EMAIL), token(200));
   const r = await handler(post({ username: "ace", password: "pw" }));
   assertEquals(r.status, 200);
   assertEquals(await r.json(), { access_token: "AT", refresh_token: "RT" });
 });
 
-Deno.test("unknown user and wrong password give the same answer", async () => {
+test("unknown user and wrong password give the same answer", async () => {
   route(lookup(null), token(400));
   const unknown = await handler(post({ username: "nobody", password: "pw" }));
   route(lookup(EMAIL), token(400));
@@ -35,7 +35,7 @@ Deno.test("unknown user and wrong password give the same answer", async () => {
   assertEquals(await unknown.text(), await wrong.text());
 });
 
-Deno.test("the email never appears in any response", async () => {
+test("the email never appears in any response", async () => {
   for (const status of [200, 400, 429, 500]) {
     route(lookup(EMAIL), token(status));
     const r = await handler(post({ username: "ace", password: "pw" }));
@@ -47,7 +47,7 @@ Deno.test("the email never appears in any response", async () => {
   assert(!(await r.text()).includes(EMAIL), "leaked on lookup error");
 });
 
-Deno.test("lookup uses the service role, the password check uses the anon key", async () => {
+test("lookup uses the service role, the password check uses the anon key", async () => {
   route(lookup(EMAIL), token(200));
   await handler(post({ username: "ace", password: "pw" }));
   const rpc = calls.find((c) => c.url.pathname.endsWith("get_email_for_username"))!;
@@ -58,12 +58,12 @@ Deno.test("lookup uses the service role, the password check uses the anon key", 
   assertEquals(JSON.parse(tok.body), { email: EMAIL, password: "pw" });
 });
 
-Deno.test("Auth rate limiting comes back as 429", async () => {
+test("Auth rate limiting comes back as 429", async () => {
   route(lookup(EMAIL), token(429));
   assertEquals((await handler(post({ username: "ace", password: "pw" }))).status, 429);
 });
 
-Deno.test("bad input is refused before any lookup", async () => {
+test("bad input is refused before any lookup", async () => {
   for (const body of [
     "not json", {}, { username: "ace" }, { password: "pw" }, { username: "  ", password: "pw" },
     { username: "a@b.com", password: "pw" }, { username: "x".repeat(65), password: "pw" },

@@ -5,8 +5,10 @@
 // and returns it so a test can call it with a Request.
 //
 // The fake fetch answers every outbound call (Supabase Auth, PostgREST,
-// Apple, APNs) from a list of routes. A call no route matches fails the test,
-// so a function can't quietly talk to something the test didn't expect.
+// Apple, APNs) from a list of routes. A call no route matches is recorded,
+// and test() fails the test for it afterwards: supabase-js catches the throw
+// and hands the function an error, so the throw alone would only send the
+// function down its error branch.
 
 type Handler = (req: Request) => Response | Promise<Response>;
 export type Route = {
@@ -25,11 +27,21 @@ export const BASE_ENV: Record<string, string> = {
 };
 
 export const calls: Call[] = [];
+const unmatched: string[] = [];
 let routes: Route[] = [];
 
 export function route(...r: Route[]) {
   routes = r;
   calls.length = 0;
+}
+
+// Deno.test, plus: no outbound call went unanswered during the test.
+export function test(name: string, fn: () => Promise<void> | void) {
+  Deno.test(name, async () => {
+    unmatched.length = 0;
+    await fn();
+    if (unmatched.length) throw new Error(`unexpected outbound calls:\n  ${unmatched.join("\n  ")}`);
+  });
 }
 
 export const json = (v: unknown, status = 200) =>
@@ -46,6 +58,7 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => 
     const hit = typeof r.path === "string" ? target.endsWith(r.path) : r.path.test(target);
     if (hit) return await r.respond(req, body);
   }
+  unmatched.push(`${req.method} ${url}`);
   throw new Error(`unexpected outbound call: ${req.method} ${url}`);
 };
 
@@ -90,4 +103,12 @@ export const rows = (list: unknown[]) => (req: Request) => {
     return json({ code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: `${list.length} rows`, hint: null }, 406);
   }
   return json(list);
+};
+
+// rows(list) only when the query carries every filter given, e.g.
+// { id: "eq.<uuid>" }; otherwise no rows. Keeps a fake from answering a query
+// the function didn't scope.
+export const rowsWhere = (filters: Record<string, string>, list: unknown[]) => (req: Request) => {
+  const q = new URL(req.url).searchParams;
+  return rows(Object.entries(filters).every(([k, v]) => q.get(k) === v) ? list : [])(req);
 };

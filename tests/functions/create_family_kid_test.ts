@@ -4,7 +4,7 @@
 // only in family_members.session_secret; a failure part way leaves nothing
 // stranded.
 import { assert, assertEquals, assertMatch } from "jsr:@std/assert@1";
-import { calls, json, loadFunction, post, route, rows, type Route } from "./harness.ts";
+import { calls, json, loadFunction, post, route, rows, type Route, rowsWhere, test } from "./harness.ts";
 
 const handler = await loadFunction("create_family_kid");
 const OWNER = "11111111-1111-4111-8111-111111111111";
@@ -18,8 +18,8 @@ function world(w: World = {}): Route[] {
   const { caller = OWNER, plan = "family", taken = false, profileFails = false, memberFails = false } = w;
   return [
     { method: "GET", path: "/auth/v1/user", respond: () => json({ id: caller, aud: "authenticated" }) },
-    { method: "GET", path: "/rest/v1/family_groups", respond: rows([{ id: FAM, owner_id: OWNER, plan_tier: plan }]) },
-    { method: "GET", path: "/rest/v1/profiles", respond: rows(taken ? [{ id: "someone" }] : []) },
+    { method: "GET", path: "/rest/v1/family_groups", respond: rowsWhere({ id: `eq.${FAM}` }, [{ id: FAM, owner_id: OWNER, plan_tier: plan }]) },
+    { method: "GET", path: "/rest/v1/profiles", respond: rowsWhere({ username: "ilike.Ace_Jr" }, taken ? [{ id: "someone" }] : []) },
     { method: "POST", path: "/auth/v1/admin/users", respond: () => json({ id: NEW_KID, email: "x" }) },
     { method: "POST", path: "/rest/v1/profiles", respond: () => profileFails ? json({ message: "profile insert failed" }, 400) : new Response(null, { status: 201 }) },
     { method: "POST", path: "/rest/v1/family_members", respond: (req) => memberFails
@@ -35,7 +35,7 @@ const kid = (extra: Record<string, unknown> = {}) =>
 const body = (method: string, path: string) => JSON.parse(calls.find((c) => c.method === method && c.url.pathname === path)!.body);
 const created = () => calls.filter((c) => c.method === "POST" && c.url.pathname === "/auth/v1/admin/users");
 
-Deno.test("the owner adds a kid with a synthetic login and a secret only the family row holds", async () => {
+test("the owner adds a kid with a synthetic login and a secret only the family row holds", async () => {
   route(...world());
   const r = await handler(kid({ ball_type: "Yellow", city: "Atlanta" }));
   const text = await r.text();
@@ -50,7 +50,7 @@ Deno.test("the owner adds a kid with a synthetic login and a secret only the fam
   assertEquals([profile.id, profile.tier, profile.rating, profile.city], [NEW_KID, 5, 550, "Atlanta"]);
 });
 
-Deno.test("two kids never share a password", async () => {
+test("two kids never share a password", async () => {
   route(...world());
   await handler(kid());
   await handler(kid());
@@ -58,7 +58,7 @@ Deno.test("two kids never share a password", async () => {
   assert(a !== b);
 });
 
-Deno.test("ball type picks the starting tier; none defers placement", async () => {
+test("ball type picks the starting tier; none defers placement", async () => {
   for (const [ball, tier, rating] of [["Orange", 1, 150], ["Green", 3, 350], ["Yellow", 5, 550], [undefined, null, 100]] as const) {
     route(...world());
     await handler(kid({ ball_type: ball }));
@@ -67,7 +67,7 @@ Deno.test("ball type picks the starting tier; none defers placement", async () =
   }
 });
 
-Deno.test("refused before any login is created", async () => {
+test("refused before any login is created", async () => {
   const cases: [string, World, Record<string, unknown>, number][] = [
     ["not the owner", { caller: STRANGER }, {}, 403],
     ["a solo plan", { plan: "individual" }, {}, 400],
@@ -86,14 +86,14 @@ Deno.test("refused before any login is created", async () => {
   assertEquals((await handler(post("not json", auth))).status, 400);
 });
 
-Deno.test("a full family (member insert refused) leaves no profile and no login behind", async () => {
+test("a full family (member insert refused) leaves no profile and no login behind", async () => {
   route(...world({ memberFails: true }));
   assertEquals((await handler(kid())).status, 500);
   assertEquals(calls.find((c) => c.method === "DELETE" && c.url.pathname === "/rest/v1/profiles")!.url.searchParams.get("id"), `eq.${NEW_KID}`);
   assert(calls.some((c) => c.method === "DELETE" && c.url.pathname === `/auth/v1/admin/users/${NEW_KID}`));
 });
 
-Deno.test("a failed profile insert removes the login", async () => {
+test("a failed profile insert removes the login", async () => {
   route(...world({ profileFails: true }));
   assertEquals((await handler(kid())).status, 500);
   assert(calls.some((c) => c.method === "DELETE" && c.url.pathname === `/auth/v1/admin/users/${NEW_KID}`));

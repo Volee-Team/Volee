@@ -2,7 +2,7 @@
 // admins only, checked with the caller's own token; Apple is called with a
 // valid App Store Server API token; every page of history comes back.
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { calls, json, loadFunction, post, route, type Route } from "./harness.ts";
+import { calls, json, loadFunction, post, route, type Route, test } from "./harness.ts";
 
 const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
 const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", keys.privateKey));
@@ -17,7 +17,7 @@ const jws = (payload: unknown) => `e30.${btoa(JSON.stringify(payload)).replace(/
 const apple = () => calls.filter((c) => c.url.host === "api.storekit.itunes.apple.com");
 const auth = { Authorization: "Bearer caller-jwt" };
 
-Deno.test("not an admin: 403 and Apple is never called", async () => {
+test("not an admin: 403 and Apple is never called", async () => {
   route(admin(false));
   assertEquals((await handler(post({ action: "notifications" }, auth))).status, 403);
   assertEquals((await handler(post({ action: "notifications" }))).status, 403);
@@ -27,7 +27,7 @@ Deno.test("not an admin: 403 and Apple is never called", async () => {
   assertEquals(rpc.headers.get("apikey"), "anon-key-for-tests");
 });
 
-Deno.test("admin: every page of notification history, decoded, with a valid Apple token", async () => {
+test("admin: every page of notification history, decoded, with a valid Apple token", async () => {
   let page = 0;
   route(admin(true), {
     method: "POST", path: "api.storekit.itunes.apple.com/inApps/v1/notificationHistory",
@@ -53,7 +53,7 @@ Deno.test("admin: every page of notification history, decoded, with a valid Appl
   assert(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, keys.publicKey, b64url(s), new TextEncoder().encode(`${h}.${c}`)));
 });
 
-Deno.test("admin: a subscription's transaction history follows revisions", async () => {
+test("admin: a subscription's transaction history follows revisions", async () => {
   let page = 0;
   route(admin(true), {
     method: "GET", path: /^api\.storekit\.itunes\.apple\.com\/inApps\/v2\/history\/1000\b/,
@@ -66,7 +66,7 @@ Deno.test("admin: a subscription's transaction history follows revisions", async
   assertEquals(apple()[1].url.searchParams.get("revision"), "R2");
 });
 
-Deno.test("Apple errors come back as 502; unknown action as 400", async () => {
+test("Apple errors come back as 502; unknown action as 400", async () => {
   route(admin(true), { path: /^api\.storekit\.itunes\.apple\.com/, respond: () => json({ errorCode: 4010000 }, 401) });
   assertEquals((await handler(post({ action: "transactions", original_transaction_id: "1" }, auth))).status, 502);
   assertEquals((await handler(post({ action: "nope" }, auth))).status, 400);

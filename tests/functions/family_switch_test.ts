@@ -3,7 +3,7 @@
 // family. The service role skips RLS, so this check is the only thing
 // stopping anyone from taking over any account.
 import { assertEquals } from "jsr:@std/assert@1";
-import { calls, json, loadFunction, post, route, rows, type Route } from "./harness.ts";
+import { calls, json, loadFunction, post, route, rows, type Route, test } from "./harness.ts";
 
 const handler = await loadFunction("family_switch");
 const ME = "11111111-1111-4111-8111-111111111111";
@@ -36,7 +36,7 @@ const admin: Route[] = [
 const minted = () => calls.filter((c) => c.url.pathname === "/auth/v1/admin/generate_link");
 const auth = { Authorization: "Bearer me" };
 
-Deno.test("same family: a magic-link token for the target", async () => {
+test("same family: a magic-link token for the target", async () => {
   route(caller(ME), members(FAM), ...admin);
   const r = await handler(post({ target_member_id: KID_MEMBER }, auth));
   assertEquals([r.status, await r.json()], [200, { email: "kid@kid.volee.local", token: "HASHED", target_user_id: KID }]);
@@ -44,7 +44,7 @@ Deno.test("same family: a magic-link token for the target", async () => {
   assertEquals(JSON.parse(minted()[0].body).type, "magiclink");
 });
 
-Deno.test("another family's member: refused, no token minted", async () => {
+test("another family's member: refused, no token minted", async () => {
   for (const mine of [OTHER_FAM, null]) {
     route(caller(ME), members(mine), ...admin);
     assertEquals((await handler(post({ target_member_id: KID_MEMBER }, auth))).status, 403);
@@ -52,7 +52,7 @@ Deno.test("another family's member: refused, no token minted", async () => {
   }
 });
 
-Deno.test("unknown target, no session, bad body: refused, no token minted", async () => {
+test("unknown target, no session, bad body: refused, no token minted", async () => {
   route(caller(ME), members(FAM), ...admin);
   assertEquals((await handler(post({ target_member_id: "nope" }, auth))).status, 404);
   assertEquals((await handler(post({}, auth))).status, 400);

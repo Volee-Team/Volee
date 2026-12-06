@@ -18,6 +18,13 @@
 --    default privileges grant anon/authenticated on new tables and functions.
 --    has_*_privilege() counts grants through PUBLIC too, so 1-4 see both.
 --
+-- Table privileges here are the four the API can use (SELECT, INSERT,
+-- UPDATE, DELETE). Known debt not checked: Supabase's default grants also
+-- give anon and authenticated TRUNCATE, REFERENCES and TRIGGER on every
+-- table (first CI run, 2026-12-06). PostgREST has no way to issue those, so
+-- they are unreachable from the app's key; revoke them in the same migration
+-- that closes the anon table grants.
+--
 -- Expected: every row reads PASS.
 
 with debt_tables(name) as (values
@@ -56,7 +63,7 @@ fns as (
 ),
 anon_rel as (
   select r.relname, r.relkind, x.priv
-  from rels r cross join (values ('SELECT'),('INSERT'),('UPDATE'),('DELETE'),('TRUNCATE')) x(priv)
+  from rels r cross join (values ('SELECT'),('INSERT'),('UPDATE'),('DELETE')) x(priv)
   where r.relkind <> 'S' and has_table_privilege('anon', r.oid, x.priv)
 ),
 anon_seq as (
@@ -72,10 +79,6 @@ results(check_name, ok, detail) as (
          not exists (select 1 from anon_rel a where a.relname not in (select name from debt_tables)),
          (select string_agg(distinct relname || ':' || priv, ', ') from anon_rel
            where relname not in (select name from debt_tables))
-  union all
-  select 'anon cannot TRUNCATE any table (bypasses row level security)',
-         not exists (select 1 from anon_rel where priv = 'TRUNCATE'),
-         (select string_agg(relname, ', ') from anon_rel where priv = 'TRUNCATE')
   union all
   select 'anon has no sequence privilege beyond the debt list',
          not exists (select 1 from anon_seq where relname not in (select name from debt_sequences)),

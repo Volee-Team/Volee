@@ -1,0 +1,53 @@
+# The database rebuilds from the repo: a fresh local Supabase, every
+# migration applied in order by `supabase db reset`. Linux only.
+#
+# Until 2026-12-06 this was impossible: the base tables were made in the
+# dashboard and the old migrations only patched them. The baseline migration
+# is production's schema (structure only) as of 2026-12-05; the 115 earlier
+# files are kept unchanged in supabase/migrations_archive/.
+name: db
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: db-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  db-reset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # Pinned, so a new CLI (and its newer images) can't change the result
+      # under us. Bump on purpose, with this job green.
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.115.0
+
+      - name: Record the environment
+        run: |
+          echo "supabase CLI: $(supabase --version 2>&1 | head -1)"
+          echo "docker:       $(docker --version)"
+
+      - name: Start local Postgres stack
+        run: bash scripts/ci/supabase-start.sh -x realtime,storage-api,imgproxy,studio,edge-runtime,logflare,vector,supavisor,postgres-meta,mailpit
+
+      - name: Apply every migration to a fresh database
+        run: supabase db reset
+
+      - name: The rebuilt database has the production shape
+        run: bash scripts/ci/check-baseline-shape.sh
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          docker ps -a || true
+          docker logs "$(docker ps -aqf name=supabase_db)" 2>&1 | tail -100 || true

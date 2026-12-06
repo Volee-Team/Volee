@@ -11,6 +11,7 @@ on:
   pull_request:
     paths:
       - scripts/smoke/**
+      - supabase/migrations/**
       - supabase/functions/**
       - supabase/config.toml
       - .github/workflows/prod-smoke.yml
@@ -30,5 +31,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: The smoke test can fail (against a local mock, never production)
         run: bash scripts/smoke/tests/prod-smoke-test.sh
+      - name: Every public object a migration creates is in targets.txt
+        run: python3 scripts/smoke/check-targets.py
       - name: Signed-out calls to the live project are refused
         run: bash scripts/smoke/prod-smoke.sh

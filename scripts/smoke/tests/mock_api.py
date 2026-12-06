@@ -3,7 +3,9 @@
     python3 mock_api.py PORT ROUTES.json
 
 ROUTES maps "METHOD /path" (query string dropped) to [status, body].
-Anything not listed answers 401, like a closed object.
+Anything not listed answers 401, like a closed object. A POST to a function
+(/rest/v1/rpc/...) answers 418: the smoke test must only ever use GET there,
+so a POST shows up as a failure.
 """
 import json
 import sys
@@ -18,7 +20,10 @@ class H(BaseHTTPRequestHandler):
         if n:
             self.rfile.read(n)
         key = f"{self.command} {self.path.split('?')[0]}"
-        status, body = ROUTES.get(key, [401, {"message": "permission denied"}])
+        if self.command == "POST" and self.path.startswith("/rest/v1/rpc/"):
+            status, body = 418, {"message": "POST to a function"}
+        else:
+            status, body = ROUTES.get(key, [401, {"message": "permission denied"}])
         data = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")

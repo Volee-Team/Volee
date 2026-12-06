@@ -61,7 +61,7 @@ anon_rel as (
 ),
 anon_seq as (
   select r.relname from rels r
-  where r.relkind = 'S' and has_sequence_privilege('anon', r.oid, 'USAGE,SELECT,UPDATE')
+  where case when r.relkind = 'S' then has_sequence_privilege('anon', r.oid, 'USAGE,SELECT,UPDATE') else false end
 ),
 anon_fn as (
   select f.proname from fns f where has_function_privilege('anon', f.oid, 'EXECUTE')

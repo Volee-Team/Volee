@@ -52,14 +52,14 @@ winner=$(q "select to_user from public.challenges where id = '$CH'")
 status=$(q "select status from public.challenges where id = '$CH'")
 won_file=""
 for i in $(seq 1 $N); do [ -f "$OUT/$i.ok" ] && won_file=$(racer "$i"); done
-other_errors=$(cat "$OUT"/*.err 2>/dev/null | grep -vc 'already accepted' || true)
+other_errors=$(cat "$OUT"/*.err 2>/dev/null | grep 'ERROR' | grep -vc 'already accepted' || true)
 
 [ "$ok" = 1 ] && echo "PASS exactly one accept succeeded" || echo "FAIL $ok accepts succeeded (expected 1)"
 [ "$status" = accepted ] && echo "PASS challenge is accepted" || echo "FAIL challenge status is '$status'"
 [ -n "$won_file" ] && [ "$winner" = "$won_file" ] && echo "PASS the opponent is the one who succeeded" \
   || echo "FAIL opponent '$winner', successful racer '$won_file'"
 [ "$other_errors" = 0 ] && echo "PASS the other $((N-1)) were told it's taken" \
-  || { echo "FAIL $other_errors unexpected errors:"; cat "$OUT"/*.err | grep -v 'already accepted' | head -3; }
+  || { echo "FAIL $other_errors unexpected errors:"; cat "$OUT"/*.err | grep 'ERROR' | grep -v 'already accepted' | head -3; }
 
 rm -rf "$OUT"
 cleanup

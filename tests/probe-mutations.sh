@@ -54,6 +54,7 @@ mutate "signed out may create profiles" attack_privilege_lines.sql \
   "signed out created no profile" \
   "grant insert on public.profiles to anon;
    grant execute on function public.generate_invite_code() to anon;  -- the insert trigger calls it
+   grant select (invite_code) on public.profiles to anon;            -- and it reads invite codes
    create policy probe_mutation on public.profiles for insert to anon with check (true);"
 
 mutate "a view that skips row level security, readable when signed in" grants_signed_out_and_signed_in.sql \

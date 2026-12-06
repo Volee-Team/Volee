@@ -85,6 +85,7 @@ final class VoleeDateTests: XCTestCase {
     }
 }
 
+@MainActor
 final class ServerErrorMessageTests: XCTestCase {
 
     private func http(_ code: Int, _ body: String) -> Error {

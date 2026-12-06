@@ -9,6 +9,11 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 DB_URL=${DB_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}
+# Local only: these probes write (rolled back, or throwaway rows) and lock
+# tables. Production is never a target.
+case $DB_URL in *@127.0.0.1:*|*@localhost:*) ;; *)
+  [ "${PROBES_ALLOW_REMOTE:-}" = 1 ] || { echo "Refusing a non-local database: $DB_URL"; exit 2; } ;;
+esac
 FAILED=0
 
 mutate() {  # NAME PROBE EXPECTED_FAILING_CHECK SQL
@@ -39,6 +44,20 @@ mutate "adults may read every profile" attack_privilege_lines.sql \
 mutate "push tokens readable by anyone signed in" attack_privilege_lines.sql \
   "cannot read a stranger's push token" \
   "create policy probe_mutation on public.push_tokens for select to authenticated using (true);"
+
+mutate "DMs open to anyone signed in (no match/friend/bracket gate)" attack_privilege_lines.sql \
+  "no DM to a stranger without a match or friendship" \
+  "drop policy messages_insert_not_blocked on public.messages;
+   create policy probe_mutation on public.messages for insert to authenticated with check (from_user = auth.uid());"
+
+mutate "signed out may create profiles" attack_privilege_lines.sql \
+  "signed out created no profile" \
+  "create policy probe_mutation on public.profiles for insert to anon with check (true);"
+
+mutate "a view that skips row level security, readable when signed in" grants_signed_out_and_signed_in.sql \
+  "every view a client role can read runs as the caller" \
+  "create view public.probe_mutation_v as select id from public.profiles;
+   grant select on public.probe_mutation_v to authenticated;"
 
 mutate "get_email_for_username opened to signed-out callers" grants_signed_out_and_signed_in.sql \
   "get_email_for_username: no client role can run it" \

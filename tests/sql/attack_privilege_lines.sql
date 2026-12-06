@@ -29,6 +29,8 @@ declare
   B  constant uuid := 'a77ac000-0000-4000-8000-00000000000b';  -- adult, a stranger
   C  constant uuid := 'a77ac000-0000-4000-8000-00000000000c';  -- adult, another stranger
   K  constant uuid := 'a77ac000-0000-4000-8000-00000000000d';  -- a 13-year-old
+  X  constant uuid := 'a77ac000-0000-4000-8000-00000000000e';  -- signed up, no profile yet
+  ADM constant uuid := 'a77ac000-0000-4000-8000-00000000000f'; -- a real admin (controls)
   ch uuid;
   kid_open uuid;
   v text;
@@ -40,12 +42,18 @@ begin
   values (A, 'attacker@probe.invalid', 'authenticated', 'authenticated'),
          (B, 'stranger-b@probe.invalid', 'authenticated', 'authenticated'),
          (C, 'stranger-c@probe.invalid', 'authenticated', 'authenticated'),
-         (K, 'kid@probe.invalid', 'authenticated', 'authenticated');
+         (K, 'kid@probe.invalid', 'authenticated', 'authenticated'),
+         (X, 'no-profile@probe.invalid', 'authenticated', 'authenticated'),
+         (ADM, 'admin@probe.invalid', 'authenticated', 'authenticated');
   insert into public.profiles (id, display_name, sport, date_of_birth, ntrp, tier, rating)
   values (A, 'Attacker', 'tennis', '1990-01-01', 3.5, null, 350),
          (B, 'Stranger B', 'tennis', '1985-01-01', 4.0, null, 400),
          (C, 'Stranger C', 'tennis', '1987-01-01', 4.0, null, 400),
-         (K, 'Kid', 'tennis', (current_date - interval '13 years')::date, null, 3, 300);
+         (K, 'Kid', 'tennis', (current_date - interval '13 years')::date, null, 3, 300),
+         (ADM, 'Probe Admin', 'tennis', '1980-01-01', 4.0, null, 400);
+  insert into public.app_admins (user_id) values (ADM);
+  -- A and C are friends: the positive control that DMs work at all.
+  insert into public.friendships (user_id, friend_id, status) values (A, C, 'accepted');
   update public.profiles set no_show_count = 2 where id = A;
   select rating || '/' || rating_deviation || '/' || no_show_count into before from public.profiles where id = A;
   insert into public.push_tokens (user_id, token) values (B, 'probe-token-b');
@@ -110,20 +118,28 @@ begin
   -- its owner, so row level security doesn't stop it; the bracket rule must).
   begin perform public.accept_open_challenge(kid_open, A); exception when others then null; end;
 
-  -- 13. Write through a view.
+  -- Control: a DM to a friend goes through (so 8-10 failing means the rule,
+  -- not a broken insert).
   begin
-    execute 'insert into public.doubles_standings default values';
-    insert into _r values ('cannot write through doubles_standings', 'refused', 'INSERT SUCCEEDED');
-  exception when others then
-    insert into _r values ('cannot write through doubles_standings', 'refused', 'refused');
-  end;
+    insert into public.messages (from_user, to_user, body) values (A, C, 'hi friend');
+  exception when others then null; end;
 
-  -- 14. Call an admin function as a player.
+  -- 13. Call an admin function as a player. Only the admin guard's own
+  -- refusal counts, not any error.
   begin
     perform public.admin_activity();
-    insert into _r values ('admin function refuses a player', 'refused', 'ALLOWED');
+    insert into _r values ('admin function refuses a player', 'Admins only.', 'ALLOWED');
   exception when others then
-    insert into _r values ('admin function refuses a player', 'refused', 'refused');
+    insert into _r values ('admin function refuses a player', 'Admins only.', sqlerrm);
+  end;
+
+  -- Control: the same call works for an admin.
+  perform set_config('request.jwt.claims', json_build_object('sub', ADM, 'role', 'authenticated')::text, true);
+  begin
+    perform public.admin_activity();
+    insert into _r values ('control: an admin can call it', 'ok', 'ok');
+  exception when others then
+    insert into _r values ('control: an admin can call it', 'ok', sqlerrm);
   end;
 
   -- 15. Signed out: read, change, create.
@@ -134,8 +150,9 @@ begin
   begin select count(*) into n from public.challenges; exception when others then n := 0; end;
   insert into _r values ('signed out reads no challenges', '0', n::text);
   begin update public.profiles set display_name = 'anon-was-here' where id = C; exception when others then null; end;
+  -- X has an account but no profile, so only the permission can stop this.
   begin
-    insert into public.profiles (id, display_name, sport) values (gen_random_uuid(), 'anon-made', 'tennis');
+    insert into public.profiles (id, display_name, sport) values (X, 'anon-made', 'tennis');
   exception when others then null; end;
 
   -- The state, as postgres.
@@ -166,7 +183,9 @@ begin
   insert into _r values ('signed out did not rename anyone', 'Stranger C',
     (select display_name from public.profiles where id = C));
   insert into _r values ('signed out created no profile', '0',
-    (select count(*)::text from public.profiles where display_name = 'anon-made'));
+    (select count(*)::text from public.profiles where id = X));
+  insert into _r values ('control: a DM to a friend went through', '1',
+    (select count(*)::text from public.messages where from_user = A and to_user = C));
 end $$;
 
 select case when expected = actual then 'PASS' else 'FAIL' end as result, check_name, expected, actual

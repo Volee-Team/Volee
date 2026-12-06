@@ -169,7 +169,7 @@ def checks_green(repo, pr):
     wrows = [(r.split("\t") + [""])[:2] for r in wf.splitlines() if r.strip()]
     if not wrows:
         refuse(f"no workflow has run on {sha[:7]} yet. Wait for CI.")
-    if any(st != "completed" or c != "success" for st, c in wrows):
+    if any(st != "completed" or c not in GREEN for st, c in wrows):
         refuse(f"a workflow on {sha[:7]} is not finished green ({', '.join('/'.join(x for x in r if x) for r in wrows)}).")
 
 

@@ -87,6 +87,10 @@ run "checks green, no workflow run"    refuse "$W" "gh pr merge 41" CHECKS="$GRE
 run "checks green, workflow failed"    refuse "$W" "gh pr merge 41" CHECKS="$GREEN" WORKFLOW='completed\tfailure\n'
 run "checks green, db workflow failed" refuse "$W" "gh pr merge 41" CHECKS="$GREEN" \
   WORKFLOW_JSON='{"workflow_runs":[{"name":"checks","status":"completed","conclusion":"success"},{"name":"db","status":"completed","conclusion":"failure"}]}'
+run "a skipped workflow is fine"       allow  "$W" "gh pr merge 41" CHECKS="$GREEN" \
+  WORKFLOW_JSON='{"workflow_runs":[{"name":"checks","status":"completed","conclusion":"success"},{"name":"db","status":"completed","conclusion":"skipped"}]}'
+run "a cancelled workflow blocks"      refuse "$W" "gh pr merge 41" CHECKS="$GREEN" \
+  WORKFLOW_JSON='{"workflow_runs":[{"name":"checks","status":"completed","conclusion":"success"},{"name":"db","status":"completed","conclusion":"cancelled"}]}'
 run "every workflow green"             allow  "$W" "gh pr merge 41" CHECKS="$GREEN" \
   WORKFLOW_JSON='{"workflow_runs":[{"name":"checks","status":"completed","conclusion":"success"},{"name":"db","status":"completed","conclusion":"success"}]}'
 run "gh api --method=PATCH main"       refuse "$W" "gh api --method=PATCH repos/o/r/git/refs/heads/main -f sha=x"

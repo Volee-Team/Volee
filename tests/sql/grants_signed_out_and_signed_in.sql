@@ -12,7 +12,9 @@
 -- 2. get_email_for_username returns emails, so only service_role may run it
 --    (CLAUDE.md, Auth). apply_activity_decay and perform_season_reset are cron
 --    jobs: no client role may run them.
--- 3. Every table a client role can touch has row level security on.
+-- 3. Every table a client role can touch has row level security on, and
+--    every view it can read runs as the caller (security_invoker), so the
+--    view can't hand out rows the tables' policies would hide.
 -- 4. Every SECURITY DEFINER function a client role can run pins search_path.
 -- 5. Postgres gives PUBLIC execute on every new function, and this project's
 --    default privileges grant anon/authenticated on new tables and functions.
@@ -48,7 +50,8 @@ anon_ok_functions(name) as (values
   ('yellow_age_group')
 ),
 rels as (
-  select c.oid, c.relname, c.relkind, c.relrowsecurity
+  select c.oid, c.relname, c.relkind, c.relrowsecurity,
+         coalesce(c.reloptions::text[] && array['security_invoker=on','security_invoker=true'], false) as invoker
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r','v','m','p','f','S')
     -- extension-owned objects (PostGIS spatial_ref_sys) are not ours
@@ -57,7 +60,7 @@ rels as (
 fns as (
   select p.oid, p.proname, p.prosecdef, p.proconfig
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and p.prokind = 'f'
+  where n.nspname = 'public' and p.prokind in ('f', 'p')
     and p.prorettype <> 'trigger'::regtype
     and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
 ),
@@ -114,6 +117,12 @@ results(check_name, ok, detail) as (
          (select string_agg(r.relname, ', ') from rels r where r.relkind in ('r','p') and not r.relrowsecurity
            and (has_table_privilege('anon', r.oid, 'SELECT,INSERT,UPDATE,DELETE')
              or has_table_privilege('authenticated', r.oid, 'SELECT,INSERT,UPDATE,DELETE')))
+  union all
+  select 'every view a client role can read runs as the caller',
+         not exists (select 1 from rels r where r.relkind in ('v','m') and not r.invoker
+           and (has_table_privilege('anon', r.oid, 'SELECT') or has_table_privilege('authenticated', r.oid, 'SELECT'))),
+         (select string_agg(r.relname, ', ') from rels r where r.relkind in ('v','m') and not r.invoker
+           and (has_table_privilege('anon', r.oid, 'SELECT') or has_table_privilege('authenticated', r.oid, 'SELECT')))
   -- 4. search_path on definer functions
   union all
   select 'every client-callable SECURITY DEFINER function pins search_path',

@@ -11,6 +11,9 @@
 # throwaway ids, and removes them at the end. Prints PASS or FAIL lines.
 set -u
 DB_URL=${DB_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}
+case $DB_URL in *@127.0.0.1:*|*@localhost:*) ;; *)
+  [ "${PROBES_ALLOW_REMOTE:-}" = 1 ] || { echo "FAIL refusing to write to a non-local database ($DB_URL)"; exit 1; } ;;
+esac
 N=12
 POSTER=a77ac000-0000-4000-8000-000000000100
 CH=a77ac000-0000-4000-8000-0000000001cc
@@ -36,15 +39,23 @@ q "insert into auth.users (id, email, aud, role) values $users;
    values ('$CH', '$POSTER', 'tennis', 'pending', 'open');" || { echo "FAIL setup"; cleanup; exit 1; }
 
 OUT=$(mktemp -d)
+# A starting gate: the racers queue on an advisory lock this session holds,
+# so all 12 calls are released together instead of one after another.
+GATE=73217
+psql "$DB_URL" -X -q -Atc "select pg_advisory_lock($GATE); select pg_sleep(2);" >/dev/null &
+GATE_PID=$!
+sleep 0.5
 for i in $(seq 1 $N); do
   u=$(racer "$i")
   ( psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -Atc "
+      select pg_advisory_lock_shared($GATE); select pg_advisory_unlock_shared($GATE);
       begin;
       select set_config('request.jwt.claims', '{\"sub\":\"$u\",\"role\":\"authenticated\"}', true);
       set local role authenticated;
       select public.accept_open_challenge('$CH', '$u');
       commit;" >/dev/null 2>"$OUT/$i.err" && touch "$OUT/$i.ok" ) &
 done
+wait "$GATE_PID"
 wait
 
 ok=$(ls "$OUT" | grep -c '\.ok$')

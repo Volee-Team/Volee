@@ -14,6 +14,11 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 export DB_URL=${DB_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}
+# Local only: these probes write (rolled back, or throwaway rows) and lock
+# tables. Production is never a target.
+case $DB_URL in *@127.0.0.1:*|*@localhost:*) ;; *)
+  [ "${PROBES_ALLOW_REMOTE:-}" = 1 ] || { echo "Refusing a non-local database: $DB_URL"; exit 2; } ;;
+esac
 psql "$DB_URL" -X -Atc 'select 1' >/dev/null 2>&1 || { echo "Local Postgres is not up at $DB_URL. Run: supabase start"; exit 2; }
 
 ci_probe() { head -5 "$1" | grep -q 'runs-in: ci'; }

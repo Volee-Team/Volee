@@ -22,4 +22,7 @@ check "public views"             "$(q "select count(*) from pg_views where schem
 check "public functions"         "$(q "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and not exists (select 1 from pg_depend d where d.objid=p.oid and d.deptype='e')")" -ge 184
 check "avatars bucket"           "$(q "select count(*) from storage.buckets where id='avatars' and public")" -eq 1
 check "storage policies"         "$(q "select count(*) from pg_policies where schemaname='storage' and tablename='objects'")" -ge 4
+# supabase/seed.sql: five fake accounts, each with a profile, none real.
+check "seed accounts"            "$(q "select count(*) from auth.users u join public.profiles p on p.id=u.id where u.email like '%@volee.test'")" -eq 5
+check "accounts not from the seed" "$(q "select count(*) from auth.users where email not like '%@volee.test'")" -eq 0
 [ "$FAIL" -eq 0 ] && echo "Baseline shape OK." || exit 1

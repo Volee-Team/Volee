@@ -21,3 +21,21 @@ constraint regressed.
 4. Land the fix.
 5. Run again - all columns should now be correct.
 6. Commit the file.
+
+## Probes that run in CI (`runs-in: ci`)
+
+A probe whose first lines contain `runs-in: ci` runs on every PR against a
+fresh local database (`supabase db reset`, job `db` in `.github/workflows/db.yml`),
+through `tests/run-probes.sh`. These follow a stricter convention:
+
+- They may write, but only inside a transaction they roll back (`.sql`), or
+  with fixed throwaway ids they delete at the end (`.sh` race tests).
+- Every check prints a row or line reading `PASS` or `FAIL`. A probe that
+  prints no `PASS`, prints `FAIL`, or hits an SQL `ERROR` is red.
+- Expected answers come from the rule (CLAUDE.md, HANDOFF.md), worked out
+  before running, never copied from what the code currently returns.
+- Before trusting a new probe, make it fail once: put the old broken code back
+  (or break the rule in the fixture) and watch the rows you predicted go red.
+
+Run them locally: `supabase start && supabase db reset && bash tests/run-probes.sh`.
+The other probes here still read production by hand, as described above.

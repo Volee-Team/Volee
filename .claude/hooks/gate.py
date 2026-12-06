@@ -161,15 +161,16 @@ def checks_green(repo, pr):
         refuse(f"PR #{pr} has checks that are not green: {', '.join(bad)}. Merge only when every check passes.")
     # Jobs that depend on other jobs (ios needs changes) only get a check run
     # once their turn comes, so green check runs alone can mean "not queued
-    # yet". The `checks` workflow run itself must have finished green.
-    wf = gh(f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100", '.workflow_runs[] | select(.name == "checks") | .status + "\t" + (.conclusion // "")')
+    # yet". Every workflow run on the head (checks, db, prod-smoke when its
+    # paths changed) must itself have finished green.
+    wf = gh(f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100", '.workflow_runs[] | .status + "\t" + (.conclusion // "")')
     if wf is None:
         refuse(f"could not read the workflow runs of PR #{pr}; not merging blind.")
     wrows = [(r.split("\t") + [""])[:2] for r in wf.splitlines() if r.strip()]
     if not wrows:
-        refuse(f"the `checks` workflow has not run on {sha[:7]} yet. Wait for CI.")
+        refuse(f"no workflow has run on {sha[:7]} yet. Wait for CI.")
     if any(st != "completed" or c != "success" for st, c in wrows):
-        refuse(f"the `checks` workflow on {sha[:7]} is not finished green ({', '.join('/'.join(x for x in r if x) for r in wrows)}).")
+        refuse(f"a workflow on {sha[:7]} is not finished green ({', '.join('/'.join(x for x in r if x) for r in wrows)}).")
 
 
 def current_repo(cwd):

@@ -13,8 +13,10 @@ FAIL=0
 check() {  # LABEL ACTUAL OP EXPECTED
   if [ "$2" "$3" "$4" ] 2>/dev/null; then echo "  ok    $1: $2"; else echo "::error::$1: got $2, expected $3 $4"; FAIL=1; fi
 }
-check "public tables"            "$(q "select count(*) from pg_tables where schemaname='public'")" -ge 44
-check "public tables without RLS" "$(q "select count(*) from pg_tables where schemaname='public' and not rowsecurity")" -eq 0
+# Tables that belong to an extension (PostGIS's spatial_ref_sys) are left out.
+OWN="not exists (select 1 from pg_depend d where d.objid = format('public.%I', tablename)::regclass and d.deptype = 'e')"
+check "public tables"            "$(q "select count(*) from pg_tables where schemaname='public' and $OWN")" -ge 44
+check "public tables without RLS" "$(q "select count(*) from pg_tables where schemaname='public' and not rowsecurity and $OWN")" -eq 0
 check "public policies"          "$(q "select count(*) from pg_policies where schemaname='public'")" -ge 71
 check "public views"             "$(q "select count(*) from pg_views where schemaname='public'")" -ge 3
 check "public functions"         "$(q "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and not exists (select 1 from pg_depend d where d.objid=p.oid and d.deptype='e')")" -ge 184

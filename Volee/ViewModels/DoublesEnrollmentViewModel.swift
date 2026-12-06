@@ -311,10 +311,13 @@ final class DoublesEnrollmentViewModel: ObservableObject {
         if let postgrest = error as? PostgrestError, !postgrest.message.isEmpty {
             return postgrest.message
         }
-        if let local = error as? LocalizedError, let d = local.errorDescription {
+        if let local = error as? LocalizedError, let d = local.errorDescription, !d.isEmpty {
             return d
         }
-        return error.localizedDescription
+        // Never a blank alert: a PostgrestError with an empty message used to
+        // come through here as "" (pinned by ServerErrorMessageTests).
+        let d = error.localizedDescription
+        return d.isEmpty ? "Something went wrong. Try again." : d
     }
 }
 

@@ -34,13 +34,21 @@ func ordinal(_ n: Int) -> String {
 enum VoleeDate {
 
     /// "Today" / "Tomorrow" / "Mon, Apr 29". No year, ever.
+    /// Today/Tomorrow/Yesterday are relative to `now` in the calendar's time
+    /// zone (isDateInToday ignored `now` and used the machine clock), and the
+    /// date prints in that zone too. Pinned by VoleeTests/DateAndErrorCopyTests.
     static func day(_ date: Date, calendar: Calendar = .current, now: Date = Date()) -> String {
-        if calendar.isDateInToday(date)    { return "Today" }
-        if calendar.isDateInTomorrow(date) { return "Tomorrow" }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        func sameDay(_ offset: Int) -> Bool {
+            guard let d = calendar.date(byAdding: .day, value: offset, to: now) else { return false }
+            return calendar.isDate(date, inSameDayAs: d)
+        }
+        if sameDay(0)  { return "Today" }
+        if sameDay(1)  { return "Tomorrow" }
+        if sameDay(-1) { return "Yesterday" }
 
         let f = DateFormatter()
         f.calendar = calendar
+        f.timeZone = calendar.timeZone
         f.locale = .autoupdatingCurrent
         // "EEE, MMM d" → "Mon, Apr 29"
         f.setLocalizedDateFormatFromTemplate("EEE MMM d")
@@ -52,6 +60,7 @@ enum VoleeDate {
         let dayPart = day(date, calendar: calendar, now: now)
         let timeFmt = DateFormatter()
         timeFmt.calendar = calendar
+        timeFmt.timeZone = calendar.timeZone
         timeFmt.locale = .autoupdatingCurrent
         timeFmt.timeStyle = .short
         return "\(dayPart) at \(timeFmt.string(from: date))"
@@ -64,6 +73,7 @@ enum VoleeDate {
         let dayPart = day(start, calendar: calendar, now: now)
         let timeFmt = DateFormatter()
         timeFmt.calendar = calendar
+        timeFmt.timeZone = calendar.timeZone
         timeFmt.locale = .autoupdatingCurrent
         timeFmt.timeStyle = .short
         return "\(dayPart), \(timeFmt.string(from: start)) – \(timeFmt.string(from: end))"

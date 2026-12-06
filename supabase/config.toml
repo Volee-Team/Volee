@@ -39,3 +39,8 @@ major_version = 17
 # verify_jwt = true would change what production does.
 [functions.storekit_history]
 verify_jwt = false
+
+# Local stack (supabase start / db reset, used by CI's probe job). Production
+# runs PostgreSQL 17.6 (checked 2026-12-05); keep the local major the same.
+[db]
+major_version = 17

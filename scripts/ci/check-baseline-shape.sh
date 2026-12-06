@@ -22,7 +22,22 @@ check "public views"             "$(q "select count(*) from pg_views where schem
 check "public functions"         "$(q "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and not exists (select 1 from pg_depend d where d.objid=p.oid and d.deptype='e')")" -ge 184
 check "avatars bucket"           "$(q "select count(*) from storage.buckets where id='avatars' and public")" -eq 1
 check "storage policies"         "$(q "select count(*) from pg_policies where schemaname='storage' and tablename='objects'")" -ge 4
+# Grants match production, not the local image's permissive defaults
+# (review 2026-12-06: without the baseline's REVOKE header, anon got EXECUTE
+# on get_email_for_username and ~150 other private functions).
+check "anon can run get_email_for_username" "$(q "select has_function_privilege('anon','public.get_email_for_username(citext)','execute')")" = f
+check "anon can run apply_activity_decay"   "$(q "select has_function_privilege('anon','public.apply_activity_decay()','execute')")" = f
+check "anon privileges on app_admins"       "$(q "select has_table_privilege('anon','public.app_admins','select,insert,update,delete')")" = f
+check "authenticated privileges on app_admins" "$(q "select has_table_privilege('authenticated','public.app_admins','insert,update,delete')")" = f
+
 # supabase/seed.sql: five fake accounts, each with a profile, none real.
 check "seed accounts"            "$(q "select count(*) from auth.users u join public.profiles p on p.id=u.id where u.email like '%@volee.test'")" -eq 5
 check "accounts not from the seed" "$(q "select count(*) from auth.users where email not like '%@volee.test'")" -eq 0
+
+# A seeded account can sign in through the local auth server (GoTrue).
+ANON=$(supabase status -o env 2>/dev/null | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')
+tok=$(curl -s -X POST "http://127.0.0.1:54321/auth/v1/token?grant_type=password" -H "apikey: $ANON" -H "Content-Type: application/json" \
+      -d '{"email":"adult_a@volee.test","password":"volee-local-seed"}' | python3 -c 'import json,sys; print("yes" if json.load(sys.stdin).get("access_token") else "no")' 2>/dev/null) # secret-scan: allow (local seed password, not a secret)
+check "seed account signs in" "${tok:-no}" = yes
+
 [ "$FAIL" -eq 0 ] && echo "Baseline shape OK." || exit 1

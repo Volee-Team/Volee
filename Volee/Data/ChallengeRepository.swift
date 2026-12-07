@@ -327,6 +327,12 @@ struct ChallengeRepository {
     /// Cross-bracket DMs are still blocked by the bracket check upstream
     /// in ConversationView.checkMessagingEligibility - broadening the
     /// status list here doesn't loosen the safety rule.
+    /// Challenge statuses that let two non-friends message each other. Must
+    /// match the server's `can_message()` (messages RLS): an accepted match,
+    /// one waiting on a score, or a finished one. Pending and counter-offered
+    /// challenges don't open messaging (John 2026-12-07).
+    static let messagingStatuses: [String] = ["accepted", "score_pending", "completed"]
+
     func hasActiveChallengeBetween(userA: UUID, userB: UUID) async throws -> Bool {
         let a = userA.uuidString
         let b = userB.uuidString
@@ -334,7 +340,7 @@ struct ChallengeRepository {
             .from("challenges")
             .select()
             .or("and(from_user.eq.\(a),to_user.eq.\(b)),and(from_user.eq.\(b),to_user.eq.\(a))")
-            .in("status", values: ["pending", "accepted", "counter_offered", "score_pending", "completed"])
+            .in("status", values: Self.messagingStatuses)
             .limit(1)
             .execute()
             .value

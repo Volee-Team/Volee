@@ -854,9 +854,7 @@ struct PlayerProfileView: View {
             // through. Without this, the button could appear AND get
             // gated, or vice versa - the user-visible state was
             // inconsistent across the two surfaces.
-            let messagingStatuses: Set<String> = [
-                "pending", "accepted", "counter_offered", "score_pending", "completed"
-            ]
+            let messagingStatuses = Set(ChallengeRepository.messagingStatuses)
             hasActiveChallenge = myChallenges.contains { c in
                 let isMatch = (c.from_user == playerId || c.to_user == playerId)
                 return isMatch && messagingStatuses.contains(c.status)

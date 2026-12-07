@@ -243,7 +243,8 @@ Deno.serve(async (req: Request) => {
       console.warn("Unknown product_id, skipping update:", tx.productId);
     } else {
       const newStatus = subscriptionStatusFor(notification.notificationType, notification.subtype);
-      if (newStatus !== null) {
+      const lapsed = notification.notificationType === "REFUND_REVERSED" && !(tx.expiresDate && tx.expiresDate > Date.now());
+      if (newStatus !== null && !lapsed) {
         const update: Record<string, unknown> = {
           subscription_status: newStatus,
           storekit_product_id: tx.productId,
@@ -288,7 +289,8 @@ function subscriptionStatusFor(notificationType: string, subtype?: string): stri
     case "SUBSCRIBED":
     case "DID_RENEW":
     case "OFFER_REDEEMED":
-    case "DID_CHANGE_RENEWAL_STATUS":
+    // A refund Apple reversed: paid again (the caller skips it once expired).
+    case "REFUND_REVERSED":
       return "active";
 
     case "DID_FAIL_TO_RENEW":
@@ -297,15 +299,21 @@ function subscriptionStatusFor(notificationType: string, subtype?: string): stri
     case "REVOKE":
     case "GRACE_PERIOD_EXPIRED":
     case "REFUND":
-    case "REFUND_DECLINED":
       return "expired";
 
+    // Apple declined the customer's refund request: the subscription stands
+    // (it used to map to "expired" and cut off a paying subscriber).
+    case "REFUND_DECLINED":
     case "PRICE_INCREASE":
     case "RENEWAL_EXTENDED":
     case "RENEWAL_EXTENSION":
     case "TEST":
     case "CONSUMPTION_REQUEST":
     case "DID_CHANGE_RENEWAL_PREF":
+    // Auto-renew turned off or on changes nothing now; EXPIRED ends access.
+    // It used to map to "active", which re-opened families that had expired
+    // during billing retry.
+    case "DID_CHANGE_RENEWAL_STATUS":
       return null;
 
     default:

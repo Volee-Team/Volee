@@ -99,6 +99,13 @@ scan "Possible hard-coded password:" "" \
   "(PASSWORD|[Pp]assword)[\"']? *[:=] *[\"'][^\"'\$]{6,}[\"']" \
   ':!*.md' "$SELF" "$TESTS"
 
+# The same in docs: "Password: X" or "Password for all: `X`" where X has a
+# digit. The App Review demo password sat in REVIEW_HANDOFF.md this way.
+# Placeholders like <...> or [..] and plain words do not match.
+scan "Possible password in a doc:" "" \
+  '[Pp]assword[A-Za-z ]{0,20}\**:\**[[:space:]]+`?[^[:space:]<`[]*[0-9][^[:space:]<`]*`?' \
+  '*.md' "$SELF" "$TESTS"
+
 # Personal data. A Social Security number, a bank routing or account number,
 # and personal email addresses (gmail, outlook, ...).
 # Known, accepted addresses are listed in scripts/ci/pii-allowlist.txt by

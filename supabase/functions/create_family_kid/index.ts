@@ -159,11 +159,12 @@ Deno.serve(async (req: Request) => {
   }
 
   // Username uniqueness - citext UNIQUE on profiles.username gives the DB
-  // truth, but we precheck for a clean error message.
+  // truth, but we precheck for a clean error message. eq on citext already
+  // ignores case; ilike made "_" a wildcard (Ace_Jr matched AceXJr).
   const { data: existing } = await adminClient
     .from("profiles")
     .select("id")
-    .ilike("username", username)
+    .eq("username", username)
     .maybeSingle();
   if (existing) {
     return new Response(JSON.stringify({ error: "Username already taken" }), {

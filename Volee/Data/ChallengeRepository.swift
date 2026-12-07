@@ -313,26 +313,26 @@ struct ChallengeRepository {
         }
     }
 
-    /// True when these two users have any non-terminated match together -
-    /// pending, accepted, counter-offered, score-pending, OR completed.
-    /// Used as one of the two gates that unlock DMs (the other being an
-    /// accepted friendship) per CLAUDE.md's "messaging is gated" rule.
-    ///
-    /// `completed` is included so the gate doesn't slam shut the second
-    /// a match ends - testers reported tapping Message on a finished
-    /// match and getting the "add as friend" banner. Excludes only the
-    /// hard-no-interaction states (`declined`, `cancelled`, `no_show`)
-    /// where the players never actually played together.
-    ///
-    /// Cross-bracket DMs are still blocked by the bracket check upstream
-    /// in ConversationView.checkMessagingEligibility - broadening the
-    /// status list here doesn't loosen the safety rule.
     /// Challenge statuses that let two non-friends message each other. Must
     /// match the server's `can_message()` (messages RLS): an accepted match,
     /// one waiting on a score, or a finished one. Pending and counter-offered
     /// challenges don't open messaging (John 2026-12-07).
     static let messagingStatuses: [String] = ["accepted", "score_pending", "completed"]
 
+    /// True when these two users have a match together that opens DMs:
+    /// one of `messagingStatuses` (accepted, score-pending, OR completed).
+    /// Used as one of the two gates that unlock DMs (the other being an
+    /// accepted friendship) per CLAUDE.md's "messaging is gated" rule.
+    ///
+    /// `completed` is included so the gate doesn't slam shut the second
+    /// a match ends - testers reported tapping Message on a finished
+    /// match and getting the "add as friend" banner. Excludes challenges
+    /// not yet accepted (`pending`, `counter_offered`) and the
+    /// no-interaction states (`declined`, `cancelled`, `no_show`).
+    ///
+    /// Cross-bracket DMs are still blocked by the bracket check upstream
+    /// in ConversationView.checkMessagingEligibility - broadening the
+    /// status list here doesn't loosen the safety rule.
     func hasActiveChallengeBetween(userA: UUID, userB: UUID) async throws -> Bool {
         let a = userA.uuidString
         let b = userB.uuidString

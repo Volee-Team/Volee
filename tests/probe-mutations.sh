@@ -52,7 +52,10 @@ mutate "DMs open to anyone signed in (no match/friend/bracket gate)" attack_priv
 
 mutate "signed out may create profiles" attack_privilege_lines.sql \
   "signed out created no profile" \
-  "create policy probe_mutation on public.profiles for insert to anon with check (true);"
+  "grant insert on public.profiles to anon;
+   grant execute on function public.generate_invite_code() to anon;  -- the insert trigger calls it
+   grant select (invite_code) on public.profiles to anon;            -- and it reads invite codes
+   create policy probe_mutation on public.profiles for insert to anon with check (true);"
 
 mutate "a view that skips row level security, readable when signed in" grants_signed_out_and_signed_in.sql \
   "every view a client role can read runs as the caller" \
@@ -63,9 +66,26 @@ mutate "get_email_for_username opened to signed-out callers" grants_signed_out_a
   "get_email_for_username: no client role can run it" \
   "grant execute on function public.get_email_for_username(citext) to anon;"
 
-mutate "a new function left with Postgres's default PUBLIC execute" grants_signed_out_and_signed_in.sql \
-  "anon executes only username_available" \
-  "create function public.probe_mutation_fn() returns int language sql as 'select 1';"
+mutate "a migration grants a new function to PUBLIC" grants_signed_out_and_signed_in.sql \
+  "anon executes only the allowed functions" \
+  "create function public.probe_mutation_fn() returns int language sql as 'select 1';
+   grant execute on function public.probe_mutation_fn() to public;"
+
+mutate "a table left with an anon grant" grants_signed_out_and_signed_in.sql \
+  "anon has no table or view privilege" \
+  "grant select on public.profiles to anon;"
+
+mutate "signed-in players may truncate a table" grants_signed_out_and_signed_in.sql \
+  "no client role can TRUNCATE (skips row level security)" \
+  "grant truncate on public.profiles to authenticated;"
+
+mutate "new tables give signed-in players TRUNCATE again" new_objects_start_closed.sql \
+  "a new table gives signed-in players no TRUNCATE" \
+  "alter default privileges for role postgres in schema public grant truncate on tables to authenticated;"
+
+mutate "the PUBLIC execute default restored" new_objects_start_closed.sql \
+  "a new function is not executable signed out" \
+  "alter default privileges for role postgres grant execute on functions to public;"
 
 mutate "row level security switched off on push_tokens" grants_signed_out_and_signed_in.sql \
   "every table a client role can touch has row level security" \

@@ -22,10 +22,10 @@ jobs:
       - name: Start (native runtime)
         run: time supabase start --runtime native
       - name: Status (names only)
-        run: supabase status --output-format json | python3 -c 'import json,sys; print(sorted(json.load(sys.stdin).keys()))'
+        run: supabase status --output-format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["env"]; print(sorted(e.keys()))'
       - name: Database checks
         run: |
-          DB_URL=$(supabase status --output-format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["DB_URL"])')
+          DB_URL=$(supabase status --output-format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["env"]["DB_URL"])')
           q() { psql "$DB_URL" -Atc "$1"; }
           echo "extensions: $(q "select string_agg(extname, ',' order by extname) from pg_extension")"
           echo "public tables: $(q "select count(*) from pg_tables where schemaname='public'")"
@@ -35,8 +35,10 @@ jobs:
           echo "anon get_email_for_username: $(q "select has_function_privilege('anon','public.get_email_for_username(citext)','execute')")"
       - name: Auth sign-in and a REST read
         run: |
-          eval "$(supabase status --env | grep -E '^(ANON_KEY|API_URL|PUBLISHABLE_KEY)=')"
-          ANON_KEY=${ANON_KEY:-$PUBLISHABLE_KEY}
+          S=$(supabase status --output-format json)
+          API_URL=$(echo "$S" | python3 -c 'import json,sys; print(json.load(sys.stdin)["env"]["API_URL"])')
+          ANON_KEY=$(echo "$S" | python3 -c 'import json,sys; e=json.load(sys.stdin)["env"]; print(e.get("ANON_KEY") or e["PUBLISHABLE_KEY"])')
+          echo "::add-mask::$ANON_KEY"
           TOK=$(curl -s -X POST "$API_URL/auth/v1/token?grant_type=password" -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
                 -d '{"email":"adult_a@volee.test","password":"volee-local-seed"}' | python3 -c 'import json,sys; print(json.load(sys.stdin).get("access_token",""))') # secret-scan: allow (local seed password)
           [ -n "$TOK" ] && echo "sign-in ok" || { echo "::error::sign-in failed"; exit 1; }

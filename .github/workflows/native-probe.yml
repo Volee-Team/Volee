@@ -21,11 +21,11 @@ jobs:
         run: printf '\n[experimental]\nstack = true\n' >> supabase/config.toml && supabase stack --help | head -3
       - name: Start (native runtime)
         run: time supabase start --runtime native
-      - name: Status
-        run: supabase status -o env | grep -v -E 'KEY|SECRET' || true
+      - name: Status (names only)
+        run: supabase status --output-format json | python3 -c 'import json,sys; print(sorted(json.load(sys.stdin).keys()))'
       - name: Database checks
         run: |
-          DB_URL=$(supabase status -o env | sed -n 's/^DB_URL="\(.*\)"$/\1/p')
+          DB_URL=$(supabase status --output-format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["DB_URL"])')
           q() { psql "$DB_URL" -Atc "$1"; }
           echo "extensions: $(q "select string_agg(extname, ',' order by extname) from pg_extension")"
           echo "public tables: $(q "select count(*) from pg_tables where schemaname='public'")"
@@ -35,7 +35,8 @@ jobs:
           echo "anon get_email_for_username: $(q "select has_function_privilege('anon','public.get_email_for_username(citext)','execute')")"
       - name: Auth sign-in and a REST read
         run: |
-          eval "$(supabase status -o env | grep -E '^(ANON_KEY|API_URL)=')"
+          eval "$(supabase status --env | grep -E '^(ANON_KEY|API_URL|PUBLISHABLE_KEY)=')"
+          ANON_KEY=${ANON_KEY:-$PUBLISHABLE_KEY}
           TOK=$(curl -s -X POST "$API_URL/auth/v1/token?grant_type=password" -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
                 -d '{"email":"adult_a@volee.test","password":"volee-local-seed"}' | python3 -c 'import json,sys; print(json.load(sys.stdin).get("access_token",""))') # secret-scan: allow (local seed password)
           [ -n "$TOK" ] && echo "sign-in ok" || { echo "::error::sign-in failed"; exit 1; }

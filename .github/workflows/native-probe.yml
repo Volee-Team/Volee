@@ -1,0 +1,47 @@
+# EXPERIMENT (2026-12-07), not for merge: does Supabase's no-Docker "native"
+# runtime (CLI 2.119+, experimental) apply Volee's migrations and seed, and
+# serve auth + REST? If yes, the same runtime can run on a macOS arm64 runner
+# next to the iOS simulator.
+name: native-probe
+on:
+  push:
+    branches: [claude/native-supabase-probe]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+      - name: Enable the experimental stack
+        run: printf '\n[experimental]\nstack = true\n' >> supabase/config.toml && supabase stack --help | head -3
+      - name: Start (native runtime)
+        run: time supabase start --runtime native
+      - name: Status
+        run: supabase status -o env | grep -v -E 'KEY|SECRET' || true
+      - name: Database checks
+        run: |
+          DB_URL=$(supabase status -o env | sed -n 's/^DB_URL="\(.*\)"$/\1/p')
+          q() { psql "$DB_URL" -Atc "$1"; }
+          echo "extensions: $(q "select string_agg(extname, ',' order by extname) from pg_extension")"
+          echo "public tables: $(q "select count(*) from pg_tables where schemaname='public'")"
+          echo "public functions: $(q "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'")"
+          echo "seed accounts: $(q "select count(*) from auth.users where email like '%@volee.test'")"
+          echo "avatars bucket: $(q "select count(*) from storage.buckets where id='avatars'")"
+          echo "anon get_email_for_username: $(q "select has_function_privilege('anon','public.get_email_for_username(citext)','execute')")"
+      - name: Auth sign-in and a REST read
+        run: |
+          eval "$(supabase status -o env | grep -E '^(ANON_KEY|API_URL)=')"
+          TOK=$(curl -s -X POST "$API_URL/auth/v1/token?grant_type=password" -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
+                -d '{"email":"adult_a@volee.test","password":"volee-local-seed"}' | python3 -c 'import json,sys; print(json.load(sys.stdin).get("access_token",""))') # secret-scan: allow (local seed password)
+          [ -n "$TOK" ] && echo "sign-in ok" || { echo "::error::sign-in failed"; exit 1; }
+          curl -s "$API_URL/rest/v1/profiles?select=username&limit=10" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $TOK"; echo
+      - name: db reset also works
+        run: time supabase db reset
+      - name: Logs on failure
+        if: failure()
+        run: ls -la ~/.supabase || true; find ~/.supabase -name '*.log' -exec tail -40 {} \; 2>/dev/null | tail -200

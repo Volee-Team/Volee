@@ -70,6 +70,8 @@ jobs:
           xcodebuild -version
           xcodebuild -project Volee.xcodeproj -scheme Volee -resolvePackageDependencies
 
+      # Signed "to run locally" (ad hoc), not unsigned: the Supabase client keeps
+      # the session in the Keychain, which an unsigned app can't write to.
       # DoublesUITests needs a doubles season the seed doesn't have yet; the
       # *Capture classes are screenshot generators, not tests.
       - name: UI tests
@@ -87,8 +89,15 @@ jobs:
             -only-testing:VoleeUITests/TermsPersistenceTests \
             -parallel-testing-enabled NO \
             -resultBundlePath ui-tests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             test
+
+      - name: Simulator log on failure (auth and Keychain errors)
+        if: failure()
+        run: |
+          xcrun simctl spawn booted log show --last 30m --style compact \
+            --predicate 'process == "Volee" OR eventMessage CONTAINS "34018"' 2>/dev/null \
+            | grep -iE 'error|fail|keychain|34018|auth|127\.0\.0\.1|ATS|transport' | tail -150 || true
 
       - name: Export screenshots on failure
         if: failure()

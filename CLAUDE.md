@@ -12,6 +12,7 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 | Build (dev) | `xcodebuild -project Volee.xcodeproj -scheme Volee -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build` | No |
 | Unit tests | same with `test -only-testing:VoleeTests -parallel-testing-enabled NO` | No |
 | UI tests (`VoleeUITests`) | `TEST_RUNNER_VOLEE_TEST_PASSWORD="$(cat tests/.test_password)"` + the same command with `test`; erase the simulator first (Mac only) | **Yes**: sign in to the live project with test accounts |
+| UI tests in CI | `.github/workflows/ui-tests.yml` on PRs touching the app, tests or DB: Supabase CLI native runtime (no Docker) on a macOS runner, seeded from `supabase/seed.sql`; app pointed at it via `VOLEE_SUPABASE_URL/KEY` (DEBUG only, `XCUIApplication.volee()`); production blocked in `/etc/hosts` | No |
 | Lint / typecheck | No Swift linter. Typecheck = a Swift build; edge functions: `deno check` and `deno lint` (see `.github/workflows/checks.yml`) | No |
 | CI | GitHub Actions `checks` on every PR and push to `main`. Linux job `static`: secret scan, migration rules (`scripts/ci/`), edge function check/lint. macOS job `ios` (`VoleeTests`, unsigned Release build) runs only when `Volee*/` or the Xcode project changed, because macOS minutes cost about 10x | No |
 | Local merge gate | `.claude/hooks/gate.py` (PreToolUse on Bash) refuses pushes to `main`, force pushes, and PR merges while any check is not green. Tests: `bash .claude/hooks/test_gate.sh` | No |

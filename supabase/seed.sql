@@ -56,3 +56,8 @@ values
   ('00000000-0000-4000-8000-000000000001', 'UI Test',     'uitest',      'tennis', 'Atlanta',  'Boys', current_date - interval '13 years', 5, 450, null, null, now()),
   ('33333333-0000-4000-8000-000000000001', 'Marcus Reed', 'marcus_reed', 'tennis', 'Honolulu', 'Mens', current_date - interval '30 years', null, 350, 3.5, 'self_rated', now()),
   ('33333333-0000-4000-8000-000000000002', 'Danny Cole',  'danny_cole',  'tennis', 'Honolulu', 'Mens', current_date - interval '31 years', null, 350, 3.5, 'self_rated', now());
+
+-- A current singles season, so the home screen reads "Season 1 Ladder Record"
+-- (without one the app counts seasons from a fixed date instead).
+insert into public.singles_seasons (name, starts_on, ends_on)
+values ('Season 1', current_date - 30, current_date + 90);

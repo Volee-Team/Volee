@@ -8,9 +8,11 @@
 import Supabase
 import Foundation
 
+private let backend = supabaseBackend
+
 let supabase = SupabaseClient(
-  supabaseURL: supabaseBackend.url,
-  supabaseKey: supabaseBackend.key
+  supabaseURL: backend.url,
+  supabaseKey: backend.key
 )
 
 /// Production, unless a DEBUG build is launched with VOLEE_SUPABASE_URL and
@@ -19,8 +21,11 @@ let supabase = SupabaseClient(
 private var supabaseBackend: (url: URL, key: String) {
   #if DEBUG
   let env = ProcessInfo.processInfo.environment
-  if let url = env["VOLEE_SUPABASE_URL"].flatMap(URL.init(string:)),
-     let key = env["VOLEE_SUPABASE_KEY"], !key.isEmpty {
+  if let raw = env["VOLEE_SUPABASE_URL"] {
+    // Asked for a test backend: never fall back to production.
+    guard let url = URL(string: raw), let key = env["VOLEE_SUPABASE_KEY"], !key.isEmpty else {
+      fatalError("VOLEE_SUPABASE_URL is set but the URL or VOLEE_SUPABASE_KEY is invalid.")
+    }
     return (url, key)
   }
   #endif

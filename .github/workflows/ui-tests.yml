@@ -59,6 +59,11 @@ jobs:
           echo "TEST_RUNNER_VOLEE_SUPABASE_URL=$URL" >> "$GITHUB_ENV"
           echo "TEST_RUNNER_VOLEE_SUPABASE_KEY=$KEY" >> "$GITHUB_ENV"
 
+      # Belt and braces: production is unreachable from this runner, so a test
+      # that somehow skips the local backend fails instead of signing in there.
+      - name: Block production
+        run: echo "0.0.0.0 nkkgpoohmndngvivttdc.supabase.co" | sudo tee -a /etc/hosts
+
       - name: Install (resolve Swift packages)
         run: |
           touch Local.xcconfig
@@ -70,6 +75,7 @@ jobs:
       - name: UI tests
         env:
           TEST_RUNNER_VOLEE_TEST_PASSWORD: volee-local-seed # secret-scan: allow (local seed password)
+          TEST_RUNNER_VOLEE_REQUIRE_TEST_BACKEND: "1"
         run: |
           set -o pipefail
           xcodebuild -project Volee.xcodeproj -scheme Volee \

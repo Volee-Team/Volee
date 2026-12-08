@@ -7,7 +7,7 @@
 # macOS (about 10x the price of Linux) runs only when Swift or project files
 # changed (the `changes` job decides):
 #   ios        resolve Swift packages, VoleeTests unit tests, unsigned
-#              Release build. No UI tests: those sign in to production.
+#              Release build. UI tests run in ui-tests.yml (local database, PRs only).
 #
 # No secrets are used. Local.xcconfig is gitignored, so CI writes an empty one.
 # macOS minutes are billed at $0.062/min on private repos, so PR runs cancel

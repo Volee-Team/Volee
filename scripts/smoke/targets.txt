@@ -185,6 +185,7 @@ table feedback
 table friend_invites
 table friendships
 table invite_claims
+table invite_codes
 table matches
 table messages
 table ml_forecasts

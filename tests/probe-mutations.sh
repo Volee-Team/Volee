@@ -53,8 +53,6 @@ mutate "DMs open to anyone signed in (no match/friend/bracket gate)" attack_priv
 mutate "signed out may create profiles" attack_privilege_lines.sql \
   "signed out created no profile" \
   "grant insert on public.profiles to anon;
-   grant execute on function public.generate_invite_code() to anon;  -- the insert trigger calls it
-   grant select (invite_code) on public.profiles to anon;            -- and it reads invite codes
    create policy probe_mutation on public.profiles for insert to anon with check (true);"
 
 mutate "a view that skips row level security, readable when signed in" grants_signed_out_and_signed_in.sql \
@@ -82,6 +80,18 @@ mutate "signed-in players may truncate a table" grants_signed_out_and_signed_in.
 mutate "new tables give signed-in players TRUNCATE again" new_objects_start_closed.sql \
   "a new table gives signed-in players no TRUNCATE" \
   "alter default privileges for role postgres in schema public grant truncate on tables to authenticated;"
+
+mutate "invite codes readable by other players" invite_codes_private.sql \
+  "no codes readable from a codes table" \
+  "grant select on public.invite_codes to authenticated;
+   create policy probe_mutation on public.invite_codes for select to authenticated using (true);"
+
+mutate "invite code back on profiles" invite_codes_private.sql \
+  "a whole-row profile read does not carry it" \
+  "alter table public.profiles add column probe_code text;
+   create or replace function public.probe_copy_code() returns trigger language plpgsql security definer set search_path = public as
+     'begin update public.profiles set probe_code = new.code where id = new.user_id; return null; end';
+   create trigger probe_copy_code after insert on public.invite_codes for each row execute function public.probe_copy_code();"
 
 mutate "the PUBLIC execute default restored" new_objects_start_closed.sql \
   "a new function is not executable signed out" \

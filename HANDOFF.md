@@ -16,7 +16,6 @@ Volee is an iOS app ("Volee Tennis") for local tennis ladders, with singles, dou
 - The 2026-11-18 security audit is fully fixed and live: 17 commits of `2026_11_18_*` migrations plus edge-function deploys. The full report is on John's Mac only, under `~/security-audit-skill/Volee/run-1/`.
 
 ## Known bugs and open items
-- `invite_code` is still a readable column on `profiles`. Claims are limited to new accounts; move the code to a private table.
 - `app_settings.kid_age_alerts` is still **off**.
 - The real doubles season isn't launched yet: testers are on an unmanaged "Fall 2026".
 - The live privacy policy (a Notion page) needs the text from `docs/legal/privacy-policy.md`.

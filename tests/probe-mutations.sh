@@ -81,6 +81,18 @@ mutate "new tables give signed-in players TRUNCATE again" new_objects_start_clos
   "a new table gives signed-in players no TRUNCATE" \
   "alter default privileges for role postgres in schema public grant truncate on tables to authenticated;"
 
+mutate "invite codes readable by other players" invite_codes_private.sql \
+  "no codes readable from a codes table" \
+  "grant select on public.invite_codes to authenticated;
+   create policy probe_mutation on public.invite_codes for select to authenticated using (true);"
+
+mutate "invite code back on profiles" invite_codes_private.sql \
+  "a whole-row profile read does not carry it" \
+  "alter table public.profiles add column probe_code text;
+   create or replace function public.probe_copy_code() returns trigger language plpgsql security definer set search_path = public as
+     'begin update public.profiles set probe_code = new.code where id = new.user_id; return null; end';
+   create trigger probe_copy_code after insert on public.invite_codes for each row execute function public.probe_copy_code();"
+
 mutate "the PUBLIC execute default restored" new_objects_start_closed.sql \
   "a new function is not executable signed out" \
   "alter default privileges for role postgres grant execute on functions to public;"

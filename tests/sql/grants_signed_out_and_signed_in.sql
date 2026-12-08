@@ -30,7 +30,7 @@ with anon_ok_functions(name) as (values ('username_available'), ('current_single
 -- migration that closed them must not have taken them from authenticated.
 signed_in_functions(name) as (values
   ('accept_counter_challenge'), ('counter_challenge'), ('current_singles_season'),
-  ('generate_invite_code'), ('get_conversations'), ('glicko2_f'),
+  ('get_conversations'), ('glicko2_f'),
   ('glicko2_update_after_period'), ('is_family_member'), ('ml_glicko_prob'),
   ('ml_inflate_rd'), ('ml_score_games'), ('yellow_age_group'), ('username_available')
 ),

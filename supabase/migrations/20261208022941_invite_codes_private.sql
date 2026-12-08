@@ -23,6 +23,10 @@ alter table public.invite_codes enable row level security;
 -- functions (owned by postgres) read or write it.
 revoke all on public.invite_codes from public, anon, authenticated;
 
+-- Hold off new profiles until the end, so none gets a code on the old
+-- column after the copy and loses it when the column goes.
+lock table public.profiles in share row exclusive mode;
+
 insert into public.invite_codes (user_id, code)
 select id, invite_code from public.profiles where invite_code is not null;
 
@@ -191,8 +195,10 @@ create or replace function public.invite_status() returns jsonb
                    where k.inviter_id = auth.uid()), '[]'::jsonb));
 $$;
 
--- Trigger functions are never called directly.
+-- Trigger functions are never called directly, and generate_invite_code now
+-- reads a table clients can't: only the invite_* functions use either.
 revoke execute on function public.profiles_set_invite_code() from public, anon, authenticated;
+revoke execute on function public.generate_invite_code() from public, anon, authenticated;
 
 -- The column goes last, after every reader has moved (its unique index goes with it).
 alter table public.profiles drop column invite_code;

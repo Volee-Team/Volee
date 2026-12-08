@@ -10,7 +10,11 @@ permissions:
   contents: read
 jobs:
   native:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -25,6 +29,7 @@ jobs:
         run: supabase status --output-format json | python3 -c 'import json,sys; e=json.load(sys.stdin)["env"]; print(sorted(e.keys()))'
       - name: Database checks
         run: |
+          command -v psql >/dev/null || { brew install -q libpq && export PATH="$(brew --prefix libpq)/bin:$PATH"; }
           DB_URL=$(supabase status --output-format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["env"]["DB_URL"])')
           q() { psql "$DB_URL" -Atc "$1"; }
           echo "extensions: $(q "select string_agg(extname, ',' order by extname) from pg_extension")"

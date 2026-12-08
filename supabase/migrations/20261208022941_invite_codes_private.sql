@@ -13,6 +13,10 @@
 -- unchanged, so codes already shared keep working.
 -- Probe: tests/sql/invite_codes_private.sql.
 
+-- One transaction: the copy, the function swap and the column drop land
+-- together or not at all (the CLI runs a file statement by statement).
+begin;
+
 create table public.invite_codes (
     user_id    uuid primary key references auth.users(id) on delete cascade,
     code       text not null unique,
@@ -206,3 +210,5 @@ alter table public.profiles drop column invite_code;
 -- Personal contact details stay out of the schema (the repo is public).
 comment on table public.doubles_admin_alerts is
     'Things a human must look at. sandbagger_review fires at five weighted flags in a season (REQ-SB2). No SMS sender exists yet, so an admin reads this table.';
+
+commit;

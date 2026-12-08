@@ -48,7 +48,7 @@ Fixes applied:
 - DB: stamped `ntrp_source='self_rated'` on every adult row that was missing it.
 - If you re-add gender editing later: fix `upsertMyProfile` to preserve `ntrp` regardless of the `ntrpSource` arg, and add a test.
 
-## 👤 Demo accounts (Supabase — for App Review). Password for all: `VoleeDemo2026!`
+## 👤 Demo accounts (Supabase — for App Review). Password for all: in App Store Connect → App Review Information (never in the repo)
 - **`reviewer_expired@volee.app`** — Family plan, **EXPIRED**, owner, adult Mens 3.5, Atlanta. **THE account for ASC → App Review → Sign-In Information** (the expired→purchase test). Profile complete. **Must stay EXPIRED.**
 - **`reviewer@volee.app`** (username `demoreviewer`, display name "John Doe") — also expired now, adult Mens 3.5. Backup / the account used for renew testing.
 - **`playtest@volee.app`** (username `testplayer`) — fully-populated **standalone QA tester** (3 friends, 3 incoming friend requests, 4 past results = 3-1, 3 challenges to accept, 2 sent, 1 open + others nearby). Adult Mens 3.5, Atlanta. **Not a review account** — use it for manual testing instead of the demo accounts.
@@ -72,7 +72,7 @@ from auth.users u where u.id=fg.owner_id and u.email='reviewer_expired@volee.app
 > The demo account below is a Family plan in an **expired** state so you can review the full purchase/renewal flow:
 >
 > Username: reviewer_expired@volee.app
-> Password: VoleeDemo2026!
+> Password: <from App Store Connect → App Review Information>
 >
 > 1. Sign in. The Home screen shows a "subscription ended" banner (read-only mode).
 > 2. Go to Settings → Family Plan → Renew Subscription.

@@ -19,7 +19,9 @@ function world(w: World = {}): Route[] {
   return [
     { method: "GET", path: "/auth/v1/user", respond: () => json({ id: caller, aud: "authenticated" }) },
     { method: "GET", path: "/rest/v1/family_groups", respond: rowsWhere({ id: `eq.${FAM}` }, [{ id: FAM, owner_id: OWNER, plan_tier: plan }]) },
-    { method: "GET", path: "/rest/v1/profiles", respond: rowsWhere({ username: "ilike.Ace_Jr" }, taken ? [{ id: "someone" }] : []) },
+    { method: "GET", path: "/rest/v1/profiles", // profiles.username is citext: an exact match already ignores case, and
+    // "_" must not act as a wildcard (Ace_Jr is not AceXJr).
+    respond: rowsWhere({ username: "eq.Ace_Jr" }, taken ? [{ id: "someone" }] : []) },
     { method: "POST", path: "/auth/v1/admin/users", respond: () => json({ id: NEW_KID, email: "x" }) },
     { method: "POST", path: "/rest/v1/profiles", respond: () => profileFails ? json({ message: "profile insert failed" }, 400) : new Response(null, { status: 201 }) },
     { method: "POST", path: "/rest/v1/family_members", respond: (req) => memberFails

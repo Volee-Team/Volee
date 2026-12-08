@@ -73,6 +73,14 @@ mutate "storekit_notifications expires on a declined refund" storekit_notificati
       return "expired";' '    case "REFUND":
     case "REFUND_DECLINED":
       return "expired";' storekit_notifications_test.ts
+mutate "renewal-status changes re-open subscriptions" storekit_notifications/index.ts \
+  '    case "DID_CHANGE_RENEWAL_STATUS":
+      return null;' '    case "DID_CHANGE_RENEWAL_STATUS":
+      return "active";' storekit_notifications_test.ts
+mutate "a reversed refund re-opens a lapsed subscription" storekit_notifications/index.ts \
+  'if (newStatus !== null && !lapsed) {' 'if (newStatus !== null) {' storekit_notifications_test.ts
+mutate "kid username check treats _ as a wildcard" create_family_kid/index.ts \
+  '.eq("username", username)' '.ilike("username", username)' create_family_kid_test.ts
 mutate "storekit_notifications trusts any bundle" storekit_notifications/index.ts \
   'if (notification.data?.bundleId !== BUNDLE_ID) throw' 'if (false) throw' storekit_notifications_test.ts
 

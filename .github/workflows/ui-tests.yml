@@ -53,7 +53,7 @@ jobs:
           supabase start --runtime native
           S=$(supabase status --output-format json)
           URL=$(echo "$S" | python3 -c 'import json,sys; print(json.load(sys.stdin)["env"]["API_URL"])')
-          KEY=$(echo "$S" | python3 -c 'import json,sys; e=json.load(sys.stdin)["env"]; print(e.get("PUBLISHABLE_KEY") or e["ANON_KEY"])')
+          KEY=$(echo "$S" | python3 -c 'import json,sys; e=json.load(sys.stdin)["env"]; print(e["ANON_KEY"])')
           case "$URL" in http://127.0.0.1:*) ;; *) echo "::error::Not a local URL: $URL"; exit 1;; esac
           echo "::add-mask::$KEY"
           echo "TEST_RUNNER_VOLEE_SUPABASE_URL=$URL" >> "$GITHUB_ENV"
@@ -90,10 +90,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             test
 
+      - name: Export screenshots on failure
+        if: failure()
+        run: xcrun xcresulttool export attachments --path ui-tests.xcresult --output-path ui-test-shots || true
+
       - name: Keep the results (screenshots) on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ui-tests-xcresult
-          path: ui-tests.xcresult
+          name: ui-tests-results
+          path: |
+            ui-tests.xcresult
+            ui-test-shots
           retention-days: 7

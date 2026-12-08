@@ -48,7 +48,10 @@ extension XCUIApplication {
     /// which is the strongest signal we've reached a usable signed-in state.
     @discardableResult
     func waitForMainTabs(timeout: TimeInterval = 15) -> Bool {
-        return buttons["tab_Home"].waitForExistence(timeout: timeout)
+        let found = buttons["tab_Home"].waitForExistence(timeout: timeout)
+        // CI can't open result bundles, so put what's on screen in the log.
+        if !found { print("Main tabs missing. On screen:\n\(debugDescription)") }
+        return found
     }
 }
 

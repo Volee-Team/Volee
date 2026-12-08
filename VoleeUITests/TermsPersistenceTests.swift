@@ -27,7 +27,7 @@ final class TermsPersistenceTests: XCTestCase {
     /// An account that has already accepted must not be asked again on a
     /// fresh install. This is the reported defect.
     func testAcceptedAccountIsNotReprompted() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         signIn(app, email: "marcus.reed@volee.test")
 
         // Reaching the tab bar means the consent gate let us through.

@@ -12,6 +12,11 @@
 --   junior_a 22222222-0000-4000-8000-000000000001  Atlanta, Boys,  14, T5 (16U)
 --   junior_b 22222222-0000-4000-8000-000000000002  Atlanta, Boys,  15, T5 (16U)
 --   junior_c 22222222-0000-4000-8000-000000000003  Charlotte, Girls, 10, T1
+-- UI test accounts (VoleeUITests, run in CI against this local database):
+--   uitest       00000000-0000-4000-8000-000000000001  Atlanta, Boys, 13, T5 (14U)
+--   marcus.reed  33333333-0000-4000-8000-000000000001  Honolulu, Mens, 30, NTRP 3.5
+--   danny.cole   33333333-0000-4000-8000-000000000002  Honolulu, Mens, 31, NTRP 3.5
+-- uitest's password is the one VoleeUITests.swift hardcodes (set below).
 
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password,
                         email_confirmed_at, raw_app_meta_data, raw_user_meta_data,
@@ -25,8 +30,14 @@ from (values
   ('11111111-0000-4000-8000-000000000002'::uuid, 'adult_b@volee.test'),
   ('22222222-0000-4000-8000-000000000001'::uuid, 'junior_a@volee.test'),
   ('22222222-0000-4000-8000-000000000002'::uuid, 'junior_b@volee.test'),
-  ('22222222-0000-4000-8000-000000000003'::uuid, 'junior_c@volee.test')
+  ('22222222-0000-4000-8000-000000000003'::uuid, 'junior_c@volee.test'),
+  ('00000000-0000-4000-8000-000000000001'::uuid, 'uitest@volee.test'),
+  ('33333333-0000-4000-8000-000000000001'::uuid, 'marcus.reed@volee.test'),
+  ('33333333-0000-4000-8000-000000000002'::uuid, 'danny.cole@volee.test')
 ) v(id, email);
+
+update auth.users set encrypted_password = extensions.crypt('TestPwd_2026!', extensions.gen_salt('bf')) -- secret-scan: allow (fake local account; same value is in VoleeUITests.swift)
+where email = 'uitest@volee.test';
 
 insert into auth.identities (id, user_id, provider_id, identity_data, provider, created_at, updated_at, last_sign_in_at)
 select gen_random_uuid(), u.id, u.id::text,
@@ -41,4 +52,7 @@ values
   ('11111111-0000-4000-8000-000000000002', 'Adult B',  'adult_b',  'tennis', 'Atlanta',   'Womens', current_date - interval '25 years', null, 350, 3.5, 'self_rated', now()),
   ('22222222-0000-4000-8000-000000000001', 'Junior A', 'junior_a', 'tennis', 'Atlanta',   'Boys',  current_date - interval '14 years', 5, 450, null, null, now()),
   ('22222222-0000-4000-8000-000000000002', 'Junior B', 'junior_b', 'tennis', 'Atlanta',   'Boys',  current_date - interval '15 years', 5, 460, null, null, now()),
-  ('22222222-0000-4000-8000-000000000003', 'Junior C', 'junior_c', 'tennis', 'Charlotte', 'Girls', current_date - interval '10 years', 1, 150, null, null, now());
+  ('22222222-0000-4000-8000-000000000003', 'Junior C', 'junior_c', 'tennis', 'Charlotte', 'Girls', current_date - interval '10 years', 1, 150, null, null, now()),
+  ('00000000-0000-4000-8000-000000000001', 'UI Test',     'uitest',      'tennis', 'Atlanta',  'Boys', current_date - interval '13 years', 5, 450, null, null, now()),
+  ('33333333-0000-4000-8000-000000000001', 'Marcus Reed', 'marcus_reed', 'tennis', 'Honolulu', 'Mens', current_date - interval '30 years', null, 350, 3.5, 'self_rated', now()),
+  ('33333333-0000-4000-8000-000000000002', 'Danny Cole',  'danny_cole',  'tennis', 'Honolulu', 'Mens', current_date - interval '31 years', null, 350, 3.5, 'self_rated', now());

@@ -1,0 +1,93 @@
+# iPhone UI tests (VoleeUITests) against a throwaway local Supabase, never
+# production. Pull requests only, and only when the app, its tests or the
+# database code change (macOS minutes are the expensive ones).
+#
+# The database is Supabase's no-Docker "native" runtime (CLI 2.119+,
+# experimental, so the CLI is pinned): GitHub's Apple-silicon Mac runners
+# can't run Docker. It starts in about 40 seconds with every migration and
+# supabase/seed.sql applied. The app is pointed at it through
+# VOLEE_SUPABASE_URL / _KEY, which only DEBUG builds read
+# (Volee/SupabaseClient.swift, VoleeUITests/TestBackend.swift).
+name: ui-tests
+
+on:
+  pull_request:
+    paths:
+      - Volee/**
+      - VoleeUITests/**
+      - Volee.xcodeproj/**
+      - supabase/migrations/**
+      - supabase/seed.sql
+      - supabase/config.toml
+      - .github/workflows/ui-tests.yml
+
+concurrency:
+  group: ui-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      # Every launch must go through XCUIApplication.volee(), or that test
+      # would talk to production.
+      - name: Every UI test launch uses the test backend
+        run: |
+          if grep -n 'XCUIApplication()' VoleeUITests/VoleeUITests.swift VoleeUITests/TermsPersistenceTests.swift; then
+            echo "::error::Use XCUIApplication.volee() so the test runs against the local database."; exit 1
+          fi
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+
+      - name: Start a local Supabase (native runtime)
+        run: |
+          printf '\n[experimental]\nstack = true\n' >> supabase/config.toml
+          supabase start --runtime native
+          S=$(supabase status --output-format json)
+          URL=$(echo "$S" | python3 -c 'import json,sys; print(json.load(sys.stdin)["env"]["API_URL"])')
+          KEY=$(echo "$S" | python3 -c 'import json,sys; e=json.load(sys.stdin)["env"]; print(e.get("PUBLISHABLE_KEY") or e["ANON_KEY"])')
+          case "$URL" in http://127.0.0.1:*) ;; *) echo "::error::Not a local URL: $URL"; exit 1;; esac
+          echo "::add-mask::$KEY"
+          echo "TEST_RUNNER_VOLEE_SUPABASE_URL=$URL" >> "$GITHUB_ENV"
+          echo "TEST_RUNNER_VOLEE_SUPABASE_KEY=$KEY" >> "$GITHUB_ENV"
+
+      - name: Install (resolve Swift packages)
+        run: |
+          touch Local.xcconfig
+          xcodebuild -version
+          xcodebuild -project Volee.xcodeproj -scheme Volee -resolvePackageDependencies
+
+      # DoublesUITests needs a doubles season the seed doesn't have yet; the
+      # *Capture classes are screenshot generators, not tests.
+      - name: UI tests
+        env:
+          TEST_RUNNER_VOLEE_TEST_PASSWORD: volee-local-seed # secret-scan: allow (local seed password)
+        run: |
+          set -o pipefail
+          xcodebuild -project Volee.xcodeproj -scheme Volee \
+            -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -only-testing:VoleeUITests/BootSmokeTests \
+            -only-testing:VoleeUITests/AuthScreenTests \
+            -only-testing:VoleeUITests/MainTabsTests \
+            -only-testing:VoleeUITests/SignOutFlowTests \
+            -only-testing:VoleeUITests/TermsPersistenceTests \
+            -parallel-testing-enabled NO \
+            -resultBundlePath ui-tests.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            test
+
+      - name: Keep the results (screenshots) on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-tests-xcresult
+          path: ui-tests.xcresult
+          retention-days: 7

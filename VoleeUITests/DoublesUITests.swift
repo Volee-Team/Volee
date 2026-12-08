@@ -147,7 +147,7 @@ final class DoublesUITests: XCTestCase {
     /// Competitive path: Home card → team screen → Ladder tab (doubles) →
     /// Challenges tab.
     func testCompetitiveDoublesJourney() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         app.launchAsDoublesTester()
 
         try openDoublesTeam(app)
@@ -186,7 +186,7 @@ final class DoublesUITests: XCTestCase {
     /// the same tab badges and banner as singles — so there's nothing to
     /// navigate to for them here.
     func testSocialDoublesJourney() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         app.launchAsDoublesTester()
         XCTAssertTrue(app.buttons["tab_Home"].waitForExistence(timeout: 25),
                       "Never signed in — check the auth rate limit before blaming the app")

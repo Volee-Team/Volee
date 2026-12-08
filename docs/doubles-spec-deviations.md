@@ -106,7 +106,7 @@ Things the spec asks for that were consciously **not** built.
 
 Tara 2026-09-11: pick friends from your contacts and a message goes out
 asking them to join. `2026_09_11_friend_invites.sql` + `InviteFriendsView`.
-Every profile has a six-character `invite_code`. Invite Friends (Friends tab
+Every profile has a six-character invite code (private `invite_codes` table since 2026-12-08). Invite Friends (Friends tab
 header, the partner picker's empty state, the doubles ready card) opens the
 iOS contact picker — no contacts permission, the app only receives the cards
 tapped — and pre-fills a text in Messages with the code and the App Store

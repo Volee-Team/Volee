@@ -30,8 +30,8 @@ check "anon can run apply_activity_decay"   "$(q "select has_function_privilege(
 check "anon privileges on app_admins"       "$(q "select has_table_privilege('anon','public.app_admins','select,insert,update,delete')")" = f
 check "authenticated privileges on app_admins" "$(q "select has_table_privilege('authenticated','public.app_admins','insert,update,delete')")" = f
 
-# supabase/seed.sql: five fake accounts, each with a profile, none real.
-check "seed accounts"            "$(q "select count(*) from auth.users u join public.profiles p on p.id=u.id where u.email like '%@volee.test'")" -eq 5
+# supabase/seed.sql: eight fake accounts, each with a profile, none real.
+check "seed accounts"            "$(q "select count(*) from auth.users u join public.profiles p on p.id=u.id where u.email like '%@volee.test'")" -eq 8
 check "accounts not from the seed" "$(q "select count(*) from auth.users where email not like '%@volee.test'")" -eq 0
 
 # A seeded account can sign in through the local auth server (GoTrue).

@@ -48,7 +48,10 @@ extension XCUIApplication {
     /// which is the strongest signal we've reached a usable signed-in state.
     @discardableResult
     func waitForMainTabs(timeout: TimeInterval = 15) -> Bool {
-        return buttons["tab_Home"].waitForExistence(timeout: timeout)
+        let found = buttons["tab_Home"].waitForExistence(timeout: timeout)
+        // CI can't open result bundles, so put what's on screen in the log.
+        if !found { print("Main tabs missing. On screen:\n\(debugDescription)") }
+        return found
     }
 }
 
@@ -59,7 +62,7 @@ final class BootSmokeTests: XCTestCase {
 
     /// Cheapest possible signal: process didn't crash on launch.
     func testAppLaunchesWithoutCrashing() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         app.launch()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
     }
@@ -67,7 +70,7 @@ final class BootSmokeTests: XCTestCase {
     /// Either the auth screen or main tabs visible within a few seconds.
     /// Anything else = stuck boot.
     func testReachesUsableScreenAfterLaunch() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         app.launch()
 
         let authButton = app.buttons["auth_submit"].firstMatch
@@ -94,7 +97,7 @@ final class AuthScreenTests: XCTestCase {
     /// If this fails, every other auth-flow test is going to be unreliable
     /// because we won't be able to find the fields.
     func testAuthFormElementsAreReachable() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         app.launchSignedOut()
 
         XCTAssertTrue(app.textFields["auth_emailOrUsername"].waitForExistence(timeout: 10),
@@ -109,7 +112,7 @@ final class AuthScreenTests: XCTestCase {
     /// where we used to send blank creds and surface a generic Supabase
     /// error to the user.
     func testSubmitDisabledWithEmptyFields() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         app.launchSignedOut()
         let submit = app.buttons["auth_submit"]
         XCTAssertTrue(submit.waitForExistence(timeout: 10))
@@ -120,7 +123,7 @@ final class AuthScreenTests: XCTestCase {
     /// Filling both fields enables the Sign In button. Proves the form
     /// reactivity hook is actually wired to email + password state.
     func testSubmitEnablesAfterFillingFields() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         app.launchSignedOut()
 
         let email = app.textFields["auth_emailOrUsername"]
@@ -148,7 +151,7 @@ final class MainTabsTests: XCTestCase {
 
     /// Auto-signin lands on MainView and all four tabs are reachable.
     func testAllFourTabsExistAfterAutoSignin() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         app.launchSignedIn()
         XCTAssertTrue(app.waitForMainTabs(timeout: 15),
                       "Main tabs never appeared — auto-signin probably failed")
@@ -161,7 +164,7 @@ final class MainTabsTests: XCTestCase {
     /// Tap each tab and confirm the selection actually moves. Catches the
     /// "tab tap is a no-op" class of bugs.
     func testTappingTabsSwitchesSelection() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         app.launchSignedIn()
         XCTAssertTrue(app.waitForMainTabs())
 
@@ -184,7 +187,7 @@ final class MainTabsTests: XCTestCase {
     /// Home screen renders the test user's record card. Specific text
     /// pulled from the seeded profile (Atlanta, Season 1 Ladder Record).
     func testHomeScreenShowsTestUserRecord() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         app.launchSignedIn()
         XCTAssertTrue(app.waitForMainTabs())
 
@@ -206,7 +209,7 @@ final class SignOutFlowTests: XCTestCase {
     /// Sign Out button present in Settings, signing out returns to the
     /// auth screen. End-to-end exercise of the auth state transition.
     func testSignOutReturnsToAuthScreen() throws {
-        let app = XCUIApplication()
+        let app = XCUIApplication.volee()
         app.launchSignedIn()
         XCTAssertTrue(app.waitForMainTabs())
 

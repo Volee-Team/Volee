@@ -9,6 +9,15 @@ Exit 2 = the command does not run and Claude is told why. Refused:
 3. A PR merge (`gh pr merge N`, or `gh api ... pulls/N/merge`) while any
    check on the PR's head commit is not green, or when no check has run.
 4. Moving main through the API (`gh api ... git/refs/heads/main`).
+5. `supabase db push` (production's migration history lacks the baseline,
+   so a push would try to replay every migration) and `supabase db reset`
+   against the linked project or a `--db-url` (that wipes production).
+6. Applying a migration to production (`supabase db query --linked -f
+   supabase/migrations/X.sql`) while that file is not on origin/main with the
+   same content, and `supabase functions deploy` while the function's folder
+   (or `_shared`) differs from origin/main. Production must never run code
+   that main does not have. Emergency override: start the command with
+   `VOLEE_ALLOW_UNMERGED=1`; the PR must then merge the same day.
 
 GitHub cannot enforce required checks on this private repo without GitHub
 Team, so this is the guardrail in the meantime. It only sees what Claude runs;
@@ -230,6 +239,90 @@ def check_gh(seg, cwd):
                 refuse("moving main through the API is refused. Every change goes through a PR.")
 
 
+def repo_root(cwd):
+    return git(["rev-parse", "--show-toplevel"], cwd)
+
+
+def fetch_main(root):
+    try:
+        subprocess.run(["git", "fetch", "-q", "origin", "main"], cwd=root, capture_output=True, timeout=20)
+    except Exception:
+        pass  # an old origin/main only makes the check stricter
+
+
+def unmerged_migration(path, cwd):
+    """Why `path` may not be applied yet, or None when origin/main has it as is."""
+    full = os.path.normpath(os.path.join(cwd, path))
+    root = repo_root(os.path.dirname(full) if os.path.isdir(os.path.dirname(full)) else cwd)
+    if not root:
+        return f"{path} is not in a git checkout, so it can't be on main"
+    rel = os.path.relpath(full, root)
+    if not rel.startswith("supabase/migrations/"):
+        return None
+    fetch_main(root)
+    try:
+        on_main = subprocess.run(["git", "show", f"origin/main:{rel}"], cwd=root, capture_output=True, timeout=10)
+        local = open(full, "rb").read()
+    except Exception as e:
+        return f"could not compare {rel} with origin/main ({e!r})"
+    if on_main.returncode != 0:
+        return f"{rel} is not on origin/main yet"
+    if on_main.stdout != local:
+        return f"{rel} differs from the copy on origin/main"
+    return None
+
+
+def unmerged_function(names, cwd):
+    root = repo_root(cwd)
+    if not root:
+        return "not in a git checkout, so the function can't be on main"
+    fetch_main(root)
+    paths = [f"supabase/functions/{n}" for n in names] + ["supabase/functions/_shared"] if names else ["supabase/functions"]
+    try:
+        diff = subprocess.run(["git", "diff", "--quiet", "origin/main", "--", *paths], cwd=root, capture_output=True, timeout=10)
+        new = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "--", *paths], cwd=root, capture_output=True, text=True, timeout=10)
+    except Exception as e:
+        return f"could not compare with origin/main ({e!r})"
+    if diff.returncode != 0 or new.stdout.strip():
+        return f"{', '.join(paths)} differs from origin/main"
+    return None
+
+
+def check_supabase(seg, cwd, override):
+    args = seg[1:]
+    words = [a for a in args if not a.startswith("-")]
+    linked = "--linked" in args or any(a == "--db-url" or a.startswith("--db-url=") for a in args)
+    if words[:2] == ["db", "push"]:
+        refuse("`supabase db push` is refused: production's migration history lacks the baseline. "
+               "Apply one merged migration with `supabase db query --linked -f supabase/migrations/<file>`.")
+    if words[:2] == ["db", "reset"] and linked:
+        refuse("`supabase db reset` against the linked project wipes production. Refused.")
+    if override:
+        return
+    if words[:2] == ["db", "query"] and linked:
+        for j, a in enumerate(args):
+            f = args[j + 1] if a in ("-f", "--file") and j + 1 < len(args) else \
+                a.split("=", 1)[1] if a.startswith("--file=") else None
+            why = f and unmerged_migration(f, cwd)
+            if why:
+                refuse(f"{why}. Merge the migration's PR first, then apply it from main "
+                       "(emergency: prefix VOLEE_ALLOW_UNMERGED=1 and merge the same day).")
+    if words[:2] == ["functions", "deploy"]:
+        names, skip = [], False
+        for a in args[2:]:
+            if skip:
+                skip = False; continue
+            if a in ("--project-ref", "--import-map", "--workdir", "--env-file", "--jobs", "-j"):
+                skip = True; continue
+            if not a.startswith("-"):
+                names.append(a)
+        names = [n for n in names if n not in ("functions", "deploy")]
+        why = unmerged_function(names, cwd)
+        if why:
+            refuse(f"{why}. Deploy only what main has: merge the PR first "
+                   "(emergency: prefix VOLEE_ALLOW_UNMERGED=1 and merge the same day).")
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -242,13 +335,16 @@ def main():
     except SystemExit:
         raise
     except Exception as e:  # fail closed on anything that looks risky
-        if re.search(r"push|merge|refs/heads", cmd):
+        if re.search(r"push|merge|refs/heads|supabase", cmd):
             refuse(f"internal error ({e!r}) while checking a push or merge; refusing to be safe.")
 
 
 def inspect(cmd, cwd, depth):
     for seg in segments(cmd):
+        override = "VOLEE_ALLOW_UNMERGED=1" in seg
         seg = strip_prefix(seg)
+        if seg[:1] in (["npx"], ["bunx"]) and seg[1:2] == ["supabase"]:
+            seg = seg[1:]
         if not seg:
             continue
         if seg[0] in ("bash", "sh", "zsh") and "-c" in seg and depth < 3:
@@ -262,6 +358,8 @@ def inspect(cmd, cwd, depth):
             check_push(seg, cwd)
         elif seg[0] == "gh":
             check_gh(seg, cwd)
+        elif seg[0] == "supabase":
+            check_supabase(seg, cwd, override)
 
 
 if __name__ == "__main__":

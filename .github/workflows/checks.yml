@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0   # the migration check compares against the base branch
 
@@ -47,14 +47,18 @@ jobs:
           if [ "$MIGRATION_BASE" = "0000000000000000000000000000000000000000" ]; then MIGRATION_BASE=origin/main; fi
           bash scripts/ci/check-migrations.sh "$MIGRATION_BASE"
 
+      - name: Actions pinned to a commit SHA
+        run: bash scripts/ci/check-pinned-actions.sh
+
       # Each check above, and the local merge gate, shown red on a planted case.
       - name: The checks can fail
         run: |
           bash scripts/ci/tests/secret-scan-test.sh
           bash scripts/ci/tests/check-migrations-test.sh
+          bash scripts/ci/tests/check-pinned-actions-test.sh
           bash .claude/hooks/test_gate.sh
 
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
         with:
           deno-version: v2.x
 
@@ -82,7 +86,7 @@ jobs:
     outputs:
       ios: ${{ steps.diff.outputs.ios }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
       - id: diff
@@ -107,7 +111,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - name: Install (resolve Swift packages)
         run: |

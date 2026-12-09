@@ -19,9 +19,9 @@ iOS native app (Swift / SwiftUI). Backend is Supabase (Postgres + Auth + Storage
 | SQL regression probes | `supabase db query --linked -f tests/sql/<probe>.sql` (read-only by convention) | Reads production |
 | Production smoke test | `bash scripts/smoke/prod-smoke.sh` (nightly in `.github/workflows/prod-smoke.yml`; known exceptions in `scripts/smoke/allow.txt`; regenerate `targets.txt` with `scripts/smoke/gen-targets.py` from a schema dump). GET only, so it tests reads, not anon writes | Reads production, signed out |
 | Flow scripts | `python3 tests/flows/*.py` | **Yes**: writes live data as test accounts |
-| Migrations | add `supabase/migrations/YYYYMMDDHHMMSS_name.sql` (UTC time, lowercase name; CI refuses the old `YYYY_MM_DD_` form and any edit to a committed migration), then `supabase db query --linked -f <file>` | **Yes** |
+| Migrations | add `supabase/migrations/YYYYMMDDHHMMSS_name.sql` (UTC time, lowercase name; CI refuses the old `YYYY_MM_DD_` form and any edit to a committed migration), then, once the PR has merged, `supabase db query --linked -f <file>` (the gate refuses a file `origin/main` doesn't have) | **Yes** |
 | Seeds | `supabase/seed/*.sql`, `scripts/seed-*.sql` | **Yes**: if run with `--linked` |
-| Edge function deploy | `supabase functions deploy <name>` (respects `supabase/config.toml`) | **Yes** |
+| Edge function deploy | `supabase functions deploy <name>` from merged code (respects `supabase/config.toml`; the gate refuses a folder that differs from `origin/main`) | **Yes** |
 | App release | Xcode archive, then export/upload to App Store Connect (team `FBJXDTHTN4`) | **Yes** |
 
 There is no separate staging project: the linked Supabase project is production.
@@ -41,6 +41,21 @@ There is no separate staging project: the linked Supabase project is production.
 - Any write to production: migrations, `supabase db query --linked` that changes data, seeds, `tests/flows/*`, function deploys, secrets, auth settings. (Production is real user data; there is no staging.)
 - App Store Connect / TestFlight uploads and releases.
 - Product or policy decisions (Tara decides those): pricing, age rules, copy shown to users, what minors can see.
+
+### Working rules (adopted from FXE Tennis, 2026-12-09; see `docs/decisions/0001-adopt-fxe-practices.md`)
+Several Claude threads work on this repo at once and none can read another's chat. The repo and the open PRs are the only shared state.
+- **Session start** (`.claude/hooks/session-start.sh`) prints the branch, uncommitted files and every open PR with its files. If you edit a file in another open PR, keep the edit small, don't renumber or reorder shared lists, and say so in your reply.
+- **Sequence numbers** (migration timestamps, decision numbers) are taken right before committing, from the next free value on `origin/main`, never when you start.
+- **Production runs only what `main` has.** Apply a migration or deploy a function only after its PR merged. `.claude/hooks/gate.py` refuses `supabase db query --linked -f supabase/migrations/X.sql` and `supabase functions deploy` while the file or folder differs from `origin/main`. Emergency override: prefix `VOLEE_ALLOW_UNMERGED=1`, then merge that PR the same day. Never `supabase db push` (production's migration history lacks the baseline); the gate refuses it.
+- **Review agents.** Before merging anything touching money, privileges, auth, production data or the age-bracket rule, run `.claude/agents/deep-reviewer.md`. Every migration also gets `.claude/agents/sql-auditor.md` before it is applied. Give them the code, not your conclusion. Reviewers get no database.
+- **A claim comes with its proof** in the same message: the command and its output ("Executed 23 tests, with 0 failures"), not "tests pass". A summary after context compaction is a claim too: re-check it against `git log` and the repo.
+- **Tests come from the rule, not the code.** Work out expected values by hand from CLAUDE.md or the spec. Then prove the test can fail: put the bug back, watch the predicted rows go red, restore. Break one thing at a time.
+- **Assert the outcome, not the error.** A write blocked by RLS can affect zero rows and raise nothing. Where a privilege boundary exists, write a test that tries to cross it.
+- **SQL defaults are open.** New tables, views and sequences in `public` still get full rights for `authenticated` by default (only `anon` and PUBLIC execute were closed, in `20261206214500_close_signed_out_grants.sql`). Revoke from `anon, authenticated` first, then grant only what is needed. A privilege column (`role`, `is_admin`, owner ids, `subscription_status`) is never writable by the role it empowers.
+- **State changes are conditional**: `update ... where status = '<expected>' returning ...`; zero rows means someone got there first. Archive with a status column instead of deleting. Store the source fact (birthday, not age).
+- **CI actions are pinned to a commit SHA** (`scripts/ci/check-pinned-actions.sh` enforces it). New packages: releases at least two weeks old.
+- **Decisions** go in `docs/decisions/NNNN-slug.md`: what was chosen, why, what was rejected, how we'd know we were wrong. A decision that lives only in chat gets made again, differently.
+- **When something goes wrong, build the mechanism** that would have caught it (a test, a hook, a CI check) in the same session, and update this file when a rule is earned.
 
 ---
 

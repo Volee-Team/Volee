@@ -113,4 +113,40 @@ run "gh api move main"                 refuse "$W" "gh api -X PATCH repos/Volee-
 run "gh api read main ref"             allow  "$W" "gh api repos/Volee-Team/Volee/git/refs/heads/main"
 run "unrelated command"                allow  "$W" "ls -la"
 
+echo "production database and functions"
+# A clone whose origin/main has migration a and function f. Locally it adds
+# an unmerged migration b, edits a copy of a, and adds an unmerged function g.
+git init -q --bare -b main "$T/origin.git"
+git clone -q "$T/origin.git" "$T/db" 2>/dev/null
+D=$T/db
+mkdir -p "$D/supabase/migrations" "$D/supabase/functions/f" "$D/supabase/functions/_shared"
+echo "select 1;" > "$D/supabase/migrations/20260101000000_a.sql"
+echo "select 2;" > "$D/supabase/migrations/20260101000001_c.sql"
+echo "export {}" > "$D/supabase/functions/f/index.ts"
+echo "export {}" > "$D/supabase/functions/_shared/x.ts"
+git -C "$D" add . && git -C "$D" -c user.email=t@t -c user.name=t commit -q -m base && git -C "$D" push -q origin main 2>/dev/null
+git -C "$D" checkout -q -b work
+echo "select 3;" > "$D/supabase/migrations/20260102000000_b.sql"
+echo "select 22;" > "$D/supabase/migrations/20260101000001_c.sql"
+mkdir -p "$D/supabase/functions/g" && echo "export {}" > "$D/supabase/functions/g/index.ts"
+run "apply merged migration"           allow  "$D" "supabase db query --linked -f supabase/migrations/20260101000000_a.sql"
+run "apply unmerged migration"         refuse "$D" "supabase db query --linked -f supabase/migrations/20260102000000_b.sql"
+run "apply migration edited locally"   refuse "$D" "supabase db query --linked -f supabase/migrations/20260101000001_c.sql"
+run "unmerged, --file= form"           refuse "$D" "supabase db query --linked --file=supabase/migrations/20260102000000_b.sql"
+run "unmerged, from another dir"       refuse "/" "cd $D && supabase db query --linked -f supabase/migrations/20260102000000_b.sql"
+run "unmerged, via npx"                refuse "$D" "npx supabase db query --linked -f supabase/migrations/20260102000000_b.sql"
+run "unmerged, emergency override"     allow  "$D" "VOLEE_ALLOW_UNMERGED=1 supabase db query --linked -f supabase/migrations/20260102000000_b.sql"
+run "unmerged, local database"         allow  "$D" "supabase db query -f supabase/migrations/20260102000000_b.sql"
+run "read-only probe file"             allow  "$D" "supabase db query --linked -f tests/sql/probe.sql"
+run "db push"                          refuse "$D" "supabase db push"
+run "db push, override doesn't help"   refuse "$D" "VOLEE_ALLOW_UNMERGED=1 supabase db push --linked"
+run "db reset linked"                  refuse "$D" "supabase db reset --linked"
+run "db reset local"                   allow  "$D" "supabase db reset"
+run "deploy merged function"           allow  "$D" "supabase functions deploy f"
+run "deploy unmerged function"         refuse "$D" "supabase functions deploy g"
+run "deploy all with one unmerged"     refuse "$D" "supabase functions deploy"
+echo "// edit" >> "$D/supabase/functions/_shared/x.ts"
+run "deploy f, _shared edited"         refuse "$D" "supabase functions deploy f --project-ref abc"
+run "deploy f, _shared edited, override" allow "$D" "VOLEE_ALLOW_UNMERGED=1 supabase functions deploy f"
+
 [ $FAILS -eq 0 ] && echo "gate: all cases behave." || exit 1

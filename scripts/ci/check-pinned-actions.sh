@@ -6,6 +6,8 @@
 #   bash scripts/ci/check-pinned-actions.sh [workflow dir]
 set -u
 dir=${1:-.github/workflows}
+found=0; for f in "$dir"/*.yml "$dir"/*.yaml; do [ -e "$f" ] && found=1; done
+[ $found = 1 ] || { echo "No workflow files in $dir."; exit 1; }
 bad=$(grep -nE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]' "$dir"/*.yml "$dir"/*.yaml 2>/dev/null \
   | grep -vE 'uses:[[:space:]]+["'"'"']?\./' \
   | grep -vE 'uses:[[:space:]]+["'"'"']?[^@[:space:]]+@[0-9a-f]{40}(["'"'"'])?([[:space:]]|$)')

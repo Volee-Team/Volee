@@ -29,4 +29,7 @@ run_case "quoted tag"             red   "      - uses: 'actions/checkout@v5'"
 run_case "short SHA"              red   "      - uses: actions/checkout@fbc6f39"
 run_case "branch ref"             red   "      - uses: supabase/setup-cli@main"
 
+bash "$ROOT/scripts/ci/check-pinned-actions.sh" "$(mktemp -d)" >/dev/null 2>&1 \
+  && { echo "  FAIL  empty folder: expected red"; FAILS=1; } || echo "  ok    empty folder (red)"
+
 [ $FAILS -eq 0 ] && echo "check-pinned-actions: all cases behave." || exit 1

@@ -42,7 +42,7 @@ There is no separate staging project: the linked Supabase project is production.
 - App Store Connect / TestFlight uploads and releases.
 - Product or policy decisions (Tara decides those): pricing, age rules, copy shown to users, what minors can see.
 
-### Working rules (adopted from FXE Tennis, 2026-12-09; see `docs/decisions/0001-adopt-fxe-practices.md`)
+### Working rules (2026-12-09; see `docs/decisions/0001-agent-working-rules.md`)
 Several Claude threads work on this repo at once and none can read another's chat. The repo and the open PRs are the only shared state.
 - **Session start** (`.claude/hooks/session-start.sh`) prints the branch, uncommitted files and every open PR with its files. If you edit a file in another open PR, keep the edit small, don't renumber or reorder shared lists, and say so in your reply.
 - **Sequence numbers** (migration timestamps, decision numbers) are taken right before committing, from the next free value on `origin/main`, never when you start.
@@ -51,7 +51,7 @@ Several Claude threads work on this repo at once and none can read another's cha
 - **A claim comes with its proof** in the same message: the command and its output ("Executed 23 tests, with 0 failures"), not "tests pass". A summary after context compaction is a claim too: re-check it against `git log` and the repo.
 - **Tests come from the rule, not the code.** Work out expected values by hand from CLAUDE.md or the spec. Then prove the test can fail: put the bug back, watch the predicted rows go red, restore. Break one thing at a time.
 - **Assert the outcome, not the error.** A write blocked by RLS can affect zero rows and raise nothing. Where a privilege boundary exists, write a test that tries to cross it.
-- **SQL defaults are open.** New tables, views and sequences in `public` still get full rights for `authenticated` by default (only `anon` and PUBLIC execute were closed, in `20261206214500_close_signed_out_grants.sql`). Revoke from `anon, authenticated` first, then grant only what is needed. A privilege column (`role`, `is_admin`, owner ids, `subscription_status`) is never writable by the role it empowers.
+- **SQL defaults are open.** New tables and views in `public` still give `authenticated` SELECT, INSERT, UPDATE and DELETE by default, plus ALL on sequences and EXECUTE on functions (only `anon`, PUBLIC execute and truncate/references/trigger were closed, in `20261206214500_close_signed_out_grants.sql`). Revoke from `anon, authenticated` first, then grant only what is needed. A privilege column (`role`, `is_admin`, owner ids, `subscription_status`) is never writable by the role it empowers.
 - **State changes are conditional**: `update ... where status = '<expected>' returning ...`; zero rows means someone got there first. Archive with a status column instead of deleting. Store the source fact (birthday, not age).
 - **CI actions are pinned to a commit SHA** (`scripts/ci/check-pinned-actions.sh` enforces it). New packages: releases at least two weeks old.
 - **Decisions** go in `docs/decisions/NNNN-slug.md`: what was chosen, why, what was rejected, how we'd know we were wrong. A decision that lives only in chat gets made again, differently.
@@ -93,7 +93,7 @@ When validating a feature, deliberately try the things a tester will do that you
 
 1. **Never give false confidence.** If you haven't tested the user-visible behavior, say so explicitly. The phrase "build clean" alone is not a green light. Phrases like "this should work" or "I think this fixes it" are red flags - replace with "I verified by..." or "I haven't verified yet - want me to test before declaring done?"
 2. **Reproduce before fixing.** When a tester reports a bug, the first move is to reproduce it (SQL probe, screenshot, log). Only then write the fix.
-3. **Apply migrations yourself.** Use `mcp__supabase__apply_migration`. After applying, save a canonical copy to `supabase/migrations/YYYYMMDDHHMMSS_<name>.sql` and update `supabase/schema/` if the change is structural.
+3. **Apply migrations yourself, once their PR has merged** (see "Working rules"). Use `mcp__supabase__apply_migration`. The canonical copy is the merged `supabase/migrations/YYYYMMDDHHMMSS_<name>.sql`; update `supabase/schema/` if the change is structural.
 4. **Ask clarifying questions before building anything non-trivial.** If a feature request has open questions - UX choice, edge case behavior, what to call something, whether to gate by gender/age/tier, paid vs free - STOP and ask before writing code. A 60-second clarification beats half a day of rework.
 5. **Trust the tester's exact words.** If a tester says "I picked 1:00 and it failed," the bug is in the 1:00 path, not in their understanding. Investigate the data, not the user.
 6. **Don't ship without a screenshot or SQL probe in the response.** Show the artifact in the message that declares the work done. Anything less is asking the user to take it on faith.

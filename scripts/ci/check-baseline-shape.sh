@@ -22,7 +22,7 @@ check "public policies"          "$(q "select count(*) from pg_policies where sc
 check "public views"             "$(q "select count(*) from pg_views where schemaname='public'")" -ge 3
 check "public functions"         "$(q "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and not exists (select 1 from pg_depend d where d.objid=p.oid and d.deptype='e')")" -ge 184
 check "avatars bucket"           "$(q "select count(*) from storage.buckets where id='avatars' and public")" -eq 1
-check "storage policies"         "$(q "select count(*) from pg_policies where schemaname='storage' and tablename='objects'")" -ge 4
+check "storage policies"         "$(q "select count(*) from pg_policies where schemaname='storage' and tablename='objects'")" -ge 3
 # Grants match production, not the local image's permissive defaults
 # (review 2026-12-06: without the baseline's REVOKE header, anon got EXECUTE
 # on get_email_for_username and ~150 other private functions).

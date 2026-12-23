@@ -304,14 +304,21 @@ declare
     v_uid uuid := auth.uid();
     v_step text := old.status || '>' || new.status;
     -- Five minutes of slack for a phone clock that runs fast.
+    v_blocked boolean;
     v_started boolean := old.scheduled_for is null or old.scheduled_for <= now() + interval '5 minutes';
 begin
     if current_user not in ('authenticated', 'anon') then
         return new;
     end if;
+    v_blocked := exists (select 1 from public.blocks b
+                          where (b.blocker_id = old.from_user and b.blocked_id = old.to_user)
+                             or (b.blocker_id = old.to_user and b.blocked_id = old.from_user));
 
     if v_step = 'pending>pending' then
         -- The sender adjusts a challenge nobody has answered yet.
+        if v_blocked then
+            raise exception 'You can''t play this player.' using errcode = 'check_violation';
+        end if;
         if v_uid = old.from_user then
             if new.scheduled_for is distinct from old.scheduled_for
                and coalesce(new.scheduled_for < now() - interval '15 minutes', true) then
@@ -337,6 +344,10 @@ begin
         if old.to_user is null or new.proposed_winner is null
            or new.proposed_winner not in (old.from_user, old.to_user) then
             raise exception 'The winner has to be one of the two players.' using errcode = 'check_violation';
+        end if;
+        -- Casual matches carry a free-text note here. After a block, only a score.
+        if v_blocked and new.proposed_score !~ '^[0-9 ,()\[\]-]{0,60}$' then
+            raise exception 'Report just the score.' using errcode = 'check_violation';
         end if;
         r.status            := 'score_pending';
         r.proposed_winner   := new.proposed_winner;
@@ -402,6 +413,14 @@ returns void language plpgsql security definer set search_path to 'public' as $$
 begin
     if p_new_date is null or p_new_date < now() - interval '15 minutes' then
         raise exception 'Pick a time in the future.' using errcode = 'check_violation';
+    end if;
+    if exists (select 1 from challenges c
+                 join profiles a on a.id = c.from_user
+                 join profiles b on b.id = c.to_user
+                where c.id = p_challenge_id
+                  and (profile_is_minor(a.date_of_birth, a.tier, a.ntrp, a.is_managing_parent)
+                       = profile_is_minor(b.date_of_birth, b.tier, b.ntrp, b.is_managing_parent)) is not true) then
+        raise exception 'Adult and youth ladders are completely separate.' using errcode = 'check_violation';
     end if;
     if exists (select 1 from challenges c
                  join blocks b on (b.blocker_id = c.from_user and b.blocked_id = c.to_user)
@@ -503,6 +522,7 @@ begin
                else coalesce(p_chosen_time, c.scheduled_for)
            end,
            scheduled_for_end = case
+               when c.scheduled_for is not null and c.scheduled_for_end is null then null
                when p_chosen_end_time is not null then p_chosen_end_time
                when p_chosen_time is not null     then null
                else c.scheduled_for_end
@@ -664,11 +684,16 @@ begin
         return new;
     end if;
 
+    if new.tier not between 1 and 6 then
+        raise exception 'That level doesn''t exist.' using errcode = 'check_violation';
+    end if;
+
     if tg_op = 'INSERT' then
         new.rating := case  -- a starting rating belongs to the level picked
             when new.ntrp is not null then greatest(round(new.ntrp * 100)::int, least(round(new.ntrp * 100)::int + 49, new.rating))
             when new.tier is not null then greatest(new.tier * 100, least(new.tier * 100 + 99, new.rating))
             else greatest(100, least(700, new.rating)) end;
+        new.rating := least(700, new.rating);
         new.ntrp_source := case when new.ntrp is not null then new.ntrp_source end;
         new.rating_deviation := 100;
         new.rating_volatility := 0.06;
@@ -690,10 +715,14 @@ begin
                       where fm.user_id = old.id and fm.role = 'kid');
 
     -- "I'm just managing" at sign-up: the app saves a blank tier-1 profile,
-    -- then this flag. Allowed early on only, and never for a family's child.
+    -- then this flag. Allowed early on only, before any contact with another
+    -- player, and never for a family's child.
     if new.is_managing_parent and not old.is_managing_parent
        and old.date_of_birth is null and old.ntrp is null
-       and old.created_at > now() - interval '30 days' and not v_kid then
+       and coalesce(old.tier, 1) = 1 and old.gender is null
+       and old.created_at > now() - interval '30 days' and not v_kid
+       and not exists (select 1 from public.friendships f where old.id in (f.user_id, f.friend_id))
+       and not exists (select 1 from public.challenges c where old.id in (c.from_user, c.to_user)) then
         new.date_of_birth     := null;
         new.tier              := null;
         new.ntrp              := null;
@@ -724,6 +753,7 @@ begin
             when new.ntrp is not null then greatest(round(new.ntrp * 100)::int, least(round(new.ntrp * 100)::int + 49, new.rating))
             when new.tier is not null then greatest(new.tier * 100, least(new.tier * 100 + 99, new.rating))
             else greatest(100, least(700, new.rating)) end;
+        new.rating := least(700, new.rating);
         new.rating_deviation  := old.rating_deviation;
         new.rating_volatility := old.rating_volatility;
         if old.date_of_birth is not null then

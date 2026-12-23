@@ -17,7 +17,8 @@ check() {  # LABEL ACTUAL OP EXPECTED
 OWN="not exists (select 1 from pg_depend d where d.objid = format('public.%I', tablename)::regclass and d.deptype = 'e')"
 check "public tables"            "$(q "select count(*) from pg_tables where schemaname='public' and $OWN")" -ge 44
 check "public tables without RLS" "$(q "select count(*) from pg_tables where schemaname='public' and not rowsecurity and $OWN")" -eq 0
-check "public policies"          "$(q "select count(*) from pg_policies where schemaname='public'")" -ge 71
+# player_write_rules replaced sets of overlapping policies with one each (75 before it).
+check "public policies"          "$(q "select count(*) from pg_policies where schemaname='public'")" -ge 58
 check "public views"             "$(q "select count(*) from pg_views where schemaname='public'")" -ge 3
 check "public functions"         "$(q "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and not exists (select 1 from pg_depend d where d.objid=p.oid and d.deptype='e')")" -ge 184
 check "avatars bucket"           "$(q "select count(*) from storage.buckets where id='avatars' and public")" -eq 1
